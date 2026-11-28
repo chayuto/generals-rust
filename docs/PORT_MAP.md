@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`307` implemented, `23` data only, `0` seeded skeletons, `133` unported)
-- **Golden Vector Oracles:** `155` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `142` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `157` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `144` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -429,7 +429,10 @@
 | `zh_logic` | `crates/zh_logic/src/rules/command_set.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/rules/special_power_types.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scheduler/sleepy_heap.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_action_create.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_action_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_area.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_types.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
@@ -566,7 +569,9 @@
 | `docs/golden_vectors/S8_AiOrders.json` | 220 | no |
 | `docs/golden_vectors/S9_PathFollow.json` | 63 | no |
 | `docs/golden_vectors/SCRIPT_AREAS.json` | - | no |
+| `docs/golden_vectors/SCRIPT_CREATE.json` | - | no |
 | `docs/golden_vectors/SCRIPT_ENGINE.json` | - | no |
+| `docs/golden_vectors/SCRIPT_ORDERS.json` | - | no |
 | `docs/golden_vectors/SCRIPT_POWER_TECH.json` | - | no |
 | `docs/golden_vectors/SHROUD_UPDATES.json` | 300 | no |
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
@@ -718,7 +723,9 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_s9_path_follow.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_science_purchase.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_areas.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_create.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_engine.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_orders.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_power_tech.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_world.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_shroud_updates.rs` | `active` |
