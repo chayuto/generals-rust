@@ -229,6 +229,10 @@ particle uplink, and the support modules. Rebuild hole: `transferBombs` and scri
 transfer unported; `maskObject`'s deselect was written without reading the reference and is
 **unverified**, as are turret transfer, loading and the human-owner can-make skip.
 
+The comparison now runs 900 frames (301 to 900 as digests of 10-frame blocks). Six games
+agree throughout; the others first differ between frames 311 and 851. Most common: the
+computer player never starts a supply center (15 games, frames 708 to 877).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
