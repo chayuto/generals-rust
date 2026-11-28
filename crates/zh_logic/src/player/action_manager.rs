@@ -1,7 +1,6 @@
 //! `PKT-401`: `ActionManager` (`Common/RTS/ActionManager.cpp`). Packet doc:
 //! `packets/phase6/PKT-401_ActionManager.md`. Golden test:
-//! `tests/golden_s16_dozer_worker_frames.rs`, which covers only the repair and
-//! resume questions. **The rest has no differential vectors: unverified.**
+//! `tests/golden_s19_action_manager.rs` (direct vectors over pairs of objects).
 //!
 //! Not ported: the `canDoSpecialPower` family, `canOverrideSpecialPowerDestination`,
 //! `canFireWeapon` and its forms (client questions, and the last needs the attack
@@ -128,7 +127,7 @@ pub fn can_repair_object(
     sim: &dyn SimApi,
     obj: ObjectSlot,
     target: Option<ObjectSlot>,
-    _source: CommandSourceType,
+    command: CommandSourceType,
 ) -> Bool {
     let Some(target) = target else {
         return FALSE;
@@ -151,7 +150,9 @@ pub fn can_repair_object(
     {
         return FALSE;
     }
-    if sim.object_health(target) == sim.object_max_health(target) {
+    if sim.object_health(target) == sim.object_max_health(target)
+        || shrouded_for_action(sim, obj, target, command)
+    {
         return FALSE;
     }
     if sim.object(obj).is_some_and(|o| o.contained_by.is_some()) {
@@ -165,7 +166,7 @@ pub fn can_resume_construction_of(
     sim: &mut dyn SimApi,
     obj: ObjectSlot,
     target: Option<ObjectSlot>,
-    _source: CommandSourceType,
+    command: CommandSourceType,
 ) -> Bool {
     let Some(target) = target else {
         return FALSE;
@@ -193,7 +194,7 @@ pub fn can_resume_construction_of(
             return FALSE;
         }
     }
-    TRUE
+    Bool::from(!shrouded_for_action(sim, obj, target, command))
 }
 
 /// `canTransferSuppliesAt` without the questions to the truck's availability and
@@ -433,11 +434,14 @@ pub fn get_can_attack_object(
     let Some(pos) = sim.object(target).map(|o| *o.thing.get_position()) else {
         return NotPossible;
     };
-    // A mob asks the member nearest the victim, a container its nearest rider.
-    let proxy = if kind(sim, obj, KindOfType::SpawnsAreTheWeapons) {
-        sim.spawn_closest_slave(obj, &pos).flatten()
-    } else {
-        sim.contain_closest_rider(obj, &pos).flatten()
+    if !kind(sim, obj, KindOfType::SpawnsAreTheWeapons) {
+        return NotPossible;
+    }
+    // A mob asks the member nearest the victim; a container that counts as one
+    // without being a spawner asks its nearest rider.
+    let proxy = match sim.spawn_closest_slave(obj, &pos) {
+        Some(slave) => slave,
+        None => sim.contain_closest_rider(obj, &pos).flatten(),
     };
     proxy.map_or(NotPossible, |p| {
         sim.able_to_attack_specific_object(p, attack_type, target, command)
