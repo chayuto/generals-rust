@@ -23,6 +23,8 @@ quirks and bugs included.
 - If a command is denied permission, do not work around it: report it.
 - The worktree isolation check is different: when it says "too complex", split into
   plain, separate commands run from your worktree.
+  Do not move the refused work into a script file or an interpreter one-liner to get it
+  past the check.
 - That check also reads a `Source/` path in a shell command as the `source` builtin. Read
   such files with your file reading tool. Never glob or respell the name to get past it.
 - To **search** that C++, use the committed packet documents: `packets/phase<N>/<PKT>_*.md`
