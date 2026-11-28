@@ -207,6 +207,10 @@ All slices also follow `tests/cpp_harness/README.md`: identical output at `-O0`,
 - C++: Chinook (1,250), Jet (2,170), `ParkingPlaceBehavior` (840), Missile AI (670). Four workers: Chinook, Jet (two with parking), missile.
 - Oracle: Trace. Seams: the parking facet. Risks: 3D float math, `std::vector` and `std::list` order, Chinook and missile draws, the preserved Chinook passenger-dumping behaviour.
 - Seen: airfields, drops, guided missiles.
+- **Missile part done** (`MissileAIUpdate`, `PKT-340`): `modules/update/missile_ai_update.rs` as `DerivedAi::Missile`, with its projectile interface reached through `ai_projectile_entry` because the module is resident. Weapon firing now launches it with the current barrel and the exhaust name (`DumbProjectileBehavior` gets both too). `golden_s17_missile_ai` traces 56 scenes of 120 frames (186 missiles from `createAndFireTempWeapon`: homing, coordinate shot, weapon speed, ignition delay, fuel with and without detonation, preferred height with diving, die on detonate; moving, flying and destroyed targets; jamming), identical at O0, O2 and with the sanitizer. `golden_game_frames` did not move.
+- Not covered by vectors, missile: garrison clearing, countermeasure diversion, the bridge deck detonation, a missile below the world, `retail-crc`, `retail-xfer-save`, loading a save, model bone launch points and multiple barrels (the trace is headless), a launcher with veterancy (exhaust name), firing through the attack states. The trace never shows `PRELAUNCH`, `IGNITION` (same frame as the attack state it enters) or `DEAD`. No mutation run was made.
+- Gaps, missile: the exhaust particle system id stays 0 (`m_exhaustID` is saved); the drawable is not hidden on detonation; `Load` of an AI module is still refused.
+- Open: Chinook, Jet with `ParkingPlaceBehavior`, `FlightDeckBehavior`, `NeutronMissileUpdate` and `NeutronMissileSlowDeathUpdate`.
 
 ### S18. Guard states and remaining AI classes
 - C++: the three guard files (about 1,800); DeployStyle, AssaultTransport, DeliverPayload, Wander, POW truck, RailedTransport, Railroad (about 3,200). Three to five workers; one class each is independent.
