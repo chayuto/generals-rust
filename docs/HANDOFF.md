@@ -163,12 +163,15 @@ Done: the dock states, supply gathering, the supply truck and worker supply halv
 
 ## Slice L7 (in progress, 2026-11-29; details in `AI_PORT_PLAN.md` S17)
 
-Done: missile AI, Chinook AI, jet parking, takeoff, orders, landing, reload and attack runs.
+Done: missile AI, Chinook AI, jet parking, takeoff, orders, landing, reload, attack runs
+and flight (`S17_JetFlight.json`; a flying fixture needs the retail height behaviour,
+gravity and `Apply2DFrictionWhenAirborne`, see S17).
 
 Open:
 
-- **No jet climbs in any jet vector**: the test locomotors name no `ZAxisBehavior`, so jet
-  altitude behaviour is untested.
+- Jets are attacked and shot at only in the ground-bound `attack` trace.
+- `canEnterObject` and `canGetRepairedAt` are ported for jets at airfields only; the rest
+  of `ActionManager` is S19.
 - Dead airfield states and the search for another, helipads, special locomotors.
 - `NeutronMissileUpdate` with its slow death, `FlightDeckBehavior`.
 - Weak mutation results (Chinook 19 of 31 survived; missile and jet part one not run).
