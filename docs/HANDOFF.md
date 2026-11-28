@@ -180,6 +180,16 @@ Open:
 - The neutron missile has not been fired through its silo or special power in a trace.
 - Weak mutation results (Chinook 19 of 31 survived; missile and jet part one not run).
 
+## Slice L10 (first part done, 2026-11-29; `AI_PORT_PLAN.md` S19)
+
+`ActionManager` answers 23 questions as the reference does (`golden_s19_action_manager`).
+
+Live but **unverified** by any vector: accept through a mob member or rider, the resume
+construction shroud refusal, the aircraft deck height refusal, the `ai_may_act_on` mapping,
+shroud of an own unseen object, `retail-crc` paths. Unported: the special power family,
+`canFireWeapon*`, the destination override; command button hunt still reads
+`action_permissions`; `DISABLED_UNMANNED` handling is missing.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
