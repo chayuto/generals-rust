@@ -11,6 +11,7 @@
 //   /tmp/gen docs/golden_vectors/S17_JetAI.json
 //   /tmp/gen docs/golden_vectors/S17_JetAttack.json attack
 //   /tmp/gen docs/golden_vectors/S17_JetFlight.json fly
+//   /tmp/gen docs/golden_vectors/S17_FlightDeck.json deck
 //
 // `attack` adds ground targets and anti-aircraft guns of the other side: the
 // jets attack and attack move, and are shot at while they dodge and are locked on.
