@@ -185,6 +185,10 @@ All slices also follow `tests/cpp_harness/README.md`: identical output at `-O0`,
 - Oracle: Trace with the ported dock modules.
 - Seams: all of `SupplyTruckAiFacet` and `supply_truck()`, `ai_hack_internet`. Needs `setCashValue` routes. Risks: dock queue order, boneless dock positions (known gap).
 - Seen: supplies are gathered and money rises.
+- **First part done: the supply truck loop.** The dock state and its machine are `ai/ai_dock.rs`, the best-warehouse and best-center queries `player/resource_gathering_manager.rs` (with `canTransferSuppliesAt` in `player/action_manager.rs`), and `SupplyTruckAIUpdate` is a resident AI module (`modules/update/supply_truck_ai_update.rs`). `golden_s15_supply_gather` traces 12 scenes of 520 frames on the unmodified reference (position, path, AI CRC and save digest, boxes, dock boxes and save digests, money, unit cells, RNG seed). `golden_game_frames` did not move; probably no supply truck exists within the recorded frames (not checked).
+- Not covered by vectors: dock bones, drones, rally points after docking, a closed or crippled dock, a docker destroyed while docked, human players, the player's preferred center, loading a save, the `retail-crc` paths.
+- Gaps: a human player's shrouded dock is not refused (no per-object shroud status). The supplies-depleted voice is not played.
+- Open: the Worker's supply half (its action delay answers 0 and it has no `SupplyTruckAIInterface`), Chinook supplying, `TransportAIUpdate`, `HackInternetAIUpdate`, `PrisonDockUpdate`, `RailedTransportDockUpdate`, `canDockAt` and `setCashValue` routes.
 
 ### S16. Dozer and worker AI
 - C++: Dozer (1,390), Worker (860). Two workers, Dozer first.
