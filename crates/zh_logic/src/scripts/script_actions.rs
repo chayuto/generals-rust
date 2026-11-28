@@ -72,6 +72,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_DISABLE_BASE_CONSTRUCTION,
     at::PLAYER_RELATES_PLAYER,
     at::PLAYER_KILL,
+    at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST,
     at::TEAM_SET_STATE,
     at::TEAM_DELETE,
     at::TEAM_DELETE_LIVING,
@@ -132,6 +133,13 @@ impl ScriptEngine {
             }
             at::OBJECTLIST_REMOVEOBJECTTYPE => {
                 self.maintain_object_type_list(&first, &second.string_val, false)
+            }
+            at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST => {
+                if let Some(enemy) = self.skirmish_enemy(world) {
+                    if let Some(p) = self.player_from_name(world, &first) {
+                        world.fire_special_power_at_most_cost(p, &second.string_val, enemy);
+                    }
+                }
             }
             at::TEAM_HUNT => {
                 if let Some(team) = self.team_named(world, &first) {

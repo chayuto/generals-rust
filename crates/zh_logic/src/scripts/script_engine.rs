@@ -251,6 +251,15 @@ pub trait ScriptWorld {
     fn set_team_state(&mut self, team: ScriptTeamId, state: &str);
     fn delete_team(&mut self, team: ScriptTeamId, ignore_dead: bool);
     fn kill_team(&mut self, team: ScriptTeamId);
+    /// `doSkirmishFireSpecialPowerAtMostCost` against `enemy`.
+    fn fire_special_power_at_most_cost(
+        &mut self,
+        _player: ScriptPlayer,
+        _power: &str,
+        _enemy: ScriptPlayer,
+    ) {
+        unimplemented!("no special powers in this world")
+    }
 
     // Objects.
     /// Every named object in the order of the game logic object list.

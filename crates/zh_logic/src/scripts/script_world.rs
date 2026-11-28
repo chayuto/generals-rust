@@ -198,6 +198,9 @@ struct LiveWorld<'a> {
     ai_players: RefCell<BTreeMap<Int, AiPlayer>>, // determinism-ok: single-threaded take-and-restore for a &self query
 }
 
+#[path = "script_world_actions.rs"]
+mod actions;
+
 impl Drop for LiveWorld<'_> {
     fn drop(&mut self) {
         self.sim.world.ai_players = std::mem::take(self.ai_players.get_mut());
@@ -1118,6 +1121,15 @@ impl ScriptWorld for LiveWorld<'_> {
             .flat_map(|t| self.team_members(t.0 as ScriptTeamId))
             .collect();
         self.sim.script_special_power_modules(&objects, name)
+    }
+
+    fn fire_special_power_at_most_cost(
+        &mut self,
+        player: ScriptPlayer,
+        power: &str,
+        enemy: ScriptPlayer,
+    ) {
+        self.fire_at_most_cost(player, power, enemy);
     }
 
     fn tech_building_within(&self, player: ScriptPlayer, area: &str, distance: Real) -> bool {
