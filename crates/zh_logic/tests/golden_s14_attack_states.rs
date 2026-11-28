@@ -912,7 +912,6 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         data.guard_chase_unit_frames = v[4].parse().expect("frames");
         data.guard_enemy_scan_rate = v[5].parse().expect("rate");
         data.guard_enemy_return_scan_rate = v[6].parse().expect("rate");
-        tape.lock().expect("tape").triggers_changed = get_u32(scene, "trig").expect("trig");
     }
 
     set_tape(&tape, get_str(scene, "tape").expect("tape"));
@@ -971,11 +970,14 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         let context_text = format!("scene {index} frame {frame} [{ops}]");
         set_tape(&tape, get_str(row, "tape").expect("tape"));
         for op in ops.split(';').filter(|o| !o.is_empty()) {
-            if let Some(value) = op.strip_prefix("trig ") {
-                tape.lock().expect("tape").triggers_changed = number(value) as u32;
+            // What it set is in the row's `tc`.
+            if op.starts_with("trig ") {
                 continue;
             }
             apply(&mut sim, &ids, op, &context_text);
+        }
+        if let Some(changed) = get_u32(row, "tc") {
+            tape.lock().expect("tape").triggers_changed = changed;
         }
         run_frame(&mut sim, &mut NoFrameSeams);
         if let Some(want) = get_str(row, "t") {

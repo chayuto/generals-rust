@@ -12,7 +12,8 @@
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a PartitionManager.cpp.o __ZN16PartitionManager26getGroundOrStructureHeightEff
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a AIUpdate.cpp.o __ZN17AIUpdateInterface17getNextMoodTargetEbb
 //
-// Not covered: guards that enter or hijack, crates, the tunnel network guard,
+// Not covered: the attack-aggressor state (the ambush scenes do not reach it),
+// guards that enter or hijack, crates, the tunnel network guard,
 // guard retaliation, trigger area tracking itself, loading a save.
 #define S14_HUNT 1
 #define S18_GUARD 1

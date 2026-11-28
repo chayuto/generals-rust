@@ -1051,7 +1051,7 @@ int main(int argc, char** argv) {
     const int kScenarios = 80;
 #endif
 #ifdef S18_GUARD
-    const int kFrames = 82;
+    const int kFrames = 78;
 #else
     const int kFrames = 150;
 #endif
@@ -1127,6 +1127,18 @@ int main(int argc, char** argv) {
                                   between(-3.14f, 3.14f)});
         }
 
+#ifdef S18_GUARD
+        // Long guns shooting at guards from outside their inner circle.
+        const bool ambush = scenario % 7 == 5;
+        if (ambush) {
+            cliff.assign(kCells * kCells, '0');
+            spawns.clear();
+            for (int i = 0; i < 2; ++i)
+                spawns.push_back({chance(60) ? K_RIFLE : K_TANK, 0, between(60.0f, 90.0f), 100.0f + i * 100.0f, 0.0f});
+            for (int i = 0; i < 2; ++i)
+                spawns.push_back({K_LONG, 1, between(240.0f, 280.0f), 100.0f + i * 100.0f, 3.14f});
+        }
+#endif
 #ifdef S14_TURRETS
         if (layout == 0) spawns[0].kind = K_T_TANK + (scenario / 8) % 7;
         for (size_t i = layout == 0 ? 1 : 0; i < spawns.size(); ++i) spawns[i].kind = turreted(spawns[i].kind);
@@ -1204,7 +1216,7 @@ int main(int argc, char** argv) {
             // The frame objects last changed trigger areas, and the guard data.
             const UnsignedInt changed = chance(75) ? frame + pick(200) : 0;
             TheGameLogic->*access_member(TrigFrameTag()) = changed;
-            extra += ",\"trig\":" + num(changed) + ",\"guard\":\"0.75,1.9,0.5,1.6,14,9,13\"";
+            extra += ",\"guard\":\"0.75,1.9,0.5,1.6,14,9,13\"";
         }
 #endif
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\",\"sight\":\"%s\"%s}",
@@ -1216,8 +1228,20 @@ int main(int argc, char** argv) {
         for (int f = 0; f < kFrames; ++f) {
             g_ops.clear();
             g_tape.clear();
+            int first = 0;
+#ifdef S18_GUARD
+            if (f == 1 && ambush) {
+                for (int u = 0; u < 2; ++u) {
+                    const Coord3D here = *unit(u)->getPosition();
+                    g_ops.push_back("gpos " + num(u) + " 0 0 " + c3(here));
+                    unit(u)->getAI()->aiGuardPosition(&here, GUARDMODE_NORMAL, CMD_FROM_AI);
+                    op_order(u + 2, "attack", AICMD_ATTACK_OBJECT, false, u, nullptr, NO_MAX_SHOTS_LIMIT);
+                }
+                first = units;
+            }
+#endif
             if (f == 1) {
-                for (int u = 0; u < units; ++u) {
+                for (int u = first; u < units; ++u) {
                     const int enemy = some_other(u, true);
                     if (layout == 0 && u == 0)
                         op_order(u, "attack", AICMD_ATTACK_OBJECT, true, 1, nullptr, NO_MAX_SHOTS_LIMIT);
@@ -1236,6 +1260,10 @@ int main(int argc, char** argv) {
                 for (int n = 0; n < count; ++n) random_op(units);
             }
             g_dump_unit = -1;
+#ifdef S18_GUARD
+            // Destroying an object rewrites it too.
+            const UnsignedInt changed_areas = TheGameLogic->*access_member(TrigFrameTag());
+#endif
             TheGameLogic->update();
             std::string ops_text;
             for (size_t k = 0; k < g_ops.size(); ++k) ops_text += (k ? ";" : "") + g_ops[k];
@@ -1254,6 +1282,9 @@ int main(int argc, char** argv) {
 #ifdef S14_HUNT
             row << ",\"t\":\"" << static_cast<int>(g_sides[0]->*access_member(CommonTargetTag())) << ","
                 << static_cast<int>(g_sides[1]->*access_member(CommonTargetTag())) << "\"";
+#endif
+#ifdef S18_GUARD
+            row << ",\"tc\":" << changed_areas;
 #endif
 #ifdef S14_TURRETS
             if (f == kFrames - 1) row << ",\"launch\":\"" << launch_text(g_ids) << "\"";
