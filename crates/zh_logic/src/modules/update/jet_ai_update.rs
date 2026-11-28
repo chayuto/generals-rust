@@ -44,6 +44,7 @@ use crate::object::weapon_set::WeaponSlotType;
 use crate::pathfinder::path::Path;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::combat_types::WeaponStatus;
+use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::model_state::ModelConditionFlagType;
 use crate::rules::object_status_types::ObjectStatusType;
@@ -51,7 +52,7 @@ use crate::sim::{FindPositionOptions, SimApi};
 use zh_common::core::state_machine::{StateId, StateReturnType};
 use zh_common::math::{gm_atan2f, gm_cosf, gm_fabsf, gm_sinf, gm_sqrtf, Coord3D, PI};
 use zh_common::types::{
-    Bool, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
+    Bool, Int, ObjectId, Real, Relationship, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
 };
 use zh_common::xfer::{Xfer, XferError};
 
@@ -632,12 +633,110 @@ pub fn enter_or_repair(
     let Some(id) = airfield else {
         return;
     };
-    if ai_seams(sim).can_act_on(query, ctx.owner_id, id, source) == FALSE {
+    let slot = sim.find_object(id);
+    let allowed = match slot.and_then(|s| may_land_at(sim, ctx, query, s, source)) {
+        Some(answer) => answer,
+        None => ai_seams(sim).can_act_on(query, ctx.owner_id, id, source) != FALSE,
+    };
+    if !allowed {
         return;
     }
+    // Looked up again: a seam may have removed it.
     if let Some(slot) = sim.find_object(id) {
         landing_command(sim, ctx, slot, source);
     }
+}
+
+/// The aircraft rules of `ActionManager::canEnterObject` (without a capacity
+/// check) and `canGetRepairedAt`. `None` for a question they do not answer,
+/// which stays with the seam until the rest of `ActionManager` is ported: an
+/// object that is no aircraft, entering something that is no airfield, and a
+/// human player's order on a place that is not wholly clear of shroud.
+fn may_land_at(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    query: AiActionQuery,
+    place: ObjectSlot,
+    source: CommandSourceType,
+) -> Option<bool> {
+    let owner = ctx.owner_slot;
+    let repair = query == AiActionQuery::GetRepairedAt;
+    if !repair && query != AiActionQuery::Enter {
+        return None;
+    }
+    if sim.object_is_kind_of(owner, KindOfType::Aircraft) == FALSE {
+        return None;
+    }
+    let airfield = sim.object_is_kind_of(place, KindOfType::FsAirfield) != FALSE;
+    if !repair && !airfield {
+        return None;
+    }
+    let team = sim.object(owner)?.team_id;
+    let place_team = sim.object(place)?.team_id;
+    let player = sim.player_index(team);
+    let under_construction = has_status(sim, owner, ObjectStatusType::UnderConstruction)
+        || has_status(sim, place, ObjectStatusType::UnderConstruction);
+    let sold = has_status(sim, place, ObjectStatusType::Sold);
+    let unseen = sim.player_is_human(team) != FALSE
+        && source != CommandSourceType::FromScript
+        && sim.object_is_clear_of_shroud(place, player) == FALSE;
+    let above = sim.object_is_above_terrain(owner) != FALSE;
+    if repair {
+        let mobile = sim.object_is_kind_of(owner, KindOfType::Immobile) == FALSE
+            && sim.object(owner)?.disabled_mask.to_unsigned_int() == 0;
+        if sim.player_relationship(owner, place) != Relationship::Allies
+            || is_dead(sim, owner)
+            || !mobile
+            || under_construction
+            || sold
+            || sim.object_is_kind_of(owner, KindOfType::Vehicle) == FALSE
+            || !above
+            || !airfield
+            || sim.object_health(owner) == sim.object_max_health(owner)
+        {
+            return Some(false);
+        }
+        return if unseen { None } else { Some(true) };
+    }
+    if owner == place || is_dead(sim, place) {
+        return Some(false);
+    }
+    if unseen {
+        return None;
+    }
+    let is = |sim: &dyn SimApi, s, kind| sim.object_is_kind_of(s, kind) != FALSE;
+    if under_construction
+        || sold
+        || is(sim, owner, KindOfType::IgnoredInGui)
+        || is(sim, owner, KindOfType::MobNexus)
+        || is(sim, place, KindOfType::IgnoredInGui)
+        || sim
+            .object(place)?
+            .is_disabled_by_type(DisabledType::Subdued)
+            != FALSE
+        || is(sim, owner, KindOfType::Structure)
+        || is(sim, owner, KindOfType::Immobile)
+    {
+        return Some(false);
+    }
+    if has_status(sim, owner, ObjectStatusType::DeckHeightOffset)
+        && sim.carrier_deck_height(owner) >= sim.object(owner)?.thing.get_position().z
+    {
+        return Some(false);
+    }
+    if !above || player != sim.player_index(place_team) {
+        return Some(false);
+    }
+    let id = ctx.owner_id;
+    let template = sim.object_template_id(owner)?;
+    Some(
+        with_pp(sim, place, |pp, sim, _| {
+            pp.has_reserved_space(id) != FALSE
+                || (pp.should_reserve_door_when_queued(&*sim, template) != FALSE
+                    && pp.has_available_space_for(&*sim, template) != FALSE)
+        })
+        .unwrap_or(false),
+    )
 }
 
 /// `doLandingCommand`.

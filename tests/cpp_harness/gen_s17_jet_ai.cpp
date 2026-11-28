@@ -10,6 +10,7 @@
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_s17_jet_ai.cpp -o /tmp/gen
 //   /tmp/gen docs/golden_vectors/S17_JetAI.json
 //   /tmp/gen docs/golden_vectors/S17_JetAttack.json attack
+//   /tmp/gen docs/golden_vectors/S17_JetFlight.json fly
 //
 // `attack` adds ground targets and anti-aircraft guns of the other side: the
 // jets attack and attack move, and are shot at while they dodge and are locked on.
@@ -21,11 +22,22 @@
 // come from the stand-in draw module of gen_pkt286_parking_place.cpp, because the
 // headless drawable has none. No jet or parking state is replaced.
 //
-// No jet climbs: the flying locomotors name no ZAxisBehavior. With one, the jets
-// of this fixture do not finish taking off. `attack` therefore counts a jet at
+// `fly` is the only mode in which jets climb. It needs three things, all as the
+// retail data has them:
+// - `ZAxisBehavior = SURFACE_RELATIVE_HEIGHT`, or no locomotor moves in z;
+// - a gravity (`Gravity = -64`) weaker than the lift;
+// - `Apply2DFrictionWhenAirborne = Yes`. The takeoff and landing states are
+//   ultra accurate, which adds 0.5 to the friction. Without this key that is a
+//   drag on the whole velocity once airborne: a jet keeps twice its
+//   acceleration as speed and does not finish taking off in the trace.
+// In the other two modes no jet climbs, and `attack` therefore counts a jet at
 // any height as an airborne target.
 //
-// Not covered (part two): flight, a lost airfield, helipads.
+// `fly` also damages jets and orders them to get repaired. The reference lets an
+// aircraft enter or be repaired at an airfield only while above the terrain, so
+// in the other modes such an order is refused.
+//
+// Not covered (part two): a lost airfield, helipads.
 //
 // A jet or airfield field equal to the one of the previous frame is written `~`;
 // the save bytes follow `|` when the state changed and every 150 frames.
@@ -313,6 +325,12 @@ int main(int argc, char** argv) {
     // The fixture's fliers stay on the ground, so any height makes them airborne
     // targets for the guns.
     if (attack) g_airborne = "  AirborneTargetingHeight = -1\n";
+    const bool fly = argc > 2 && std::string(argv[2]) == "fly";
+    if (fly) {
+        g_airborne = "  ZAxisBehavior = SURFACE_RELATIVE_HEIGHT\n  Apply2DFrictionWhenAirborne = Yes\n"
+                     "  AirborneTargetingHeight = 30\n";
+        TheWritableGlobalData->m_gravity = -64.0f * SECONDS_PER_LOGICFRAME_REAL * SECONDS_PER_LOGICFRAME_REAL;
+    }
     w.load_ini(jet_ini_locomotors());
     w.load_ini(jet_ini_weapons());
     std::string weapons_ini = jet_ini_weapons();
@@ -338,9 +356,12 @@ int main(int argc, char** argv) {
     const std::string tmp = std::string(argv[1]) + ".tmp";
     FILE* out = std::fopen(tmp.c_str(), "w");
     if (!out) return 1;
-    const int kScenarios = attack ? 12 : 16;
+    const int kScenarios = attack || fly ? 12 : 16;
     const int kFrames = attack ? 600 : 750;
-    std::fprintf(out, "{\"vector_count\":%d,\"frames\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"weapons\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
+    std::fprintf(out, "{");
+    // The other modes keep the gravity set above.
+    if (fly) std::fprintf(out, "\"gravity\":\"%s\",", fx(TheGlobalData->m_gravity).c_str());
+    std::fprintf(out, "\"vector_count\":%d,\"frames\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"weapons\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kFrames, kCells, escape(jet_ini_locomotors()).c_str(),
                  escape(weapons_ini).c_str(), escape(objects_ini).c_str());
     static OracleDrawData draw_data;
@@ -459,7 +480,18 @@ int main(int argc, char** argv) {
                 else if (t == 330 && scenario % 3 == 0) what = 1;
                 else if (t == 300 && scenario % 3 == 1) what = 2;
                 else if (t == 320 && scenario % 3 == 2) what = 3;
-                else if (!attack && t > 90 && pick(160) == 0) what = static_cast<int>(pick(4));
+                else if (!attack && t > 90 && pick(160) == 0) what = static_cast<int>(pick(fly ? 5 : 4));
+                // `fly`: damage a jet, then send it home to be repaired.
+                if (fly && t == 420 && scenario % 2 == 0) what = 4;
+                if (what == 4) {
+                    DamageInfo damage;
+                    damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+                    damage.in.m_deathType = DEATH_NORMAL;
+                    damage.in.m_amount = 40.0f;
+                    jet->attemptDamage(&damage);
+                    if (!jet->isEffectivelyDead()) ai->aiGetRepaired(field, CMD_FROM_SCRIPT);
+                    ops.push_back("repair," + who_k);
+                }
                 if (what == 0) {
                     const float gx = between(40.0f, 280.0f);
                     const float gy = between(40.0f, 280.0f);

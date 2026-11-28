@@ -6,6 +6,9 @@
 //!
 //! `S17_JetAttack.json` (the harness's `attack` mode) adds buildings and guns of
 //! the other side, with the same observation of every gun.
+//!
+//! `S17_JetFlight.json` (the `fly` mode) gives the fliers a height to hold, so the
+//! jets take off, climb, fly, come back and land.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -15,6 +18,7 @@ use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Matrix3D, Region3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_common::xfer::{XferCrc, XferSave};
+use zh_logic::combat::damage::DamageInfo;
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::gamelogic::global_data::BodyDamageType;
@@ -26,6 +30,7 @@ use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::{WeaponTemplate, NO_MAX_SHOTS_LIMIT};
 use zh_logic::object::weapon_set::WeaponSlotType;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
+use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::model_state::MODELCONDITION_COUNT;
 use zh_logic::rules::object_status_types::OBJECT_STATUS_COUNT;
 use zh_logic::sim::{SimApi, SimContext, SimView};
@@ -33,6 +38,7 @@ use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_JetAI.json");
 const ATTACK_VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_JetAttack.json");
+const FLIGHT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_JetFlight.json");
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
 
 fn bits(value: Real) -> String {
@@ -138,7 +144,8 @@ fn world(vectors: &str, cells: Int) -> SimContext {
     sim.rules
         .load_thing_templates_from_ini(&mut reader)
         .expect("templates");
-    sim.rules.global_data.gravity = -1.0;
+    // Only the `fly` trace names its own.
+    sim.rules.global_data.gravity = get_str(vectors, "gravity").map_or(-1.0, real);
     sim.rules.global_data.partition_cell_size = 20.0;
     sim.rules.global_data.movement_penalty_damage_state = BodyDamageType::ReallyDamaged;
     let mut map = TerrainLogic::new();
@@ -267,6 +274,8 @@ struct Seen {
     states: BTreeMap<String, usize>,
     ops: BTreeMap<String, usize>,
     dead_units: usize,
+    /// Frames in which the health of a jet rose.
+    healed: usize,
 }
 
 fn template(sim: &SimContext, name: &str) -> zh_logic::arena::ThingTemplateId {
@@ -274,6 +283,10 @@ fn template(sim: &SimContext, name: &str) -> zh_logic::arena::ThingTemplateId {
         .thing_factory
         .find_template_id(name)
         .expect("template")
+}
+
+fn health_of(record: &str) -> Option<Real> {
+    record.split(',').nth(3).map(real)
 }
 
 /// One wanted record against the observed one; `last` carries it over `~`.
@@ -407,6 +420,21 @@ fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
                 }
                 "idle" => sim.ai_idle(jet, CommandSourceType::FromScript),
                 "enter" => sim.ai_enter(jet, field, CommandSourceType::FromScript),
+                "repair" => {
+                    let mut damage = DamageInfo::default();
+                    damage.input.damage_type = DamageType::Unresistable;
+                    damage.input.death_type = DeathType::Normal;
+                    damage.input.amount = 40.0;
+                    sim.attempt_damage(jet, &mut damage);
+                    let ms = sim.object(jet).and_then(|o| o.ai_slot).expect("an AI");
+                    let ctx = sim.world.modules.meta(ms).context(ms);
+                    let mut parms = AiCommandParms::new(
+                        AiCommandType::GetRepaired,
+                        CommandSourceType::FromScript,
+                    );
+                    parms.obj = Some(field_id);
+                    ai_update::execute(&mut sim, ctx, &AiCall::Command(parms));
+                }
                 "attack" => {
                     let victim: usize = f[2].parse().expect("target");
                     let victim = sim.find_object(targets[victim].0).expect("victim");
@@ -458,6 +486,7 @@ fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
                 Some(found) => found,
                 None => ("gone".to_owned(), String::new()),
             };
+            let before = health_of(&last[n]);
             check_unit(
                 wanted,
                 &record,
@@ -465,6 +494,9 @@ fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
                 &mut last[n],
                 &format!("{place}: jet {n}"),
             );
+            if let (Some(before), Some(after)) = (before, health_of(&last[n])) {
+                seen.healed += usize::from(after > before);
+            }
             let state = last[n].split(',').next().expect("state").to_owned();
             *seen.states.entry(state).or_default() += 1;
         }
@@ -586,6 +618,29 @@ fn jets_leave_fly_and_land_as_the_reference_does() {
             0, 1, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
         ],
     );
+}
+
+#[test]
+fn jets_climb_fly_and_land_as_the_reference_does() {
+    let seen = run_all(FLIGHT_VECTORS, 12, 0);
+    assert_states(
+        &seen,
+        &[
+            0, 1, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
+        ],
+    );
+    assert!(seen.ops.contains_key("repair"), "{:?}", seen.ops);
+    assert!(seen.healed > 20, "only {} frames of healing", seen.healed);
+    // The trace is of no use unless the jets leave the ground: count the records
+    // whose height reaches the lower of the two preferred heights, less a unit.
+    let high = FLIGHT_VECTORS
+        .split('"')
+        .flat_map(|field| field.split("~~"))
+        .filter_map(|jet| jet.split(',').nth(2))
+        .filter_map(|matrix| matrix.split('.').nth(11))
+        .filter(|z| u32::from_str_radix(z, 16).is_ok_and(|z| Real::from_bits(z) > 49.0))
+        .count();
+    assert!(high > 500, "only {high} records at height");
 }
 
 #[test]
