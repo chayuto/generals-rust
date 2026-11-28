@@ -212,9 +212,11 @@ changed trigger areas frame; the team crossed flag is not in the `Team` save.
 
 ## Frame comparison (2026-11-29)
 
-22 of the 24 games now agree for all 300 frames. Script object counts included buildings
-under construction, which held the computer player's barracks back. `winding_river` and
-`alpine_assault` differ through the unported `RailroadBehavior`. The table and the first
+All 24 games now agree for all 300 frames: script object counts no longer include buildings
+under construction, and `RailroadBehavior` is ported (`golden_pkt362_railroad`; collisions,
+waypoint loading, carriage creation, loading saves and disembark have no vectors, collisions
+are untested, `CollideFacet::is_railroad` still answers false and the disguise-as-train rule
+is unported). The table and the first
 items below are older. 300 frames is about ten seconds of play: longer runs are not compared.
 
 ## Slice L9 (in progress, 2026-11-29)
