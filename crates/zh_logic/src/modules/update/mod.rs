@@ -323,6 +323,26 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "EMPUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        emp_update::parse_emp_update_data,
+        emp_update::create_emp_update,
+    );
+    reg.register_module(
+        nk,
+        "LeafletDropBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x003),
+        SleepyUpdatePhase::Normal,
+        false,
+        emp_update::parse_leaflet_drop_behavior_data,
+        emp_update::create_leaflet_drop_behavior,
+    );
+    reg.register_module(
+        nk,
         "AutoDepositUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),

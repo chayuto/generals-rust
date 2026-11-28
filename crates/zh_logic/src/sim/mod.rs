@@ -1286,6 +1286,12 @@ pub trait SimView {
         owner: ObjectSlot,
         radius: Real,
     ) -> Vec<ObjectSlot>;
+    /// The position form of the search under `FROM_BOUNDINGSPHERE_3D`.
+    fn find_objects_in_range_bounding_sphere_3d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot>;
     fn find_special_power_module(
         &self,
         owner: ObjectSlot,
@@ -5988,6 +5994,18 @@ impl SimView for SimContext {
     ) -> Vec<ObjectSlot> {
         self.search_partition_from_object(
             owner,
+            radius,
+            DistanceCalculationType::FromBoundingSphere3d,
+        )
+    }
+
+    fn find_objects_in_range_bounding_sphere_3d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot> {
+        self.search_partition(
+            QueryCenter::Position(*pos),
             radius,
             DistanceCalculationType::FromBoundingSphere3d,
         )
@@ -12745,6 +12763,14 @@ impl SimView for MockSimApi {
     ) -> Vec<ObjectSlot> {
         self.ctx
             .find_objects_in_range_bounding_sphere_3d(owner, radius)
+    }
+
+    fn find_objects_in_range_bounding_sphere_3d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot> {
+        self.ctx.find_objects_in_range_bounding_sphere_3d_at(pos, radius)
     }
 
     fn find_special_power_module(

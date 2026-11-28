@@ -349,6 +349,9 @@ impl SimView for EngineSim<'_> {
     fn find_objects_in_range_bounding_sphere_3d( &self, owner: ObjectSlot, radius: Real, ) -> Vec<ObjectSlot> {
         not_wired("find_objects_in_range_bounding_sphere_3d")
     }
+    fn find_objects_in_range_bounding_sphere_3d_at( &self, pos: &Coord3D, radius: Real, ) -> Vec<ObjectSlot> {
+        not_wired("find_objects_in_range_bounding_sphere_3d_at")
+    }
     fn find_special_power_module( &self, owner: ObjectSlot, template_id: UnsignedInt, ) -> Option<ModuleSlot> {
         not_wired("find_special_power_module")
     }

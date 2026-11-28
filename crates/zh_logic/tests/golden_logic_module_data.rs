@@ -150,9 +150,11 @@ fn registered_as_data_only() {
             "BridgeBehavior",
             "ChinookAIUpdate",
             "DozerAIUpdate",
+            "EMPUpdate",
             "FlightDeckBehavior",
             "HackInternetAIUpdate",
             "JetAIUpdate",
+            "LeafletDropBehavior",
             "MissileAIUpdate",
             "NeutronMissileSlowDeathBehavior",
             "NeutronMissileUpdate",
@@ -184,7 +186,14 @@ fn registered_as_data_only() {
             .module_registry
             .find_descriptor(name, ModuleType::Behavior)
             .unwrap();
-        assert_eq!(data.facet_mask(), desc.facet_mask, "{name}");
+        if name == "LeafletDropBehavior" {
+            // C++ gives it the update mask only but reaches `onDie` through `getDie`; the
+            // port dispatches deaths by mask, so the registration adds the die bit.
+            assert_eq!(data.facet_mask().0, 0x001, "{name}");
+            assert_eq!(desc.facet_mask.0, 0x003, "{name}");
+        } else {
+            assert_eq!(data.facet_mask(), desc.facet_mask, "{name}");
+        }
         assert_eq!(data.update_phase(), desc.update_phase, "{name}");
         assert_eq!(data.is_ai_module(), desc.is_ai_module, "{name}");
         assert_eq!(data.module_name_key(), nugget_name_key(&mut loader, name));
