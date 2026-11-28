@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`304` implemented, `26` data only, `0` seeded skeletons, `133` unported)
-- **Golden Vector Oracles:** `150` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `138` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `151` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `139` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -337,8 +337,8 @@
 | `PKT-427` | `AISkirmishPlayer` | 6 | `WP-6.3` | `implemented` | `crates/zh_logic/src/ai/ai_skirmish_player.rs` | `-` |
 | `PKT-428` | `AIStateMachine` | 6 | `WP-6.3` | `implemented` | `crates/zh_logic/src/ai/ai_state_machine.rs` | `packets/phase6/PKT-428_AIStateMachine.md` |
 | `PKT-429` | `AIStates` | 6 | `WP-6.3` | `implemented` | `crates/zh_logic/src/ai/ai_states.rs` | `packets/phase6/PKT-429_AIStates.md` |
-| `PKT-431` | `ScriptActions` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/script_actions.rs` | `-` |
-| `PKT-432` | `ScriptConditions` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/script_conditions.rs` | `-` |
+| `PKT-431` | `ScriptActions` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/script_actions.rs` | `packets/phase6/PKT-431_ScriptActions.md` |
+| `PKT-432` | `ScriptConditions` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/script_conditions.rs` | `packets/phase6/PKT-432_ScriptConditions.md` |
 | `PKT-433` | `ScriptEngine` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/script_engine.rs` | `-` |
 | `PKT-434` | `Scripts` | 6 | `WP-6.4` | `implemented` | `crates/zh_logic/src/scripts/scripts.rs` | `packets/phase6/PKT-434_Scripts.md` |
 | `PKT-439` | `GameEngine` | 7 | `WP-7.1` | `implemented` | `crates/zh_logic/src/gamelogic/game_engine.rs` | `-` |
@@ -431,6 +431,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_area.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_types.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/bridges.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |
@@ -561,6 +562,7 @@
 | `docs/golden_vectors/S9_PathFollow.json` | 63 | no |
 | `docs/golden_vectors/SCRIPT_AREAS.json` | - | no |
 | `docs/golden_vectors/SCRIPT_ENGINE.json` | - | no |
+| `docs/golden_vectors/SCRIPT_POWER_TECH.json` | - | no |
 | `docs/golden_vectors/SHROUD_UPDATES.json` | 300 | no |
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
 | `docs/golden_vectors/StructureCollapseUpdate.json` | 240 | yes |
@@ -709,6 +711,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_science_purchase.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_areas.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_engine.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_power_tech.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_world.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_shroud_updates.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_sleepy_heap.rs` | `active` |
