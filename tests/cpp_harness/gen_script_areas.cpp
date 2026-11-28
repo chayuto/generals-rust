@@ -15,7 +15,8 @@
 //   eval <frame> <one 0/1 per condition>
 //
 // Not covered: units with an AI (their locomotor surfaces), the skirmish
-// perimeter names, special power readiness and tech buildings.
+// perimeter names. Special power readiness and tech buildings are
+// `gen_script_power_tech.cpp`.
 
 #include "oracle_wp51_world.h"
 
