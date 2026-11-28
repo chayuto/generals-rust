@@ -34,6 +34,7 @@ use crate::combat::turret_ai::{TurretAIData, WhichTurretType, TURRET_AI_DATA_FIE
 use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
+use crate::modules::update::transport_ai_update;
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
 use crate::ai::ai_states::hunt;
 use crate::player::squad::Squad;
@@ -457,6 +458,8 @@ pub enum DerivedAi {
     Dozer(Box<DozerAi>),
     Worker(Box<WorkerAi>),
     SupplyTruck(Box<SupplyTruckAi>),
+    /// `TransportAIUpdate`.
+    Transport,
 }
 
 impl AiUpdate {
@@ -544,7 +547,7 @@ impl AiUpdate {
             // The supply truck and worker machines enter states that do nothing
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
-            DerivedAi::SupplyTruck(_) => {}
+            DerivedAi::SupplyTruck(_) | DerivedAi::Transport => {}
         }
     }
 
@@ -730,6 +733,11 @@ impl AiUpdate {
         if matches!(self.derived, DerivedAi::Base) {
             return self.xfer_base(xfer, sim, owner, version);
         }
+        if matches!(self.derived, DerivedAi::Transport) {
+            let mut written: XferVersion = 1;
+            xfer.xfer_version(&mut written, 1)?;
+            return self.xfer_base(xfer, sim, owner, version);
+        }
         if let DerivedAi::SupplyTruck(_) = self.derived {
             let mut written: XferVersion = 1;
             xfer.xfer_version(&mut written, 1)?;
@@ -745,7 +753,7 @@ impl AiUpdate {
         xfer.xfer_version(&mut written, derived_version)?;
         self.xfer_base(xfer, sim, owner, version)?;
         match &mut self.derived {
-            DerivedAi::Base | DerivedAi::SupplyTruck(_) => Ok(()),
+            DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
         }
@@ -1602,6 +1610,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
     }
 }
 
@@ -2354,7 +2363,7 @@ impl BehaviorModule for AiUpdate {
         Some(ResidentEntries {
             disabled_types_to_process: held,
             update: match self.derived {
-                DerivedAi::Base => update,
+                DerivedAi::Base | DerivedAi::Transport => update,
                 DerivedAi::Dozer(_) => dozer_ai_update::update,
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,

@@ -7,6 +7,10 @@
 //! (`PKT-389`): its supply half, the switch to the dozer half and back, and the
 //! GLA shoes boost; per frame also both worker machines, the dozer task, the
 //! mine clearing weapon set and the house worked on.
+//!
+//! With the `transport` argument it traces `TransportAIUpdate` (`PKT-384`):
+//! attack orders to a loaded transport; per frame every unit and the target's
+//! health and the RNG seed.
 
 use std::fmt::Write as _;
 
@@ -24,6 +28,8 @@ use zh_logic::modules::module::SupplyRole;
 use zh_logic::modules::update::ai_update::{self, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::modules::update::physics_update;
 use zh_logic::modules::CommandSourceType;
+use zh_logic::object::weapon::WeaponTemplate;
+use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::{
     ObjectStatusMaskType, ObjectStatusType, OBJECT_STATUS_COUNT,
 };
@@ -39,6 +45,10 @@ use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_SupplyGather.json");
 const WORKER_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_WorkerSupply.json");
+const TRANSPORT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_Transport.json");
+const TRANSPORT_TEMPLATES: [&str; 5] = [
+    "S15_Open", "S15_Shut", "S15_Rifle", "S15_Turret", "S15_Target",
+];
 const TEMPLATES: [&str; 9] = [
     "S15_Big", "S15_Small", "S15_One", "S15_Center", "S15_Home", "S15_Truck", "S15_Lorry",
     "S15_Worker", "S15_House",
@@ -307,6 +317,13 @@ fn world(vectors: &str, cells: Int) -> SimContext {
         t.parse_ini_block(block).expect("locomotor");
         t.name = block.split_whitespace().nth(1).expect("name").to_owned();
         sim.rules.locomotor_store.add_template(t);
+    }
+    if get_str(vectors, "weapons").is_some() {
+        for block in text(vectors, "weapons").split_inclusive("End\n") {
+            let mut weapon = WeaponTemplate::new();
+            weapon.parse_ini_block(block).expect("weapon");
+            sim.rules.weapon_store.add_template(weapon);
+        }
     }
     let ini = text(vectors, "objects");
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
@@ -637,6 +654,135 @@ fn run(vectors: &str, scene: &str, frames: &[&str], cells: Int) {
             get_str(row, "map").expect("map"),
             "{context_text}: unit cells"
         );
+    }
+}
+
+/// An order to the transport (unit 0), or a passenger disabled.
+fn apply_transport(sim: &mut SimContext, ids: &[ObjectId], start: u32, op: &str) {
+    let f: Vec<&str> = op.split(',').collect();
+    let id = ids[number(f[0]) as usize];
+    if number(f[1]) == 9 {
+        let slot = sim.find_object(id).expect("passenger");
+        let kind = [
+            DisabledType::Hacked,
+            DisabledType::Emp,
+            DisabledType::Subdued,
+            DisabledType::Paralyzed,
+        ][number(f[2]) as usize];
+        sim.set_disabled_until(slot, kind, start + number(f[3]) as u32);
+        return;
+    }
+    let cmd = [
+        AiCommandType::AttackObject,
+        AiCommandType::ForceAttackObject,
+        AiCommandType::AttackPosition,
+        AiCommandType::MoveToPosition,
+        AiCommandType::Idle,
+    ][number(f[1]) as usize];
+    let source = [
+        CommandSourceType::FromPlayer,
+        CommandSourceType::FromScript,
+        CommandSourceType::FromAi,
+    ]
+    .into_iter()
+    .find(|&s| s as i64 == number(f[2]))
+    .expect("source");
+    let (_, ms) = ai_module(sim, id).expect("transport");
+    let mut parms = AiCommandParms::new(cmd, source);
+    if matches!(
+        cmd,
+        AiCommandType::AttackObject | AiCommandType::ForceAttackObject
+    ) {
+        parms.obj = ids.last().copied();
+    }
+    parms.pos = coord(&f[4..7]);
+    parms.int_value = number(f[3]) as Int;
+    let ctx = context(sim, ms);
+    ai_update::execute_command(sim, ctx, &parms);
+}
+
+fn run_transport(scene: &str, frames: &[&str], cells: Int) {
+    let index = get_u32(scene, "s").expect("scene");
+    let mut sim = world(TRANSPORT_VECTORS, cells);
+    let start = get_u32(scene, "frame").expect("frame");
+    sim.world.frame = start;
+    sim.world
+        .rng
+        .init_random_with_seed(get_u32(scene, "seed").expect("seed"));
+    sim.world.next_object_id = 1000 + 100 * index as Int;
+    sim.new_pathfind_map(&extent(cells), 0.0);
+    let mut ids = Vec::new();
+    let mut slots = Vec::new();
+    for spawn in get_str(scene, "spawns").expect("spawns").split(';') {
+        let f: Vec<&str> = spawn.split(',').collect();
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id(TRANSPORT_TEMPLATES[number(f[0]) as usize])
+            .expect("template");
+        let slot = sim.spawn_object(
+            template,
+            TEAMS[number(f[1]) as usize],
+            Coord3D::default(),
+            0.0,
+        );
+        sim.set_object_orientation(slot, real(f[5]));
+        sim.set_object_position(slot, &coord(&f[2..5]));
+        ids.push(sim.object(slot).expect("spawned").id);
+        slots.push(slot);
+    }
+    let riders = get_u32(scene, "riders").expect("riders") as usize;
+    for n in 1..=riders {
+        sim.contain_add(slots[0], slots[n]);
+    }
+    let mut seen = vec![String::new(); ids.len()];
+    for row in frames {
+        let frame = get_u32(row, "f").expect("frame");
+        let ops = get_str(row, "ops").expect("ops");
+        let context_text = format!("transport scene {index} frame {frame} [{ops}]");
+        for op in ops.split(';').filter(|o| !o.is_empty()) {
+            apply_transport(&mut sim, &ids, start, op);
+        }
+        run_frame(&mut sim, &mut NoFrameSeams);
+        let units = get_str(row, "u").expect("units");
+        for (i, want) in units.split('~').enumerate() {
+            if want != "=" {
+                seen[i] = want.to_owned();
+            }
+            let got = observe(&mut sim, ids[i]);
+            check(&context_text, i, &seen[i], &got);
+        }
+        let health = sim
+            .find_object(ids[ids.len() - 1])
+            .map_or_else(|| "gone".to_owned(), |t| bits(sim.object_health(t)));
+        assert_eq!(
+            health,
+            get_str(row, "health").expect("health"),
+            "{context_text}: target health"
+        );
+        assert_eq!(
+            format!("{:08x}", sim.world.rng.get_game_logic_random_seed_crc()),
+            get_str(row, "seed").expect("seed"),
+            "{context_text}: random seed"
+        );
+    }
+}
+
+#[test]
+fn transport_attack_orders_match_the_reference() {
+    let rows: Vec<&str> = TRANSPORT_VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(TRANSPORT_VECTORS, "cells").expect("cells") as Int;
+    let starts: Vec<usize> = (0..rows.len())
+        .filter(|&i| get_str(rows[i], "spawns").is_some())
+        .collect();
+    assert_eq!(starts.len(), 12);
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(rows.len());
+        assert_eq!(end - start, 91, "scene {n} is cut short");
+        run_transport(rows[start], &rows[start + 1..end], cells);
     }
 }
 

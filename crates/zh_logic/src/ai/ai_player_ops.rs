@@ -305,7 +305,7 @@ fn dozer_any_task_pending(sim: &SimContext, slot: ObjectSlot) -> Option<bool> {
     let brain = match &ai.derived {
         DerivedAi::Dozer(d) => &d.brain,
         DerivedAi::Worker(w) => &w.brain,
-        DerivedAi::Base | DerivedAi::SupplyTruck(_) => return None,
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) => return None,
     };
     Some((0..brain.tasks.len() as Int).any(|t| is_task_pending(brain, t)))
 }

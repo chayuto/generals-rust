@@ -10,6 +10,10 @@
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_s15_supply_gather.cpp -o /tmp/gen
 //   /tmp/gen docs/golden_vectors/S15_SupplyGather.json
 //   /tmp/gen docs/golden_vectors/S15_WorkerSupply.json worker
+//   /tmp/gen docs/golden_vectors/S15_Transport.json transport
+//
+// The `transport` argument traces TransportAIUpdate (PKT-384): attack orders to
+// a loaded transport reaching its passengers.
 //
 // The `worker` argument traces WorkerAIUpdate (PKT-389) instead: workers that
 // gather, with and without the GLA shoes upgrade, and switch to repairing and
@@ -152,6 +156,170 @@ static std::string supply_text(Object* o) {
            num(static_cast<int>(truck->getPreferredDockID())) + worker_text(o);
 }
 
+// --- the transport trace ------------------------------------------------------
+
+static const char* const kS15Weapons =
+    "Weapon S15_Gun\n  PrimaryDamage = 2.0\n  PrimaryDamageRadius = 0.0\n  AttackRange = 110.0\n"
+    "  DamageType = SMALL_ARMS\n  DeathType = NORMAL\n  WeaponSpeed = 999999.0\n"
+    "  DelayBetweenShots = 400\n  ClipSize = 0\nEnd\n";
+
+enum { T_OPEN, T_SHUT, T_RIFLE, T_TURRET, T_TARGET };
+static const char* const kS15T[] = {"S15_Open", "S15_Shut", "S15_Rifle", "S15_Turret", "S15_Target"};
+
+static std::string s15_transport_ini() {
+    auto unit = [](const char* name, const char* kind_of, const char* loco, int health, const std::string& more) {
+        return std::string("Object ") + name + "\n  KindOf = PRELOAD SELECTABLE " + kind_of +
+               "\n  Geometry = CYLINDER\n  GeometryMajorRadius = 5\n  GeometryMinorRadius = 5\n"
+               "  GeometryHeight = 8\n  GeometryIsSmall = Yes\n  VisionRange = 90\n"
+               "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = " +
+               std::to_string(health) + ".0\n    InitialHealth = " + std::to_string(health) +
+               ".0\n  End\n  Behavior = PhysicsBehavior ModuleTag_Physics\n    Mass = 5\n  End\n" +
+               more + (*loco ? std::string("  Locomotor = SET_NORMAL ") + loco + "\n" : std::string()) + "End\n";
+    };
+    auto transport = [&](const char* name, const char* fire) {
+        return unit(name, "VEHICLE TRANSPORT", "S9_Treads", 500,
+                    std::string("  Behavior = TransportAIUpdate ModuleTag_AI\n  End\n"
+                                "  Behavior = TransportContain ModuleTag_Contain\n    Slots = 6\n"
+                                "    PassengersAllowedToFire = ") +
+                        fire + "\n    AllowInsideKindOf = INFANTRY PORTABLE_STRUCTURE\n  End\n");
+    };
+    const std::string armed =
+        "  TransportSlotCount = 1\n  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n"
+        "  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY S15_Gun\n  End\n";
+    return transport("S15_Open", "Yes") + transport("S15_Shut", "No") +
+           unit("S15_Rifle", "INFANTRY", "S9_Legs", 100, armed) +
+           unit("S15_Turret", "PORTABLE_STRUCTURE", "S9_Legs", 100, armed) +
+           unit("S15_Target", "VEHICLE", "", 4000, "");
+}
+
+static int transport_trace(oracle_wp51::World& w, const char* path,
+                           const std::function<std::string(const std::string&)>& escape) {
+    w.load_ini(kS15Weapons);
+    w.load_ini(s15_transport_ini());
+    const std::string tmp = std::string(path) + ".tmp";
+    FILE* out = std::fopen(tmp.c_str(), "w");
+    if (!out) return 1;
+    const int kScenarios = 12;
+    const int kFrames = 90;
+    std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"weapons\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
+                 kScenarios, kCells, escape(locomotors_ini()).c_str(), escape(kS15Weapons).c_str(),
+                 escape(s15_transport_ini()).c_str());
+    bool first_row = true;
+    for (int scenario = 0; scenario < kScenarios; ++scenario) {
+        const UnsignedInt frame = 100 + pick(3000);
+        const UnsignedInt seed = 1 + pick(1000000000);
+        g_terrain->cliff.assign(kCells * kCells, '0');
+        const int riders = 2 + static_cast<int>(pick(3));
+        std::vector<Spawn> spawns;
+        spawns.push_back({scenario % 4 == 3 ? T_SHUT : T_OPEN, 1, 100.0f + between(-10.0f, 10.0f),
+                          150.0f + between(-20.0f, 20.0f), between(-3.14f, 3.14f)});
+        for (int i = 0; i < riders; ++i)
+            spawns.push_back({i == 1 && scenario % 2 ? T_TURRET : T_RIFLE, 1, 30.0f + 20.0f * i, 40.0f,
+                              between(-3.14f, 3.14f)});
+        // In range of the passengers in most scenes.
+        spawns.push_back({T_TARGET, 2, (scenario % 5 == 4 ? 290.0f : 170.0f) + between(-10.0f, 10.0f),
+                          150.0f + between(-30.0f, 30.0f), between(-3.14f, 3.14f)});
+
+        TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
+        InitRandom(seed);
+        TheGameLogic->setObjectIDCounter(static_cast<ObjectID>(1000 + 100 * scenario));
+        Pathfinder* pf = TheAI->pathfinder();
+        pf->reset();
+        PathfindCellInfo::allocateCellInfos();
+        pf->newMap();
+        ThePartitionManager->revealMapForPlayerPermanently(1);
+        ThePartitionManager->revealMapForPlayerPermanently(2);
+
+        g_ids.clear();
+        std::ostringstream spawn_text;
+        for (size_t i = 0; i < spawns.size(); ++i) {
+            const Spawn& s = spawns[i];
+            const ThingTemplate* tt = TheThingFactory->findTemplate(kS15T[s.kind]);
+            if (!tt) return 3;
+            Object* o = TheThingFactory->newObject(tt, s.team == 1 ? w.team_a : w.team_b);
+            Coord3D p = at(s.x, s.y);
+            o->setOrientation(s.angle);
+            o->setPosition(&p);
+            g_ids.push_back(o->getID());
+            spawn_text << (i ? ";" : "") << s.kind << "," << s.team << "," << c3(p) << "," << fx(s.angle);
+        }
+        Object* transport = TheGameLogic->findObjectByID(g_ids[0]);
+        for (int i = 1; i <= riders; ++i)
+            transport->getContain()->addToContain(TheGameLogic->findObjectByID(g_ids[i]));
+        const int units = static_cast<int>(g_ids.size());
+        const int target = units - 1;
+        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"riders\":%d,\"spawns\":\"%s\"}",
+                     first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
+                     riders, spawn_text.str().c_str());
+        first_row = false;
+
+        std::vector<std::string> last(units);
+        for (int f = 0; f < kFrames; ++f) {
+            std::vector<std::string> ops;
+            transport = TheGameLogic->findObjectByID(g_ids[0]);
+            Object* victim = TheGameLogic->findObjectByID(g_ids[target]);
+            // A disabled passenger: it only matters for a portable structure.
+            if (f > 2 && pick(14) == 0) {
+                const int who = 1 + static_cast<int>(pick(riders));
+                const int type = static_cast<int>(pick(4));
+                static const DisabledType kTypes[] = {DISABLED_HACKED, DISABLED_EMP, DISABLED_SUBDUED,
+                                                      DISABLED_PARALYZED};
+                Object* rider = TheGameLogic->findObjectByID(g_ids[who]);
+                const UnsignedInt until = TheGameLogic->getFrame() + 5 + pick(20);
+                if (rider) {
+                    rider->setDisabledUntil(kTypes[type], until);
+                    ops.push_back(num(who) + ",9," + num(type) + "," + num(until - frame));
+                }
+            }
+            int what = -1;
+            if (f == 3) what = scenario % 3;
+            else if (f > 3 && pick(7) == 0) what = static_cast<int>(pick(5));
+            if (what >= 0 && transport && victim) {
+                const CommandSourceType source =
+                    f == 3 ? CMD_FROM_PLAYER
+                           : (pick(4) == 0 ? CMD_FROM_AI : (pick(3) == 0 ? CMD_FROM_SCRIPT : CMD_FROM_PLAYER));
+                const int shots = pick(4) == 0 ? 1 + static_cast<int>(pick(3)) : NO_MAX_SHOTS_LIMIT;
+                Coord3D goal = at(120.0f + between(0.0f, 80.0f), 150.0f + between(-60.0f, 60.0f));
+                AIUpdateInterface* ai = transport->getAI();
+                if (what == 0) ai->aiAttackObject(victim, shots, source);
+                else if (what == 1) ai->aiForceAttackObject(victim, shots, source);
+                else if (what == 2) ai->aiAttackPosition(&goal, shots, source);
+                else if (what == 3) ai->aiMoveToPosition(&goal, source);
+                else ai->aiIdle(source);
+                ops.push_back("0," + num(what) + "," + num(static_cast<int>(source)) + "," + num(shots) + "," +
+                              c3(goal));
+            }
+            TheGameLogic->update();
+            std::string ops_text;
+            for (size_t k = 0; k < ops.size(); ++k) ops_text += (k ? ";" : "") + ops[k];
+            Object* left = TheGameLogic->findObjectByID(g_ids[target]);
+            std::ostringstream row;
+            row << "{\"s\":" << scenario << ",\"f\":" << f << ",\"ops\":\"" << ops_text << "\",\"health\":\""
+                << (left ? fx(left->getBodyModule()->getHealth()) : std::string("gone")) << "\",\"seed\":\""
+                << hex32(GetGameLogicRandomSeedCRC()) << "\",\"u\":\"";
+            for (int i = 0; i < units; ++i) {
+                const std::string now = observe(i);
+                row << (i ? "~" : "") << (now == last[i] ? std::string("=") : now);
+                last[i] = now;
+            }
+            row << "\"}";
+            std::fprintf(out, ",\n%s", row.str().c_str());
+        }
+        std::fflush(out);
+
+        for (ObjectID id : g_ids)
+            if (Object* o = TheGameLogic->findObjectByID(id)) TheGameLogic->destroyObject(o);
+        w.flush_destroy_list();
+        pf->processPathfindQueue();
+        pf->processPathfindQueue();
+        ThePartitionManager->update();
+        if (TheGameLogic->getFirstObject()) return 4;
+    }
+    std::fprintf(out, "\n]}\n");
+    std::fclose(out);
+    return std::rename(tmp.c_str(), path) == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s15_supply_gather <out.json> [worker]\n");
@@ -192,14 +360,18 @@ int main(int argc, char** argv) {
     ThePlayerList->getNthPlayer(1)->setPlayerType(PLAYER_COMPUTER, FALSE);
     ThePlayerList->getNthPlayer(2)->setPlayerType(PLAYER_COMPUTER, FALSE);
 
-    const std::string tmp = std::string(argv[1]) + ".tmp";
-    FILE* out = std::fopen(tmp.c_str(), "w");
-    if (!out) return 1;
     auto escape = [](const std::string& text) {
         std::string escaped;
         for (char c : text) escaped += c == '\n' ? std::string("\\n") : std::string(1, c);
         return escaped;
     };
+    if (argc > 2 && std::strcmp(argv[2], "transport") == 0) {
+        g_state = 0x53313554u;
+        return transport_trace(w, argv[1], escape);
+    }
+    const std::string tmp = std::string(argv[1]) + ".tmp";
+    FILE* out = std::fopen(tmp.c_str(), "w");
+    if (!out) return 1;
 
     const int kScenarios = workers ? 16 : 12;
     const int kFrames = workers ? 600 : 520;
