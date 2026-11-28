@@ -150,6 +150,7 @@ fn registered_as_data_only() {
             "BridgeBehavior",
             "ChinookAIUpdate",
             "DozerAIUpdate",
+            "FlightDeckBehavior",
             "HackInternetAIUpdate",
             "JetAIUpdate",
             "MissileAIUpdate",

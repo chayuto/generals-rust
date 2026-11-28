@@ -3938,10 +3938,8 @@ impl SimContext {
         detection_frames: UnsignedInt,
     ) {
         if let Some(ps) = self.world.objects.get(owner).and_then(|o| o.parking_slot) {
-            let _ = self.dispatch_module(ps, |m, sim, ctx| {
-                if let Some(pp) = m.as_parking_place_mut() {
-                    pp.defect_all_parked_units(sim, ctx, new_team, detection_frames);
-                }
+            let _ = self.dispatch_parking(ps, |pp, sim, ctx| {
+                pp.defect_all_parked_units(sim, ctx, new_team, detection_frames);
             });
         }
         let Some(id) = self.world.objects.id_of(owner) else {
@@ -4075,6 +4073,32 @@ impl SimContext {
         }
         self.world.modules.restore_payload(mod_slot, gen_id, payload);
         Ok(out)
+    }
+
+    /// The context of `mod_slot` if it is a flight deck, which is a resident AI and
+    /// so is not moved out of the arena to be called.
+    fn flight_deck_context(&self, mod_slot: ModuleSlot) -> Option<ModuleContext> {
+        let ai = self.world.modules.payload(mod_slot)?.as_any()?;
+        let ai = ai.downcast_ref::<crate::modules::update::ai_update::AiUpdate>()?;
+        matches!(ai.derived, crate::modules::update::ai_update::DerivedAi::FlightDeck(_))
+            .then(|| self.world.modules.meta(mod_slot).context(mod_slot))
+    }
+
+    /// Calls the parking place in `mod_slot`; `None` when it cannot be asked.
+    fn dispatch_parking<R>(
+        &mut self,
+        mod_slot: ModuleSlot,
+        f: impl FnOnce(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext) -> R,
+    ) -> Option<R> {
+        if let Some(ctx) = self.flight_deck_context(mod_slot) {
+            let mut deck = crate::modules::behavior::flight_deck_behavior::DeckParking::new(self, ctx);
+            return Some(f(&mut deck, self, ctx));
+        }
+        self.dispatch_module(mod_slot, |m, sim, ctx| {
+            m.as_parking_place_mut().map(|p| f(p, sim, ctx))
+        })
+        .ok()
+        .flatten()
     }
 
     /// `Object::reactToTransformChange`: re-file the owner in the partition, tell its
@@ -7863,6 +7887,10 @@ impl SimApi for SimContext {
                 .collect()
         });
         for ms in slots {
+            if let Some(ctx) = self.flight_deck_context(ms) {
+                crate::modules::behavior::flight_deck_behavior::kill_all_parked_units(self, ctx);
+                continue;
+            }
             if self.world.modules.is_executing(ms) {
                 // The module killed its own owner: deliver `onDie` once it returns.
                 let _ = self.world.modules.push_deferred_op(
@@ -9142,14 +9170,7 @@ impl SimApi for SimContext {
         let Some(ps) = self.world.objects.get(owner).and_then(|o| o.parking_slot) else {
             return FALSE;
         };
-        self.dispatch_module(ps, |m, sim, ctx| match m.as_parking_place_mut() {
-            Some(parking) => {
-                f(parking, sim, ctx);
-                TRUE
-            }
-            None => FALSE,
-        })
-        .unwrap_or(FALSE)
+        Bool::from(self.dispatch_parking(ps, |parking, sim, ctx| f(parking, sim, ctx)).is_some())
     }
 
     fn with_dock(
@@ -10451,9 +10472,8 @@ impl SimApi for SimContext {
             .unwrap_or(ObjectId::INVALID);
         let mut info = ParkingPlaceInfo::default();
         let reserved = self
-            .dispatch_module(ps, |m, sim, ctx| {
-                m.as_parking_place_mut()
-                    .map_or(FALSE, |pp| pp.reserve_space(sim, ctx, aircraft_id, offset, Some(&mut info)))
+            .dispatch_parking(ps, |pp, sim, ctx| {
+                pp.reserve_space(sim, ctx, aircraft_id, offset, Some(&mut info))
             })
             .unwrap_or(FALSE);
         if reserved != FALSE {
@@ -10478,11 +10498,7 @@ impl SimApi for SimContext {
                 .push_deferred_op(ps, DeferredSelfOp::ParkingRelease(aircraft_id));
             return;
         }
-        let _ = self.dispatch_module(ps, |m, sim, ctx| {
-            if let Some(pp) = m.as_parking_place_mut() {
-                pp.release_space(sim, ctx, aircraft_id);
-            }
-        });
+        let _ = self.dispatch_parking(ps, |pp, sim, ctx| pp.release_space(sim, ctx, aircraft_id));
     }
 
     fn notify_spawn_slave_died(
@@ -11052,6 +11068,10 @@ impl SimApi for SimContext {
         else {
             return;
         };
+        if let Some(ctx) = self.flight_deck_context(es) {
+            crate::modules::behavior::flight_deck_behavior::exit_object_via_door(self, ctx, obj, door);
+            return;
+        }
         if !self.world.modules.is_executing(es) {
             let _ = self.dispatch_module(es, |m, sim, ctx| {
                 if let Some(e) = m.as_exit_mut() {

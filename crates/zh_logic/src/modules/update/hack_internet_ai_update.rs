@@ -278,7 +278,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
 }
 
 /// `AICommandType` as the reference numbers it.
-fn command_number(cmd: AiCommandType) -> Int {
+pub(crate) fn command_number(cmd: AiCommandType) -> Int {
     use AiCommandType as C;
     match cmd {
         C::MoveToPosition => 0,

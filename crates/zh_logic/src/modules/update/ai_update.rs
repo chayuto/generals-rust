@@ -40,7 +40,9 @@ use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
-use crate::modules::module::ProjectileFacet;
+use crate::modules::behavior::flight_deck_behavior;
+use crate::arena::ThingTemplateId;
+use crate::modules::module::{ExitFacet, ParkingPlaceFacet, ProjectileFacet};
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
 use crate::ai::ai_states::hunt;
 use crate::player::squad::Squad;
@@ -475,6 +477,8 @@ pub enum DerivedAi {
     HackInternet(Box<HackInternetAi>),
     /// `MissileAIUpdate`, also its object's projectile interface.
     Missile(Box<MissileAi>),
+    /// `FlightDeckBehavior`, also its object's parking, exit and die interfaces.
+    FlightDeck(Box<crate::modules::behavior::flight_deck_behavior::FlightDeck>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -504,6 +508,37 @@ pub type AiProjectileEntry = fn(&mut dyn SimApi, ModuleContext, &ProjectileCall<
 /// A missile is never blocked by other objects.
 fn missile_process_collision(_: &mut dyn SimApi, _: ModuleContext, _: ObjectSlot) -> Bool {
     FALSE
+}
+
+/// The exit of a flight deck: the first door, which is the facet's default.
+impl ExitFacet for AiUpdate {}
+
+/// The questions about a flight deck that change nothing.
+impl ParkingPlaceFacet for AiUpdate {
+    fn should_reserve_door_when_queued(&self, _: &dyn SimView, _: ThingTemplateId) -> Bool {
+        Bool::from(matches!(self.derived, DerivedAi::FlightDeck(_)))
+    }
+
+    fn has_available_space_for(&self, sim: &dyn SimView, _: ThingTemplateId) -> Bool {
+        match &self.derived {
+            DerivedAi::FlightDeck(deck) => deck.has_available_space(sim),
+            _ => FALSE,
+        }
+    }
+
+    fn has_reserved_space(&self, id: ObjectId) -> Bool {
+        match &self.derived {
+            DerivedAi::FlightDeck(deck) => deck.has_reserved(id),
+            _ => FALSE,
+        }
+    }
+
+    fn get_landing_deck_height_offset(&self) -> Real {
+        match &self.derived {
+            DerivedAi::FlightDeck(deck) => deck.data.landing_deck_height_offset,
+            _ => 0.0,
+        }
+    }
 }
 
 impl ProjectileFacet for AiUpdate {
@@ -611,7 +646,8 @@ impl AiUpdate {
             DerivedAi::SupplyTruck(_)
             | DerivedAi::Chinook(_)
             | DerivedAi::Transport
-            | DerivedAi::HackInternet(_) => {}
+            | DerivedAi::HackInternet(_)
+            | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
                     .object(ctx.owner_slot)
@@ -874,6 +910,15 @@ impl AiUpdate {
             };
             return missile.xfer(xfer);
         }
+        if let DerivedAi::FlightDeck(_) = self.derived {
+            let mut written: XferVersion = 1;
+            xfer.xfer_version(&mut written, 1)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::FlightDeck(deck) = &mut self.derived else {
+                return Ok(());
+            };
+            return deck.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
@@ -886,7 +931,8 @@ impl AiUpdate {
             | DerivedAi::Chinook(_)
             | DerivedAi::Jet(_)
             | DerivedAi::HackInternet(_)
-            | DerivedAi::Missile(_) => Ok(()),
+            | DerivedAi::Missile(_)
+            | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
         }
@@ -1784,6 +1830,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Jet(_) => jet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::FlightDeck(_) => flight_deck_behavior::do_command(sim, ctx, parms),
     }
 }
 
@@ -2562,6 +2609,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Jet(_) => jet_ai_update::update,
                 DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
                 DerivedAi::Missile(_) => missile_ai_update::update,
+                DerivedAi::FlightDeck(_) => flight_deck_behavior::update,
             },
             do_pathfind,
         })
@@ -2585,6 +2633,23 @@ impl BehaviorModule for AiUpdate {
 
     fn as_projectile(&self) -> Option<&dyn ProjectileFacet> {
         matches!(self.derived, DerivedAi::Missile(_)).then_some(self as &dyn ProjectileFacet)
+    }
+
+    // A flight deck's parking calls that change anything, its exit and its death
+    // are made by the sim without moving the module out.
+    fn as_parking_place(&self) -> Option<&dyn ParkingPlaceFacet> {
+        matches!(self.derived, DerivedAi::FlightDeck(_)).then_some(self as &dyn ParkingPlaceFacet)
+    }
+
+    fn as_exit(&self) -> Option<&dyn ExitFacet> {
+        matches!(self.derived, DerivedAi::FlightDeck(_)).then_some(self as &dyn ExitFacet)
+    }
+
+    fn as_exit_mut(&mut self) -> Option<&mut dyn ExitFacet> {
+        match self.derived {
+            DerivedAi::FlightDeck(_) => Some(self),
+            _ => None,
+        }
     }
 
     /// The constructor: the turrets, the normal locomotor set, then the next frame.

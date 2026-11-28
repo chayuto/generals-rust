@@ -1714,6 +1714,24 @@ pub trait ParkingPlaceFacet {
     ) {
     }
     fn kill_all_parked_units(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
+    /// A carrier's taxi path to the space of `_id`; `None` elsewhere.
+    fn get_taxi_locations(&self, _id: ObjectId) -> Option<Vec<Coord3D>> {
+        None
+    }
+    fn get_creation_locations(&self, _id: ObjectId) -> Option<Vec<Coord3D>> {
+        None
+    }
+    fn calc_best_parking_assignment(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        _ctx: ModuleContext,
+        _id: ObjectId,
+        _pos: Option<&mut Coord3D>,
+        _old_index: Option<&mut Int>,
+        _new_index: Option<&mut Int>,
+    ) -> Bool {
+        FALSE
+    }
     fn defect_all_parked_units(
         &mut self,
         _sim: &mut dyn SimApi,

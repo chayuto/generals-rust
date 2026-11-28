@@ -138,7 +138,7 @@ fn door_of(door: Int) -> ExitDoorType {
 
 /// `Object::getSingleLogicalBonePosition`: whether the bone exists, its world position and
 /// world transform; without it the object's own.
-fn single_logical_bone(
+pub(crate) fn single_logical_bone(
     sim: &dyn SimView,
     owner: ObjectSlot,
     name: &str,

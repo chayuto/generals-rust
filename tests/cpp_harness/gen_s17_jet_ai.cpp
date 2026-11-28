@@ -301,6 +301,8 @@ static std::string field_text(Object* o) {
     return hex64(fnv(save)) + "," + hex32(oracle_wp51::World::snapshot_crc(snapshot));
 }
 
+#include "gen_s17_flight_deck.inc"
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s17_jet_ai <out.json>\n");
@@ -342,11 +344,14 @@ int main(int argc, char** argv) {
     }
     w.load_ini(jet_ini_objects());
     if (attack) w.load_ini(attack_ini_objects());
+    const bool deck = argc > 2 && std::string(argv[2]) == "deck";
+    if (deck) w.load_ini(deck_ini_objects());
     w.init_with_neutral_player();
     TheGameLogic->setDrawIconUI(FALSE);
     ThePlayerList->getNthPlayer(1)->setPlayerType(PLAYER_COMPUTER, FALSE);
     ThePlayerList->getNthPlayer(2)->setPlayerType(PLAYER_COMPUTER, FALSE);
     g_state = 0x53314a00u;
+    if (deck) return run_deck(w, argv[1]);
 
     auto escape = [](const std::string& text) {
         std::string escaped;

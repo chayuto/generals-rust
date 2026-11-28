@@ -112,6 +112,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         parse_data::<missile_ai_update::MissileAIUpdateModuleData>,
         missile_ai_update::create_missile_ai_update,
     );
+    reg.register_module(
+        nk,
+        "FlightDeckBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x003 | FacetMask::AI_UPDATE.0 | FacetMask::PARKING_PLACE.0 | FacetMask::EXIT_INTERFACE.0),
+        SleepyUpdatePhase::Initial,
+        true,
+        parse_data::<crate::modules::behavior::flight_deck_behavior::FlightDeckBehaviorModuleData>,
+        crate::modules::behavior::flight_deck_behavior::create_flight_deck_behavior,
+    );
     let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 7] = [
         (
             "DozerAIUpdate",
