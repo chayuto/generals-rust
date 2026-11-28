@@ -224,7 +224,9 @@ items below are older. 300 frames is about ten seconds of play: longer runs are 
 Done: `RebuildHoleBehavior`, `EMPUpdate`, `LeafletDropBehavior`, `StickyBombUpdate`,
 `DemoTrapUpdate` (and booby traps going off on death; neither has had a mutation run).
 
-Open: the other contain and combat modules (Overlord and rider contains, countermeasures,
+`OverlordContain` is done too (30 of 76 mutants tried, 15 survived, not rechecked).
+
+Open: the other contain and combat modules (rider change contain, countermeasures,
 hijacker, pilot), firestorm, laser, wave guide, Spectre gunship,
 particle uplink, and the support modules. Rebuild hole: `transferBombs` and script name
 transfer unported; `maskObject`'s deselect was written without reading the reference and is
