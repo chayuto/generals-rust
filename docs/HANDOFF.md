@@ -129,6 +129,21 @@ Open:
   priority set are not applied; `set_object_team_same_player` does not redirect a dead
   player's team to neutral.
 
+## Slice L5 (mostly done, 2026-11-29; details in `AI_PORT_PLAN.md` S11 and S14)
+
+Done: waypoint, wander, panic, repulsor, enter, exit, face, wait, move-and-evacuate,
+move-and-delete, hunt, attack area and attack squad states, with the hunt and attack
+script actions.
+
+Open:
+
+- Dock (with L6), rappel, crate pickup, the turret `transferAttack`.
+- Nobody boards in a real game until `canEnterObject` is ported (`AI_PORT_PLAN.md` S19).
+- Hunt script wiring has no behaviour test; no attack priority sets; human difficulty is
+  always normal; skirmish area names are unresolved.
+- Mutation: enter and exit states left 14 of 40 tried survivors unchecked; hunt, attack
+  area and squad had no mutation run.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
