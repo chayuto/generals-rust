@@ -234,6 +234,11 @@ The comparison now runs 900 frames (301 to 900 as digests of 10-frame blocks). S
 agree throughout; the others first differ between frames 311 and 851. Most common: the
 computer player never starts a supply center (15 games, frames 708 to 877).
 
+18 of 24 now agree for all 900 frames: completed buildings are recounted and team scripts
+run. Still differing: human unit movement (four games, from frame 311), `dark_night` (341)
+and `observer` (871). Team scripts other than create ones run after the update step, not
+mid-call, and computer player paths do not run them.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
