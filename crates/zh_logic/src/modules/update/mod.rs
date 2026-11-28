@@ -95,6 +95,16 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "DemoTrapUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<demo_trap_update::DemoTrapUpdateModuleData>,
+        demo_trap_update::create_demo_trap_update,
+    );
+    reg.register_module(
+        nk,
         "StickyBombUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),
