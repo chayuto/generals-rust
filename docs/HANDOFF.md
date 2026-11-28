@@ -174,8 +174,10 @@ Open:
 - `canEnterObject` and `canGetRepairedAt` are ported for jets at airfields only; the rest
   of `ActionManager` is S19.
 - Dead airfield states and the search for another, helipads, special locomotors.
-- `FlightDeckBehavior`. The neutron missile has not been fired through its silo or special
-  power in a trace.
+- `FlightDeckBehavior` parts two and three: `update` (only its first two lines are ported)
+  and the carrier branches of the jet AI. Part one (parking, runways, save, checksum) is
+  done, see S17. A carrier in a game now builds its aircraft but never launches them.
+- The neutron missile has not been fired through its silo or special power in a trace.
 - Weak mutation results (Chinook 19 of 31 survived; missile and jet part one not run).
 
 ## What to do next
