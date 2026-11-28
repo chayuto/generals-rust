@@ -13,6 +13,7 @@
 
 pub mod attack;
 pub mod contain;
+pub mod errand;
 pub mod movement;
 pub mod waypoint;
 
@@ -86,6 +87,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         _ if is_ported_movement(sim, ctx, id) => movement::on_enter(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_enter(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::on_enter(sim, ctx, id),
+        _ if is_ported_errand(sim, ctx, id) => errand::on_enter(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_enter(sim, ctx, attack::Host::Main, id)
         }
@@ -101,6 +103,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_movement(sim, ctx, id) => movement::update(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::update(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::update(sim, ctx, id),
+        _ if is_ported_errand(sim, ctx, id) => errand::update(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
         _ => ai_seams(sim).state_update(ctx.owner_id, id),
     }
@@ -115,6 +118,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         _ if is_ported_movement(sim, ctx, id) => movement::on_exit(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_exit(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::on_exit(sim, ctx, id),
+        _ if is_ported_errand(sim, ctx, id) => errand::on_exit(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_exit(sim, ctx, attack::Host::Main, status)
         }
@@ -135,6 +139,11 @@ fn is_ported_waypoint(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> 
 /// A boarding or leaving state that the seams do not answer in its stead.
 fn is_ported_container(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
     contain::is_container_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
+/// A face, wait or evacuation state that the seams do not answer in its stead.
+fn is_ported_errand(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    errand::is_errand_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
 /// An attack state that the seams do not answer in its stead.

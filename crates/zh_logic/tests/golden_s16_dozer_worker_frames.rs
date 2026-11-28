@@ -176,7 +176,8 @@ impl AiSeams for Seams {
     fn replaces_state(&mut self, _owner: ObjectId, state: StateId) -> Bool {
         Bool::from(
             zh_logic::ai::ai_states::attack::is_attack_state(state)
-                || zh_logic::ai::ai_states::contain::is_container_state(state),
+                || zh_logic::ai::ai_states::contain::is_container_state(state)
+                || zh_logic::ai::ai_states::errand::is_errand_state(state),
         )
     }
     fn replaces_searches(&mut self) -> Bool {

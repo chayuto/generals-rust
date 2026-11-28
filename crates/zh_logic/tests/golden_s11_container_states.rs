@@ -1,6 +1,6 @@
-//! Slice S11 of `docs/AI_PORT_PLAN.md`, boarding and leaving: the enter, exit and
-//! instant exit states entered by real orders, with the real contain modules,
-//! against a trace of the reference
+//! Slice S11 of `docs/AI_PORT_PLAN.md`, boarding and leaving: the enter, exit,
+//! instant exit, face, wait, move-and-evacuate and move-and-delete states entered
+//! by real orders, with the real contain modules, against a trace of the reference
 //! (`tests/cpp_harness/gen_s11_container_states.cpp`).
 //!
 //! Every frame of every scene is compared: the logic random seed, which unit
@@ -22,6 +22,7 @@ use zh_common::math::gamemath::real_to_int_floor;
 use zh_common::math::{Coord3D, Matrix3D, Region3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferCrc, XferError, XferSave};
+use zh_logic::ai::ai_state_machine::{self as machine, state_id};
 use zh_logic::ai::seams::{shared, AiActionQuery, AiSeams};
 use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::locomotor::LocomotorTemplate;
@@ -642,7 +643,18 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
         sim.set_object_orientation(slot, real(f[3]));
         return;
     }
+    if f[0] == "wait" {
+        let (_, ms) = ai_module(sim, id).expect("an AI");
+        let ctx = context(sim, ms);
+        machine::clear(sim, ctx);
+        machine::set_state(sim, ctx, state_id::WAIT);
+        return;
+    }
     let command = match f[0] {
+        "face" => C::FaceObject,
+        "facepos" => C::FacePosition,
+        "mevac" => C::MoveToPositionAndEvacuate,
+        "mevacx" => C::MoveToPositionAndEvacuateAndExit,
         "enter" => C::Enter,
         "out" => C::Exit,
         "outnow" => C::ExitInstantly,
@@ -760,7 +772,7 @@ fn container_states_match_the_reference() {
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "spawns").is_some())
         .collect();
-    assert!(scenes >= 60);
+    assert!(scenes >= 75);
     assert_eq!(starts.len(), scenes);
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());

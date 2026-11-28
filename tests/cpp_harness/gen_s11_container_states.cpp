@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Golden trace vectors for the enter, exit and instant exit states (AI plan slice
-// S11): the unmodified reference AIStates.cpp states, entered by real orders on the
+// Golden trace vectors for the enter, exit and instant exit states, then the face,
+// wait, move-and-evacuate and move-and-delete states (AI plan slice S11): the unmodified reference AIStates.cpp states, entered by real orders on the
 // real pathfind map and stepped by the real GameLogic::update, with the real
 // contain modules.
 //
@@ -70,6 +70,12 @@ static void replace_for_containers(AIUpdateInterface* ai) {
         case AI_ENTER:
         case AI_EXIT:
         case AI_EXIT_INSTANTLY:
+        case AI_FACE_OBJECT:
+        case AI_FACE_POSITION:
+        case AI_WAIT:
+        case AI_MOVE_AND_EVACUATE:
+        case AI_MOVE_AND_EVACUATE_AND_EXIT:
+        case AI_MOVE_AND_DELETE:
             break;
         case AI_ATTACK_MOVE_TO: {
             StateMachine* sub = static_cast<AIAttackMoveToState*>(entry.second)->*access_member(SubMachineTag());
@@ -191,6 +197,42 @@ static void container_op(int men, int holders, int total) {
     }
 }
 
+// The scenes after the boarding ones. A wait is entered by setting the state: no
+// order does it.
+static void errand_op(int men, int holders, int total) {
+    const int man = static_cast<int>(pick(men));
+    const int holder = men + static_cast<int>(pick(holders));
+    const int any = static_cast<int>(pick(total));
+    Object* o = unit(any);
+    Object* h = unit(holder);
+    const bool player = chance(55);
+    const uint32_t r = pick(100);
+    if (r < 18) {
+        const int target = chance(90) ? static_cast<int>(pick(total)) : -1;
+        s11_order(any, "face", AICMD_FACE_OBJECT, player, target);
+    } else if (r < 32) {
+        if (o) op_order(any, "facepos", AICMD_FACE_POSITION, player, -1, {some_point(o)});
+    } else if (r < 38) {
+        if (!o || !o->getAI()) return;
+        AIStateMachine* machine = o->getAI()->*access_member(MachineTag());
+        g_ops.push_back("wait " + num(any));
+        machine->clear();
+        machine->setState(AI_WAIT);
+    } else if (r < 52) {
+        if (h && h->getAI())
+            op_order(holder, "mevac", AICMD_MOVE_TO_POSITION_AND_EVACUATE, player, -1, {some_point(h)});
+    } else if (r < 58) {
+        if (h && h->getAI())
+            op_order(holder, "mevacx", AICMD_MOVE_TO_POSITION_AND_EVACUATE_AND_EXIT, player, -1, {some_point(h)});
+    } else if (r < 82) {
+        s11_order(man, "enter", AICMD_ENTER, player, holder);
+    } else if (r < 88) {
+        s11_order(any, "idle", AICMD_IDLE, player, -1);
+    } else if (o) {
+        op_order(any, "move", AICMD_MOVE_TO_POSITION, player, -1, {some_point(o)});
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s11_container_states <out.json>\n");
@@ -228,8 +270,9 @@ int main(int argc, char** argv) {
         return escaped;
     };
 
-    const int kScenarios = 60;
-    const int kFrames = 200;
+    const int kScenarios = 75;
+    const int kErrandFrom = 50;
+    const int kFrames = 140;
     std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kCells, escape(locomotors_ini()).c_str(), escape(container_objects_ini()).c_str());
 
@@ -306,7 +349,10 @@ int main(int argc, char** argv) {
                     s11_order(u, "enter", AICMD_ENTER, player, men + static_cast<int>(pick(holders)));
                 }
             } else if (f > 1 && chance(14)) {
-                for (int n = 1 + static_cast<int>(pick(2)); n > 0; --n) container_op(men, holders, units);
+                for (int n = 1 + static_cast<int>(pick(2)); n > 0; --n) {
+                    if (scenario < kErrandFrom) container_op(men, holders, units);
+                    else errand_op(men, holders, units);
+                }
             }
             TheGameLogic->update();
             std::string ops_text;
