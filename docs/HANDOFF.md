@@ -150,6 +150,11 @@ Done: the dock states, supply gathering, the supply truck and worker supply halv
 `TransportAIUpdate` and `HackInternetAIUpdate`. S15's open items:
 
 - `PrisonDockUpdate` and `RailedTransportDockUpdate` (`PKT-353`, `PKT-361`).
+- Mutation (supply truck and transport, 30 of 77 tried): 7 survivors with no vector.
+  `supply_truck_ai_update.rs` lines 47 (warehouse delay default), 104, 105, 152 (shoe boost
+  and depth initial values), 183 (`remaining == 0`), 209 (a factor of two), and
+  `transport_ai_update.rs` line 88 (the allowed-to-respond check). The hacker AI had no
+  mutation run.
 - Chinook supplying (L7), the `canDockAt` and `setCashValue` routes.
 - `ActionManager::canEnterObject` is unported, so outside tests an enter order is
   refused, a hacker's too (S19).
