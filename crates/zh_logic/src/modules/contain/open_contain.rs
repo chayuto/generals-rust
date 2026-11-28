@@ -1036,8 +1036,6 @@ pub fn scatter_to_nearby_position(sim: &mut dyn SimApi, container: ObjectSlot, r
 
 /// `OpenContain::exitObjectViaDoor` (headless art: exit bones resolve to the container).
 ///
-/// Unported: the pathfinder reservation refresh for an idle vehicle container, and the exiting
-/// unit's `ignoreObstacle` / `setIgnoreCollisionTime`.
 pub fn exit_object_via_door<C: ContainBehavior + ?Sized>(
     c: &mut C,
     sim: &mut dyn SimApi,
@@ -1088,6 +1086,20 @@ pub fn exit_object_via_door<C: ContainBehavior + ?Sized>(
 
     let has_ai = sim.has_ai(exit_obj) != FALSE;
     if has_ai {
+        // An idle vehicle takes its cells again, clear of the unit that left.
+        if sim.has_ai(ctx.owner_slot) != FALSE
+            && sim.ai_is_idle(ctx.owner_slot) != FALSE
+            && sim.object_is_kind_of(ctx.owner_slot, KindOfType::Vehicle) != FALSE
+        {
+            sim.pathfinder_reseat_unit(ctx.owner_slot);
+        }
+        // Units often come out at one spot and must not collide while they leave.
+        sim.ai_ignore_obstacle(exit_obj, ObjectId::INVALID);
+        crate::modules::update::ai_update::set_ignore_collision_time(
+            sim,
+            exit_obj,
+            zh_common::ini::LOGICFRAMES_PER_SECOND as UnsignedInt,
+        );
         let _ = sim.pathfinder_adjust_to_possible_destination(exit_obj, &mut end_position);
     }
     let mut exit_path = vec![end_position, end_position];
@@ -1251,6 +1263,15 @@ pub fn order_all_passengers_to_exit<C: ContainBehavior + ?Sized>(
     }
 }
 
+/// `OpenContain::onObjectWantsToEnterOrExit`.
+pub fn note_enter_exit(core: &mut OpenContainCore, obj_id: ObjectId, wants: ObjectEnterExitType) {
+    if matches!(wants, ObjectEnterExitType::WantsNeither) {
+        core.object_enter_exit_info.remove(&obj_id);
+    } else {
+        core.object_enter_exit_info.insert(obj_id, wants);
+    }
+}
+
 /// Shared `apply_deferred_op` for every `OpenContain` subclass.
 pub fn apply_contain_deferred_op<C: ContainBehavior + ?Sized>(
     c: &mut C,
@@ -1264,6 +1285,9 @@ pub fn apply_contain_deferred_op<C: ContainBehavior + ?Sized>(
     }
     match op {
         DeferredSelfOp::ContainAdd(rider) => add_to_contain(c, sim, ctx, rider),
+        DeferredSelfOp::ContainWants { obj, wants } => {
+            note_enter_exit(c.open_core_mut(), obj, wants)
+        }
         DeferredSelfOp::ContainRemove {
             obj,
             expose_stealthed,
@@ -1757,12 +1781,11 @@ macro_rules! impl_contain_module {
                     obj_id: ObjectId,
                     wants: ObjectEnterExitType,
                 ) {
-                    let info = &mut self.open_core_mut().object_enter_exit_info;
-                    if matches!(wants, ObjectEnterExitType::WantsNeither) {
-                        info.remove(&obj_id);
-                    } else {
-                        info.insert(obj_id, wants);
-                    }
+                    $crate::modules::contain::open_contain::note_enter_exit(
+                        self.open_core_mut(),
+                        obj_id,
+                        wants,
+                    );
                 }
                 fn has_objects_wanting_to_enter_or_exit(&self) -> Bool {
                     Bool::from(!self.open_core().object_enter_exit_info.is_empty())

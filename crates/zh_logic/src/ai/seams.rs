@@ -100,6 +100,11 @@ pub enum AiActionQuery {
     GetRepairedAt,
     /// `canEnterObject` without a capacity check.
     Enter,
+    /// `canEnterObject` with `CHECK_CAPACITY`.
+    EnterWithRoom,
+    /// `getCanAttackObject` with `ATTACK_NEW_TARGET` finds the attack possible,
+    /// at once or after a move.
+    AttackNewTarget,
 }
 
 /// What `AIUpdateInterface` and its states ask of code that is not ported yet.

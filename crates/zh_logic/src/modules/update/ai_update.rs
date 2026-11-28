@@ -1139,6 +1139,20 @@ fn set_locomotor_upgrade(sim: &mut dyn SimApi, ctx: ModuleContext, upgraded: Boo
     }
 }
 
+/// `setIgnoreCollisionTime` of a resident AI.
+pub fn set_ignore_collision_time(sim: &mut dyn SimApi, owner: ObjectSlot, frames: UnsignedInt) {
+    let now = sim.frame();
+    let Some(ms) = sim.object(owner).and_then(|o| o.ai_slot) else {
+        return;
+    };
+    if let Some(state) = sim
+        .resident_state_mut(ms)
+        .and_then(|a| a.downcast_mut::<AiUpdate>())
+    {
+        state.ignore_collisions_until = now.wrapping_add(frames);
+    }
+}
+
 pub fn set_locomotor_goal_none(sim: &mut dyn SimApi, ctx: ModuleContext) {
     ai(sim, ctx).locomotor_goal_type = LocoGoalType::None;
 }
@@ -2415,6 +2429,15 @@ impl AiUpdateFacet for AiUpdate {
 
     fn cur_locomotor(&self) -> Option<&Locomotor> {
         AiUpdate::cur_locomotor(self)
+    }
+
+    /// `getEnterTarget`.
+    fn enter_target_id(&self) -> Option<ObjectId> {
+        matches!(
+            self.machine.current_state_id(),
+            state_id::ENTER | state_id::GUARD_TUNNEL_NETWORK | state_id::GET_REPAIRED
+        )
+        .then_some(self.machine.goal_object_id)
     }
 
     fn goal_of(&self) -> (Option<ObjectId>, Coord3D) {

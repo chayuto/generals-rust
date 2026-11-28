@@ -261,6 +261,8 @@ impl AiSeams for Seams {
             AiActionQuery::GetHealedAt => 0,
             AiActionQuery::GetRepairedAt => 1,
             AiActionQuery::Enter => 2,
+            // Asked only by states this harness replaces.
+            AiActionQuery::EnterWithRoom | AiActionQuery::AttackNewTarget => unreachable!(),
         };
         let a = self.take(format!(
             "A,{code},{},{},{}",

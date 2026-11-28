@@ -31,7 +31,7 @@ use zh_logic::modules::update::ocl_update::OclUpdate;
 use zh_logic::modules::update::physics_update::{self, PhysicsState};
 use zh_logic::modules::update::spy_vision_update::SpyVisionUpdate;
 use zh_logic::modules::{
-    AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType,
+    AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType, ObjectEnterExitType,
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceInfo, StealthParams,
 };
@@ -1465,6 +1465,12 @@ impl SimApi for EngineSim<'_> {
     fn order_ai_exit( &mut self, rider: ObjectSlot, container: ObjectSlot, cmd_source: CommandSourceType, ) {
         not_wired("order_ai_exit")
     }
+    fn with_contain( &mut self, container: ObjectSlot, f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext), ) -> Bool {
+        not_wired("with_contain")
+    }
+    fn contain_object_wants( &mut self, container: ObjectSlot, obj: ObjectId, wants: ObjectEnterExitType, ) {
+        not_wired("contain_object_wants")
+    }
     fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real) {
         not_wired("contain_process_damage_to_contained")
     }
@@ -1581,6 +1587,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn queue_for_path(&mut self, id: ObjectId) -> Bool {
         not_wired("queue_for_path")
+    }
+    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
+        not_wired("pathfinder_reseat_unit")
     }
     fn pathfinder_remove_goal(&mut self, owner: ObjectSlot) {
         not_wired("pathfinder_remove_goal")

@@ -262,6 +262,11 @@ pub enum DeferredSelfOp {
         actual_damage_clipped: Real,
     },
     ContainAdd(ObjectSlot),
+    /// `onObjectWantsToEnterOrExit`.
+    ContainWants {
+        obj: ObjectId,
+        wants: crate::modules::module::ObjectEnterExitType,
+    },
     ContainRemove {
         obj: ObjectSlot,
         expose_stealthed: Bool,

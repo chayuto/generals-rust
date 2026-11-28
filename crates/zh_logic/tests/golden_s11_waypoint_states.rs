@@ -172,7 +172,10 @@ impl AiSeams for Seams {
     /// Of the states this module could run, the reference records the attack
     /// states of both machines. The rest of the replaced ones are not ported.
     fn replaces_state(&mut self, _owner: ObjectId, state: StateId) -> Bool {
-        Bool::from(zh_logic::ai::ai_states::attack::is_attack_state(state))
+        Bool::from(
+            zh_logic::ai::ai_states::attack::is_attack_state(state)
+                || zh_logic::ai::ai_states::contain::is_container_state(state),
+        )
     }
     fn state_enter(&mut self, owner: ObjectId, state: StateId) -> StateReturnType {
         self.call(format!("E,{},{state}", owner.0));

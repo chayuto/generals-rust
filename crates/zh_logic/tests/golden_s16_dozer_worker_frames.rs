@@ -174,7 +174,10 @@ fn path_ends(path: Option<&Path>) -> String {
 impl AiSeams for Seams {
     // The reference run replaced the attack states and the searches.
     fn replaces_state(&mut self, _owner: ObjectId, state: StateId) -> Bool {
-        Bool::from(zh_logic::ai::ai_states::attack::is_attack_state(state))
+        Bool::from(
+            zh_logic::ai::ai_states::attack::is_attack_state(state)
+                || zh_logic::ai::ai_states::contain::is_container_state(state),
+        )
     }
     fn replaces_searches(&mut self) -> Bool {
         TRUE

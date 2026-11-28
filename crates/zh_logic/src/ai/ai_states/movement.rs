@@ -13,6 +13,7 @@
 
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::attack::{self, AttackState, Host};
+use crate::ai::ai_states::contain::ContainerStates;
 use crate::ai::ai_states::waypoint::{self, WaypointStates};
 use crate::ai::ai_states::IdleState;
 use crate::ai::seams::{ai_seams, SeamsGuard};
@@ -211,6 +212,8 @@ pub struct MoveStates {
     pub attack_move: AttackMoveData,
     /// The state objects of [`waypoint`].
     pub waypoint: WaypointStates,
+    /// The state objects of [`crate::ai::ai_states::contain`].
+    pub container: ContainerStates,
 }
 
 impl MoveStates {
@@ -225,6 +228,7 @@ impl MoveStates {
         match id {
             _ if waypoint::is_waypoint_state(id) => self.waypoint.internal(id),
             state_id::ATTACK_MOVE_TO => &mut self.attack_move.base,
+            state_id::ENTER => &mut self.container.enter.base,
             state_id::MOVE_OUT_OF_THE_WAY => &mut self.out_of_way,
             state_id::MOVE_AND_TIGHTEN => &mut self.tighten.base,
             state_id::FOLLOW_PATH => &mut self.follow_path.base,

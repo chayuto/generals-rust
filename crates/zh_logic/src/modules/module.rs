@@ -2005,6 +2005,10 @@ pub trait AiUpdateFacet {
     fn get_enter_target(&self) -> Option<ObjectSlot> {
         None
     }
+    /// `getEnterTarget` of an AI that keeps its goal by id.
+    fn enter_target_id(&self) -> Option<ObjectId> {
+        None
+    }
     fn ai_exit(
         &mut self,
         _sim: &mut dyn SimApi,

@@ -38,7 +38,7 @@ use crate::modules::update::ocl_update::OclUpdate;
 use crate::modules::update::physics_update::{self, PhysicsState};
 use crate::modules::update::spy_vision_update::SpyVisionUpdate;
 use crate::modules::{
-    AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType,
+    AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType, ObjectEnterExitType,
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceInfo, StealthParams,
 };
@@ -2186,6 +2186,21 @@ pub trait SimApi: SimView {
         container: ObjectSlot,
         cmd_source: CommandSourceType,
     );
+    /// Runs `f` on the container's contain module; `FALSE` without one, or while it
+    /// runs.
+    fn with_contain(
+        &mut self,
+        container: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool;
+    /// `onObjectWantsToEnterOrExit` of the container's contain module, deferred
+    /// while that runs.
+    fn contain_object_wants(
+        &mut self,
+        container: ObjectSlot,
+        obj: ObjectId,
+        wants: ObjectEnterExitType,
+    );
     fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real);
     fn exit_object_via_door(&mut self, container: ObjectSlot, obj: ObjectSlot, door: ExitDoorType);
     fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId);
@@ -2266,6 +2281,8 @@ pub trait SimApi: SimView {
     fn ai_construct(&mut self, owner: ObjectSlot);
     /// `Pathfinder::queueForPath`.
     fn queue_for_path(&mut self, id: ObjectId) -> Bool;
+    /// `removeUnitFromPathfindMap`, `updatePos` and `updateGoal` where the unit stands.
+    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot);
     /// `Pathfinder::removeGoal` on the pathfind map.
     fn pathfinder_remove_goal(&mut self, owner: ObjectSlot);
     /// `Pathfinder::snapClosestGoalPosition` on the pathfind map.
@@ -6188,6 +6205,9 @@ impl SimView for SimContext {
         let obj = self.world.objects.get(owner)?;
         if let Some(ai_ms) = obj.ai_slot {
             if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|p| p.as_ai()) {
+                if let Some(id) = ai.enter_target_id() {
+                    return self.world.objects.slot_by_id(id);
+                }
                 if let Some(tgt) = ai.get_enter_target() {
                     return Some(tgt);
                 }
@@ -10672,6 +10692,55 @@ impl SimApi for SimContext {
         }
     }
 
+    fn with_contain(
+        &mut self,
+        container: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        let Some(cs) = self.world.objects.get(container).and_then(|o| o.contain_slot) else {
+            return FALSE;
+        };
+        if self.world.modules.is_executing(cs) {
+            return FALSE;
+        }
+        Bool::from(self.dispatch_module(cs, |m, sim, ctx| f(m, sim, ctx)).is_ok())
+    }
+
+    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
+        let Some((pos, layer)) = self.world.objects.get(owner).map(|o| {
+            let pos = *o.thing.get_position();
+            (pos, SimView::get_layer_for_destination(self, &pos))
+        }) else {
+            return;
+        };
+        self.remove_unit_from_pathfind_map(owner);
+        self.update_pathfind_position(owner);
+        SimApi::pathfinder_update_goal(self, owner, &pos, layer);
+    }
+
+    fn contain_object_wants(
+        &mut self,
+        container: ObjectSlot,
+        obj: ObjectId,
+        wants: ObjectEnterExitType,
+    ) {
+        let Some(cs) = self.world.objects.get(container).and_then(|o| o.contain_slot) else {
+            return;
+        };
+        if self.world.modules.is_executing(cs) {
+            let _ = self
+                .world
+                .modules
+                .push_deferred_op(cs, DeferredSelfOp::ContainWants { obj, wants });
+            return;
+        }
+        let _ = self.dispatch_module(cs, |m, _, _| {
+            if let Some(contain) = m.as_contain_mut() {
+                contain.on_object_wants_to_enter_or_exit(obj, wants);
+            }
+        });
+    }
+
     fn order_ai_exit(
         &mut self,
         rider: ObjectSlot,
@@ -11556,20 +11625,29 @@ impl SimApi for SimContext {
         });
     }
 
+    /// `orderAllPassengersToExit`. The contain module does not run meanwhile: a
+    /// rider's exit state calls back into it.
     fn contain_order_all_to_exit(
         &mut self,
         owner: ObjectSlot,
         cmd_source: CommandSourceType,
         instantly: Bool,
     ) {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
-            if let Some(contain) = m.as_contain_mut() {
-                contain.order_all_passengers_to_exit(sim, ctx, cmd_source, instantly);
+        for id in self.contain_items(owner) {
+            let Some(rider) = self.world.objects.slot_by_id(id) else {
+                continue;
+            };
+            if self.has_ai(rider) == FALSE {
+                continue;
             }
-        });
+            if instantly == FALSE {
+                self.order_ai_exit(rider, owner, cmd_source);
+            } else {
+                self.command_ai(rider, AiCommandType::ExitInstantly, cmd_source, |s, p| {
+                    p.obj = s.world.objects.id_of(owner)
+                });
+            }
+        }
     }
 
     fn ai_clear_goal_object(&mut self, owner: ObjectSlot) {
@@ -14039,6 +14117,27 @@ impl SimApi for MockSimApi {
 
     fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
         self.ctx.set_stealth_detector_enabled(owner, enabled);
+    }
+
+    fn with_contain(
+        &mut self,
+        container: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        self.ctx.with_contain(container, f)
+    }
+
+    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
+        self.ctx.pathfinder_reseat_unit(owner);
+    }
+
+    fn contain_object_wants(
+        &mut self,
+        container: ObjectSlot,
+        obj: ObjectId,
+        wants: ObjectEnterExitType,
+    ) {
+        self.ctx.contain_object_wants(container, obj, wants);
     }
 
     fn order_ai_exit(
