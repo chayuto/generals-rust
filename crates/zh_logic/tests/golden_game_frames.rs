@@ -2,7 +2,10 @@
 //! engine, for the games of `golden_game_start.rs`, playing the same recorded player
 //! commands. `tests/cpp_harness/gen_game_frames.py` recorded
 //! `docs/golden_vectors/GameFrames.json`: for each game and field, the frames at
-//! which the field's digest changes (counts and digests only).
+//! which the field's digest changes (counts and digests only). That holds for the
+//! first `FRAMES` frames. `GameFramesLong.json` holds the frames after them, up to
+//! `LAST`, as one digest per block of `BLOCK` frames over the field's value at each
+//! of them: a difference at any frame shows, and is reported as its block's first.
 //!
 //! The port does not agree yet, so the test is a ratchet.
 //! `game_frames_agreement.txt` holds, per game and field, the first frame at which
@@ -42,12 +45,16 @@ mod support;
 use support::{dump, options_parms, percent_decode, replay_parms, retail_dirs};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GameFrames.json");
+const LONG: &str = include_str!("../../../docs/golden_vectors/GameFramesLong.json");
 /// The games and their options strings.
 const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
 const AGREEMENT: &str = include_str!("game_frames_agreement.txt");
 
-/// Frames recorded.
+/// Frames recorded one by one.
 const FRAMES: u32 = 300;
+/// Frames recorded in all: those after `FRAMES` in blocks of `BLOCK`.
+const LAST: u32 = 900;
+const BLOCK: u32 = 10;
 /// Games: the baseline replays and the option variants.
 const GAMES: usize = 24;
 /// Variants play the commands of this replay.
@@ -299,10 +306,29 @@ fn games() -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The reference's value of each `(game, field)` at every frame from 1.
-fn reference() -> BTreeMap<(String, String), Vec<String>> {
+/// The reference: each field's value at every frame up to `FRAMES`, and its digest
+/// over every block after that.
+struct Reference {
+    frames: BTreeMap<(String, String), Vec<String>>,
+    blocks: BTreeMap<(String, String), Vec<String>>,
+}
+
+fn reference() -> Reference {
+    let header = format!("\"frames\": {LAST},\n  \"block\": {BLOCK},");
+    assert!(LONG.contains(&header), "GameFramesLong.json is another length");
+    let frames: Vec<u32> = (1..=FRAMES).collect();
+    let blocks: Vec<u32> = (FRAMES + 1..=LAST).step_by(BLOCK as usize).collect();
+    Reference {
+        frames: recording(GOLDEN, &frames),
+        blocks: recording(LONG, &blocks),
+    }
+}
+
+/// The value of each `(game, field)` of a recording at every one of `at`, which
+/// the recording names the changes by.
+fn recording(text: &str, at: &[u32]) -> BTreeMap<(String, String), Vec<String>> {
     let mut out = BTreeMap::new();
-    for line in GOLDEN.lines() {
+    for line in text.lines() {
         let Some(line) = line.trim().trim_end_matches(',').strip_prefix('"') else {
             continue;
         };
@@ -319,11 +345,11 @@ fn reference() -> BTreeMap<(String, String), Vec<String>> {
                 (frame.parse().expect("frame"), value)
             })
             .collect();
-        assert_eq!(changes.first().map(|c| c.0), Some(1), "{game} {field}");
+        assert_eq!(changes.first().map(|c| c.0), Some(at[0]), "{game} {field}");
         let mut values = Vec::new();
         let mut next = 0;
         let mut value = "";
-        for frame in 1..=FRAMES {
+        for &frame in at {
             if changes.get(next).is_some_and(|c| c.0 == frame) {
                 value = changes[next].1;
                 next += 1;
@@ -347,7 +373,7 @@ fn field_names() -> Vec<String> {
 }
 
 /// `game field=frame ...`, with `-` for a field that agrees at every frame. Frames
-/// past the recording count as `FRAMES + 1`.
+/// past the recording count as `LAST + 1`.
 fn agreement() -> BTreeMap<(String, String), u32> {
     let mut out = BTreeMap::new();
     for line in AGREEMENT.lines().filter(|l| !l.starts_with('#')) {
@@ -358,7 +384,7 @@ fn agreement() -> BTreeMap<(String, String), u32> {
         for word in words {
             let (field, frame) = word.split_once('=').expect("field=frame");
             let frame = if frame == "-" {
-                FRAMES + 1
+                LAST + 1
             } else {
                 frame.parse().expect("frame")
             };
@@ -372,7 +398,7 @@ fn agreement_line(game: &str, first: &BTreeMap<String, u32>) -> String {
     let mut line = game.to_owned();
     for field in field_names() {
         match first[&field] {
-            frame if frame > FRAMES => line.push_str(&format!(" {field}=-")),
+            frame if frame > LAST => line.push_str(&format!(" {field}=-")),
             frame => line.push_str(&format!(" {field}={frame}")),
         }
     }
@@ -386,18 +412,20 @@ fn golden_and_ratchet_list_every_game_and_field() {
     let reference = reference();
     let agreement = agreement();
     let fields = field_names().len();
-    assert_eq!(reference.len(), GAMES * fields);
+    assert_eq!(reference.frames.len(), GAMES * fields);
+    assert_eq!(reference.blocks.len(), GAMES * fields);
     assert_eq!(agreement.len(), GAMES * fields);
     for (game, _) in &games {
         for field in field_names() {
             let key = (game.clone(), field.clone());
-            assert!(reference.contains_key(&key), "{game} {field}");
+            assert!(reference.frames.contains_key(&key), "{game} {field}");
+            assert!(reference.blocks.contains_key(&key), "{game} {field}");
             assert!(agreement.contains_key(&key), "{game} {field}");
         }
     }
     // The recording is of games that run: every seed moves on.
     for (game, _) in &games {
-        let seeds = &reference[&(game.clone(), "seed".to_owned())];
+        let seeds = &reference.frames[&(game.clone(), "seed".to_owned())];
         assert!(seeds.iter().any(|s| s != &seeds[0]), "{game}: seed stands");
     }
 }
@@ -407,7 +435,7 @@ fn compare(
     game: &str,
     options: Option<&str>,
     (game_dir, user_dir): (&str, &str),
-    reference: &BTreeMap<(String, String), Vec<String>>,
+    reference: &Reference,
 ) -> Option<BTreeMap<String, u32>> {
     let fs = mount_game_archives(&OsDiskFileHost, game_dir);
     let mut loader = GameDataLoader::new();
@@ -433,10 +461,12 @@ fn compare(
         std::fs::create_dir_all(dir).expect("dump directory");
     }
     let mut first: BTreeMap<String, u32> =
-        field_names().into_iter().map(|f| (f, FRAMES + 1)).collect();
+        field_names().into_iter().map(|f| (f, LAST + 1)).collect();
     let mut tags = BTreeMap::new();
     let mut unported = BTreeMap::new();
-    for frame in 1..=FRAMES {
+    // The values of the block under way, by field.
+    let mut block: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for frame in 1..=LAST {
         let mut seams = Frame {
             playback: &mut playback,
             unported: &mut unported,
@@ -453,11 +483,28 @@ fn compare(
             std::fs::write(dir.join(format!("f{frame:04}.txt")), rows.join("\n") + "\n")
                 .expect("write dump");
         }
+        let mut differs = |field: &str, at: u32| {
+            let first = first.get_mut(field).expect("field");
+            *first = (*first).min(at);
+        };
         for (field, value) in frame_fields(&rows) {
-            let expected = &reference[&(game.to_owned(), field.clone())][frame as usize - 1];
-            if &value != expected {
-                let at = first.get_mut(&field).expect("field");
-                *at = (*at).min(frame);
+            if frame <= FRAMES {
+                let key = (game.to_owned(), field.clone());
+                if value != reference.frames[&key][frame as usize - 1] {
+                    differs(&field, frame);
+                }
+            } else {
+                block.entry(field).or_default().push(value);
+            }
+        }
+        if frame > FRAMES && (frame - FRAMES) % BLOCK == 0 {
+            let index = ((frame - FRAMES) / BLOCK - 1) as usize;
+            for (field, values) in std::mem::take(&mut block) {
+                assert_eq!(values.len(), BLOCK as usize);
+                let found = digest32(values.iter().map(String::as_str));
+                if found != reference.blocks[&(game.to_owned(), field.clone())][index] {
+                    differs(&field, frame + 1 - BLOCK);
+                }
             }
         }
     }
@@ -467,7 +514,7 @@ fn compare(
         playback
             .commands
             .next_frame()
-            .is_none_or(|next| next >= FRAMES),
+            .is_none_or(|next| next >= LAST),
         "{game}: commands left untaken"
     );
     // An order naming a key or template id the rules lack would be dropped.

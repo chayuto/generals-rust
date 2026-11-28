@@ -13,6 +13,12 @@ committed. `docs/golden_vectors/GameFrames.json` holds one line per game and fie
 `<game> <field> <frame>:<digest> ...`, listing the frames at which the field's digest
 changes. Object fields are `<group>.<field>` (see `GROUPS`).
 
+The frames after `LAST_FRAME`, up to `LONG_FRAME`, are held coarser, in
+`GameFramesLong.json`: one digest per block of `BLOCK` frames, taken over the field's
+value at each of the block's frames, so that a difference at any frame still shows.
+A block is named by its first frame, and the lines list the blocks at which the
+digest changes.
+
 The rows are not an oracle build over the library: they are read out of the running
 stock engine, so there is no `-O0` or sanitizer build to compare.
 
@@ -31,7 +37,10 @@ import gen_game_start as start
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "docs/golden_vectors/GameFrames.json"
+LONG_GOLDEN = ROOT / "docs/golden_vectors/GameFramesLong.json"
 LAST_FRAME = 300
+LONG_FRAME = 900
+BLOCK = 10
 
 # Runs inside lldb: stop at every logic update and call the dumper there.
 DRIVER = """\
@@ -88,7 +97,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {LAST_FRAME}",
+        f"zh_drive {LONG_FRAME}",
         "kill",
         "quit",
     ]
@@ -99,9 +108,9 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
              "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
     done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
                           text=True, errors="replace", timeout=3600)
-    if not (out / f"f{LAST_FRAME:04}.txt").exists():
+    if not (out / f"f{LONG_FRAME:04}.txt").exists():
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
-        raise SystemExit(f"{replay}: stopped before frame {LAST_FRAME}")
+        raise SystemExit(f"{replay}: stopped before frame {LONG_FRAME}")
 
 
 # `(field, row kind, 0-based tab fields)`, as `golden_game_frames.rs` reads them. An
@@ -161,15 +170,34 @@ def frame_fields(path: pathlib.Path) -> dict:
     return out
 
 
-def summarize(name: str, out: pathlib.Path) -> list:
+def changes_line(name: str, values) -> list:
+    """`values` yields `(frame, {field: value})`; lines list each field's changes."""
     lines = {}
     last = {}
-    for frame in range(1, LAST_FRAME + 1):
-        for field, value in frame_fields(out / f"f{frame:04}.txt").items():
+    for frame, fields in values:
+        for field, value in fields.items():
             if last.get(field) != value:
                 lines.setdefault(field, []).append(f"{frame}:{value}")
                 last[field] = value
     return [f"{name} {field} " + " ".join(changes) for field, changes in lines.items()]
+
+
+def block_fields(out: pathlib.Path, first: int) -> dict:
+    frames = [frame_fields(out / f"f{frame:04}.txt") for frame in range(first, first + BLOCK)]
+    return {field: digest32(f[field].encode() for f in frames) for field in frames[0]}
+
+
+def summarize(name: str, out: pathlib.Path) -> tuple:
+    exact = ((frame, frame_fields(out / f"f{frame:04}.txt"))
+             for frame in range(1, LAST_FRAME + 1))
+    blocks = ((first, block_fields(out, first))
+              for first in range(LAST_FRAME + 1, LONG_FRAME + 1, BLOCK))
+    return changes_line(name, exact), changes_line(name, blocks)
+
+
+def write_golden(path: pathlib.Path, head: str, key: str, lines: list) -> None:
+    body = ",\n".join(f'    "{line}"' for line in lines)
+    path.write_text(f'{{\n{head}  "{key}": [\n{body}\n  ]\n}}\n')
 
 
 def main() -> int:
@@ -204,10 +232,12 @@ def main() -> int:
         return summarize(replay, out)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        lines = [line for game in pool.map(one, games) for line in game]
+        summaries = list(pool.map(one, games))
     if not args.replays:
-        body = ",\n".join(f'    "{line}"' for line in lines)
-        GOLDEN.write_text(f'{{\n  "frames": {LAST_FRAME},\n  "fields": [\n{body}\n  ]\n}}\n')
+        write_golden(GOLDEN, f'  "frames": {LAST_FRAME},\n', "fields",
+                     [line for exact, _ in summaries for line in exact])
+        write_golden(LONG_GOLDEN, f'  "frames": {LONG_FRAME},\n  "block": {BLOCK},\n', "blocks",
+                     [line for _, blocks in summaries for line in blocks])
     return 0
 
 
