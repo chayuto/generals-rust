@@ -48,7 +48,7 @@ fn world() -> SimContext {
         + &builder("Worker", "WorkerAIUpdate")
         + "Object Barracks\n  KindOf = STRUCTURE IMMOBILE SCORE\n  Geometry = BOX\n  \
            GeometryMajorRadius = 20.0\n  GeometryMinorRadius = 14.0\n  GeometryHeight = 10.0\n  \
-           GeometryIsSmall = No\n  BuildTime = 3.0\n  \
+           GeometryIsSmall = No\n  BuildTime = 3.0\n  VisionRange = 100.0\n  \
            Body = ActiveBody ModuleTag_Body\n    MaxHealth = 200\n    InitialHealth = 200\n  End\n  \
            Behavior = PreorderCreate ModuleTag_Pre\n  End\n\
            End\n";

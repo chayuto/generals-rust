@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`303` implemented, `26` data only, `0` seeded skeletons, `134` unported)
-- **Golden Vector Oracles:** `147` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `136` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `148` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `137` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -81,7 +81,7 @@
 | `PKT-154` | `SidesList` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/sides_list.rs` | `packets/phase4/PKT-154_SidesList.md` |
 | `PKT-155` | `Terrain` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/terrain.rs` | `-` |
 | `PKT-157` | `TerrainTypes` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/terrain_types.rs` | `-` |
-| `PKT-160` | `PartitionManager` | 4 | `WP-4.2` | `implemented` | `crates/zh_logic/src/spatial/partition_manager.rs` | `packets/phase4/PKT-160_PartitionManager.md` |
+| `PKT-160` | `PartitionManager` | 4 | `WP-4.2` | `implemented` | `crates/zh_logic/src/spatial/partition_manager.rs` | `-` |
 | `PKT-163` | `Module` | 5 | `WP-5.0` | `implemented` | `crates/zh_logic/src/modules/module.rs` | `packets/phase5/PKT-163_Module.md` |
 | `PKT-164` | `ModuleFactory` | 5 | `WP-5.0` | `implemented` | `crates/zh_logic/src/modules/module_factory.rs` | `packets/phase5/PKT-164_ModuleFactory.md` |
 | `PKT-165` | `ActiveBody` | 5 | `WP-5.1` | `implemented` | `crates/zh_logic/src/modules/body/active_body.rs` | `packets/phase5/PKT-165_ActiveBody.md` |
@@ -542,6 +542,7 @@
 | `docs/golden_vectors/S17_JetFlight.json` | 12 | no |
 | `docs/golden_vectors/S17_MissileAI.json` | 56 | no |
 | `docs/golden_vectors/S17_NeutronMissile.json` | 20 | no |
+| `docs/golden_vectors/S19_ActionManager.json` | 8124 | no |
 | `docs/golden_vectors/S1_Terrain.json` | - | no |
 | `docs/golden_vectors/S1_Terrain_Retail.json` | - | no |
 | `docs/golden_vectors/S2_PathfindMap.json` | - | no |
@@ -688,6 +689,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_s17_jet_ai.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s17_missile_ai.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s17_neutron_missile.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_s19_action_manager.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s1_terrain.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s2_pathfind_map.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s3_path.rs` | `active` |
