@@ -241,6 +241,13 @@ run. Still differing: human unit movement (four games, from frame 311), `dark_ni
 and `observer` (871). Team scripts other than create ones run after the update step, not
 mid-call, and computer player paths do not run them.
 
+## Slice L8, deliver payload (2026-11-29)
+
+`DeliverPayloadAIUpdate` is ported (`golden_s18_deliver_payload`, 14 scenes). Open: 16 of 30
+tried mutants survived (listed in `AI_PORT_PLAN.md` S18), a visible projectile with a weapon
+is not fired, decal, dive sound, strafe effects and loading are unported, and
+`CREATE_REINFORCEMENT_TEAM` is not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
