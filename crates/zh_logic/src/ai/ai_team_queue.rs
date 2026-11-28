@@ -16,14 +16,12 @@ use zh_common::xfer::{Xfer, XferError, XferMode};
 use crate::ai::ai_player::{
     ai_mut, owner_of, xfer_flag, AiPlayer, DIFFICULTY_EASY, DIFFICULTY_HARD,
 };
-use crate::ai::ai_state_machine::state_id;
 use crate::arena::{ObjectSlot, ThingTemplateId};
 use crate::gamelogic::game_engine::StartupStores;
 use crate::gamelogic::global_data::GameDifficulty;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{AiUpdate, DerivedAi};
 use crate::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
-use crate::modules::update::worker_ai_update::AS_SUPPLY_TRUCK;
 use crate::object::thing_factory::ThingFactory;
 use crate::player::build_assistant::BuildContext;
 use crate::player::seams::{PlayerEnv, PlayerIndex};
@@ -471,7 +469,7 @@ pub fn on_unit_produced_in_sim(
             {
                 if let DerivedAi::Worker(ref mut w) = ai_mod.derived {
                     supply_truck = is_gatherer;
-                    w.force_pending = Bool::from(supply_truck);
+                    w.supply.force_pending = Bool::from(supply_truck);
                     handled_worker = true;
                 }
             }
@@ -2178,9 +2176,8 @@ fn supply_truck_state(sim: &mut SimContext, slot: ObjectSlot) -> Option<(ObjectI
         .and_then(|a| a.downcast_ref::<AiUpdate>())
         .and_then(|ai| match &ai.derived {
             DerivedAi::Worker(w) => {
-                let ferrying =
-                    w.state == AS_SUPPLY_TRUCK || ai.machine.current_state_id() == state_id::DOCK;
-                Some((w.preferred_dock, ferrying, w.force_pending != FALSE))
+                let s = &w.supply;
+                Some((s.preferred_dock, s.is_ferrying(), s.force_pending != FALSE))
             }
             _ => None,
         });

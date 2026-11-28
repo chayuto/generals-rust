@@ -821,7 +821,7 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
         DerivedAi::Dozer(d) => (&d.brain, false),
         DerivedAi::Worker(w) => (
             &w.brain,
-            ai.machine.current_state_id() == state_id::DOCK || w.force_pending != FALSE,
+            ai.machine.current_state_id() == state_id::DOCK || w.supply.force_pending != FALSE,
         ),
         DerivedAi::Base | DerivedAi::SupplyTruck(_) => return None,
     };

@@ -10,11 +10,10 @@
 //! in `dozer_ai_update.rs`, a supply truck machine and a machine choosing between
 //! the two.
 //!
-//! The supply half is not ported (slice S15): the supply truck machine stays in
-//! the busy state it is built in, so a worker that is sent to a dock leaves the
-//! dozer behaviour and comes back when its AI leaves the dock state, and boxes,
-//! `exitingSupplyTruckState` from the outside and the forced states have no
-//! caller.
+//! The supply half is the [`SupplyTruckAi`] of `supply_truck_ai_update.rs`: the
+//! same machine and interface, holding the worker's preferred dock, boxes and
+//! forced wanting state. Nothing sets a worker's forced busy state. Golden test
+//! of the supply half and the switch: `golden_s15_supply_gather.rs`.
 //!
 //! The reference's `onExit` of the two states of the choosing machine takes no
 //! argument and so overrides nothing: neither brain is ever reset by a switch.
@@ -32,11 +31,14 @@ use crate::modules::update::ai_update::{
 use crate::modules::update::dozer_ai_update::{
     self, xfer_machine, xfer_version_one, DozerBrain, DOZER_TASK_INVALID,
 };
+use crate::modules::update::supply_truck_ai_update::{
+    self, SupplyTruckAIUpdateModuleData, SupplyTruckAi, ST_BUSY,
+};
 use crate::rules::combat_types::WeaponSetType;
 use crate::sim::SimApi;
 use zh_common::math::Coord3D;
 use zh_common::types::{
-    Bool, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
+    Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
 };
 use zh_common::xfer::{Xfer, XferError, XferMode};
 
@@ -56,8 +58,6 @@ module_data! {
     "UpgradedSupplyBoost" => upgraded_supply_boost: Int = 0, int;
 }
 
-/// `ST_BUSY`, the first state the supply truck machine defines.
-const ST_BUSY: UnsignedInt = 1;
 /// `AS_DOZER`.
 pub const AS_DOZER: UnsignedInt = 0;
 /// `AS_SUPPLY_TRUCK`.
@@ -68,10 +68,10 @@ pub const AS_SUPPLY_TRUCK: UnsignedInt = 1;
 pub struct WorkerAi {
     pub data: Arc<WorkerAIUpdateModuleData>,
     pub brain: DozerBrain,
-    /// The constructor never sets it; the module's memory starts zeroed.
-    pub preferred_dock: ObjectId,
-    pub number_boxes: Int,
-    pub force_pending: Bool,
+    /// The supply truck machine with `m_preferredDock`, `m_numberBoxes` and
+    /// `m_forcePending`. The constructor never sets the preferred dock; the
+    /// module's memory starts zeroed.
+    pub supply: SupplyTruckAi,
     /// The current state of `WorkerStateMachine`.
     pub state: UnsignedInt,
 }
@@ -83,13 +83,7 @@ impl WorkerAi {
         let crc = xfer.mode() == XferMode::Crc;
         let no_goal = (ObjectId::INVALID, Coord3D::default());
         self.brain.xfer(xfer, version)?;
-        if !crc {
-            xfer_version_one(xfer)?;
-            xfer_machine(xfer, ST_BUSY, ST_BUSY, no_goal, |_| Ok(()))?;
-        }
-        xfer.xfer_object_id(&mut self.preferred_dock)?;
-        xfer.xfer_int(&mut self.number_boxes)?;
-        xfer.xfer_bool(&mut self.force_pending)?;
+        self.supply.xfer(xfer)?;
         if !crc {
             xfer_version_one(xfer)?;
             xfer_machine(xfer, AS_DOZER, self.state, no_goal, |_| Ok(()))?;
@@ -109,16 +103,18 @@ fn worker(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut WorkerAi {
 fn wants_supply_truck(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     let docking = ai_update::ai(sim, ctx).machine.current_state_id()
         == crate::ai::ai_state_machine::state_id::DOCK;
-    worker(sim, ctx).force_pending != FALSE || docking
+    worker(sim, ctx).supply.force_pending != FALSE || docking
 }
 
-/// The transition conditions of the current state. The supply truck machine is
-/// always busy, which is what `supplyTruckSubMachineReadyToLeave` asks besides.
+/// The transition conditions of the current state.
+/// `supplyTruckSubMachineReadyToLeave` also asks for a busy supply truck machine.
 fn check_conditions(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let wants = wants_supply_truck(sim, ctx);
-    match worker(sim, ctx).state {
+    let worker = worker(sim, ctx);
+    let (state, busy) = (worker.state, worker.supply.state == ST_BUSY);
+    match state {
         AS_DOZER if wants => set_state(sim, ctx, AS_SUPPLY_TRUCK),
-        AS_SUPPLY_TRUCK if !wants => set_state(sim, ctx, AS_DOZER),
+        AS_SUPPLY_TRUCK if !wants && busy => set_state(sim, ctx, AS_DOZER),
         _ => {}
     }
 }
@@ -131,7 +127,7 @@ fn set_state(sim: &mut dyn SimApi, ctx: ModuleContext, state: UnsignedInt) {
 
 /// `m_preferredDock = INVALID_ID` of `newTask`.
 pub(super) fn forget_preferred_dock(sim: &mut dyn SimApi, ctx: ModuleContext) {
-    worker(sim, ctx).preferred_dock = ObjectId::INVALID;
+    worker(sim, ctx).supply.preferred_dock = ObjectId::INVALID;
 }
 
 /// `exitingSupplyTruckState`, which `newTask` ends with.
@@ -161,6 +157,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
         }
         dozer_ai_update::update_machine(sim, ctx);
     } else {
+        supply_truck_ai_update::update_machine(sim, ctx);
         sim.set_weapon_set_flag(ctx.owner_slot, WeaponSetType::MineClearingDetail, TRUE);
     }
     UpdateSleepTime::NONE
@@ -174,13 +171,14 @@ pub fn do_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandPar
     dozer_ai_update::command(sim, ctx, parms);
     if parms.cmd == AiCommandType::Dock && parms.source == CommandSourceType::FromPlayer {
         if let Some(dock) = parms.obj.filter(|&id| sim.find_object(id).is_some()) {
-            worker(sim, ctx).preferred_dock = dock;
+            worker(sim, ctx).supply.preferred_dock = dock;
         }
     }
     // Clearing mines drops what the worker carries.
-    if dozer_ai_update::is_clearing_mines(sim, ctx.owner_slot) && worker(sim, ctx).number_boxes > 0
+    if dozer_ai_update::is_clearing_mines(sim, ctx.owner_slot)
+        && worker(sim, ctx).supply.number_boxes > 0
     {
-        worker(sim, ctx).number_boxes = 0;
+        worker(sim, ctx).supply.number_boxes = 0;
     }
 }
 
@@ -196,9 +194,19 @@ pub fn create_worker_ai_update(
     ai.derived = DerivedAi::Worker(Box::new(WorkerAi {
         data: Arc::new(typed.clone()),
         brain: DozerBrain::default(),
-        preferred_dock: ObjectId::INVALID,
-        number_boxes: 0,
-        force_pending: FALSE,
+        supply: SupplyTruckAi::worker(
+            Arc::new(SupplyTruckAIUpdateModuleData {
+                tag_key: typed.tag_key,
+                module_name_key: typed.module_name_key,
+                ai: typed.ai.clone(),
+                max_boxes: typed.max_boxes,
+                center_delay: typed.center_delay,
+                warehouse_delay: typed.warehouse_delay,
+                warehouse_scan_distance: typed.warehouse_scan_distance,
+                supplies_depleted_voice: typed.supplies_depleted_voice.clone(),
+            }),
+            typed.upgraded_supply_boost,
+        ),
         state: AS_DOZER,
     }));
     Box::new(ai)

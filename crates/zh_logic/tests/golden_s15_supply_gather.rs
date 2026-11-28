@@ -2,6 +2,11 @@
 //! trace of the unmodified reference: `tests/cpp_harness/gen_s15_supply_gather.cpp`.
 //! Per frame: truck position, heading, velocity, path, state, AI CRC and save
 //! digest, boxes, dock boxes and save digests, money, unit cells and RNG seed.
+//!
+//! The same harness with the `worker` argument traces `WorkerAIUpdate`
+//! (`PKT-389`): its supply half, the switch to the dozer half and back, and the
+//! GLA shoes boost; per frame also both worker machines, the dozer task, the
+//! mine clearing weapon set and the house worked on.
 
 use std::fmt::Write as _;
 
@@ -19,16 +24,24 @@ use zh_logic::modules::module::SupplyRole;
 use zh_logic::modules::update::ai_update::{self, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::modules::update::physics_update;
 use zh_logic::modules::CommandSourceType;
+use zh_logic::rules::object_status_types::{
+    ObjectStatusMaskType, ObjectStatusType, OBJECT_STATUS_COUNT,
+};
+use zh_logic::rules::combat_types::WeaponSetType;
+use zh_logic::rules::model_state::{
+    ModelConditionFlagType, ModelConditionFlags, MODELCONDITION_COUNT,
+};
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::pathfinder::Path;
-use zh_logic::rules::model_state::MODELCONDITION_COUNT;
 use zh_logic::sim::{SimApi, SimContext, SimView};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_SupplyGather.json");
-const TEMPLATES: [&str; 7] = [
+const WORKER_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_WorkerSupply.json");
+const TEMPLATES: [&str; 9] = [
     "S15_Big", "S15_Small", "S15_One", "S15_Center", "S15_Home", "S15_Truck", "S15_Lorry",
+    "S15_Worker", "S15_House",
 ];
 
 
@@ -121,8 +134,8 @@ fn extent(cells: Int) -> Region3D {
     }
 }
 
-fn text(key: &str) -> String {
-    get_str(VECTORS, key).expect("text").replace("\\n", "\n")
+fn text(vectors: &str, key: &str) -> String {
+    get_str(vectors, key).expect("text").replace("\\n", "\n")
 }
 
 fn empty_map(cells: Int) -> TerrainLogic {
@@ -287,15 +300,15 @@ fn cells_digest(sim: &SimContext, cells: Int) -> String {
     format!("{:016x}", fnv(&text))
 }
 
-fn world(cells: Int) -> SimContext {
+fn world(vectors: &str, cells: Int) -> SimContext {
     let mut sim = SimContext::new();
-    for block in text("locomotors").split_inclusive("End\n") {
+    for block in text(vectors, "locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
         t.parse_ini_block(block).expect("locomotor");
         t.name = block.split_whitespace().nth(1).expect("name").to_owned();
         sim.rules.locomotor_store.add_template(t);
     }
-    let ini = text("objects");
+    let ini = text(vectors, "objects");
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
     sim.rules
         .load_thing_templates_from_ini(&mut reader)
@@ -305,6 +318,12 @@ fn world(cells: Int) -> SimContext {
     sim.rules.global_data.base_value_per_supply_box = 75;
     sim.rules.global_data.movement_penalty_damage_state = BodyDamageType::ReallyDamaged;
     sim.rules.ai_data.force_idle_frames_count = 45;
+    // Set only by the worker trace, which is the one that builds.
+    if vectors.len() == WORKER_VECTORS.len() {
+        sim.rules.global_data.max_low_energy_production_speed = 0.8;
+        sim.rules.global_data.min_low_energy_production_speed = 0.5;
+        sim.rules.global_data.low_energy_penalty_modifier = 0.4;
+    }
     sim.terrain = Box::new(Terrain {
         cells,
         cliff: vec![b'0'; (cells * cells) as usize],
@@ -387,20 +406,59 @@ fn dock_text(sim: &mut SimContext, id: ObjectId) -> String {
     }
 }
 
-/// Boxes, whether ferrying, preferred dock.
-fn supply_text(sim: &mut SimContext, id: ObjectId) -> String {
-    let Some((_, ms)) = ai_module(sim, id) else {
+/// Health, construction percent, status and builder.
+fn house_text(sim: &SimContext, id: ObjectId) -> String {
+    let Some(slot) = sim.find_object(id) else {
         return "gone".to_owned();
     };
-    let ai_update::DerivedAi::SupplyTruck(truck) = &state(sim, ms).derived else {
-        panic!("not a truck");
-    };
+    let record = sim.object(slot).expect("object");
+    let mut status = String::new();
+    for bit in 0..OBJECT_STATUS_COUNT as Int {
+        if record.status.test(bit) != FALSE {
+            let _ = write!(status, "{bit}.");
+        }
+    }
     format!(
+        "{},{},{status},{}",
+        bits(sim.object_health(slot)),
+        bits(sim.object_construction_percent(slot)),
+        record.builder_id.0
+    )
+}
+
+/// Boxes, whether ferrying, preferred dock; for a worker also both machines, the
+/// dozer task and the mine clearing weapon set.
+fn supply_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some((slot, ms)) = ai_module(sim, id) else {
+        return "gone".to_owned();
+    };
+    let mines = sim
+        .object(slot)
+        .expect("object")
+        .weapon_set_flags
+        .test(WeaponSetType::MineClearingDetail.as_i32());
+    let (truck, worker) = match &state(sim, ms).derived {
+        ai_update::DerivedAi::SupplyTruck(truck) => (&**truck, None),
+        ai_update::DerivedAi::Worker(worker) => (&worker.supply, Some(&**worker)),
+        _ => panic!("no supply unit"),
+    };
+    let mut text = format!(
         "{},{},{}",
         truck.number_boxes,
         i32::from(truck.is_ferrying()),
         truck.preferred_dock.0
-    )
+    );
+    if let Some(worker) = worker {
+        let _ = write!(
+            text,
+            ",{},{},{},{}",
+            worker.state,
+            worker.supply.state,
+            worker.brain.current_task,
+            i32::from(mines != FALSE)
+        );
+    }
+    text
 }
 
 fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str) {
@@ -410,16 +468,38 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str) {
         return;
     };
     let cmd = match number(f[1]) {
+        4 => {
+            let house = sim.find_object(ids[number(f[2]) as usize]).expect("house");
+            let unbuilt = sim
+                .object(house)
+                .expect("house")
+                .status
+                .test(ObjectStatusType::UnderConstruction as Int);
+            if unbuilt != FALSE {
+                AiCommandType::ResumeConstruction
+            } else {
+                AiCommandType::Repair
+            }
+        }
+        5 => {
+            let house = sim.find_object(ids[number(f[2]) as usize]).expect("house");
+            sim.body_internal_change_health(house, -40.0);
+            return;
+        }
         0 => {
             sim.with_supply_truck(slot, &mut |truck, _, _| truck.set_force_wanting_state(TRUE));
             return;
         }
         1 => AiCommandType::Dock,
         2 => AiCommandType::Idle,
-        _ => AiCommandType::MoveToPosition,
+        3 => AiCommandType::MoveToPosition,
+        other => panic!("unknown order {other}"),
     };
     let mut parms = AiCommandParms::new(cmd, CommandSourceType::FromPlayer);
-    if cmd == AiCommandType::Dock {
+    if matches!(
+        cmd,
+        AiCommandType::Dock | AiCommandType::Repair | AiCommandType::ResumeConstruction
+    ) {
         parms.obj = Some(ids[number(f[2]) as usize]);
     }
     if cmd == AiCommandType::MoveToPosition {
@@ -429,9 +509,9 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str) {
     ai_update::execute_command(sim, ctx, &parms);
 }
 
-fn run(scene: &str, frames: &[&str], cells: Int) {
+fn run(vectors: &str, scene: &str, frames: &[&str], cells: Int) {
     let index = get_u32(scene, "s").expect("scene");
-    let mut sim = world(cells);
+    let mut sim = world(vectors, cells);
     sim.world.frame = get_u32(scene, "frame").expect("frame");
     sim.world
         .rng
@@ -441,6 +521,24 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
 
     let side = get_u32(scene, "side").expect("side") as usize;
     let structures = get_u32(scene, "structures").expect("structures") as usize;
+    // The worker trace only.
+    let house = get_u32(scene, "house").map(|h| h as usize);
+    let mode = get_u32(scene, "mode").unwrap_or(0);
+    if house.is_some() {
+        let mask = sim
+            .rules
+            .upgrade_center
+            .new_upgrade("Upgrade_GLAWorkerShoes", &mut sim.rules.name_keys)
+            .upgrade_mask()
+            .clone();
+        if get_u32(scene, "shoes").expect("shoes") != 0 {
+            sim.world
+                .players
+                .player_mut(side as i32)
+                .expect("player")
+                .upgrades_completed = mask;
+        }
+    }
     let mut ids = Vec::new();
     for (n, spawn) in get_str(scene, "spawns").expect("spawns").split(';').enumerate() {
         let f: Vec<&str> = spawn.split(',').collect();
@@ -450,13 +548,34 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
             .find_template_id(TEMPLATES[number(f[0]) as usize])
             .expect("template");
         let team = TEAMS[number(f[1]) as usize];
-        let slot = sim.spawn_object(template, team, Coord3D::default(), 0.0);
+        let unbuilt = house == Some(n) && mode == 2;
+        let slot = if unbuilt {
+            let mut status = ObjectStatusMaskType::new();
+            status.set(ObjectStatusType::UnderConstruction as Int, 1);
+            sim.factory_new_object_with_status(template, team, status)
+        } else {
+            sim.spawn_object(template, team, Coord3D::default(), 0.0)
+        };
         sim.set_object_orientation(slot, real(f[5]));
         sim.set_object_position(slot, &coord(&f[2..5]));
         if n < structures {
             sim.pathfinder_add_object(slot);
         }
         build_complete(&mut sim, slot);
+        if unbuilt {
+            sim.set_object_construction_percent(slot, 0.0);
+            let health = sim.object_health(slot);
+            sim.body_internal_change_health(slot, -health + 1.0);
+            let mut old = ModelConditionFlags::new();
+            let mut awaiting = ModelConditionFlags::new();
+            old.set(ModelConditionFlagType::PartiallyConstructed as Int, 1);
+            old.set(ModelConditionFlagType::ActivelyBeingConstructed as Int, 1);
+            awaiting.set(ModelConditionFlagType::AwaitingConstruction as Int, 1);
+            sim.clear_and_set_model_condition_flags(slot, &old, &awaiting);
+        } else if house == Some(n) && mode == 1 {
+            let damage = real(get_str(scene, "damage").expect("damage"));
+            sim.body_internal_change_health(slot, -damage);
+        }
         ids.push(sim.object(slot).expect("spawned").id);
     }
     let money = sim.player_money(TEAMS[side]);
@@ -481,7 +600,14 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
         );
         let docks: Vec<String> = ids[..structures]
             .iter()
-            .map(|&id| dock_text(&mut sim, id))
+            .enumerate()
+            .map(|(n, &id)| {
+                if house == Some(n) {
+                    house_text(&sim, id)
+                } else {
+                    dock_text(&mut sim, id)
+                }
+            })
             .collect();
         let units = get_str(row, "u").expect("units");
         for (i, want) in units.split('~').enumerate() {
@@ -514,22 +640,31 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
     }
 }
 
-#[test]
-fn supply_gathering_matches_the_reference() {
-    let rows: Vec<&str> = VECTORS
+fn replay(vectors: &str, scenes_at_least: usize, frames: usize) {
+    let rows: Vec<&str> = vectors
         .lines()
         .filter(|l| l.starts_with("{\"s\":"))
         .collect();
-    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
-    let scenes = get_u32(VECTORS, "vector_count").expect("count") as usize;
+    let cells = get_u32(vectors, "cells").expect("cells") as Int;
+    let scenes = get_u32(vectors, "vector_count").expect("count") as usize;
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "spawns").is_some())
         .collect();
-    assert!(scenes >= 12);
+    assert!(scenes >= scenes_at_least);
     assert_eq!(starts.len(), scenes);
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());
-        assert_eq!(end - start, 521, "scene {n} is cut short");
-        run(rows[start], &rows[start + 1..end], cells);
+        assert_eq!(end - start, frames + 1, "scene {n} is cut short");
+        run(vectors, rows[start], &rows[start + 1..end], cells);
     }
+}
+
+#[test]
+fn supply_gathering_matches_the_reference() {
+    replay(VECTORS, 12, 520);
+}
+
+#[test]
+fn worker_supply_and_switch_match_the_reference() {
+    replay(WORKER_VECTORS, 16, 600);
 }

@@ -1829,7 +1829,7 @@ fn integration_production_hooks_ready_queued_teams_and_scripts() {
                 m.as_any()
                     .and_then(|a| a.downcast_ref::<AiUpdate>())
                     .map(|ai| match &ai.derived {
-                        DerivedAi::Worker(w) => w.force_pending != FALSE,
+                        DerivedAi::Worker(w) => w.supply.force_pending != FALSE,
                         _ => false,
                     })
             })
@@ -2632,7 +2632,7 @@ fn integration_team_selection_queue_units_and_survivor_branches() {
         let _ = f.sim.dispatch_module(worker_ai, |m, _, _| {
             if let Some(ai) = m.as_any_mut().and_then(|a| a.downcast_mut::<AiUpdate>()) {
                 if let DerivedAi::Worker(ref mut w) = ai.derived {
-                    w.force_pending = TRUE;
+                    w.supply.force_pending = TRUE;
                 }
             }
         });

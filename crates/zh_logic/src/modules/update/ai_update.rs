@@ -1572,17 +1572,17 @@ fn has_dozer_machine(ai: &AiUpdate) -> bool {
     matches!(ai.derived, DerivedAi::Dozer(_) | DerivedAi::Worker(_))
 }
 
-/// `SupplyTruckAIInterface::getActionDelayForDock`; 0 for a unit without it (the
-/// Worker's is not ported).
+/// `SupplyTruckAIInterface::getActionDelayForDock`; 0 for a unit without it.
 pub(crate) fn supply_action_delay(
     sim: &mut dyn SimApi,
     ctx: ModuleContext,
     dock: Option<ObjectSlot>,
 ) -> UnsignedInt {
-    let DerivedAi::SupplyTruck(truck) = &ai(sim, ctx).derived else {
-        return 0;
+    let data = match &ai(sim, ctx).derived {
+        DerivedAi::SupplyTruck(truck) => truck.data.clone(),
+        DerivedAi::Worker(worker) => worker.supply.data.clone(),
+        _ => return 0,
     };
-    let data = truck.data.clone();
     let Some(dock) = dock else {
         return 0;
     };
@@ -2466,6 +2466,7 @@ impl AiUpdateFacet for AiUpdate {
     fn supply_truck(&mut self) -> Option<&mut dyn SupplyTruckAiFacet> {
         match &mut self.derived {
             DerivedAi::SupplyTruck(truck) => Some(&mut **truck),
+            DerivedAi::Worker(worker) => Some(&mut worker.supply),
             _ => None,
         }
     }

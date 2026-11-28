@@ -5,8 +5,8 @@
 //!
 //! The module is an `AIUpdateInterface` with a [`SupplyTruckAi`]
 //! ([`DerivedAi::SupplyTruck`]). The dock states are [`crate::ai::ai_dock`]. The
-//! Chinook shares the interface and the machine and is not ported; neither is the
-//! Worker's supply half.
+//! Worker holds a [`SupplyTruckAi`] too ([`DerivedAi::Worker`]); the Chinook
+//! shares the interface and the machine and is not ported.
 //!
 //! Left out: the supplies-depleted voice and the drawable's supply status. The
 //! voice's warehouse search is made, as it drops dead warehouses from the list.
@@ -25,6 +25,7 @@ use crate::modules::update::ai_update::{
     self, ai, AiCommandParms, AiCommandType, AiUpdate, AiUpdateModuleData, DerivedAi,
 };
 use crate::modules::update::dozer_ai_update::{xfer_machine, xfer_version_one};
+use crate::modules::update::worker_ai_update;
 use crate::player::resource_gathering_manager::{
     find_best_supply_center, find_best_supply_warehouse, Gatherer,
 };
@@ -85,6 +86,9 @@ pub struct SupplyTruckAi {
     pub force_pending: Bool,
     /// Not saved.
     pub forced_busy_pending: Bool,
+    /// `getUpgradedSupplyBoost` of a worker with the shoes upgrade; 0 for a
+    /// supply truck.
+    pub shoe_boost: Int,
     depth: u32,
 }
 
@@ -97,7 +101,16 @@ impl SupplyTruckAi {
             number_boxes: 0,
             force_pending: FALSE,
             forced_busy_pending: FALSE,
+            shoe_boost: 0,
             depth: 0,
+        }
+    }
+
+    /// The interface of a worker.
+    pub fn worker(data: Arc<SupplyTruckAIUpdateModuleData>, shoe_boost: Int) -> Self {
+        Self {
+            shoe_boost,
+            ..Self::new(data)
         }
     }
 
@@ -135,8 +148,23 @@ impl SupplyTruckAiFacet for SupplyTruckAi {
         self.data.max_boxes
     }
 
-    fn upgraded_supply_boost(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Int {
-        0
+    fn upgraded_supply_boost(&self, sim: &dyn SimView, ctx: ModuleContext) -> Int {
+        if self.shoe_boost == 0 {
+            return 0;
+        }
+        let Some(team) = sim.object(ctx.owner_slot).map(|o| o.team_id) else {
+            return 0;
+        };
+        let rules = sim.rules();
+        let shoes = rules
+            .upgrade_center
+            .lookup_upgrade("Upgrade_GLAWorkerShoes", &rules.name_keys);
+        match shoes {
+            Some(shoes) if sim.player_has_upgrade(team, shoes.upgrade_mask()) != FALSE => {
+                self.shoe_boost
+            }
+            _ => 0,
+        }
     }
 
     fn lose_one_box(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) -> Bool {
@@ -186,7 +214,8 @@ fn scan_distance(sim: &dyn SimApi, ctx: ModuleContext, data: Real) -> Real {
 fn truck(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut SupplyTruckAi {
     match &mut ai(sim, ctx).derived {
         DerivedAi::SupplyTruck(truck) => truck,
-        _ => panic!("a module that is no supply truck"),
+        DerivedAi::Worker(worker) => &mut worker.supply,
+        _ => panic!("a module without a supply truck machine"),
     }
 }
 
@@ -272,6 +301,10 @@ fn regroup(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
 
 fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, state: UnsignedInt) -> StateReturnType {
     match state {
+        // `WorkerAIInterface::exitingSupplyTruckState`.
+        ST_IDLE if matches!(ai(sim, ctx).derived, DerivedAi::Worker(_)) => {
+            worker_ai_update::exiting_supply_truck_state(sim, ctx);
+        }
         ST_BUSY => truck(sim, ctx).forced_busy_pending = FALSE,
         ST_WANTING | ST_DOCKING => truck(sim, ctx).force_pending = FALSE,
         ST_REGROUPING => return regroup(sim, ctx),
