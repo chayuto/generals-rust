@@ -4,7 +4,7 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`307` implemented, `23` data only, `0` seeded skeletons, `133` unported)
-- **Golden Vector Oracles:** `154` JSON suites (`docs/golden_vectors/`)
+- **Golden Vector Oracles:** `155` JSON suites (`docs/golden_vectors/`)
 - **Golden Test Suites:** `142` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
@@ -459,6 +459,7 @@
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/GameDataLoad.json` | - | no |
 | `docs/golden_vectors/GameFrames.json` | - | no |
+| `docs/golden_vectors/GameFramesLong.json` | - | no |
 | `docs/golden_vectors/GameStart.json` | - | no |
 | `docs/golden_vectors/JOINS2_Modules.json` | - | no |
 | `docs/golden_vectors/JOINS_Modules.json` | - | no |
