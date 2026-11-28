@@ -5,11 +5,12 @@
 //! doc: `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s8_ai_orders.rs`.
 //!
-//! The dock state is [`crate::ai::ai_dock`].
+//! The dock state is [`crate::ai::ai_dock`] and the guard state
+//! [`crate::ai::ai_guard`].
 //!
 //! Every other state of `AIStateMachine` (the rest of the non-combat states S11,
-//! the attack-follow of a waypoint path,
-//! guard S18) is answered by
+//! the attack-follow of a waypoint path, the tunnel network guard and guard
+//! retaliation S18) is answered by
 //! [`crate::ai::seams::AiSeams`].
 //! A port adds its arm to the three functions here and to
 //! `AiStateMachine::xfer_state`.
@@ -21,6 +22,7 @@ pub mod hunt;
 pub mod movement;
 pub mod waypoint;
 
+use crate::ai::ai_guard;
 use crate::modules::update::chinook_ai_update as chinook;
 use crate::modules::update::jet_ai_update as jet;
 use crate::modules::update::hack_internet_ai_update as hack;
@@ -103,6 +105,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_enter(sim, ctx, attack::Host::Main, id)
         }
+        _ if is_ported_guard(sim, ctx, id) => ai_guard::on_enter(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_enter(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_enter(sim, ctx, id),
         _ => ai_seams(sim).state_enter(ctx.owner_id, id),
@@ -122,6 +125,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_container(sim, ctx, id) => contain::update(sim, ctx, id),
         _ if is_ported_errand(sim, ctx, id) => errand::update(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
+        _ if is_ported_guard(sim, ctx, id) => ai_guard::update(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::update(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::state_update(sim, ctx, id),
         _ => ai_seams(sim).state_update(ctx.owner_id, id),
@@ -144,6 +148,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_exit(sim, ctx, attack::Host::Main, status)
         }
+        _ if is_ported_guard(sim, ctx, id) => ai_guard::on_exit(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_exit(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
@@ -184,6 +189,11 @@ fn is_ported_container(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) ->
 /// A face, wait or evacuation state that the seams do not answer in its stead.
 fn is_ported_errand(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
     errand::is_errand_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
+/// The guard state, unless the seams answer in its stead.
+fn is_ported_guard(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::GUARD && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
 /// An attack state that the seams do not answer in its stead.

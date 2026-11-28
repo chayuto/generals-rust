@@ -12,6 +12,7 @@
 //! [`crate::ai::seams::AiSeams`].
 
 use crate::ai::ai_dock;
+use crate::ai::ai_guard;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::attack::{self, AttackState, Host};
 use crate::ai::ai_states::contain::ContainerStates;
@@ -373,6 +374,9 @@ fn data(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> &mut InternalM
         let dock = moves(sim, ctx).dock.as_mut();
         return dock.expect("a dock state runs in a dock machine").internal(state);
     }
+    if ai_guard::is_move_key(id) {
+        return ai(sim, ctx).machine.guard.return_move();
+    }
     match attack::split_move_key(id) {
         Some((host, state)) => ai(sim, ctx).machine.attacks.internal_move(host, state),
         None => moves(sim, ctx).internal(id),
@@ -451,7 +455,7 @@ pub(super) fn remove_goal(sim: &mut dyn SimApi, ctx: ModuleContext) {
 
 /// `adjustDestination` for the unit's own locomotors; `false` when it found
 /// no cell.
-pub(super) fn adjust_destination(sim: &mut dyn SimApi, ctx: ModuleContext, goal: &mut Coord3D) -> bool {
+pub(crate) fn adjust_destination(sim: &mut dyn SimApi, ctx: ModuleContext, goal: &mut Coord3D) -> bool {
     if sim.pathfinder().is_some() {
         return sim.pathfinder_adjust_destination(ctx.owner_slot, goal) != FALSE;
     }

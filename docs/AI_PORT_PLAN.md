@@ -239,6 +239,9 @@ All slices also follow `tests/cpp_harness/README.md`: identical output at `-O0`,
 - C++: the three guard files (about 1,800); DeployStyle, AssaultTransport, DeliverPayload, Wander, POW truck, RailedTransport, Railroad (about 3,200). Three to five workers; one class each is independent.
 - Oracle: Trace. Risks: guard, delivery, wander and rail draws; scan timing.
 - Seen: guard orders, deploy, supply drops, trains.
+- **Done: `AIGuard`.** `ai/ai_guard.rs` has the `AI_GUARD` state and its machine (inner, idle, outer, return, crate, attack aggressor) for guarding a position, an object or an area in all three guard modes. `guard_states_match_the_reference` (in `golden_s14_attack_states`, `tests/cpp_harness/gen_s18_guard_states.cpp`) traces 28 scenes (positions, state, weapons, health, AI save bytes, CRC, RNG seed, team targets). The script layer orders a guard with `AiCommandParms::guard_position`, `guard_object`, `guard_area` or `guard_tunnel_network`; no script action does yet. `golden_game_frames` did not move.
+- Open in the guard: trigger area tracking is not ported, so `AiSeams::frame_objects_changed_trigger_areas` answers 0 and **an area guard finds nothing after the first scan period of a game**; guards that enter or hijack (`EnterGuard`, `HijackGuard`) find nothing (S19 permissions, and their enter state is the seam); crate pickup is the seam. Not covered by vectors: those, a jet's machine, the team's common target dying, `retail-crc`, `retail-xfer-save`, loading a save.
+- Not done: `AIGuardRetaliate`, `AITNGuard`, the other S18 classes.
 
 ### S19. Action manager and groups
 - C++: `ActionManager.cpp` (1,390), `AIGroup.cpp` (2,510), `Squad.cpp` (140). Three workers.

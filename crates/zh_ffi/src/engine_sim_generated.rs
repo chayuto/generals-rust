@@ -1585,6 +1585,9 @@ impl SimApi for EngineSim<'_> {
     fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
         not_wired("set_team_common_target")
     }
+    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
+        not_wired("object_take_clearable_last_attacker")
+    }
     fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real) {
         not_wired("set_locomotor_max_lift")
     }

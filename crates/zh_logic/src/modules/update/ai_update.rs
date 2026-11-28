@@ -90,7 +90,7 @@ pub use attack_path::{
     is_attack_view_blocked_by_obstacle, is_view_blocked_by_obstacle, line_of_sight_filter,
 };
 pub use crate::ai::mood::MoodMatrixAction;
-pub(crate) use mood_target::{closest_attackable_enemy, current_team_target};
+pub(crate) use mood_target::{closest_attackable_enemy, current_team_target, vision_range};
 pub use mood_target::{drop_team_target, next_mood_target, offer_team_target};
 pub(crate) use path_follow::{goal_position, maximum_pathfind_extent, update_goal};
 pub(crate) use path_follow::set_path;
@@ -778,6 +778,7 @@ impl AiUpdate {
             && self.machine.moves.attack_move.sub.is_in_attack_state()
             || hunt::is_then_idle_state(self.machine.current_state_id())
                 && self.machine.then_idle.is_attack()
+            || self.machine.current_state_id() == state_id::GUARD && self.machine.guard.is_attack()
     }
 
     /// `setLocomotorGoalPositionExplicit`.

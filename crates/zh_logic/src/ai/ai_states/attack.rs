@@ -14,6 +14,7 @@
 //! machine, works on a blank one and the call ends.
 
 use super::movement::{self, InternalMove};
+use crate::ai::ai_guard;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::seams::ai_seams;
 use crate::arena::{ModuleContext, ObjectSlot};
@@ -69,6 +70,8 @@ pub enum Host {
     AttackMove,
     /// The machine of the hunt, attack area and squad states.
     ThenIdle,
+    /// The guard machine, whose exit conditions the attack state asks.
+    Guard,
 }
 
 /// Whether the AI's machine has this attack state.
@@ -91,6 +94,7 @@ fn move_key(host: Host, state: StateId) -> StateId {
         Host::Main => 0,
         Host::AttackMove => 1,
         Host::ThenIdle => 2,
+        Host::Guard => 3,
     };
     MOVE_KEY | (host << 4) | state
 }
@@ -101,6 +105,7 @@ pub fn split_move_key(key: StateId) -> Option<(Host, StateId)> {
         let host = match key & 0x30 {
             0x10 => Host::AttackMove,
             0x20 => Host::ThenIdle,
+            0x30 => Host::Guard,
             _ => Host::Main,
         };
         (host, key & 0x0f)
@@ -308,6 +313,8 @@ pub struct AttackStates {
     pub attack_move: AttackState,
     /// The one of the hunt, attack area and squad machine.
     pub then_idle: AttackState,
+    /// The one of whichever guard state is entered.
+    pub guard: AttackState,
     /// What a state whose machine was deleted under it works on.
     orphan: Box<AttackMachine>,
     generations: u32,
@@ -319,6 +326,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
+            Host::Guard => &mut self.guard,
         }
     }
 
@@ -327,6 +335,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
+            Host::Guard => &mut self.guard,
         };
         match &mut state.machine {
             Some(machine) => machine,
@@ -558,6 +567,12 @@ fn host_goal_id(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> ObjectI
             .then_idle
             .machine
             .map_or(ObjectId::INVALID, |m| m.goal_object_id),
+        Host::Guard => unit
+            .machine
+            .guard
+            .machine
+            .as_ref()
+            .map_or(ObjectId::INVALID, |m| m.goal_object_id),
     }
 }
 
@@ -571,15 +586,25 @@ fn host_goal_position(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> C
             .then_idle
             .machine
             .map_or_else(Coord3D::default, |m| m.goal_position),
+        Host::Guard => unit
+            .machine
+            .guard
+            .machine
+            .as_ref()
+            .map_or_else(Coord3D::default, |m| m.goal_position),
     }
 }
 
 /// `setGoalObject` of the host machine.
 fn set_host_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host, victim: ObjectSlot) {
+    if host == Host::Guard {
+        return ai_guard::set_goal_object(sim, ctx, Some(victim));
+    }
     let (id, pos) = (id_of(sim, victim), position(sim, victim));
     let unit = ai(sim, ctx);
     match host {
         Host::Main => unit.machine.set_goal_object(Some((id, pos))),
+        Host::Guard => {}
         Host::AttackMove | Host::ThenIdle => {
             let sub = if host == Host::AttackMove {
                 Some(&mut unit.machine.moves.attack_move.sub)
@@ -1903,6 +1928,9 @@ pub fn on_enter(
     if adjust & MAA_ACTION_OK == 0 {
         return StateReturnType::Success;
     }
+    if host == Host::Guard && ai_guard::should_exit(sim, ctx) {
+        return StateReturnType::Success;
+    }
     if has_status(sim, owner, ObjectStatusType::UnderConstruction) || is_out_of_ammo(sim, owner) {
         return StateReturnType::Failure;
     }
@@ -1976,6 +2004,9 @@ fn still_attackable(sim: &mut dyn SimApi, ctx: ModuleContext, victim: ObjectSlot
 /// `AIAttackState::update`.
 pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateReturnType {
     let owner = ctx.owner_slot;
+    if host == Host::Guard && ai_guard::should_exit(sim, ctx) {
+        return StateReturnType::Success;
+    }
     if is_out_of_ammo(sim, owner) {
         return StateReturnType::Failure;
     }

@@ -10,7 +10,7 @@
 use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 
 use super::{ai, mood_unit};
-use crate::ai::ai::{find_closest_enemy, TargetingSeams, CAN_ATTACK};
+use crate::ai::ai::{adjusted_vision_range, find_closest_enemy, TargetingSeams, CAN_ATTACK};
 use crate::ai::mood::{self, MoodState};
 use crate::ai::seams::ai_seams;
 use crate::arena::ModuleContext;
@@ -103,6 +103,20 @@ impl TargetingSeams for SimTargeting {
         self.stale_team_target |= stale;
         target
     }
+}
+
+/// `AI::getAdjustedVisionRangeForObject` for the unit of `ctx`.
+pub(crate) fn vision_range(sim: &mut dyn SimApi, ctx: ModuleContext, factors: Int) -> Real {
+    let mood = super::mood_matrix_value(sim, ctx);
+    let view: &dyn SimView = sim;
+    adjusted_vision_range(
+        view,
+        &mut SimTargeting::default(),
+        &view.rules().ai_data,
+        ctx.owner_slot,
+        Some(mood),
+        factors,
+    )
 }
 
 /// `AI::findClosestEnemy` with `CAN_ATTACK`, no priority set and an optional

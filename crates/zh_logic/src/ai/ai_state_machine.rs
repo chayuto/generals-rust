@@ -10,6 +10,7 @@
 //! reaches the machine while the state is still running.
 
 use crate::ai::ai_dock;
+use crate::ai::ai_guard::Guard;
 use crate::ai::ai_states::hunt::{self, ThenIdle};
 use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
@@ -126,6 +127,8 @@ pub struct AiStateMachine {
     /// `m_temporaryState`; [`INVALID_STATE_ID`] for none.
     pub temporary: StateId,
     pub temporary_frame_end: UnsignedInt,
+    /// The `AI_GUARD` state object.
+    pub guard: Guard,
     /// The `AI_IDLE` state object.
     pub idle: IdleState,
     /// The idle states of the three attack-move sub machines.
@@ -170,6 +173,7 @@ impl Default for AiStateMachine {
             attacks: AttackStates::default(),
             then_idle: ThenIdle::default(),
             then_idle_idle: IdleState::new(FALSE),
+            guard: Guard::default(),
             hacker_frames: [0; 3],
             is_chinook: FALSE,
             chinook_states: ChinookStates::default(),
@@ -342,6 +346,9 @@ impl AiStateMachine {
             state_id::DEAD | state_id::BUSY => {
                 let mut version: XferVersion = 1;
                 xfer.xfer_version(&mut version, 1)
+            }
+            state_id::GUARD if seams.replaces_state(owner, id) == FALSE => {
+                self.guard.xfer(xfer, owner, seams)
             }
             state_id::DOCK if seams.replaces_state(owner, id) == FALSE => {
                 ai_dock::xfer(&mut self.moves.dock, xfer)

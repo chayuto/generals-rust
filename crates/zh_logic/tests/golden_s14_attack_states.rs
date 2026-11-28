@@ -1,5 +1,6 @@
 //! The hunt, attack area and squad states have their own vectors
-//! (`tests/cpp_harness/gen_s14_hunt_states.cpp`).
+//! (`tests/cpp_harness/gen_s14_hunt_states.cpp`), and so do the guard states of
+//! slice S18 (`tests/cpp_harness/gen_s18_guard_states.cpp`).
 //! Slice S14 (first half) of `docs/AI_PORT_PLAN.md`: the attack states (attack,
 //! force attack and attack-position orders, their pursue, approach, aim and fire
 //! states, the weapon choice and the able-to-attack questions, and the attack
@@ -56,6 +57,7 @@ const VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_AttackState
 /// idle units also look for targets as the reference does.
 const HUNT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_HuntStates.json");
 const TURRET_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Turrets.json");
+const GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_GuardStates.json");
 
 const BUNKER: usize = 11;
 const TURRETLESS: usize = 12;
@@ -103,6 +105,8 @@ fn fnv(text: &str) -> u64 {
 struct Tape {
     expected: Vec<String>,
     made: Vec<String>,
+    /// The frame objects last changed trigger areas.
+    triggers_changed: u32,
 }
 
 type SharedTape = Arc<Mutex<Tape>>; // determinism-ok: single-threaded harness log
@@ -168,6 +172,10 @@ fn path_ends(path: Option<&Path>) -> String {
 }
 
 impl AiSeams for Seams {
+    fn frame_objects_changed_trigger_areas(&mut self) -> u32 {
+        self.tape.lock().expect("tape").triggers_changed
+    }
+
     fn next_mood_target(
         &mut self,
         owner: ObjectId,
@@ -709,9 +717,40 @@ fn turret_of(f: &[&str]) -> WhichTurretType {
     WhichTurretType::from_i32(number(f[2]) as Int)
 }
 
+/// A guard order: `<name> <unit> <player> <mode> <point, object or area>`.
+fn guard_order(sim: &mut SimContext, ids: &[ObjectId], f: &[&str]) {
+    let source = if f[2] == "1" {
+        CommandSourceType::FromPlayer
+    } else {
+        CommandSourceType::FromAi
+    };
+    let mode = number(f[3]) as Int;
+    let parms = match f[0] {
+        "gpos" => {
+            let to = coord(&f[4].split(',').collect::<Vec<_>>());
+            AiCommandParms::guard_position(to, mode, source)
+        }
+        "gobj" => AiCommandParms::guard_object(ids[number(f[4]) as usize], mode, source),
+        _ => {
+            let name = AREAS[number(f[4]) as usize];
+            let terrain = sim.terrain();
+            let mut area = terrain.trigger_area(name).expect("area").clone();
+            let center = area.get_center_point(|x, y| terrain.get_ground_height(x, y, None));
+            AiCommandParms::guard_area(name.to_owned(), center, mode, source)
+        }
+    };
+    let slot = sim.find_object(ids[number(f[1]) as usize]).expect("unit");
+    let ms = sim.object(slot).and_then(|o| o.ai_slot).expect("AI");
+    let ctx = context(sim, ms);
+    ai_update::execute(sim, ctx, &AiCall::Command(parms));
+}
+
 fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
     use AiCommandType as C;
     let f: Vec<&str> = op.split(' ').collect();
+    if matches!(f[0], "gpos" | "gobj" | "garea") {
+        return guard_order(sim, ids, &f);
+    }
     if f[0] == "shouldhunt" {
         let player = number(f[1]) as i32 + 1;
         let player = sim.world.players.player_mut(player).expect("player");
@@ -863,6 +902,19 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             .insert(2, AiPlayer::new(AiKind::Skirmish, 2, 0, x[4], 10));
     }
 
+    if let Some(values) = get_str(scene, "guard") {
+        let v: Vec<&str> = values.split(',').collect();
+        let data = &mut sim.rules.ai_data;
+        data.guard_inner_modifier_ai = v[0].parse().expect("modifier");
+        data.guard_outer_modifier_ai = v[1].parse().expect("modifier");
+        data.guard_inner_modifier_human = v[2].parse().expect("modifier");
+        data.guard_outer_modifier_human = v[3].parse().expect("modifier");
+        data.guard_chase_unit_frames = v[4].parse().expect("frames");
+        data.guard_enemy_scan_rate = v[5].parse().expect("rate");
+        data.guard_enemy_return_scan_rate = v[6].parse().expect("rate");
+        tape.lock().expect("tape").triggers_changed = get_u32(scene, "trig").expect("trig");
+    }
+
     set_tape(&tape, get_str(scene, "tape").expect("tape"));
     let mut ids = Vec::new();
     for spawn in get_str(scene, "spawns").expect("spawns").split(';') {
@@ -919,6 +971,10 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         let context_text = format!("scene {index} frame {frame} [{ops}]");
         set_tape(&tape, get_str(row, "tape").expect("tape"));
         for op in ops.split(';').filter(|o| !o.is_empty()) {
+            if let Some(value) = op.strip_prefix("trig ") {
+                tape.lock().expect("tape").triggers_changed = number(value) as u32;
+                continue;
+            }
             apply(&mut sim, &ids, op, &context_text);
         }
         run_frame(&mut sim, &mut NoFrameSeams);
@@ -969,6 +1025,11 @@ fn attack_states_match_the_reference() {
 #[test]
 fn hunt_states_match_the_reference() {
     check_trace(HUNT_VECTORS);
+}
+
+#[test]
+fn guard_states_match_the_reference() {
+    check_trace(GUARD_VECTORS);
 }
 
 #[test]

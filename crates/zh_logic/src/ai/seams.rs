@@ -262,6 +262,12 @@ pub trait AiSeams: Send {
     /// Replaces `AIUpdateInterface::getNextMoodTarget`
     /// (`ai_update::next_mood_target`) with a recorded answer; `None` leaves the
     /// question to the sim.
+    /// `TheGameLogic->getFrameObjectsChangedTriggerAreas()`, which an area guard
+    /// asks; trigger area tracking is not ported.
+    fn frame_objects_changed_trigger_areas(&mut self) -> UnsignedInt {
+        0
+    }
+
     fn next_mood_target(
         &mut self,
         _owner: ObjectId,
@@ -444,6 +450,7 @@ macro_rules! forward {
 }
 
 forward! {
+    frame_objects_changed_trigger_areas() -> UnsignedInt;
     valid_movement_terrain(layer: PathfindLayerEnum, surfaces: LocomotorSurfaceTypeMask, pos: &Coord3D) -> Bool;
     ground_or_structure_height(x: Real, y: Real) -> Real;
     choose_best_locomotor(owner: ObjectId, layer: PathfindLayerEnum, count: usize, pos: &Coord3D) -> Option<usize>;

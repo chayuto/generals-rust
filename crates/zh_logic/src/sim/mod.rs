@@ -2292,6 +2292,9 @@ pub trait SimApi: SimView {
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot);
     /// Stores the common target of the team of `owner`, if it has one at all.
     fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId);
+    /// `getClearableLastAttacker` of the body, and `clearLastAttacker` if it names
+    /// one.
+    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId;
     fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real);
     fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real);
     fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool);
@@ -11468,6 +11471,25 @@ impl SimApi for SimContext {
         }
     }
 
+    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
+        let Some(body_slot) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
+            return ObjectId::INVALID;
+        };
+        let Some(body) = self
+            .world
+            .modules
+            .payload_mut(body_slot)
+            .and_then(|m| m.as_body_mut())
+        else {
+            return ObjectId::INVALID;
+        };
+        let attacker = body.get_clearable_last_attacker();
+        if attacker != ObjectId::INVALID {
+            body.clear_last_attacker();
+        }
+        attacker
+    }
+
     fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
         let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
             return;
@@ -14729,6 +14751,10 @@ impl SimApi for MockSimApi {
 
     fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
         self.ctx.set_team_common_target(owner, target);
+    }
+
+    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
+        self.ctx.object_take_clearable_last_attacker(owner)
     }
 
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot) {

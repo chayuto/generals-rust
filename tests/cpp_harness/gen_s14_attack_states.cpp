@@ -789,12 +789,44 @@ static void op_group_order(int u, const char* name, bool player, int which, int 
 }
 #endif
 
+#ifdef S18_GUARD
+S10_TAG(TrigFrameTag, UnsignedInt, GameLogic, m_frameObjectsChangedTriggerAreas)
+
+// "<name> <unit> <player> <mode> <point, object or area>"
+static void op_guard(int u, bool player) {
+    Object* o = unit(u);
+    if (!o || !o->getAI()) return;
+    const CommandSourceType source = player ? CMD_FROM_PLAYER : CMD_FROM_AI;
+    const uint32_t m = pick(100);
+    const int mode = m < 66 ? GUARDMODE_NORMAL
+                            : (m < 83 ? GUARDMODE_GUARD_WITHOUT_PURSUIT : GUARDMODE_GUARD_FLYING_UNITS_ONLY);
+    const std::string head = num(u) + " " + num(player ? 1 : 0) + " " + num(mode) + " ";
+    const uint32_t kind = pick(100);
+    if (kind < 40) {
+        const Coord3D to = chance(55) ? *o->getPosition() : some_point(o);
+        g_ops.push_back("gpos " + head + c3(to));
+        o->getAI()->aiGuardPosition(&to, static_cast<GuardMode>(mode), source);
+    } else if (kind < 72) {
+        const int v = some_other(u, chance(12));
+        if (v < 0) return;
+        g_ops.push_back("gobj " + head + num(v));
+        o->getAI()->aiGuardObject(unit(v), static_cast<GuardMode>(mode), source);
+    } else {
+        const int a = static_cast<int>(pick(2));
+        g_ops.push_back("garea " + head + num(a));
+        o->getAI()->aiGuardArea(g_areas[a], static_cast<GuardMode>(mode), source);
+    }
+}
+#endif
+
 static void give_order(int u) {
     Object* o = unit(u);
     if (!o || !o->getAI()) return;
     const bool player = chance(55);
     const int shots = chance(85) ? NO_MAX_SHOTS_LIMIT : 1 + static_cast<int>(pick(3));
-#ifdef S14_HUNT
+#ifdef S18_GUARD
+    if (chance(52)) return op_guard(u, player);
+#elif defined(S14_HUNT)
     {
         const uint32_t g = pick(100);
         const int other = g_teams[u] == 0 ? 1 : 0;
@@ -842,6 +874,14 @@ static void random_op(int units) {
             g_ops.push_back("turret " + num(u) + " " + num(t) + " " + num(on));
             ai->setTurretEnabled(static_cast<WhichTurretType>(t), on != 0);
         }
+        return;
+    }
+#endif
+#ifdef S18_GUARD
+    if (chance(6)) {
+        const UnsignedInt at_frame = TheGameLogic->getFrame() + (chance(65) ? pick(120) : 0);
+        g_ops.push_back("trig " + num(at_frame));
+        TheGameLogic->*access_member(TrigFrameTag()) = at_frame;
         return;
     }
 #endif
@@ -963,6 +1003,19 @@ int main(int argc, char** argv) {
     ThePartitionManager->init();
     const_cast<TAiData*>(TheAI->getAiData())->m_forceIdleFramesCount = 45;
     const_cast<TAiData*>(TheAI->getAiData())->m_repulsedDistance = 50.0f;
+#ifdef S18_GUARD
+    {
+        TAiData* data = const_cast<TAiData*>(TheAI->getAiData());
+        // A narrow inner circle: enemies shoot from outside it and leave it.
+        data->m_guardInnerModifierAI = 0.75f;
+        data->m_guardOuterModifierAI = 1.9f;
+        data->m_guardInnerModifierHuman = 0.5f;
+        data->m_guardOuterModifierHuman = 1.6f;
+        data->m_guardChaseUnitFrames = 14;
+        data->m_guardEnemyScanRate = 9;
+        data->m_guardEnemyReturnScanRate = 13;
+    }
+#endif
     w.load_ini(kArmorIni);
     w.load_ini(locomotors_ini());
     w.init_with_neutral_player();
@@ -984,7 +1037,11 @@ int main(int argc, char** argv) {
     for (int i = 0; i < kKindCount; ++i) names += (i ? "," : "") + std::string(kKinds[i].name);
 
 #if defined(S14_HUNT)
+#ifdef S18_GUARD
+    const int kScenarios = 28;
+#else
     const int kScenarios = 56;
+#endif
     make_areas();
     g_sides[0] = w.team_a;
     g_sides[1] = w.team_b;
@@ -993,7 +1050,11 @@ int main(int argc, char** argv) {
 #else
     const int kScenarios = 80;
 #endif
+#ifdef S18_GUARD
+    const int kFrames = 82;
+#else
     const int kFrames = 150;
+#endif
     std::fprintf(out,
                  "{\"vector_count\":%d,\"frames\":%d,\"cells\":%d,\"names\":\"%s\",\"locomotors\":\"%s\","
                  "\"weapons\":\"%s\",\"armor\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
@@ -1138,6 +1199,14 @@ int main(int argc, char** argv) {
                     "," + num(difficulty) + "\",\"areas\":\"" + areas_text() + "\"";
         }
 #endif
+#ifdef S18_GUARD
+        {
+            // The frame objects last changed trigger areas, and the guard data.
+            const UnsignedInt changed = chance(75) ? frame + pick(200) : 0;
+            TheGameLogic->*access_member(TrigFrameTag()) = changed;
+            extra += ",\"trig\":" + num(changed) + ",\"guard\":\"0.75,1.9,0.5,1.6,14,9,13\"";
+        }
+#endif
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\",\"sight\":\"%s\"%s}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
                      spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str(), sight.c_str(), extra.c_str());
@@ -1156,6 +1225,10 @@ int main(int argc, char** argv) {
                         op_order(u, "attack", AICMD_ATTACK_OBJECT, chance(60), enemy, nullptr, NO_MAX_SHOTS_LIMIT);
                     else if (layout != 0)
                         give_order(u);
+#ifdef S18_GUARD
+                    // The target of the opening duel guards more often than not.
+                    if (chance(layout == 0 && u != 0 ? 85 : 75)) op_guard(u, chance(60));
+#endif
                 }
             } else if (f > 1) {
                 const int rate = layout == 0 ? 3 : 14;
