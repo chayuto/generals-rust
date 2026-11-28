@@ -458,8 +458,32 @@ impl CommandTarget for SimCommands<'_> {
         ai_group::destroy_group(self.sim, group);
     }
 
-    fn set_rally_point(&mut self, msg: &ReplayCommand, _object: u32, _pos: [f32; 3]) {
-        self.skip(msg);
+    /// `doSetRallyPoint`: the point is taken only where a man on foot could walk
+    /// to it. The locomotor made to ask that draws from the logic stream.
+    fn set_rally_point(&mut self, _msg: &ReplayCommand, object: u32, pos: [f32; 3]) {
+        let Some(slot) = self.sim.find_object(object_id(object)) else {
+            return;
+        };
+        let Some(locomotor) = SimApi::new_locomotor(self.sim, "BasicHumanLocomotor") else {
+            return;
+        };
+        let surfaces = locomotor.get_legal_surfaces();
+        let to = Coord3D::new(pos[0], pos[1], pos[2]);
+        let Some(obj) = self.sim.object(slot) else {
+            return;
+        };
+        let from = *obj.thing.get_position();
+        let exit = obj.exit_slot.or(obj.contain_slot);
+        let reachable = self.sim.world.pathfinder.as_ref().is_none_or(|p| {
+            p.quick_path_exists(self.sim.terrain.as_ref(), surfaces, &from, &to)
+        });
+        if !reachable {
+            return;
+        }
+        let module = exit.and_then(|m| self.sim.world.modules.payload_mut(m));
+        if let Some(exit) = module.and_then(|m| m.as_exit_mut()) {
+            exit.set_rally_point(&to);
+        }
     }
 
     fn do_special_power(&mut self, msg: &ReplayCommand, _group: &[u32], power: u32, options: u32) {

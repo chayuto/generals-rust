@@ -4,6 +4,10 @@
 //! that orders reach them.
 
 use zh_common::ini::{IniLoadType, IniReader};
+use zh_common::io::recorder::{ReplayArg, ReplayCommand};
+use zh_common::runtime::game_logic_dispatch::MSG_SET_RALLY_POINT;
+use zh_logic::gamelogic::command_target::{dispatch_game_command, CommandGame, CommandState};
+use zh_logic::scripts::script_engine::ScriptEngine;
 use zh_common::math::{gm_sqrtf, Coord3D, ICoord2D, Region3D};
 use zh_common::types::{ObjectId, Relationship, TeamId, TRUE};
 use zh_logic::ai::ai_group;
@@ -208,6 +212,53 @@ fn a_group_order_removes_goals_from_the_map() {
         state(&mut sim, unit).pathfind_goal_cell,
         ICoord2D { x: -1, y: -1 }
     );
+}
+
+/// `doSetRallyPoint`: the point is kept only where a man on foot could walk to
+/// it, and the locomotor made to ask draws from the logic stream.
+#[test]
+fn a_rally_point_order_sets_a_reachable_point_and_draws() {
+    let mut sim = world();
+    let mut foot = LocomotorTemplate::new();
+    foot.parse_ini_block("Locomotor BasicHumanLocomotor\n  Surfaces = GROUND\n  Speed = 20\nEnd\n")
+        .expect("locomotor");
+    foot.name = "BasicHumanLocomotor".to_owned();
+    sim.rules.locomotor_store.add_template(foot);
+    let ini = "Object Barracks\n  KindOf = STRUCTURE IMMOBILE\n  Geometry = CYLINDER\n  \
+               GeometryMajorRadius = 10\n  GeometryHeight = 8\n  \
+               Behavior = DefaultProductionExitUpdate ModuleTag_Exit\n    \
+               UnitCreatePoint = X:0 Y:0 Z:0\n    NaturalRallyPoint = X:20 Y:0 Z:0\n  \
+               End\nEnd\n";
+    let mut reader = IniReader::new("barracks.ini", ini.as_bytes(), IniLoadType::Overwrite);
+    sim.rules
+        .load_thing_templates_from_ini(&mut reader)
+        .expect("templates");
+    let barracks = spawn(&mut sim, "Barracks", 105.0, 105.0);
+    for _ in 0..5 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    let id = sim.object(barracks).expect("object").id.0 as u32;
+    let mut scripts = ScriptEngine::new();
+    let mut state = CommandState::default();
+    let mut send = |sim: &mut SimContext, x: f32| {
+        let message = ReplayCommand::new(MSG_SET_RALLY_POINT, 0)
+            .with(ReplayArg::object_id(id))
+            .with(ReplayArg::location(x, 205.0, 0.0));
+        let parts = CommandGame {
+            scripts: &mut scripts,
+        };
+        dispatch_game_command(sim, parts, &mut state, &message);
+    };
+
+    let before = format!("{:?}", sim.world.rng);
+    send(&mut sim, 205.0);
+    assert_ne!(format!("{:?}", sim.world.rng), before);
+    let rally = Coord3D::new(205.0, 205.0, 0.0);
+    assert_eq!(sim.exit_rally_point(barracks), Some(rally));
+
+    // A point off the map has no path: the earlier one stays.
+    send(&mut sim, 5000.0);
+    assert_eq!(sim.exit_rally_point(barracks), Some(rally));
 }
 
 /// A group move asks the map, not the seam, for each member's destination. The
