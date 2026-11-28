@@ -27,6 +27,7 @@ use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::combat_types::{WeaponSetFlags, WeaponSetType};
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
+use crate::rules::LocomotorSurfaceTypeMask;
 use crate::rules::model_state::ModelConditionFlagType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::SCIENCE_INVALID;
@@ -700,8 +701,17 @@ fn adjust_and_claim(
     dest: &mut Coord3D,
     group_dest: Option<&Coord3D>,
 ) {
-    ai_seams(sim).adjust_destination(owner, dest, group_dest);
-    ai_seams(sim).update_goal(owner, dest, PathfindLayerEnum::Ground);
+    let slot = sim.world.objects.slot_by_id(owner);
+    match slot.filter(|_| sim.pathfinder().is_some()) {
+        Some(slot) => {
+            sim.adjust_group_destination_on_map(slot, dest, group_dest);
+            sim.pathfinder_update_goal(slot, dest, PathfindLayerEnum::Ground);
+        }
+        None => {
+            ai_seams(sim).adjust_destination(owner, dest, group_dest);
+            ai_seams(sim).update_goal(owner, dest, PathfindLayerEnum::Ground);
+        }
+    }
 }
 
 /// `computeIndividualDestination`: the member keeps its offset from the center,
@@ -820,7 +830,7 @@ fn compute_ground_path(sim: &mut SimContext, group: GroupId, pos: &Coord3D) -> b
             };
             let layer = layer_of(sim, slot);
             let from = position(sim, slot);
-            if ai_seams(sim).is_line_passable(member, surfaces, layer, &from, &center) == FALSE {
+            if !is_line_passable(sim, member, slot, surfaces, layer, &from, &center) {
                 passable = false;
             }
         }
@@ -831,12 +841,59 @@ fn compute_ground_path(sim: &mut SimContext, group: GroupId, pos: &Coord3D) -> b
     if !close_enough {
         return false;
     }
-    let path = ai_seams(sim).find_ground_path(&center, pos, PATH_DIAMETER_IN_CELLS);
+    let path = find_ground_path(sim, &center, pos);
     let found = path.is_some();
     if let Some(entry) = sim.world.ai_groups.find_mut(group) {
         entry.ground_path = path.filter(|p| !p.is_empty());
     }
     found
+}
+
+/// `Pathfinder::isLinePassable` for a member: the map's, else the seam.
+fn is_line_passable(
+    sim: &SimContext,
+    member: ObjectId,
+    slot: ObjectSlot,
+    surfaces: LocomotorSurfaceTypeMask,
+    layer: PathfindLayerEnum,
+    from: &Coord3D,
+    to: &Coord3D,
+) -> bool {
+    let Some(pathfinder) = sim.pathfinder() else {
+        return ai_seams(sim).is_line_passable(member, surfaces, layer, from, to) != FALSE;
+    };
+    let agent = sim.ai_path_view(slot).map(|v| v.agent);
+    pathfinder.is_line_passable(
+        sim.path_units(),
+        agent.as_ref(),
+        surfaces,
+        layer,
+        from,
+        to,
+        false,
+        true,
+    )
+}
+
+/// `Pathfinder::findGroundPath`, as the positions along its optimized nodes.
+fn find_ground_path(sim: &mut SimContext, from: &Coord3D, to: &Coord3D) -> Option<Vec<Coord3D>> {
+    let Some(mut pathfinder) = sim.take_pathfinder() else {
+        return ai_seams(sim).find_ground_path(from, to, PATH_DIAMETER_IN_CELLS);
+    };
+    let path = pathfinder.find_ground_path(
+        sim.terrain(),
+        sim.path_units(),
+        from,
+        to,
+        PATH_DIAMETER_IN_CELLS,
+        false,
+    );
+    sim.put_pathfinder(pathfinder);
+    path.map(|path| {
+        std::iter::successors(path.first_node(), |&n| path.node(n).next_optimized())
+            .map(|n| *path.node(n).position())
+            .collect()
+    })
 }
 
 fn ground_path(sim: &SimContext, group: GroupId) -> Option<Vec<Coord3D>> {
@@ -1539,8 +1596,12 @@ pub fn group_tighten_to_position(
         }
     }
     for (member, slot) in iter.objects() {
-        let unit = position(sim, slot);
-        ai_seams(sim).update_pos(member, &unit);
+        if sim.pathfinder().is_some() {
+            sim.update_pathfind_position(slot);
+        } else {
+            let unit = position(sim, slot);
+            ai_seams(sim).update_pos(member, &unit);
+        }
     }
 }
 

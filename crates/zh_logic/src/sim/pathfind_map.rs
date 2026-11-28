@@ -19,7 +19,7 @@ use crate::combat::locomotor::LocomotorAppearance;
 use crate::gamelogic::global_data::{BodyDamageType, PlayerType};
 use crate::modules::update::ai_update::AiUpdate;
 use crate::pathfinder::ai_pathfind::{
-    AdjustUnit, Footprint, GoalMover, GoalObject, NoPathCost, PathAgent, PathUnit, PathUnits,
+    AdjustUnit, Footprint, GoalMover, GoalObject, SearchPathCost, PathAgent, PathUnit, PathUnits,
     PathWorld, Pathfinder, TallBuilding, TallBuildings, TerrainSight, ViewParty,
 };
 use crate::object::weapon_queries;
@@ -567,16 +567,29 @@ impl SimContext {
         slot: ObjectSlot,
         dest: &mut Coord3D,
     ) -> Option<bool> {
+        self.adjust_group_destination_on_map(slot, dest, None)
+    }
+
+    /// The same for a member of a group order, which first tries toward
+    /// `group_dest`.
+    pub(crate) fn adjust_group_destination_on_map(
+        &mut self,
+        slot: ObjectSlot,
+        dest: &mut Coord3D,
+        group_dest: Option<&Coord3D>,
+    ) -> Option<bool> {
         self.world.pathfinder.as_ref()?;
         let unit = self.adjust_unit(slot)?;
         let mut pathfinder = self.world.pathfinder.take()?;
         let found = pathfinder.adjust_destination(
             self.terrain.as_ref(),
             self,
-            &mut NoPathCost,
+            &mut SearchPathCost {
+                terrain: self.terrain.as_ref(),
+            },
             &unit,
             dest,
-            None,
+            group_dest,
         );
         self.world.pathfinder = Some(pathfinder);
         Some(found)

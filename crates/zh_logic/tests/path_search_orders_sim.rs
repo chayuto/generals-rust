@@ -209,3 +209,31 @@ fn a_group_order_removes_goals_from_the_map() {
         ICoord2D { x: -1, y: -1 }
     );
 }
+
+/// A group move asks the map, not the seam, for each member's destination. The
+/// cell under the ordered point, (10, 10), is refused because the path from that
+/// point costs more than 1.4 times the offset, and the spiral goes on (as for the
+/// reference's worker order in `macos_2p_vanilla_map.rep`; there the stock engine
+/// is the oracle, through `golden_game_frames`).
+#[test]
+fn a_group_move_adjusts_and_reserves_the_destination_on_the_map() {
+    let mut sim = world();
+    let unit = spawn(&mut sim, "Walker", 205.0, 205.0);
+    let id: ObjectId = sim.object(unit).expect("object").id;
+    // The first frames compute the zones and set the logical extent.
+    step(&mut sim, unit, 5);
+    let group = ai_group::create_group(&mut sim);
+    ai_group::add(&mut sim, group, id);
+    let ordered = Coord3D::new(108.42, 101.83, 0.0);
+    ai_group::group_move_to_position(
+        &mut sim,
+        group,
+        &ordered,
+        false,
+        CommandSourceType::FromPlayer,
+    );
+    assert_eq!(
+        state(&mut sim, unit).pathfind_goal_cell,
+        ICoord2D { x: 10, y: 11 }
+    );
+}
