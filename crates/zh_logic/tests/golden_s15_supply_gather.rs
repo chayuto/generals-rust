@@ -851,11 +851,11 @@ impl AiSeams for EnterAllowed {
         _owner: ObjectId,
         _target: ObjectId,
         _source: CommandSourceType,
-    ) -> Bool {
-        Bool::from(matches!(
+    ) -> Option<Bool> {
+        Some(Bool::from(matches!(
             query,
-            AiActionQuery::Enter | AiActionQuery::EnterWithRoom
-        ))
+            AiActionQuery::Enter | AiActionQuery::EnterWithRoom | AiActionQuery::CombatDropInto
+        )))
     }
 }
 

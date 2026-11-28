@@ -232,7 +232,7 @@ fn is_chinook(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
 }
 
 /// `isAvailableForSupplying`.
-fn is_available(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
+pub(crate) fn is_available(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     !is_chinook(sim, ctx) || chinook_ai_update::is_available_for_supplying(sim, ctx)
 }
 

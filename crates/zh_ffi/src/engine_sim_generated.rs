@@ -35,7 +35,7 @@ use zh_logic::modules::{
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceFacet, ParkingPlaceInfo, StealthParams,
 };
-use zh_logic::modules::module::{DockFacet, SupplyTruckAiFacet};
+use zh_logic::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use zh_logic::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use zh_logic::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use zh_logic::modules::module::AiUpdateFacet;
@@ -717,6 +717,15 @@ impl SimView for EngineSim<'_> {
     }
     fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
         not_wired("would_like_to_collide")
+    }
+    fn would_like_to_collide_as( &self, crate_slot: ObjectSlot, other: ObjectSlot, pick: fn(&dyn CollideFacet) -> Bool, ) -> bool {
+        not_wired("would_like_to_collide_as")
+    }
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
+        not_wired("object_shroud_status")
+    }
+    fn find_special_power_module_of_type( &self, owner: ObjectSlot, power: SpecialPowerType, ) -> Option<ModuleSlot> {
+        not_wired("find_special_power_module_of_type")
     }
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
         not_wired("team_members_of")

@@ -256,19 +256,21 @@ impl AiSeams for Seams {
         owner: ObjectId,
         target: ObjectId,
         source: CommandSourceType,
-    ) -> Bool {
+    ) -> Option<Bool> {
         let code = match query {
             AiActionQuery::GetHealedAt => 0,
             AiActionQuery::GetRepairedAt => 1,
             AiActionQuery::Enter => 2,
             // Asked only by states this harness replaces.
-            AiActionQuery::EnterWithRoom | AiActionQuery::AttackNewTarget => unreachable!(),
+            AiActionQuery::EnterWithRoom
+            | AiActionQuery::CombatDropInto
+            | AiActionQuery::AttackNewTarget => unreachable!(),
         };
         let a = self.take(format!(
             "A,{code},{},{},{}",
             owner.0, target.0, source as i32
         ));
-        number(&a) as Bool
+        Some(number(&a) as Bool)
     }
 
     fn closest_edge_point(&mut self, pos: &Coord3D) -> Coord3D {

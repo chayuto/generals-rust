@@ -3,19 +3,19 @@
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s11_container_states.rs`.
 //!
-//! What `ActionManager` answers (S19) is asked of
-//! [`crate::ai::seams::AiSeams`].
+//! `ActionManager` is asked through [`ai_may_act_on`].
 
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::movement::{
     internal_on_enter, internal_on_exit, internal_update, position, set_adjusts_destination,
     InternalMove,
 };
-use crate::ai::seams::{ai_seams, AiActionQuery};
+use crate::ai::seams::AiActionQuery;
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::module::{ExitDoorType, ObjectEnterExitType};
 use crate::modules::update::ai_update::{self, ai, AiCommandParms, AiCommandType};
 use crate::object::weapon::NO_MAX_SHOTS_LIMIT;
+use crate::player::action_manager::ai_may_act_on;
 use crate::rules::disabled_types::DisabledType;
 use crate::sim::SimApi;
 use zh_common::core::state_machine::{StateId, StateReturnType};
@@ -112,9 +112,7 @@ fn enter_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         return StateReturnType::Failure;
     };
     let source = ai(sim, ctx).last_command_source;
-    if ai_seams(sim).can_act_on(AiActionQuery::EnterWithRoom, ctx.owner_id, goal_id, source)
-        == FALSE
-    {
+    if !ai_may_act_on(sim, AiActionQuery::EnterWithRoom, ctx.owner_id, goal_id, source) {
         return StateReturnType::Failure;
     }
     let pos = position(sim, goal_slot);
@@ -179,17 +177,16 @@ fn enter_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
     ai_update::friend_set_goal_object(sim, ctx, Some(goal_id));
 
     let source = ai(sim, ctx).last_command_source;
-    if ai_seams(sim).can_act_on(AiActionQuery::EnterWithRoom, ctx.owner_id, goal_id, source)
-        == FALSE
-    {
+    if !ai_may_act_on(sim, AiActionQuery::EnterWithRoom, ctx.owner_id, goal_id, source) {
         // An enemy took the container first: attack it instead.
         if sim.player_relationship(owner, goal_slot) == Relationship::Enemies
-            && ai_seams(sim).can_act_on(
+            && ai_may_act_on(
+                sim,
                 AiActionQuery::AttackNewTarget,
                 ctx.owner_id,
                 goal_id,
                 source,
-            ) != FALSE
+            )
         {
             let mut parms = AiCommandParms::new(AiCommandType::AttackObject, source);
             parms.obj = Some(goal_id);

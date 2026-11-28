@@ -154,16 +154,20 @@ impl AiSeams for Seams {
         owner: ObjectId,
         target: ObjectId,
         source: CommandSourceType,
-    ) -> Bool {
+    ) -> Option<Bool> {
         let code = match query {
             AiActionQuery::Enter => 2,
             AiActionQuery::EnterWithRoom => 3,
             AiActionQuery::AttackNewTarget => 4,
-            AiActionQuery::GetHealedAt | AiActionQuery::GetRepairedAt => unreachable!(),
+            AiActionQuery::GetHealedAt
+            | AiActionQuery::GetRepairedAt
+            | AiActionQuery::CombatDropInto => unreachable!(),
         };
         let asked = format!("A,{code},{},{},{}", owner.0, target.0, source as i32);
-        self.answer(asked)
-            .map_or(FALSE, |a| Bool::from(number(&a) != 0))
+        Some(
+            self.answer(asked)
+                .map_or(FALSE, |a| Bool::from(number(&a) != 0)),
+        )
     }
     /// Of the states this module could run, the reference records the attack
     /// states of both machines. The rest of the replaced ones are not ported.

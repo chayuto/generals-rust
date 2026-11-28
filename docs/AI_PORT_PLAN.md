@@ -245,6 +245,12 @@ All slices also follow `tests/cpp_harness/README.md`: identical output at `-O0`,
 - Oracle: Direct for permissions; Trace for group orders. Replaces the `action_permissions` stand-in.
 - Risks: `std::list` membership order is hashed by `AI::crc`; group centre math, two draws, retail AIGroup quirks.
 - Seen: one order to many units, with formations.
+- **Action manager ported, not yet verified by vectors** (`PKT-401`, `player/action_manager.rs`): enter (all three modes), healed, repaired, dock and supplies, attack object, capture, hijack, sabotage, car bomb, defector, the three hacks, snipe, garrison. **No differential oracle has been run: treat every new check as unverified.** It rests on reading the C++; the older traces, which tape the answers, still pass.
+  - Replaced seam: `AiSeams::can_act_on` now returns `Option<Bool>`; `None` (the default) asks the action manager through `ai_may_act_on`, so units can board in a real game. `AiActionQuery::CombatDropInto` is new. The jet-only `may_land_at` is gone; its rules are in the action manager.
+  - Still a stand-in: `SimWorld::action_permissions` (command button hunt: hijack, sabotage, car bomb and special power at object) and `AiSeams::can_do_special_power`. The first three have real functions now but are not wired to the hunt.
+  - Not ported: the `canDoSpecialPower` family, `canOverrideSpecialPowerDestination`, `canFireWeapon` and its forms (the last needs the attack check for a named weapon slot). `canDockAt` knows no railed transport.
+  - Approximation: `object_shroud_status` takes a fogged structure as seen before (`m_everSeenByPlayer` is not kept) and an object before the first partition update as clear.
+  - Next: `gen_s19_action_manager.cpp`, direct vectors over varied pairs, built three ways; then wire the hunt.
 
 ### S20. Player command dispatch
 - C++: `GameLogicDispatch.cpp` (1,855, partly client code). One or two workers. Also needs `CommandButton` and `CommandSet` INI (`PKT-091`, `PKT-092`).

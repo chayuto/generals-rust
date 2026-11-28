@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use crate::ai::ai_state_machine as machine;
 use crate::ai::ai_states::movement;
-use crate::ai::seams::{ai_seams, AiActionQuery};
+use crate::ai::seams::AiActionQuery;
+use crate::player::action_manager::ai_may_act_on;
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::module::{BehaviorModule, CommandSourceType, ModuleData};
 use crate::modules::module_data::module_data;
@@ -347,12 +348,13 @@ pub fn do_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandPar
         C::Enter if cfg!(not(feature = "retail-crc")) => {
             if let Some(target) = parms.obj.filter(|&id| sim.find_object(id).is_some()) {
                 if target == ctx.owner_id
-                    || ai_seams(sim).can_act_on(
+                    || !ai_may_act_on(
+                        sim,
                         AiActionQuery::Enter,
                         ctx.owner_id,
                         target,
                         parms.source,
-                    ) == FALSE
+                    )
                 {
                     return;
                 }
@@ -424,7 +426,7 @@ fn get_repaired(
         return;
     };
     let query = AiActionQuery::GetRepairedAt;
-    if ai_seams(sim).can_act_on(query, ctx.owner_id, depot, source) == FALSE {
+    if !ai_may_act_on(sim, query, ctx.owner_id, depot, source) {
         return;
     }
     chinook(sim, ctx).airfield_for_healing = depot;
@@ -451,7 +453,7 @@ fn combat_drop(
 ) {
     if let Some(target) = target {
         if source == CommandSourceType::FromPlayer
-            && ai_seams(sim).can_act_on(AiActionQuery::Enter, ctx.owner_id, target, source) == FALSE
+            && !ai_may_act_on(sim, AiActionQuery::CombatDropInto, ctx.owner_id, target, source)
         {
             return;
         }

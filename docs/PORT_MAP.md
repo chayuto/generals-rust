@@ -81,7 +81,7 @@
 | `PKT-154` | `SidesList` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/sides_list.rs` | `packets/phase4/PKT-154_SidesList.md` |
 | `PKT-155` | `Terrain` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/terrain.rs` | `-` |
 | `PKT-157` | `TerrainTypes` | 4 | `WP-4.1` | `implemented` | `crates/zh_logic/src/spatial/terrain_types.rs` | `-` |
-| `PKT-160` | `PartitionManager` | 4 | `WP-4.2` | `implemented` | `crates/zh_logic/src/spatial/partition_manager.rs` | `-` |
+| `PKT-160` | `PartitionManager` | 4 | `WP-4.2` | `implemented` | `crates/zh_logic/src/spatial/partition_manager.rs` | `packets/phase4/PKT-160_PartitionManager.md` |
 | `PKT-163` | `Module` | 5 | `WP-5.0` | `implemented` | `crates/zh_logic/src/modules/module.rs` | `packets/phase5/PKT-163_Module.md` |
 | `PKT-164` | `ModuleFactory` | 5 | `WP-5.0` | `implemented` | `crates/zh_logic/src/modules/module_factory.rs` | `packets/phase5/PKT-164_ModuleFactory.md` |
 | `PKT-165` | `ActiveBody` | 5 | `WP-5.1` | `implemented` | `crates/zh_logic/src/modules/body/active_body.rs` | `packets/phase5/PKT-165_ActiveBody.md` |
@@ -310,7 +310,7 @@
 | `PKT-398` | `ThingTemplate` | 5 | `WP-5.5` | `implemented` | `crates/zh_logic/src/object/thing_template.rs` | `packets/phase5/PKT-398_ThingTemplate.md` |
 | `PKT-399` | `Weapon` | 5 | `WP-5.5` | `implemented` | `crates/zh_logic/src/object/weapon.rs` | `packets/phase5/PKT-399_Weapon.md` |
 | `PKT-400` | `WeaponSet` | 5 | `WP-5.5` | `implemented` | `crates/zh_logic/src/object/weapon_set.rs` | `packets/phase5/PKT-400_WeaponSet.md` |
-| `PKT-401` | `ActionManager` | 6 | `WP-6.1` | `implemented` | `crates/zh_logic/src/player/action_manager.rs` | `-` |
+| `PKT-401` | `ActionManager` | 6 | `WP-6.1` | `implemented` | `crates/zh_logic/src/player/action_manager.rs` | `packets/phase6/PKT-401_ActionManager.md` |
 | `PKT-403` | `BuildAssistant` | 6 | `WP-6.1` | `implemented` | `crates/zh_logic/src/player/build_assistant.rs` | `-` |
 | `PKT-404` | `Player` | 6 | `WP-6.1` | `implemented` | `crates/zh_logic/src/player/player.rs` | `-` |
 | `PKT-405` | `PlayerList` | 6 | `WP-6.1` | `implemented` | `crates/zh_logic/src/player/player_list.rs` | `-` |

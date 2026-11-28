@@ -42,7 +42,7 @@ use crate::modules::{
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceFacet, ParkingPlaceInfo, StealthParams,
 };
-use crate::modules::module::{DockFacet, SupplyTruckAiFacet};
+use crate::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use crate::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use crate::modules::module::AiUpdateFacet;
@@ -1526,6 +1526,22 @@ pub trait SimView {
     /// `CollideModuleInterface::wouldLikeToCollideWith` of any collide module of
     /// `crate_slot`.
     fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool;
+    /// The same for a collide module that `pick` also accepts.
+    fn would_like_to_collide_as(
+        &self,
+        crate_slot: ObjectSlot,
+        other: ObjectSlot,
+        pick: fn(&dyn CollideFacet) -> Bool,
+    ) -> bool;
+    /// `owner->getShroudedStatus(player_index)`, as far as `ActionManager` tells
+    /// the values apart.
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud;
+    /// `Object::findSpecialPowerModuleInterface`.
+    fn find_special_power_module_of_type(
+        &self,
+        owner: ObjectSlot,
+        power: SpecialPowerType,
+    ) -> Option<ModuleSlot>;
     /// The members of a team, from the head of its list.
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot>;
     /// The controlling player's objects, in `Player::iterateObjects` order.
@@ -2495,6 +2511,15 @@ impl SpecialPowerObjectAccess for PowerUser<'_> {
     fn controlling_player_has_science(&self, science: ScienceType) -> bool {
         self.sim.player_has_science(self.team_id, science) != FALSE
     }
+}
+
+/// `ObjectShroudStatus`; `Clear` covers every status below fogged. Used by
+/// [`SimView::object_shroud_status`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectShroud {
+    Clear,
+    Fogged,
+    Shrouded,
 }
 
 /// A question the unported `ActionManager` answers.
@@ -7038,6 +7063,86 @@ impl SimView for SimContext {
                 .payload(ms)
                 .and_then(|m| m.as_collide())
                 .is_some_and(|c| c.would_like_to_collide_with(self, ctx, other) != FALSE)
+        })
+    }
+
+    fn would_like_to_collide_as(
+        &self,
+        crate_slot: ObjectSlot,
+        other: ObjectSlot,
+        pick: fn(&dyn CollideFacet) -> Bool,
+    ) -> bool {
+        let Some(obj) = self.world.objects.get(crate_slot) else {
+            return false;
+        };
+        obj.behaviors.iter().any(|&(ms, _)| {
+            let ctx = self.world.modules.meta(ms).context(ms);
+            self.world
+                .modules
+                .payload(ms)
+                .and_then(|m| m.as_collide())
+                .is_some_and(|c| {
+                    c.would_like_to_collide_with(self, ctx, other) != FALSE && pick(c) != FALSE
+                })
+        })
+    }
+
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
+        if self.object_is_kind_of(owner, KindOfType::AlwaysVisible) != FALSE {
+            return ObjectShroud::Clear;
+        }
+        let Some(obj) = self.world.objects.get(owner) else {
+            return ObjectShroud::Clear;
+        };
+        let partition = &self.world.partition;
+        // Before the first update the status is invalid, which sorts below fogged.
+        if !partition.is_registered(obj.id) || !partition.updated_since_last_reset() {
+            return ObjectShroud::Clear;
+        }
+        let statuses: Vec<_> = partition
+            .object_cells(obj.id)
+            .iter()
+            .filter_map(|&cell| partition.shroud_cell(cell))
+            .map(|c| c.status(player_index as usize))
+            .collect();
+        if statuses.iter().any(|&s| s == CellShroudStatus::Clear) {
+            return ObjectShroud::Clear;
+        }
+        if statuses.iter().all(|&s| s == CellShroudStatus::Shrouded) {
+            return ObjectShroud::Shrouded;
+        }
+        // Fogged cells: only a structure stays in sight under fog. A mine of
+        // someone not neutral does not. The reference also asks that the player
+        // has seen it, which is taken for granted here.
+        let owner_player = self.player_index_for_team(obj.team_id);
+        let neutral = owner_player != player_index
+            && self
+                .world
+                .player_relation(player_index, owner_player)
+                .unwrap_or(Relationship::Neutral)
+                == Relationship::Neutral;
+        if self.object_is_kind_of(owner, KindOfType::Immobile) == FALSE
+            || (!neutral && self.object_is_kind_of(owner, KindOfType::Mine) != FALSE)
+        {
+            ObjectShroud::Shrouded
+        } else {
+            ObjectShroud::Fogged
+        }
+    }
+
+    fn find_special_power_module_of_type(
+        &self,
+        owner: ObjectSlot,
+        power: SpecialPowerType,
+    ) -> Option<ModuleSlot> {
+        let obj = self.world.objects.get(owner)?;
+        obj.behaviors.iter().map(|&(ms, _)| ms).find(|&ms| {
+            let ctx = self.world.modules.meta(ms).context(ms);
+            self.world
+                .modules
+                .payload(ms)
+                .and_then(|m| m.as_special_power())
+                .is_some_and(|sp| sp.has_special_power(self, ctx, power) != FALSE)
         })
     }
 
@@ -12174,6 +12279,24 @@ impl SimView for MockSimApi {
     }
     fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
         self.ctx.would_like_to_collide(crate_slot, other)
+    }
+    fn would_like_to_collide_as(
+        &self,
+        crate_slot: ObjectSlot,
+        other: ObjectSlot,
+        pick: fn(&dyn CollideFacet) -> Bool,
+    ) -> bool {
+        self.ctx.would_like_to_collide_as(crate_slot, other, pick)
+    }
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
+        self.ctx.object_shroud_status(owner, player_index)
+    }
+    fn find_special_power_module_of_type(
+        &self,
+        owner: ObjectSlot,
+        power: SpecialPowerType,
+    ) -> Option<ModuleSlot> {
+        self.ctx.find_special_power_module_of_type(owner, power)
     }
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
         self.ctx.team_members_of(team)

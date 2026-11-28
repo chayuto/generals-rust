@@ -102,6 +102,8 @@ pub enum AiActionQuery {
     Enter,
     /// `canEnterObject` with `CHECK_CAPACITY`.
     EnterWithRoom,
+    /// `canEnterObject` with `COMBATDROP_INTO`.
+    CombatDropInto,
     /// `getCanAttackObject` with `ATTACK_NEW_TARGET` finds the attack possible,
     /// at once or after a move.
     AttackNewTarget,
@@ -274,15 +276,16 @@ pub trait AiSeams: Send {
     fn closest_repulsor(&mut self, _owner: ObjectId, _range: Real) -> Option<Option<ObjectId>> {
         None
     }
-    /// `ActionManager` (S19).
+    /// Replaces an `ActionManager` question with a recorded answer; `None`
+    /// leaves it to `player::action_manager`.
     fn can_act_on(
         &mut self,
         _query: AiActionQuery,
         _owner: ObjectId,
         _target: ObjectId,
         _source: CommandSourceType,
-    ) -> Bool {
-        FALSE
+    ) -> Option<Bool> {
+        None
     }
     /// `TerrainLogic::findClosestEdgePoint` (S1).
     fn closest_edge_point(&mut self, pos: &Coord3D) -> Coord3D {
@@ -466,7 +469,7 @@ forward! {
     state_xfer(owner: ObjectId, state: StateId, xfer: &mut dyn Xfer) -> Result<(), XferError>;
     next_mood_target(owner: ObjectId, called_by_ai: Bool, during_idle: Bool) -> Option<Option<ObjectId>>;
     closest_repulsor(owner: ObjectId, range: Real) -> Option<Option<ObjectId>>;
-    can_act_on(query: AiActionQuery, owner: ObjectId, target: ObjectId, source: CommandSourceType) -> Bool;
+    can_act_on(query: AiActionQuery, owner: ObjectId, target: ObjectId, source: CommandSourceType) -> Option<Bool>;
     closest_edge_point(pos: &Coord3D) -> Coord3D;
     group_order(owner: ObjectId, parms: &AiCommandParms) -> Bool;
     remove_goal(owner: ObjectId);

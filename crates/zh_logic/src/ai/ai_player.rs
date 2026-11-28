@@ -952,7 +952,7 @@ pub(super) fn is_location_safe(
 }
 
 /// `KINDOFMASK_FS`.
-const FACTION_STRUCTURE_KINDS: [KindOfType; 14] = [
+pub(crate) const FACTION_STRUCTURE_KINDS: [KindOfType; 14] = [
     KindOfType::FsFactory,
     KindOfType::FsBaseDefense,
     KindOfType::FsTechnology,

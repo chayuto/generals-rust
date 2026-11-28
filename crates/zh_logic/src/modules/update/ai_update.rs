@@ -25,6 +25,7 @@ use crate::object::weapon_set::WeaponSlotType;
 use crate::ai::ai_state_machine::{self as machine, state_id, AiStateMachine};
 use crate::ai::ai_states;
 use crate::ai::seams::{ai_seams, AiActionQuery};
+use crate::player::action_manager::ai_may_act_on;
 use crate::ai::ResidentEntries;
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::combat::locomotor::{Locomotor, LocomotorWorld};
@@ -1993,7 +1994,7 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             } else {
                 (AiActionQuery::GetRepairedAt, C::Dock)
             };
-            if ai_seams(sim).can_act_on(query, ctx.owner_id, depot, source) == FALSE {
+            if !ai_may_act_on(sim, query, ctx.owner_id, depot, source) {
                 return;
             }
             let mut follow = AiCommandParms::new(next, source);
@@ -2010,8 +2011,7 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             let Some(target) = obj else {
                 return;
             };
-            if ai_seams(sim).can_act_on(AiActionQuery::Enter, ctx.owner_id, target, source) != FALSE
-            {
+            if ai_may_act_on(sim, AiActionQuery::Enter, ctx.owner_id, target, source) {
                 begin_goal_order(sim, ctx, Some(target), source, state_id::ENTER, false);
             }
         }
