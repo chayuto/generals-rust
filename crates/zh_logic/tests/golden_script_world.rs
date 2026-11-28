@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::math::Coord3D;
-use zh_common::types::{Int, ObjectId, Relationship, TeamId};
+use zh_common::types::{Int, ObjectId, Relationship, TeamId, FALSE};
 use zh_logic::ai::ai_player::AiPlayer;
 use zh_logic::ai::ai_skirmish_player::{get_ai_enemy, EnemyView};
 use zh_logic::arena::ObjectSlot;
@@ -335,6 +335,46 @@ fn retail_script_world_answers_and_acts() {
     more_queries(&mut game, human, computer);
     actions(&mut game, human, computer, &home_name);
     updates(&mut game, human, computer);
+    completed_buildings_are_counted_again(&mut game, human);
+}
+
+/// A count condition keeps its answer until the engine is told that objects
+/// changed. `Player::onStructureConstructionComplete` tells it, though no object
+/// is made or destroyed.
+fn completed_buildings_are_counted_again(game: &mut GameStart, human: Int) {
+    let (_, slot) = *objects_of(game, human)
+        .iter()
+        .find(|&&(_, s)| is_kind(game, s, KindOfType::Structure))
+        .expect("a structure");
+    let set = |game: &mut GameStart, on| {
+        let object = game.sim.world.objects.get_mut(slot).expect("object");
+        object.status.set(ObjectStatusType::UnderConstruction.as_i32(), on);
+    };
+    let mut names = NameKeyGenerator::new();
+    let registry = script_template_registry(&mut names);
+    let mut built = zh_logic::scripts::Condition::new(ct::BUILT_BY_PLAYER, &registry);
+    built.parms = vec![word(&template_name(game, slot)), word("<This Player>")];
+    let mut list = always(vec![action(
+        at::PLAYER_GIVE_MONEY,
+        vec![word("<This Player>"), number(3)],
+    )]);
+    list.scripts[0].or_conditions[0].conditions = vec![built];
+    game.scripts.engine.sides[human as usize] = Some(list);
+
+    let money = game.sim.money_of(human);
+    set(game, 1);
+    for frame in [20, 21] {
+        game.sim.world.frame = frame;
+        update(game);
+    }
+    assert_eq!(game.sim.money_of(human), money);
+    set(game, 0);
+    game.sim.world.frame = 25;
+    game.sim.player_on_structure_construction_complete(slot, FALSE);
+    game.sim.world.frame = 26;
+    update(game);
+    assert_eq!(game.scripts.engine.frame_object_count_changed, 25);
+    assert_eq!(game.sim.money_of(human), money + 3);
 }
 
 /// `Player::countObjectsByThingTemplate`, as every script condition calls it:

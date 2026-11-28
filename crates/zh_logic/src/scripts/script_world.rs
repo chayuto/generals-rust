@@ -163,6 +163,8 @@ impl GameScripts {
 
     /// `notifyOfObjectCreationOrDestruction` and `notifyOfObjectDestruction`
     /// for what happened since the last update, which was in the frame before.
+    /// `Player::onUnitCreated` and `onStructureConstructionComplete` notify too,
+    /// though the objects stay the same: the sim keeps the frame they did.
     fn notify_object_changes(&mut self, sim: &SimContext, named: &mut [(String, ObjectId)]) {
         let now: Vec<(ObjectId, TeamId)> = sim
             .world
@@ -182,6 +184,11 @@ impl GameScripts {
         }
         self.seen = now;
         self.seen_next_id = sim.world.next_object_id;
+        // The later of the two changes is the one the engine holds.
+        let counted = sim.world.object_count_changed_frame;
+        if counted > self.engine.frame_object_count_changed {
+            self.engine.notify_of_object_creation_or_destruction(counted);
+        }
         self.seen_any = true;
     }
 }
