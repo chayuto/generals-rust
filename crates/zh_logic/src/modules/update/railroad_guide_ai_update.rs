@@ -267,12 +267,15 @@ impl UpdateFacet for RailroadBehavior {
 impl CollideFacet for RailroadBehavior {
     fn on_collide(
         &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _other: Option<ObjectSlot>,
-        _loc: Option<&Coord3D>,
-        _normal: Option<&Coord3D>,
+        sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        other: Option<ObjectSlot>,
+        loc: Option<&Coord3D>,
+        normal: Option<&Coord3D>,
     ) {
+        if let (Some(other), Some(_), Some(_)) = (other, loc, normal) {
+            railroad_train::on_collide(sim, ctx.owner_slot, &self.data, other);
+        }
     }
 }
 
