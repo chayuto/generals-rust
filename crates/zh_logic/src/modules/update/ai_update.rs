@@ -33,6 +33,8 @@ use crate::ai::mood;
 use crate::combat::turret_ai::{TurretAIData, WhichTurretType, TURRET_AI_DATA_FIELD_PARSE};
 use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
+use crate::ai::ai_states::hunt;
+use crate::player::squad::Squad;
 use crate::modules::behavior::behavior_module::UpdateScheduleTracker;
 use crate::modules::module::{
     AiUpdateFacet, AttitudeType, BehaviorModule, CommandSourceType, ModuleData,
@@ -51,6 +53,7 @@ use std::sync::Arc;
 use zh_common::core::state_machine::StateReturnType;
 use zh_common::ini::{IniError, IniReader, LOGICFRAMES_PER_SECOND};
 use zh_common::math::{gm_sqrtf, Coord3D, ICoord2D};
+use zh_common::types::TeamId;
 use zh_common::types::{
     Bool, Int, NameKeyType, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
 };
@@ -75,6 +78,7 @@ pub use attack_path::{
     is_attack_view_blocked_by_obstacle, is_view_blocked_by_obstacle, line_of_sight_filter,
 };
 pub use crate::ai::mood::MoodMatrixAction;
+pub(crate) use mood_target::{closest_attackable_enemy, current_team_target};
 pub use mood_target::{drop_team_target, next_mood_target, offer_team_target};
 pub(crate) use path_follow::{goal_position, maximum_pathfind_extent, update_goal};
 use path_follow::{point_on_path, set_path, with_pathfinder};
@@ -293,6 +297,7 @@ pub struct AiCommandParms {
     pub waypoint: Option<(UnsignedInt, String)>,
     /// A polygon trigger's name and center point.
     pub area: Option<(String, Coord3D)>,
+    pub team: Option<TeamId>,
 }
 
 impl AiCommandParms {
@@ -306,6 +311,7 @@ impl AiCommandParms {
             coords: Vec::new(),
             waypoint: None,
             area: None,
+            team: None,
         }
     }
 }
@@ -639,6 +645,8 @@ impl AiUpdate {
                 | state_id::ATTACK_AND_FOLLOW_OBJECT
         ) || self.machine.current_state_id() == state_id::ATTACK_MOVE_TO
             && self.machine.moves.attack_move.sub.is_in_attack_state()
+            || hunt::is_then_idle_state(self.machine.current_state_id())
+                && self.machine.then_idle.is_attack()
     }
 
     /// `setLocomotorGoalPositionExplicit`.
@@ -1650,8 +1658,11 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         }
         C::AttackTeam => {
             machine::clear(sim, ctx);
-            // `Squad::squadFromTeam` is not ported.
-            ai(sim, ctx).machine.has_goal_squad = TRUE;
+            // `setGoalTeam`.
+            let members = parms
+                .team
+                .map_or_else(Squad::default, |t| hunt::squad_of_team(sim, t));
+            ai(sim, ctx).machine.goal_squad = Some(members);
             set_command_source(sim, ctx, source);
             machine::set_state(sim, ctx, state_id::ATTACK_SQUAD);
             set_max_shot_count(sim, owner, parms.int_value);

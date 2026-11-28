@@ -53,6 +53,11 @@
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
 #include "GameLogic/TurretAI.h"
+#ifdef S14_HUNT
+#include "Common/Team.h"
+#include "GameLogic/AIPlayer.h"
+#include "GameLogic/PolygonTrigger.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -725,11 +730,79 @@ static Coord3D some_point(const Object* o) {
               inside(o->getPosition()->y + between(-reach, reach)));
 }
 
+#ifdef S14_HUNT
+S10_TAG(ShouldHuntTag, Bool, Player, m_unitsShouldHunt)
+S10_TAG(PlayerAiTag, AIPlayer*, Player, m_ai)
+S10_TAG(CommonTargetTag, ObjectID, Team, m_commonAttackTarget)
+
+// The two areas of the attack-area orders: a slanted one on the west side and a
+// concave one on the east.
+static const int kAreaPoints[2][6][2] = {
+    {{20, 10}, {170, 40}, {150, 300}, {10, 270}, {-1, -1}, {-1, -1}},
+    {{130, 20}, {310, 20}, {310, 300}, {130, 300}, {240, 160}, {-1, -1}},
+};
+static const char* const kAreaNames[2] = {"AreaWest", "AreaEast"};
+static PolygonTrigger* g_areas[2];
+static Team* g_sides[2];
+
+static std::string areas_text() {
+    std::string s;
+    for (int a = 0; a < 2; ++a) {
+        s += std::string(a ? ";" : "") + kAreaNames[a];
+        for (int i = 0; i < 6 && kAreaPoints[a][i][0] >= 0; ++i)
+            s += "," + num(kAreaPoints[a][i][0]) + "," + num(kAreaPoints[a][i][1]);
+    }
+    return s;
+}
+
+static void make_areas() {
+    for (int a = 0; a < 2; ++a) {
+        g_areas[a] = newInstance(PolygonTrigger)(6);
+        for (int i = 0; i < 6 && kAreaPoints[a][i][0] >= 0; ++i) {
+            ICoord3D p;
+            p.x = kAreaPoints[a][i][0];
+            p.y = kAreaPoints[a][i][1];
+            p.z = 0;
+            g_areas[a]->addPoint(p);
+        }
+        g_areas[a]->setTriggerName(kAreaNames[a]);
+    }
+}
+
+// "<name> <unit> <player> <area or team> - <shots>"
+static void op_group_order(int u, const char* name, bool player, int which, int shots) {
+    Object* o = unit(u);
+    if (!o || !o->getAI()) return;
+    g_ops.push_back(std::string(name) + " " + num(u) + " " + num(player ? 1 : 0) + " " + num(which) + " - " +
+                    num(shots));
+    const CommandSourceType source = player ? CMD_FROM_PLAYER : CMD_FROM_AI;
+    if (std::strcmp(name, "hunt") == 0) {
+        o->getAI()->aiHunt(source);
+    } else if (std::strcmp(name, "area") == 0) {
+        o->getAI()->aiAttackArea(g_areas[which], source);
+    } else {
+        AICommandParms parms(AICMD_ATTACK_TEAM, source);
+        parms.m_team = g_sides[which];
+        parms.m_intValue = shots;
+        o->getAI()->aiDoCommand(&parms);
+    }
+}
+#endif
+
 static void give_order(int u) {
     Object* o = unit(u);
     if (!o || !o->getAI()) return;
     const bool player = chance(55);
     const int shots = chance(85) ? NO_MAX_SHOTS_LIMIT : 1 + static_cast<int>(pick(3));
+#ifdef S14_HUNT
+    {
+        const uint32_t g = pick(100);
+        const int other = g_teams[u] == 0 ? 1 : 0;
+        if (g < 28) return op_group_order(u, "hunt", player, 0, shots);
+        if (g < 46) return op_group_order(u, "area", player, static_cast<int>(pick(2)), shots);
+        if (g < 72) return op_group_order(u, "squad", player, chance(85) ? other : 1 - other, shots);
+    }
+#endif
     const uint32_t r = pick(100);
     const int enemy = some_other(u, true);
     const Coord3D to = some_point(o);
@@ -769,6 +842,20 @@ static void random_op(int units) {
             g_ops.push_back("turret " + num(u) + " " + num(t) + " " + num(on));
             ai->setTurretEnabled(static_cast<WhichTurretType>(t), on != 0);
         }
+        return;
+    }
+#endif
+#ifdef S14_HUNT
+    if (chance(8)) {
+        const int p = static_cast<int>(pick(2));
+        const int on = chance(50) ? 1 : 0;
+        g_ops.push_back("shouldhunt " + num(p) + " " + num(on));
+        ThePlayerList->getNthPlayer(p + 1)->*access_member(ShouldHuntTag()) = on != 0;
+        return;
+    }
+    if (ai && chance(5)) {
+        g_ops.push_back("att " + num(u) + " " + num(ATTITUDE_PASSIVE));
+        ai->setAttitude(ATTITUDE_PASSIVE);
         return;
     }
 #endif
@@ -896,7 +983,12 @@ int main(int argc, char** argv) {
     std::string names;
     for (int i = 0; i < kKindCount; ++i) names += (i ? "," : "") + std::string(kKinds[i].name);
 
-#ifdef S14_TURRETS
+#if defined(S14_HUNT)
+    const int kScenarios = 56;
+    make_areas();
+    g_sides[0] = w.team_a;
+    g_sides[1] = w.team_b;
+#elif defined(S14_TURRETS)
     const int kScenarios = 64;
 #else
     const int kScenarios = 80;
@@ -1024,9 +1116,31 @@ int main(int argc, char** argv) {
         }
         g_tape = spawn_tape;
 
-        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\",\"sight\":\"%s\"}",
+        std::string extra;
+#ifdef S14_HUNT
+        {
+            // Common team targets, units that should hunt and the computer
+            // player's difficulty.
+            const int common[2] = {scenario % 3 == 0 ? 1 : 0, scenario % 4 < 2 ? 1 : 0};
+            for (int side = 0; side < 2; ++side) {
+                const_cast<TeamTemplateInfo*>(g_sides[side]->getPrototype()->getTemplateInfo())->m_attackCommonTarget =
+                    common[side] != 0;
+                g_sides[side]->*access_member(CommonTargetTag()) = INVALID_ID;
+            }
+            const int hunt[2] = {chance(35) ? 1 : 0, chance(35) ? 1 : 0};
+            for (int side = 0; side < 2; ++side)
+                ThePlayerList->getNthPlayer(side + 1)->*access_member(ShouldHuntTag()) = hunt[side] != 0;
+            AIPlayer* computer = ThePlayerList->getNthPlayer(2)->*access_member(PlayerAiTag());
+            if (!computer) return 5;
+            const int difficulty = static_cast<int>(pick(3));
+            computer->setAIDifficulty(static_cast<GameDifficulty>(difficulty));
+            extra = ",\"x\":\"" + num(common[0]) + "," + num(common[1]) + "," + num(hunt[0]) + "," + num(hunt[1]) +
+                    "," + num(difficulty) + "\",\"areas\":\"" + areas_text() + "\"";
+        }
+#endif
+        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\",\"sight\":\"%s\"%s}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
-                     spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str(), sight.c_str());
+                     spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str(), sight.c_str(), extra.c_str());
         first_row = false;
 
         std::vector<std::string> last(units);
@@ -1064,6 +1178,10 @@ int main(int argc, char** argv) {
                 last[i] = now;
             }
             row << "\"";
+#ifdef S14_HUNT
+            row << ",\"t\":\"" << static_cast<int>(g_sides[0]->*access_member(CommonTargetTag())) << ","
+                << static_cast<int>(g_sides[1]->*access_member(CommonTargetTag())) << "\"";
+#endif
 #ifdef S14_TURRETS
             if (f == kFrames - 1) row << ",\"launch\":\"" << launch_text(g_ids) << "\"";
 #endif

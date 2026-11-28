@@ -1,12 +1,13 @@
 //! `PKT-429`: `AIStates.cpp`, so far `AIIdleState`, `AIDeadState`, `AIBusyState`,
 //! the movement states ([`movement`]), the waypoint, wander, panic and repulsor
-//! states ([`waypoint`]) and the attack states ([`attack`]). Packet
+//! states ([`waypoint`]) the attack states ([`attack`]) and the hunt, attack
+//! area and squad states ([`hunt`]). Packet
 //! doc: `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s8_ai_orders.rs`.
 //!
 //! Every other state of `AIStateMachine` (the rest of the non-combat states S11,
 //! the attack-follow of a waypoint path,
-//! squad, hunt and attack area, guard S18) is answered by
+//! guard S18) is answered by
 //! [`crate::ai::seams::AiSeams`].
 //! A port adds its arm to the three functions here and to
 //! `AiStateMachine::xfer_state`.
@@ -14,6 +15,7 @@
 pub mod attack;
 pub mod contain;
 pub mod errand;
+pub mod hunt;
 pub mod movement;
 pub mod waypoint;
 
@@ -91,6 +93,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_enter(sim, ctx, attack::Host::Main, id)
         }
+        _ if is_ported_then_idle(sim, ctx, id) => hunt::on_enter(sim, ctx, id),
         _ => ai_seams(sim).state_enter(ctx.owner_id, id),
     }
 }
@@ -105,6 +108,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_container(sim, ctx, id) => contain::update(sim, ctx, id),
         _ if is_ported_errand(sim, ctx, id) => errand::update(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
+        _ if is_ported_then_idle(sim, ctx, id) => hunt::update(sim, ctx, id),
         _ => ai_seams(sim).state_update(ctx.owner_id, id),
     }
 }
@@ -122,6 +126,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_exit(sim, ctx, attack::Host::Main, status)
         }
+        _ if is_ported_then_idle(sim, ctx, id) => hunt::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
     }
 }
@@ -151,12 +156,22 @@ fn is_ported_attack(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bo
     attack::is_attack_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
+/// A hunt, attack area or squad state that the seams do not answer in its stead.
+fn is_ported_then_idle(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    hunt::is_then_idle_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
 /// `AIIdleState::doInitIdleState`.
 fn do_init_idle_state(sim: &mut dyn SimApi, ctx: ModuleContext) {
     if ai(sim, ctx).machine.idle.inited == FALSE {
         return;
     }
     ai(sim, ctx).machine.idle.inited = FALSE;
+    init_idle(sim, ctx);
+}
+
+/// The work of `doInitIdleState`, for the idle state of any machine of the unit.
+fn init_idle(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let ultra_accurate = ai(sim, ctx)
         .cur_locomotor()
         .map_or(FALSE, |l| l.is_ultra_accurate());

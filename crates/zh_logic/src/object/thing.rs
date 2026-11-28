@@ -28,6 +28,11 @@ pub trait ThingTerrainAccess {
     fn terrain_logic_mut(&mut self) -> Option<&mut crate::terrain::TerrainLogic> {
         None
     }
+    /// `TerrainLogic::getTriggerAreaByName`.
+    fn trigger_area(&self, name: &str) -> Option<&crate::spatial::PolygonTrigger> {
+        self.terrain_logic()
+            .and_then(|t| t.trigger_area_by_name(name))
+    }
     fn get_ground_height(&self, x: Real, y: Real, normal: Option<&mut Coord3D>) -> Real;
     fn align_on_terrain(
         &self,

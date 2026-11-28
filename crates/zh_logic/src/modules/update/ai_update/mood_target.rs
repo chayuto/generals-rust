@@ -7,10 +7,10 @@
 //! (`tests/golden_s12_targeting.rs`).
 //! No vector of its own for the world's answers; behaviour: `tests/attack_sim.rs`.
 
-use zh_common::types::{Bool, Int, ObjectId, FALSE};
+use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 
 use super::{ai, mood_unit};
-use crate::ai::ai::TargetingSeams;
+use crate::ai::ai::{find_closest_enemy, TargetingSeams, CAN_ATTACK};
 use crate::ai::mood::{self, MoodState};
 use crate::ai::seams::ai_seams;
 use crate::arena::ModuleContext;
@@ -45,7 +45,8 @@ fn team_target(sim: &dyn SimView, me: ObjectSlot) -> (Option<ObjectSlot>, bool) 
     (target, target.is_none())
 }
 
-fn current_team_target(sim: &mut dyn SimApi, me: ObjectSlot) -> Option<ObjectSlot> {
+/// `Team::getTeamTargetObject` of the team of `me`.
+pub(crate) fn current_team_target(sim: &mut dyn SimApi, me: ObjectSlot) -> Option<ObjectSlot> {
     let (target, stale) = team_target(sim, me);
     if stale {
         sim.set_team_common_target(me, ObjectId::INVALID);
@@ -102,6 +103,35 @@ impl TargetingSeams for SimTargeting {
         self.stale_team_target |= stale;
         target
     }
+}
+
+/// `AI::findClosestEnemy` with `CAN_ATTACK`, no priority set and an optional
+/// extra filter.
+pub(crate) fn closest_attackable_enemy(
+    sim: &mut dyn SimApi,
+    me: ObjectSlot,
+    range: Real,
+    filter: Option<&mut dyn FnMut(&dyn SimView, ObjectSlot) -> bool>,
+) -> Option<ObjectSlot> {
+    let mut seams = SimTargeting::default();
+    let view: &dyn SimView = sim;
+    let mut filter = filter.map(|f| move |other: ObjectSlot| f(view, other));
+    let found = find_closest_enemy(
+        view,
+        &mut seams,
+        &view.rules().ai_data,
+        me,
+        range,
+        CAN_ATTACK,
+        None,
+        filter
+            .as_mut()
+            .map(|f| f as &mut dyn FnMut(ObjectSlot) -> bool),
+    );
+    if seams.stale_team_target {
+        sim.set_team_common_target(me, ObjectId::INVALID);
+    }
+    found
 }
 
 /// `getNextMoodTarget`: whom the unit of `ctx` would attack unordered.

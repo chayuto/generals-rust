@@ -17,7 +17,7 @@ pub use zh_common::runtime::game_logic_dispatch::{PlayerSquads, Squad};
 
 /// `Object::isSelectable`. `Object::setSelectable` is not ported, so the
 /// object's own flag is its template's `SELECTABLE`.
-pub fn is_selectable(sim: &SimContext, id: ObjectId) -> bool {
+pub fn is_selectable(sim: &dyn SimView, id: ObjectId) -> bool {
     use crate::rules::kind_of::KindOfType;
     use crate::rules::object_status_types::ObjectStatusType;
     let Some(slot) = sim.find_object(id) else {
@@ -37,7 +37,7 @@ pub fn is_selectable(sim: &SimContext, id: ObjectId) -> bool {
 }
 
 /// `getAllObjects`: forgets the ids whose object is gone, and returns the rest.
-pub fn all_objects(squad: &mut Squad, sim: &SimContext) -> Vec<ObjectId> {
+pub fn all_objects(squad: &mut Squad, sim: &dyn SimView) -> Vec<ObjectId> {
     squad
         .ids
         .retain(|&id| sim.find_object(ObjectId(id as _)).is_some());
@@ -45,7 +45,7 @@ pub fn all_objects(squad: &mut Squad, sim: &SimContext) -> Vec<ObjectId> {
 }
 
 /// `getLiveObjects`: [`all_objects`] without those that cannot be selected.
-pub fn live_objects(squad: &mut Squad, sim: &SimContext) -> Vec<ObjectId> {
+pub fn live_objects(squad: &mut Squad, sim: &dyn SimView) -> Vec<ObjectId> {
     let mut objects = all_objects(squad, sim);
     objects.retain(|&id| is_selectable(sim, id));
     objects

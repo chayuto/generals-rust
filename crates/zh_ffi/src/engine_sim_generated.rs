@@ -430,6 +430,12 @@ impl SimView for EngineSim<'_> {
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
         not_wired("team_keeps_common_target")
     }
+    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
+        not_wired("player_units_should_hunt")
+    }
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
+        not_wired("player_difficulty_of")
+    }
     fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
         not_wired("object_is_clear_of_shroud")
     }
@@ -1665,6 +1671,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
         not_wired("pathfinder_remove_object")
+    }
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
+        not_wired("pathfinder_reclassify_rubble")
     }
     fn leave_ai_group(&mut self, owner: ObjectSlot) {
         not_wired("leave_ai_group")

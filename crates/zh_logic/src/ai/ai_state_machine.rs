@@ -9,6 +9,8 @@
 //! data one statement at a time, so a state can order its own unit and the order
 //! reaches the machine while the state is still running.
 
+use crate::ai::ai_states::hunt::{self, ThenIdle};
+use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
 use crate::ai::ai_states::movement::{self, MoveStates};
 use crate::ai::ai_states::{self, contain, errand, waypoint, IdleState};
@@ -107,8 +109,8 @@ pub struct AiStateMachine {
     pub goal_path: Vec<Coord3D>,
     /// `m_goalWaypoint`: id and name.
     pub goal_waypoint: Option<(UnsignedInt, String)>,
-    /// `m_goalSquad` exists. Its members are not ported.
-    pub has_goal_squad: Bool,
+    /// `m_goalSquad`.
+    pub goal_squad: Option<Squad>,
     /// `m_temporaryState`; [`INVALID_STATE_ID`] for none.
     pub temporary: StateId,
     pub temporary_frame_end: UnsignedInt,
@@ -120,6 +122,10 @@ pub struct AiStateMachine {
     pub moves: MoveStates,
     /// The attack state objects.
     pub attacks: AttackStates,
+    /// The hunt, attack area and squad state objects.
+    pub then_idle: ThenIdle,
+    /// The idle state of their machine.
+    pub then_idle_idle: IdleState,
 }
 
 impl Default for AiStateMachine {
@@ -135,13 +141,15 @@ impl Default for AiStateMachine {
             transition_depth: 0,
             goal_path: Vec::new(),
             goal_waypoint: None,
-            has_goal_squad: FALSE,
+            goal_squad: None,
             temporary: INVALID_STATE_ID,
             temporary_frame_end: 0,
             idle: IdleState::new(TRUE),
             attack_move_idle: [IdleState::new(FALSE); 3],
             moves: MoveStates::default(),
             attacks: AttackStates::default(),
+            then_idle: ThenIdle::default(),
+            then_idle_idle: IdleState::new(FALSE),
         }
     }
 }
@@ -252,11 +260,10 @@ impl AiStateMachine {
             .as_ref()
             .map_or_else(String::new, |(_, name)| name.clone());
         xfer.xfer_ascii_string(&mut waypoint)?;
-        let mut has_squad = self.has_goal_squad;
+        let mut has_squad = Bool::from(self.goal_squad.is_some());
         xfer.xfer_bool(&mut has_squad)?;
-        if has_squad != FALSE {
-            // `Squad::xfer` is not ported.
-            return Err(XferError::InvalidData);
+        if let Some(members) = &mut self.goal_squad {
+            squad::xfer_squad(members, xfer)?;
         }
         let mut temporary = self.temporary;
         xfer.xfer_unsigned_int(&mut temporary)?;
@@ -301,6 +308,16 @@ impl AiStateMachine {
             }
             _ if attack::is_attack_state(id) && seams.replaces_state(owner, id) == FALSE => {
                 self.attacks.main.xfer(xfer)
+            }
+            _ if hunt::is_then_idle_state(id) && seams.replaces_state(owner, id) == FALSE => {
+                self.then_idle.xfer(
+                    id,
+                    &mut self.then_idle_idle,
+                    &mut self.attacks.then_idle,
+                    xfer,
+                    owner,
+                    seams,
+                )
             }
             _ => seams.state_xfer(owner, id, xfer),
         }
@@ -512,7 +529,7 @@ pub fn clear(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let machine = sm(sim, ctx);
     machine.goal_path.clear();
     machine.goal_waypoint = None;
-    machine.has_goal_squad = FALSE;
+    machine.goal_squad = None;
     if cfg!(not(feature = "retail-crc")) {
         let temporary = machine.temporary;
         if temporary != INVALID_STATE_ID {

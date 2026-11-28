@@ -281,6 +281,8 @@ impl ActiveBody {
                 if let Some(obj) = sim.object_mut(ctx.owner_slot) {
                     obj.geometry.set_max_height_above_position(rubble_height);
                 }
+                // Rubble pathfinds differently.
+                sim.pathfinder_reclassify_rubble(ctx.owner_slot);
                 sim.set_status(ctx.owner_slot, ObjectStatusType::NoCollisions);
             }
         }

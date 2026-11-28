@@ -3,10 +3,10 @@
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s14_attack_states.rs`.
 //!
-//! `AIAttackState` sits in the AI's own machine and in the attack-move sub
-//! machine ([`Host`]). The turrets are `ai_update::turrets`, which also runs
-//! the fire state inside a turret's machine. Squad, hunt and attack area are not
-//! ported.
+//! `AIAttackState` sits in the AI's own machine, in the attack-move sub
+//! machine and in the machine of the hunt, attack area and squad states
+//! ([`Host`], [`super::hunt`]). The turrets are `ai_update::turrets`, which also
+//! runs the fire state inside a turret's machine.
 //!
 //! The reference deletes the attack machine from the attack state's `onExit`,
 //! even while one of its states is running (an order given by what a shot set
@@ -67,6 +67,8 @@ pub enum Host {
     Main,
     /// The attack-move sub machine.
     AttackMove,
+    /// The machine of the hunt, attack area and squad states.
+    ThenIdle,
 }
 
 /// Whether the AI's machine has this attack state.
@@ -85,16 +87,21 @@ pub fn is_attack_state(id: StateId) -> bool {
 const MOVE_KEY: StateId = 0x4000_0000;
 
 fn move_key(host: Host, state: StateId) -> StateId {
-    MOVE_KEY | (StateId::from(host == Host::AttackMove) << 4) | state
+    let host = match host {
+        Host::Main => 0,
+        Host::AttackMove => 1,
+        Host::ThenIdle => 2,
+    };
+    MOVE_KEY | (host << 4) | state
 }
 
 /// The host and attack machine state a movement key names.
 pub fn split_move_key(key: StateId) -> Option<(Host, StateId)> {
     (key & MOVE_KEY != 0).then(|| {
-        let host = if key & 0x10 != 0 {
-            Host::AttackMove
-        } else {
-            Host::Main
+        let host = match key & 0x30 {
+            0x10 => Host::AttackMove,
+            0x20 => Host::ThenIdle,
+            _ => Host::Main,
         };
         (host, key & 0x0f)
     })
@@ -299,6 +306,8 @@ pub struct AttackStates {
     pub main: AttackState,
     /// The one of the attack-move sub machine.
     pub attack_move: AttackState,
+    /// The one of the hunt, attack area and squad machine.
+    pub then_idle: AttackState,
     /// What a state whose machine was deleted under it works on.
     orphan: Box<AttackMachine>,
     generations: u32,
@@ -309,6 +318,7 @@ impl AttackStates {
         match host {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
+            Host::ThenIdle => &mut self.then_idle,
         }
     }
 
@@ -316,6 +326,7 @@ impl AttackStates {
         let state = match host {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
+            Host::ThenIdle => &mut self.then_idle,
         };
         match &mut state.machine {
             Some(machine) => machine,
@@ -542,6 +553,11 @@ fn host_goal_id(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> ObjectI
     match host {
         Host::Main => unit.machine.goal_object_id,
         Host::AttackMove => unit.machine.moves.attack_move.sub.goal_object_id,
+        Host::ThenIdle => unit
+            .machine
+            .then_idle
+            .machine
+            .map_or(ObjectId::INVALID, |m| m.goal_object_id),
     }
 }
 
@@ -550,6 +566,11 @@ fn host_goal_position(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> C
     match host {
         Host::Main => unit.machine.goal_position,
         Host::AttackMove => unit.machine.moves.attack_move.sub.goal_position,
+        Host::ThenIdle => unit
+            .machine
+            .then_idle
+            .machine
+            .map_or_else(Coord3D::default, |m| m.goal_position),
     }
 }
 
@@ -559,9 +580,13 @@ fn set_host_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host, vi
     let unit = ai(sim, ctx);
     match host {
         Host::Main => unit.machine.set_goal_object(Some((id, pos))),
-        Host::AttackMove => {
-            let sub = &mut unit.machine.moves.attack_move.sub;
-            if sub.locked == FALSE {
+        Host::AttackMove | Host::ThenIdle => {
+            let sub = if host == Host::AttackMove {
+                Some(&mut unit.machine.moves.attack_move.sub)
+            } else {
+                unit.machine.then_idle.machine.as_mut()
+            };
+            if let Some(sub) = sub.filter(|m| m.locked == FALSE) {
                 sub.goal_object_id = id;
                 sub.goal_position = pos;
             }

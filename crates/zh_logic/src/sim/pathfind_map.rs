@@ -165,6 +165,24 @@ impl SimContext {
         let Some(footprint) = self.footprint(slot) else {
             return;
         };
+        self.classify_footprint(slot, &footprint, insert);
+    }
+
+    /// Removes and adds again an object that has become rubble. The body is
+    /// the caller, so its damage state cannot be asked.
+    pub(super) fn reclassify_rubble_on_pathfind_map(&mut self, slot: ObjectSlot) {
+        if self.world.pathfinder.is_none() {
+            return;
+        }
+        let Some(mut footprint) = self.footprint(slot) else {
+            return;
+        };
+        footprint.rubble = true;
+        self.classify_footprint(slot, &footprint, false);
+        self.classify_footprint(slot, &footprint, true);
+    }
+
+    fn classify_footprint(&mut self, slot: ObjectSlot, footprint: &Footprint, insert: bool) {
         // A removal first clears the cells the object holds as a unit.
         let kept = footprint.mine
             || footprint.projectile
@@ -178,7 +196,7 @@ impl SimContext {
             return;
         };
         let frame = self.world.frame;
-        let fallers = pathfinder.classify_object_footprint(&footprint, insert, self, frame);
+        let fallers = pathfinder.classify_object_footprint(footprint, insert, self, frame);
         self.world.pathfinder = Some(pathfinder);
         // A removal also takes a unit's own cells off the map, with the same
         // exceptions as the footprint.

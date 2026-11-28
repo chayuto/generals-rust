@@ -1327,6 +1327,11 @@ pub trait SimView {
     /// Whether `Team::setTeamTargetObject` keeps a target for the team of `owner`:
     /// only a computer player that is not easy does.
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool;
+    /// `Player::getUnitsShouldHunt` of the controlling player.
+    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool;
+    /// `Player::getPlayerDifficulty` of the controlling player: 0 easy, 1
+    /// normal, 2 hard.
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int;
     /// `owner->getShroudedStatus(player_index) == OBJECTSHROUD_CLEAR`.
     fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool;
     /// `PartitionManager::getDistanceSquared` from `owner` to `other`, or to `pos`.
@@ -2352,6 +2357,9 @@ pub trait SimApi: SimView {
     );
     /// `Pathfinder::removeObjectFromPathfindMap`.
     fn pathfinder_remove_object(&mut self, owner: ObjectSlot);
+    /// What `ActiveBody::setCorrectDamageState` tells the pathfinder about a
+    /// structure that became rubble: remove it and add it again.
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot);
     /// `Object::leaveGroup`.
     fn leave_ai_group(&mut self, owner: ObjectSlot);
     /// `BoneFXUpdate::stopAllBoneFX`; the call is also recorded.
@@ -6150,6 +6158,28 @@ impl SimView for SimContext {
                     .get(&self.player_index_for_team(team))
                     .is_some_and(|ai| ai.difficulty != 0),
         )
+    }
+
+    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
+        let team = self.world.objects.get(owner).map(|o| o.team_id);
+        Bool::from(
+            team.and_then(|t| self.player_of_member(t))
+                .is_some_and(|p| p.units_should_hunt),
+        )
+    }
+
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
+        // A player without a computer player plays at the script engine's
+        // global difficulty, which is not wired: `DIFFICULTY_NORMAL`.
+        self.world
+            .objects
+            .get(owner)
+            .and_then(|o| {
+                self.world
+                    .ai_players
+                    .get(&self.player_index_for_team(o.team_id))
+            })
+            .map_or(1, |ai| ai.difficulty)
     }
 
     fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
@@ -11806,6 +11836,10 @@ impl SimApi for SimContext {
         self.classify_on_pathfind_map(owner, false);
     }
 
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
+        self.reclassify_rubble_on_pathfind_map(owner);
+    }
+
     fn leave_ai_group(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             crate::ai::ai_group::leave_group(self, id);
@@ -12395,6 +12429,14 @@ impl SimView for MockSimApi {
 
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
         self.ctx.team_keeps_common_target(owner)
+    }
+
+    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
+        self.ctx.player_units_should_hunt(owner)
+    }
+
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
+        self.ctx.player_difficulty_of(owner)
     }
 
     fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
@@ -14392,7 +14434,11 @@ impl SimApi for MockSimApi {
     }
 
     fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
-        self.ctx.pathfinder_remove_object(owner);
+        self.ctx.pathfinder_remove_object(owner)
+    }
+
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
+        self.ctx.pathfinder_reclassify_rubble(owner);
     }
 
     fn leave_ai_group(&mut self, owner: ObjectSlot) {

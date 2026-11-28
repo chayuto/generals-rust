@@ -1,3 +1,5 @@
+//! The hunt, attack area and squad states have their own vectors
+//! (`tests/cpp_harness/gen_s14_hunt_states.cpp`).
 //! Slice S14 (first half) of `docs/AI_PORT_PLAN.md`: the attack states (attack,
 //! force attack and attack-position orders, their pursue, approach, aim and fire
 //! states, the weapon choice and the able-to-attack questions, and the attack
@@ -15,6 +17,10 @@
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
+use zh_common::math::ICoord3D;
+use zh_logic::ai::ai_player::AiPlayer;
+use zh_logic::player::seams::AiKind;
+use zh_logic::spatial::PolygonTrigger;
 
 use zh_common::golden_json::{get_str, get_u32};
 use zh_common::ini::{IniLoadType, IniReader};
@@ -23,11 +29,10 @@ use zh_common::math::{Coord3D, Matrix3D, Region3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_common::xfer::{Snapshot, XferCrc, XferSave};
 use zh_logic::ai::seams::{shared, AiSeams};
-use zh_logic::combat::turret_ai::WhichTurretType;
-use zh_logic::object::weapon_fire::launch_transform;
 use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::combat::locomotor::LocomotorTemplate;
+use zh_logic::combat::turret_ai::WhichTurretType;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::update::ai_update::{self, AiCall, AiCommandParms, AiCommandType, AiUpdate};
@@ -36,6 +41,7 @@ use zh_logic::modules::AttitudeType;
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::WeaponTemplate;
+use zh_logic::object::weapon_fire::launch_transform;
 use zh_logic::object::weapon_set::{WeaponLockType, WeaponSlotType};
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::pathfinder::Path;
@@ -48,6 +54,7 @@ use zh_logic::sim::{SimApi, SimContext, SimView};
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_AttackStates.json");
 /// The same with turreted units (`tests/cpp_harness/gen_s14_turrets.cpp`), where
 /// idle units also look for targets as the reference does.
+const HUNT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_HuntStates.json");
 const TURRET_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Turrets.json");
 
 const BUNKER: usize = 11;
@@ -274,9 +281,14 @@ impl AiSeams for Seams {
 struct Terrain {
     cells: Int,
     cliff: Vec<u8>,
+    /// The areas of the attack-area orders.
+    areas: Vec<PolygonTrigger>,
 }
 
 impl ThingTerrainAccess for Terrain {
+    fn trigger_area(&self, name: &str) -> Option<&PolygonTrigger> {
+        self.areas.iter().find(|a| a.trigger_name == name)
+    }
     fn get_ground_height(&self, _x: Real, _y: Real, normal: Option<&mut Coord3D>) -> Real {
         if let Some(normal) = normal {
             *normal = Coord3D::new(0.0, 0.0, 1.0);
@@ -318,6 +330,26 @@ impl ThingTerrainAccess for Terrain {
         Some(extent(self.cells))
     }
 }
+
+/// The areas of `gen_s14_attack_states.cpp` under `S14_HUNT`.
+fn areas() -> Vec<PolygonTrigger> {
+    let west: &[(Int, Int)] = &[(20, 10), (170, 40), (150, 300), (10, 270)];
+    let east: &[(Int, Int)] = &[(130, 20), (310, 20), (310, 300), (130, 300), (240, 160)];
+    [(AREAS[0], west), (AREAS[1], east)]
+        .into_iter()
+        .map(|(name, points)| {
+            let mut area = PolygonTrigger::new(1);
+            name.clone_into(&mut area.trigger_name);
+            for &(x, y) in points {
+                area.add_point(ICoord3D { x, y, z: 0 });
+            }
+            area.update_bounds();
+            area
+        })
+        .collect()
+}
+
+const AREAS: [&str; 2] = ["AreaWest", "AreaEast"];
 
 fn extent(cells: Int) -> Region3D {
     let side = cells as Real * 10.0;
@@ -363,6 +395,7 @@ fn world(vectors: &str, tape: &SharedTape, cells: Int, cliff: &str) -> SimContex
     sim.terrain = Box::new(Terrain {
         cells,
         cliff: cliff.as_bytes().to_vec(),
+        areas: areas(),
     });
     sim.init_partition(20.0, extent(cells));
     let w = &mut sim.world;
@@ -610,6 +643,11 @@ fn check(context: &str, unit: usize, want: &str, got: &str, save: &str) {
         return;
     }
     for (i, (w, g)) in want.split('|').zip(got.split('|')).enumerate() {
+        if w != g {
+            eprintln!("DBG field {i} want {w} got {g}");
+        }
+    }
+    for (i, (w, g)) in want.split('|').zip(got.split('|')).enumerate() {
         let name = match want.split('|').count() {
             count if count >= FIELDS.len() => FIELDS.get(i).copied().unwrap_or("turrets"),
             _ => "?",
@@ -674,8 +712,39 @@ fn turret_of(f: &[&str]) -> WhichTurretType {
 fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
     use AiCommandType as C;
     let f: Vec<&str> = op.split(' ').collect();
+    if f[0] == "shouldhunt" {
+        let player = number(f[1]) as i32 + 1;
+        let player = sim.world.players.player_mut(player).expect("player");
+        player.units_should_hunt = f[2] == "1";
+        return;
+    }
     let id = ids[number(f[1]) as usize];
     let slot = sim.find_object(id).expect("unit");
+    if matches!(f[0], "hunt" | "area" | "squad") {
+        let source = if f[2] == "1" {
+            CommandSourceType::FromPlayer
+        } else {
+            CommandSourceType::FromAi
+        };
+        let ms = sim.object(slot).and_then(|o| o.ai_slot).expect("AI");
+        let ctx = context(sim, ms);
+        let which = number(f[3]) as usize;
+        let mut parms = match f[0] {
+            "hunt" => AiCommandParms::new(C::Hunt, source),
+            "area" => {
+                let mut parms = AiCommandParms::new(C::AttackArea, source);
+                parms.area = Some((AREAS[which].to_owned(), Coord3D::default()));
+                parms
+            }
+            _ => AiCommandParms::new(C::AttackTeam, source),
+        };
+        if f[0] == "squad" {
+            parms.team = Some(TEAMS[1 + which]);
+            parms.int_value = number(f[5]) as Int;
+        }
+        ai_update::execute(sim, ctx, &AiCall::Command(parms));
+        return;
+    }
     let command = match f[0] {
         "attack" => Some(C::AttackObject),
         "force" => Some(C::ForceAttackObject),
@@ -709,6 +778,7 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
         "att" => {
             let attitude = match number(f[2]) {
                 -2 => AttitudeType::Sleep,
+                -1 => AttitudeType::Passive,
                 2 => AttitudeType::Aggressive,
                 _ => AttitudeType::Normal,
             };
@@ -776,6 +846,22 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         .init_random_with_seed(get_u32(scene, "seed").expect("seed"));
     sim.world.next_object_id = 1000;
     sim.new_pathfind_map(&extent(cells), 0.0);
+    // Common team targets, units that should hunt and the computer's difficulty.
+    if let Some(extra) = get_str(scene, "x") {
+        let x: Vec<i32> = extra.split(',').map(|v| v.parse().expect("x")).collect();
+        for side in 0..2 {
+            if x[side] != 0 {
+                sim.world
+                    .team_common_targets
+                    .insert(TEAMS[1 + side], ObjectId::INVALID);
+            }
+            let player = sim.world.players.player_mut(1 + side as i32);
+            player.expect("player").units_should_hunt = x[2 + side] != 0;
+        }
+        sim.world
+            .ai_players
+            .insert(2, AiPlayer::new(AiKind::Skirmish, 2, 0, x[4], 10));
+    }
 
     set_tape(&tape, get_str(scene, "tape").expect("tape"));
     let mut ids = Vec::new();
@@ -820,7 +906,11 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             }
         }
     }
-    assert_eq!(sight, get_str(scene, "sight").expect("sight"), "scene {index}");
+    assert_eq!(
+        sight,
+        get_str(scene, "sight").expect("sight"),
+        "scene {index}"
+    );
 
     let mut seen = vec![String::new(); ids.len()];
     for row in frames {
@@ -832,6 +922,16 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             apply(&mut sim, &ids, op, &context_text);
         }
         run_frame(&mut sim, &mut NoFrameSeams);
+        if let Some(want) = get_str(row, "t") {
+            let got: Vec<String> = TEAMS[1..3]
+                .iter()
+                .map(|team| {
+                    let id = sim.world.team_common_targets.get(team);
+                    id.map_or(0, |id| id.0).to_string()
+                })
+                .collect();
+            assert_eq!(got.join(","), want, "{context_text}: team common targets");
+        }
         check_tape(&tape, &context_text);
         let seed = format!("{:08x}", sim.world.rng.get_game_logic_random_seed_crc());
         assert_eq!(
@@ -864,6 +964,11 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
 #[test]
 fn attack_states_match_the_reference() {
     check_trace(VECTORS);
+}
+
+#[test]
+fn hunt_states_match_the_reference() {
+    check_trace(HUNT_VECTORS);
 }
 
 #[test]
