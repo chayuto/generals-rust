@@ -946,6 +946,16 @@ impl TeamFactory {
         for team in self.instance_ids(prototype) {
             self.update_team_state(team, players, env);
         }
+        self.delete_empty_teams(prototype, players, env);
+    }
+
+    /// The end of `TeamPrototype::updateState`.
+    pub fn delete_empty_teams(
+        &mut self,
+        prototype: TeamPrototypeId,
+        players: &mut PlayerList,
+        env: &mut PlayerEnv<'_>,
+    ) {
         loop {
             let Some(proto) = self.prototypes.get(&prototype) else {
                 return;
@@ -979,22 +989,51 @@ impl TeamFactory {
         players: &mut PlayerList,
         env: &mut PlayerEnv<'_>,
     ) {
-        let Some(team) = self.team_mut(id) else {
-            return;
-        };
+        if let Some(created) = self.begin_team_state(id, players, env) {
+            self.finish_team_state(id, created, players, env);
+        }
+    }
+
+    /// The start of `Team::updateState`, as far as the script run for a new team:
+    /// `None` for a team with nothing more to do, else whether it is new. The
+    /// script has to run before [`TeamFactory::finish_team_state`], which counts
+    /// the members it left.
+    pub fn begin_team_state(
+        &mut self,
+        id: TeamId,
+        players: &mut PlayerList,
+        env: &mut PlayerEnv<'_>,
+    ) -> Option<bool> {
+        let team = self.team_mut(id)?;
         team.entered_or_exited = false;
         if !team.active {
-            return;
+            return None;
         }
         let prototype = team.prototype;
         let created = std::mem::take(&mut team.created);
+        if created {
+            let script = self.prototypes[&prototype].template.script_on_create.clone();
+            if !script.is_empty() {
+                env.world.run_script(players, self, &script, id);
+            }
+        }
+        Some(created)
+    }
+
+    /// The rest of `Team::updateState`.
+    pub fn finish_team_state(
+        &mut self,
+        id: TeamId,
+        created: bool,
+        players: &mut PlayerList,
+        env: &mut PlayerEnv<'_>,
+    ) {
+        let Some(prototype) = self.team_mut(id).map(|team| team.prototype) else {
+            return;
+        };
         let info = self.prototypes[&prototype].template.clone();
 
         if created {
-            if !info.script_on_create.is_empty() {
-                env.world
-                    .run_script(players, self, &info.script_on_create, id);
-            }
             if !info.script_on_destroyed.is_empty() {
                 if let Some(team) = self.team_mut(id) {
                     for _ in 0..team.members.len() {

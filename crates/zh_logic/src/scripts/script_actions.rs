@@ -57,6 +57,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING,
     at::UNIT_EXECUTE_SEQUENTIAL_SCRIPT,
     at::UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING,
+    at::TEAM_STOP,
+    at::TEAM_STOP_AND_DISBAND,
     at::TEAM_STOP_SEQUENTIAL_SCRIPT,
     at::UNIT_STOP_SEQUENTIAL_SCRIPT,
     at::TEAM_GUARD_FOR_FRAMECOUNT,
@@ -437,6 +439,14 @@ impl ScriptEngine {
             at::TEAM_KILL => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.kill_team(team);
+                }
+            }
+            at::TEAM_STOP | at::TEAM_STOP_AND_DISBAND => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.team_group_idle(team);
+                    if a.action_type == at::TEAM_STOP_AND_DISBAND {
+                        world.disband_team(team);
+                    }
                 }
             }
             at::NAMED_DELETE => {

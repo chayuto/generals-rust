@@ -19,7 +19,7 @@ use super::script_engine::AttackOrder;
 use crate::ai::ai_group::send_order;
 use crate::ai::ai_group::{
     add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
-    group_order_on_area, leave_group, GroupId,
+    group_idle, group_order_on_area, leave_group, GroupId,
 };
 use crate::combat::locomotor_set::LocomotorSetType;
 use crate::modules::module::CommandSourceType;
@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{
-    Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, FALSE,
+    Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, FALSE, TRUE,
 };
 use zh_common::xfer::{Xfer, XferError};
 
@@ -202,6 +202,8 @@ struct LiveWorld<'a> {
     ui: &'a mut Vec<ScriptUiCommand>,
     exit_requested: &'a mut bool,
     destroyed_teams: Vec<TeamId>,
+    /// `(script, team)` the team updates under way asked to run.
+    team_scripts: Vec<(String, TeamId)>,
     /// The world's computer players, put back when the adapter is dropped:
     /// asking one for its enemy may make it choose one.
     ai_players: RefCell<BTreeMap<Int, AiPlayer>>, // determinism-ok: single-threaded take-and-restore for a &self query
@@ -248,7 +250,33 @@ impl<'a> LiveWorld<'a> {
             ui,
             exit_requested,
             destroyed_teams: Vec::new(),
+            team_scripts: Vec::new(),
         }
+    }
+
+    /// The frames keep the member lists in the world.
+    fn read_team_members(&mut self) {
+        for index in 0..self.sim.world.players.player_count() {
+            for team in self.player_teams(index) {
+                let members: Vec<ObjectId> = self.team_members(team.0 as ScriptTeamId);
+                if let Some(t) = self.game.teams.team_mut(team) {
+                    t.members = members;
+                }
+            }
+        }
+    }
+
+    /// Carries out the scripts the team updates asked for.
+    fn run_team_scripts(&mut self, run: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId)) {
+        let scripts = std::mem::take(&mut self.team_scripts);
+        if scripts.is_empty() {
+            return;
+        }
+        for (name, team) in scripts {
+            run(self, &name, team.0 as ScriptTeamId);
+        }
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+        self.read_team_members();
     }
 
     fn missing(&self, call: &'static str) {
@@ -359,6 +387,7 @@ impl<'a> LiveWorld<'a> {
             waypoints: self.game.waypoints,
             unported: &mut **self.unported.get_mut(),
             destroyed_teams: &mut self.destroyed_teams,
+            team_scripts: Some(&mut self.team_scripts),
         };
         let mut env = PlayerEnv {
             templates: &self.game.stores.player_templates,
@@ -716,19 +745,43 @@ impl ScriptWorld for LiveWorld<'_> {
             .collect()
     }
 
-    fn update_team_states(&mut self) {
+    fn update_team_states(
+        &mut self,
+        run: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId),
+    ) {
         // `updateState` clears `m_enteredOrExited`.
         self.sim.world.teams_entered_exited.clear();
-        // The frames keep the member lists in the world.
-        for index in 0..self.sim.world.players.player_count() {
-            for team in self.player_teams(index) {
-                let members: Vec<ObjectId> = self.team_members(team.0 as ScriptTeamId);
-                if let Some(t) = self.game.teams.team_mut(team) {
-                    t.members = members;
+        self.read_team_members();
+        // `PlayerList::updateTeamStates`, stopping for the scripts the teams ask for.
+        for at in 0..self.sim.world.players.player_count() {
+            let mut n = 0;
+            while let Some(&prototype) = self
+                .sim
+                .world
+                .players
+                .player(at)
+                .and_then(|p| p.team_prototypes.get(n))
+            {
+                for team in self.game.teams.instance_ids(prototype) {
+                    let mut created = None;
+                    self.with_players(|players, teams, env| {
+                        created = teams.begin_team_state(team, players, env);
+                    });
+                    self.run_team_scripts(run);
+                    if let Some(created) = created {
+                        self.with_players(|players, teams, env| {
+                            teams.finish_team_state(team, created, players, env);
+                        });
+                        self.run_team_scripts(run);
+                    }
                 }
+                self.with_players(|players, teams, env| {
+                    teams.delete_empty_teams(prototype, players, env);
+                });
+                self.run_team_scripts(run);
+                n += 1;
             }
         }
-        self.with_players(|players, teams, env| players.update_team_states(teams, env));
         for &team in &self.destroyed_teams {
             remove_team_from_sim_world(&mut self.sim.world, team);
         }
@@ -856,8 +909,50 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn team_group_idle(&mut self, _team: ScriptTeamId) {
-        self.missing("AIGroup::groupIdle");
+    fn team_group_idle(&mut self, team: ScriptTeamId) {
+        let group = self.team_group(team);
+        group_idle(self.sim, group, CommandSourceType::FromScript);
+    }
+
+    fn disband_team(&mut self, team: ScriptTeamId) {
+        let members: Vec<ObjectSlot> = self
+            .team_members(team)
+            .into_iter()
+            .filter_map(|id| self.sim.find_object(id))
+            .collect();
+        for &member in &members {
+            let Some(ai) = self.sim.object(member).and_then(|o| o.ai_slot) else {
+                continue;
+            };
+            if let Some(ai) = self
+                .sim
+                .world
+                .modules
+                .payload_mut(ai)
+                .and_then(|m| m.as_any_mut())
+                .and_then(|a| a.downcast_mut::<AiUpdate>())
+            {
+                ai.is_recruitable = TRUE;
+            }
+        }
+        // `doMergeTeamIntoTeam`, whose `deleteTeam` finds the team empty.
+        let Some(default) = self
+            .team_controlling_player(team)
+            .and_then(|p| self.player(p))
+            .and_then(|p| p.default_team)
+        else {
+            return;
+        };
+        if default != team_id(team) {
+            for member in members {
+                self.sim.set_object_team_same_player(member, default);
+                self.sim.update_upgrade_modules(member);
+            }
+            flush_pending_team_member_moves(self.sim, self.game.teams);
+        }
+        if let Some(t) = self.game.teams.team_mut(default) {
+            t.set_active();
+        }
     }
 
     fn set_team_state(&mut self, team: ScriptTeamId, state: &str) {
@@ -1557,6 +1652,9 @@ pub(crate) struct FramePlayers<'a> {
     pub(crate) waypoints: &'a [(String, Coord3D)],
     pub(crate) unported: &'a mut BTreeMap<&'static str, u64>,
     pub(crate) destroyed_teams: &'a mut Vec<TeamId>,
+    /// Where `runScript` calls wait for the engine; `None` where no engine runs
+    /// them, which counts them as unported.
+    pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
 }
 
 impl FramePlayers<'_> {
@@ -1698,11 +1796,15 @@ impl PlayerWorld for FramePlayers<'_> {
         _players: &mut PlayerList,
         _teams: &mut TeamFactory,
         name: &str,
-        _team: TeamId,
+        team: TeamId,
     ) {
         // The reference asks for every unset script name too.
-        if !name.is_empty() {
-            self.missing("ScriptEngine::runScript");
+        if name.is_empty() {
+            return;
+        }
+        match &mut self.team_scripts {
+            Some(scripts) => scripts.push((name.to_owned(), team)),
+            None => self.missing("ScriptEngine::runScript"),
         }
     }
     fn member_is_effectively_dead(&self, object: ObjectId) -> bool {

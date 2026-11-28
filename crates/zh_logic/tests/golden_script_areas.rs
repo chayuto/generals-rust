@@ -287,7 +287,7 @@ impl ScriptWorld for Scene {
     fn team_members(&self, _: ScriptTeamId) -> Vec<ObjectId> {
         unimplemented!()
     }
-    fn update_team_states(&mut self) {
+    fn update_team_states(&mut self, _: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId)) {
         unimplemented!()
     }
     fn team_group_is_idle(&mut self, _: ScriptTeamId) -> bool {
@@ -297,6 +297,9 @@ impl ScriptWorld for Scene {
         unimplemented!()
     }
     fn team_group_idle(&mut self, _: ScriptTeamId) {
+        unimplemented!()
+    }
+    fn disband_team(&mut self, _: ScriptTeamId) {
         unimplemented!()
     }
     fn set_team_state(&mut self, _: ScriptTeamId, _: &str) {

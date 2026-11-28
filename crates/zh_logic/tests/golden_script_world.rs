@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::math::Coord3D;
-use zh_common::types::{Int, ObjectId, Relationship, TeamId, FALSE};
+use zh_common::types::{Bool, Int, ObjectId, Relationship, TeamId, FALSE, TRUE};
 use zh_logic::ai::ai_player::AiPlayer;
 use zh_logic::ai::ai_skirmish_player::{get_ai_enemy, EnemyView};
 use zh_logic::arena::ObjectSlot;
@@ -336,6 +336,60 @@ fn retail_script_world_answers_and_acts() {
     actions(&mut game, human, computer, &home_name);
     updates(&mut game, human, computer);
     completed_buildings_are_counted_again(&mut game, human);
+    a_new_team_runs_its_script_and_disbands(&mut game, computer);
+}
+
+/// `Team::updateState` runs a new team's `onCreate` script, here one with
+/// `TEAM_STOP_AND_DISBAND` (`doTeamStop`): the members become recruitable and
+/// join their player's default team.
+fn a_new_team_runs_its_script_and_disbands(game: &mut GameStart, human: Int) {
+    let default = game.sim.world.players.player(human).unwrap().default_team.unwrap();
+    let (id, slot) = *objects_of(game, human)
+        .iter()
+        .find(|&&(_, s)| {
+            game.sim.world.objects.get(s).unwrap().ai_slot.is_some()
+                && !is_kind(game, s, KindOfType::Structure)
+        })
+        .expect("a unit");
+    let ai = game.sim.world.objects.get(slot).unwrap().ai_slot.unwrap();
+    fn recruitable(game: &mut GameStart, ai: zh_logic::arena::ModuleSlot) -> &mut Bool {
+        let module = game.sim.world.modules.payload_mut(ai).unwrap();
+        let ai = module.as_any_mut().unwrap().downcast_mut::<AiUpdate>();
+        &mut ai.unwrap().is_recruitable
+    }
+    *recruitable(game, ai) = FALSE;
+
+    // A team of the player, other than the default one, holding the unit.
+    let team = game
+        .sim
+        .world
+        .players
+        .player(human)
+        .unwrap()
+        .team_prototypes
+        .iter()
+        .copied()
+        .find(|&p| game.teams.instance_ids(p).is_empty());
+    let team = game.teams.create_team_on_prototype(team.expect("a prototype")).unwrap();
+    game.sim.set_object_team_same_player(slot, team);
+    let prototype = game.teams.team_mut(team).unwrap().prototype;
+    let name = game.teams.prototype_of(team).unwrap().name.clone();
+
+    let mut disband = always(vec![action(at::TEAM_STOP_AND_DISBAND, vec![word(&name)])]);
+    disband.scripts[0].script_name = "disband".to_owned();
+    disband.scripts[0].is_subroutine = 1;
+    game.scripts.engine.sides[human as usize] = Some(disband);
+    let proto = game.teams.prototype_mut(prototype).unwrap();
+    proto.template.script_on_create = "disband".to_owned();
+    let object = game.teams.team_mut(team).unwrap();
+    object.active = true;
+    object.created = true;
+
+    game.sim.world.frame = 30;
+    update(game);
+    let slot = game.sim.find_object(id).unwrap();
+    assert_eq!(game.sim.world.objects.get(slot).unwrap().team_id, default);
+    assert_eq!(*recruitable(game, ai), TRUE);
 }
 
 /// A count condition keeps its answer until the engine is told that objects
@@ -566,7 +620,7 @@ fn more_queries(game: &mut GameStart, human: Int, computer: Int) {
         assert!(!world.player_attacked_by(computer, human));
         assert_eq!(world.waypoint_location("no such waypoint"), None);
         assert_eq!(world.science_from_name("SCIENCE_NoSuchThing"), None);
-        world.update_team_states();
+        world.update_team_states(&mut |_, _, _| {});
         world.player_count_objects_by_template(human, std::slice::from_ref(&name), true)
     });
     assert_eq!(
@@ -757,7 +811,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         world.set_all_difficulty_bonuses(true);
         world.do_shroud_reveal(at_point(0.0, 0.0), 1.0, human);
         world.undo_shroud_reveal(at_point(0.0, 0.0), 1.0, human);
-        world.team_group_idle(1);
         assert!(!world.team_group_is_idle(1));
         assert!(!world.team_group_is_ai_dead(1));
         assert_eq!(world.audio_length_ms("x").to_bits(), 0);
@@ -777,7 +830,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
     assert_eq!(
         new,
         [
-            "AIGroup::groupIdle",
             "AIGroup::isGroupAiDead",
             "AIGroup::isIdle",
             "AudioManager::getAudioLengthMS",

@@ -253,14 +253,18 @@ pub trait ScriptWorld {
     fn team_has_any_units(&self, team: ScriptTeamId) -> bool;
     /// `iterate_TeamMemberList` order.
     fn team_members(&self, team: ScriptTeamId) -> Vec<ObjectId>;
-    /// `ThePlayerList->updateTeamStates`.
-    fn update_team_states(&mut self);
+    /// `ThePlayerList->updateTeamStates`. `run` carries out a team's script
+    /// (`runScript`), which the engine has to do.
+    fn update_team_states(&mut self, run: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId));
     /// `getTeamAsAIGroup` followed by `AIGroup::isIdle`.
     fn team_group_is_idle(&mut self, team: ScriptTeamId) -> bool;
     /// `AIGroup::isGroupAiDead`.
     fn team_group_is_ai_dead(&mut self, team: ScriptTeamId) -> bool;
     /// `AIGroup::groupIdle(CMD_FROM_SCRIPT)`.
     fn team_group_idle(&mut self, team: ScriptTeamId);
+    /// The rest of `doTeamStop` when it disbands: the members become recruitable
+    /// and join their player's default team.
+    fn disband_team(&mut self, team: ScriptTeamId);
     fn set_team_state(&mut self, team: ScriptTeamId, state: &str);
     fn delete_team(&mut self, team: ScriptTeamId, ignore_dead: bool);
     fn kill_team(&mut self, team: ScriptTeamId);
@@ -824,7 +828,7 @@ impl ScriptEngine {
             }
             self.current_player = None;
         }
-        world.update_team_states();
+        world.update_team_states(&mut |world, name, team| self.run_script(world, name, Some(team)));
         self.ui_interactions.clear();
         self.evaluate_sequential_scripts(world);
     }

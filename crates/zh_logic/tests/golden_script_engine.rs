@@ -455,13 +455,16 @@ impl ScriptWorld for World {
             .map(|o| o.id)
             .collect()
     }
-    fn update_team_states(&mut self) {}
+    fn update_team_states(&mut self, _: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId)) {}
     fn team_group_is_idle(&mut self, team: ScriptTeamId) -> bool {
         self.group(team)
             .all(|o| o.ai_idle.map_or(true, |idle| idle || o.dead))
     }
     fn team_group_is_ai_dead(&mut self, team: ScriptTeamId) -> bool {
         self.group(team).all(|o| o.dead)
+    }
+    fn disband_team(&mut self, _: ScriptTeamId) {
+        unimplemented!()
     }
     fn team_group_idle(&mut self, team: ScriptTeamId) {
         let members: Vec<ObjectId> = self.group(team).map(|o| o.id).collect();
@@ -1123,6 +1126,8 @@ fn script_engine_matches_the_reference() {
         at::TEAM_GUARD_AREA,
         at::NAMED_STOP,
         at::TEAM_STOP,
+        // `golden_script_world.rs` runs the disbanding one.
+        at::TEAM_STOP_AND_DISBAND,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1293,7 +1298,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 111);
+    assert_eq!(PORTED_ACTIONS.len(), 112);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
