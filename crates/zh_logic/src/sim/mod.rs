@@ -14,6 +14,8 @@ mod script_queries;
 use crate::combat::WhichTurretType;
 use crate::modules::update::battle_plan_update::{self, PlayerBattlePlans};
 use crate::rules::AcademyClassificationType;
+use crate::modules::contain::helix_contain::HelixContainModuleData;
+use crate::modules::contain::overlord_contain::{OverlordContain, OverlordContainModuleData};
 use crate::modules::module::{CanMakeType, ProductionFacet};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1406,6 +1408,8 @@ pub trait SimView {
     fn bridge_scaffold_motion(&self, owner: ObjectSlot) -> Option<ScaffoldTargetMotion>;
     fn contain_is_special_overlord_style(&self, owner: ObjectSlot) -> Bool;
     fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId>;
+    /// The contain module itself, `None` without one or while it runs.
+    fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)>;
     fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool;
     /// `getObjectExitInterface()->getRallyPoint()`.
     fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D>;
@@ -6596,11 +6600,21 @@ impl SimView for SimContext {
         let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return FALSE;
         };
-        self.world
-            .modules
-            .payload(cs)
-            .and_then(|p| p.as_contain())
-            .map_or(FALSE, |c| c.is_special_overlord_style_container())
+        if let Some(c) = self.world.modules.payload(cs).and_then(|p| p.as_contain()) {
+            return c.is_special_overlord_style_container();
+        }
+        // The module is running: only the template can answer.
+        let data = self.module_data(self.world.modules.meta(cs).template_data_id);
+        Bool::from(data.is_some_and(|d| {
+            d.as_any().is::<OverlordContainModuleData>()
+                || d.as_any().is::<HelixContainModuleData>()
+        }))
+    }
+
+    fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)> {
+        let cs = self.world.objects.get(owner)?.contain_slot?;
+        let module = self.world.modules.payload(cs)?;
+        Some((module.as_ref(), self.world.modules.meta(cs).context(cs)))
     }
 
     fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId> {
@@ -6679,10 +6693,19 @@ impl SimView for SimContext {
         let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return Vec::new();
         };
-        self.world
-            .modules
-            .payload(cs)
-            .and_then(|p| p.as_contain())
+        let Some(module) = self.world.modules.payload(cs) else {
+            return Vec::new();
+        };
+        // `OverlordContain::getContainedItemsList` may be the rider's list.
+        if let Some(rider) = module
+            .as_any()
+            .and_then(|a| a.downcast_ref::<OverlordContain>())
+            .and_then(|o| o.redirect(self))
+        {
+            return self.contain_items_for_mass(rider);
+        }
+        module
+            .as_contain()
             .map_or_else(Vec::new, |c| c.contain_list_for_mass().to_vec())
     }
 
@@ -13070,6 +13093,10 @@ impl SimView for MockSimApi {
 
     fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId> {
         self.ctx.contain_items(owner)
+    }
+
+    fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)> {
+        self.ctx.contain_module(owner)
     }
 
     fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool {

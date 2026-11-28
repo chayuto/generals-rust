@@ -13,7 +13,7 @@ use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;
 use crate::modules::contain::open_contain::{
     add_to_contain, impl_contain_module, kill_object, order_all_passengers_to_exit,
-    remove_from_contain, scatter_to_nearby_position, update_open_contain, ContainBehavior,
+    scatter_to_nearby_position, update_open_contain, ContainBehavior,
     OpenContainCore, OpenContainModuleData,
 };
 use crate::modules::module::{
@@ -191,6 +191,10 @@ pub trait TransportBehavior: ContainBehavior {
     fn transport_data(&self) -> &TransportContainModuleData;
     fn transport(&self) -> &TransportContainState;
     fn transport_mut(&mut self) -> &mut TransportContainState;
+    /// The virtual `isSpecificRiderFreeToExit`.
+    fn rider_free_to_exit(&self, sim: &dyn SimView, ctx: ModuleContext, rider: ObjectSlot) -> bool {
+        transport_is_rider_free_to_exit(sim, ctx, Some(rider))
+    }
 }
 
 /// `Object::getTransportSlotCount`.
@@ -476,7 +480,8 @@ pub fn transport_update<T: TransportBehavior + ?Sized>(
 
     let health_regen = t.transport_data().health_regen;
     if health_regen != 0.0 {
-        let riders = t.transport().core.contain_list.clone();
+        // The virtual getter: `OverlordContain` answers with its rider's list.
+        let riders = t.contained_view(sim, ctx).to_vec();
         regenerate_riders(sim, ctx.owner_slot, &riders, health_regen);
     }
     update_open_contain(t, sim, ctx)
@@ -537,13 +542,14 @@ pub fn transport_kill_riders_not_free_to_exit<T: TransportBehavior + ?Sized>(
         let Some(rider) = sim.find_object(id) else {
             continue;
         };
-        if transport_is_rider_free_to_exit(sim, ctx, Some(rider)) {
+        if t.rider_free_to_exit(sim, ctx, rider) {
             continue;
         }
         if destroy != FALSE {
+            // `Object::onDestroy` removes the rider from its container before the rider's
+            // own modules are told, which may unload what it carries.
+            t.remove_one(sim, ctx, rider, FALSE);
             sim.destroy_object(rider);
-            // `Object::onDestroy` removes the rider from its container immediately.
-            remove_from_contain(t, sim, ctx, rider, FALSE);
         } else {
             kill_object(sim, rider, DamageType::Unresistable, death);
         }

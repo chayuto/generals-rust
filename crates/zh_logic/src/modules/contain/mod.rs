@@ -115,6 +115,16 @@ pub fn register_contain_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenera
     );
     reg.register_module(
         nk,
+        "OverlordContain",
+        ModuleType::Behavior,
+        FacetMask(0x057 | FacetMask::EXIT_INTERFACE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<overlord_contain::OverlordContainModuleData>,
+        overlord_contain::create_overlord_contain,
+    );
+    reg.register_module(
+        nk,
         "TunnelContain",
         ModuleType::Behavior,
         FacetMask(0x057 | FacetMask::EXIT_INTERFACE.0),

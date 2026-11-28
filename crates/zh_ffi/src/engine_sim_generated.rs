@@ -7,6 +7,8 @@ use zh_logic::sim::*;
 use zh_logic::combat::WhichTurretType;
 use zh_logic::modules::update::battle_plan_update::{self, PlayerBattlePlans};
 use zh_logic::rules::AcademyClassificationType;
+use zh_logic::modules::contain::helix_contain::HelixContainModuleData;
+use zh_logic::modules::contain::overlord_contain::{OverlordContain, OverlordContainModuleData};
 use zh_logic::modules::module::{CanMakeType, ProductionFacet};
 use std::collections::{BTreeMap, BTreeSet};
 use zh_logic::combat::firing_tracker::FiredWeaponInfo;
@@ -537,6 +539,9 @@ impl SimView for EngineSim<'_> {
     }
     fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId> {
         not_wired("contain_items")
+    }
+    fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)> {
+        not_wired("contain_module")
     }
     fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool {
         not_wired("contain_is_passenger_allowed_to_fire")

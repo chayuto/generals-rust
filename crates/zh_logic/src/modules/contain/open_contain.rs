@@ -559,8 +559,31 @@ pub trait ContainBehavior: Any + Send {
     ) -> Bool {
         self.open_core().is_passenger_allowed_to_fire(sim, ctx)
     }
-    /// `OpenContain::onContaining` only plays audio.
     // C++ virtuals that shared or redirected passenger lists override.
+
+    /// The virtual `addToContain`.
+    fn admit(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, rider: ObjectSlot) {
+        add_to_contain(self, sim, ctx, rider);
+    }
+    /// `isEnclosingContainerFor`.
+    fn encloses(&self, _rider: ObjectSlot) -> Bool {
+        self.is_enclosing()
+    }
+    /// `isSpecialOverlordStyleContainer`.
+    fn special_overlord_style(&self) -> Bool {
+        FALSE
+    }
+    /// `isGarrisonable` and `isKickOutOnCapture` as asked from outside.
+    fn garrisonable_view(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
+        self.is_garrisonable_container()
+    }
+    fn kicks_out_view(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
+        self.kicks_out_on_capture()
+    }
+    /// `ExitInterface::exitObjectInAHurry`.
+    fn exit_hurry(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, obj: ObjectSlot) {
+        exit_object_via_door(self, sim, ctx, obj);
+    }
 
     fn add_to_list(&mut self, sim: &mut dyn SimApi, _ctx: ModuleContext, rider: ObjectSlot) {
         self.open_core_mut().add_to_contain_list(sim, rider);
@@ -787,7 +810,7 @@ pub fn add_to_contain<C: ContainBehavior + ?Sized>(
     c.open_core_mut().player_entered_mask = sim.player_mask(rider_team);
     sync_contain_sidecar(c, sim, ctx);
 
-    if c.is_enclosing() != FALSE {
+    if c.encloses(rider) != FALSE {
         add_or_remove_obj_from_world(sim, rider, FALSE);
     }
 
@@ -799,7 +822,7 @@ pub fn add_to_contain<C: ContainBehavior + ?Sized>(
     #[cfg(not(feature = "retail-crc"))]
     c.redeploy(sim, ctx);
 
-    on_contained_by(sim, rider, ctx.owner_slot, c.is_enclosing());
+    on_contained_by(sim, rider, ctx.owner_slot, c.encloses(rider));
 
     let now = sim.frame();
     let core = c.open_core_mut();
@@ -835,7 +858,7 @@ fn remove_at<C: ContainBehavior + ?Sized>(
     }
     sync_contain_sidecar(c, sim, ctx);
 
-    if c.is_enclosing() != FALSE {
+    if c.encloses(rider) != FALSE {
         add_or_remove_obj_from_world(sim, rider, TRUE);
     }
 
@@ -843,7 +866,7 @@ fn remove_at<C: ContainBehavior + ?Sized>(
         .object(ctx.owner_slot)
         .map(|o| (*o.thing.get_position(), o.layer))
     {
-        if c.is_enclosing() != FALSE {
+        if c.encloses(rider) != FALSE {
             sim.set_object_position(rider, &c_pos);
         }
         sim.set_object_layer(rider, c_layer);
@@ -1245,7 +1268,7 @@ pub fn on_collide<C: ContainBehavior + ?Sized>(
     if c.is_valid_container(sim, ctx, other_slot, TRUE) == FALSE {
         return;
     }
-    add_to_contain(c, sim, ctx, other_slot);
+    c.admit(sim, ctx, other_slot);
 }
 
 /// `OpenContain::orderAllPassengersToExit`.
@@ -1292,7 +1315,7 @@ pub fn apply_contain_deferred_op<C: ContainBehavior + ?Sized>(
         return;
     }
     match op {
-        DeferredSelfOp::ContainAdd(rider) => add_to_contain(c, sim, ctx, rider),
+        DeferredSelfOp::ContainAdd(rider) => c.admit(sim, ctx, rider),
         DeferredSelfOp::ContainWants { obj, wants } => {
             note_enter_exit(c.open_core_mut(), obj, wants);
             report_wanters(c.open_core(), sim, ctx.owner_slot);
@@ -1533,7 +1556,7 @@ macro_rules! impl_contain_module {
                     ctx: ModuleContext,
                     new_obj: ObjectSlot,
                 ) {
-                    oc::exit_object_via_door(self, sim, ctx, new_obj);
+                    self.exit_hurry(sim, ctx, new_obj);
                 }
                 fn set_rally_point(&mut self, pos: &Coord3D) {
                     let core = self.open_core_mut();
@@ -1583,11 +1606,14 @@ macro_rules! impl_contain_module {
                 fn get_contain_max(&self, sim: &dyn SimView, ctx: ModuleContext) -> Int {
                     self.contain_max_view(sim, ctx)
                 }
-                fn is_enclosing_container_for(&self, _other: ObjectSlot) -> Bool {
-                    self.is_enclosing()
+                fn is_enclosing_container_for(&self, other: ObjectSlot) -> Bool {
+                    self.encloses(other)
                 }
-                fn is_garrisonable(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
-                    self.is_garrisonable_container()
+                fn is_special_overlord_style_container(&self) -> Bool {
+                    self.special_overlord_style()
+                }
+                fn is_garrisonable(&self, sim: &dyn SimView, ctx: ModuleContext) -> Bool {
+                    self.garrisonable_view(sim, ctx)
                 }
                 fn is_bustable(&self) -> Bool {
                     self.is_bustable_container()
@@ -1626,7 +1652,7 @@ macro_rules! impl_contain_module {
                     ctx: ModuleContext,
                     obj: ObjectSlot,
                 ) {
-                    oc::add_to_contain(self, sim, ctx, obj);
+                    self.admit(sim, ctx, obj);
                 }
                 fn add_to_contain_list(
                     &mut self,
@@ -1704,8 +1730,8 @@ macro_rules! impl_contain_module {
                     self.recalc_apparent_controller_hook(sim, ctx);
                 }
 
-                fn is_kick_out_on_capture(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
-                    self.kicks_out_on_capture()
+                fn is_kick_out_on_capture(&self, sim: &dyn SimView, ctx: ModuleContext) -> Bool {
+                    self.kicks_out_view(sim, ctx)
                 }
                 fn is_contained(
                     &self,

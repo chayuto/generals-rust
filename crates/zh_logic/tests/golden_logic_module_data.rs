@@ -160,6 +160,8 @@ fn registered_as_data_only() {
             "MissileAIUpdate",
             "NeutronMissileSlowDeathBehavior",
             "NeutronMissileUpdate",
+            // `golden_overlord_contain`.
+            "OverlordContain",
             // `golden_pkt362_railroad`.
             "RailroadBehavior",
             // `golden_rebuild_hole_behavior`.
