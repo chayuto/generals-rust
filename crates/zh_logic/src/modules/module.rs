@@ -2386,7 +2386,7 @@ pub trait CommandButtonHuntFacet {
     fn set_command_button(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, button_name: &str);
 }
 
-/// `StickyBombUpdate` (unported): the two calls its owners make.
+/// `StickyBombUpdate`: the calls its owners make.
 pub trait StickyBombFacet {
     /// `initStickyBomb(target, bomber)`.
     fn init_sticky_bomb(
@@ -2398,6 +2398,20 @@ pub trait StickyBombFacet {
     );
     /// `detonate`.
     fn detonate(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext);
+    /// `initStickyBomb` with a bomber that may be missing and `specificPos`.
+    fn init_sticky_bomb_with(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        _ctx: ModuleContext,
+        _target: ObjectSlot,
+        _bomber: Option<ObjectSlot>,
+        _specific_pos: Option<Coord3D>,
+    ) {
+    }
+    /// `setTargetObject(to)` if the target is `from`.
+    fn retarget(&mut self, _from: ObjectId, _to: ObjectId) -> Bool {
+        FALSE
+    }
 }
 
 /// `StealthDetectorUpdate`, which `BattlePlanUpdate` switches on and off.

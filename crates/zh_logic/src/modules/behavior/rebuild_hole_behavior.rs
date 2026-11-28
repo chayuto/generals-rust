@@ -4,8 +4,8 @@
 //! Packet: `packets/phase5/PKT-293_RebuildHoleBehavior.md`.
 //! Golden test: `crates/zh_logic/tests/golden_rebuild_hole_behavior.rs`.
 //!
-//! Not ported: `transferBombs` (waits for the `StickyBombUpdate` behaviour) and the
-//! script engine's `transferObjectName` (the simulation holds no object names).
+//! Not ported: the script engine's `transferObjectName` (the simulation holds no
+//! object names).
 
 use std::any::Any;
 
@@ -166,6 +166,7 @@ impl RebuildHoleBehavior {
         }
         sim.set_status(worker, ObjectStatusType::Unselectable);
         mask_object(sim, hole, TRUE);
+        sim.transfer_sticky_bombs(ctx.owner_id, building_id);
         Some((worker, building))
     }
 }

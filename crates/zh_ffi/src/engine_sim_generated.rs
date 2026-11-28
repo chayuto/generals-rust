@@ -190,6 +190,9 @@ impl SimView for EngineSim<'_> {
     fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
         not_wired("object_has_template_module")
     }
+    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
+        not_wired("lifetime_die_frame")
+    }
     fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId> {
         not_wired("command_set_button")
     }
@@ -831,6 +834,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
         not_wired("sticky_bomb_detonate")
+    }
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
+        not_wired("transfer_sticky_bombs")
     }
     fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool {
         not_wired("check_and_detonate_booby_trap")

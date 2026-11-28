@@ -1186,6 +1186,8 @@ pub trait SimView {
     fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot>;
     /// Whether the owner's template lists a behavior or client update module called `name`.
     fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool;
+    /// `getDieFrame` of the owner's `LifetimeUpdate`, if it has one.
+    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt>;
     /// `CommandSet::getCommandButton`, including the script overrides.
     fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId>;
     /// `Object::getCommandSetString`.
@@ -1654,6 +1656,8 @@ pub trait SimApi: SimView {
     fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot);
     /// `StickyBombUpdate::detonate`; `FALSE` without the module.
     fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool;
+    /// `RebuildHoleBehavior::transferBombs`: the sticky bomb mines on `from` move to `to`.
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId);
     /// `Object::checkAndDetonateBoobyTrap`.
     fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool;
     /// `Object::doSpecialPowerAtObject`.
@@ -4285,7 +4289,7 @@ impl SimContext {
         }
     }
 
-    fn detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool {
+    fn detonate_booby_trap(&mut self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Bool {
         const BOOBY_TRAP_SCAN_RANGE: Real = 25.0;
         let Some((id, pos, radius, off_map, trapped)) = self.world.objects.get(owner).map(|o| {
             (
@@ -4320,7 +4324,7 @@ impl SimContext {
             .world
             .objects
             .get(trap)
-            .zip(self.world.objects.get(victim))
+            .zip(victim.and_then(|v| self.world.objects.get(v)))
             .map(|(t, v)| (t.team_id, v.team_id));
         if let Some((trap_team, victim_team)) = teams {
             let victim_player = self.player_index_for_team(victim_team);
@@ -5420,6 +5424,17 @@ impl SimView for SimContext {
             },
         );
         closest.id.and_then(|id| objects.slot_by_id(id))
+    }
+
+    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
+        self.behavior_slots(owner).into_iter().find_map(|ms| {
+            self.world
+                .modules
+                .payload(ms)?
+                .as_any()?
+                .downcast_ref::<crate::modules::update::lifetime_update::LifetimeUpdate>()
+                .map(|m| m.die_frame)
+        })
     }
 
     fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
@@ -7684,8 +7699,24 @@ impl SimApi for SimContext {
         FALSE
     }
 
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
+        for slot in self.world_object_slots() {
+            if self.object_is_kind_of(slot, KindOfType::Mine) == FALSE {
+                continue;
+            }
+            for ms in self.behavior_slots(slot) {
+                let found = self.dispatch_module(ms, |m, _, _| {
+                    m.as_sticky_bomb_mut().map(|f| f.retarget(from, to)).is_some()
+                });
+                if found == Ok(true) {
+                    break;
+                }
+            }
+        }
+    }
+
     fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool {
-        self.detonate_booby_trap(owner, victim)
+        self.detonate_booby_trap(owner, Some(victim))
     }
 
     fn do_special_power_at_object(&mut self, owner: ObjectSlot, template_id: UnsignedInt, target: ObjectSlot, command_options: UnsignedInt, forced: Bool) {
@@ -8029,6 +8060,8 @@ impl SimApi for SimContext {
     }
 
     fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
+        // `Object::onDie` first sets off a booby trap on the dying object.
+        self.detonate_booby_trap(owner, None);
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
                 .iter()
@@ -12524,6 +12557,10 @@ impl SimView for MockSimApi {
         self.ctx.object_has_template_module(owner, name)
     }
 
+    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
+        self.ctx.lifetime_die_frame(owner)
+    }
+
     fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId> {
         self.ctx.command_set_button(set_name, index)
     }
@@ -13495,6 +13532,10 @@ impl SimApi for MockSimApi {
 
     fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
         self.ctx.sticky_bomb_detonate(charge)
+    }
+
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
+        self.ctx.transfer_sticky_bombs(from, to)
     }
 
     fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool {
