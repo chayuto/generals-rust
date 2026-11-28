@@ -24,6 +24,9 @@ pub trait FrameSeams {
     }
     /// `TheTerrainLogic->UPDATE()` (water levels).
     fn terrain_logic(&mut self, _sim: &mut SimContext) {}
+    /// Where `GameLogic::update` takes the frame's CRC when one is due
+    /// (`game_crc::crc_due`).
+    fn logic_crc(&mut self, _sim: &mut SimContext) {}
     /// `TheRecorder->UPDATE()`.
     fn recorder(&mut self, _sim: &mut SimContext) {}
     /// `processCommandList(TheCommandList)`.
@@ -57,6 +60,7 @@ pub fn run_frame(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
         return;
     }
     seams.terrain_logic(sim);
+    seams.logic_crc(sim);
     seams.recorder(sim);
     seams.command_list(sim);
     sim.step_sleepy_updates();

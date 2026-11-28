@@ -3,6 +3,7 @@
 pub mod client_name_keys;
 pub mod command_target;
 pub mod frame;
+pub mod game_crc;
 pub mod game_engine;
 pub mod game_logic;
 pub mod global_data;
