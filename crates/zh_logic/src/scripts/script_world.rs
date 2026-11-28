@@ -820,6 +820,35 @@ impl ScriptWorld for LiveWorld<'_> {
         self.move_order_now(order);
     }
 
+    fn create_team(&mut self, name: &str) -> Option<ScriptTeamId> {
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+        let mut created = None;
+        self.with_players(|players, teams, env| created = teams.create_team(name, players, env));
+        created.map(|t| t.0 as ScriptTeamId)
+    }
+
+    fn create_object(&mut self, template: &str, team: ScriptTeamId) -> Option<ObjectId> {
+        let template = self.sim.rules.thing_factory.find_template_id(template)?;
+        let slot = self
+            .sim
+            .spawn_object(template, team_id(team), Coord3D::default(), 0.0);
+        self.sim.object(slot).map(|o| o.id)
+    }
+
+    fn place_object(&mut self, id: ObjectId, angle: Option<Real>, at: &Coord3D) {
+        let Some(slot) = self.slot(id) else {
+            return;
+        };
+        if let Some(angle) = angle {
+            self.sim.set_object_orientation(slot, angle);
+        }
+        self.sim.set_object_position(slot, at);
+        // A blast crater also reshapes the terrain and the pathfind map.
+        if angle.is_some() && self.object_is_kind(id, KindOfType::BlastCrater as Int) {
+            self.missing("TerrainLogic::createCraterInTerrain");
+        }
+    }
+
     fn team_group_idle(&mut self, _team: ScriptTeamId) {
         self.missing("AIGroup::groupIdle");
     }

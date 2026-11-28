@@ -126,6 +126,16 @@ pub trait ScriptWorld {
     fn attack_order(&mut self, _order: AttackOrder<'_>) {}
     /// The movement, guard and stop orders.
     fn move_order(&mut self, _order: MoveOrder<'_>) {}
+    /// `TeamFactory::createTeam`.
+    fn create_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
+        None
+    }
+    /// `ThingFactory::newObject` on a team, for a template that exists.
+    fn create_object(&mut self, _template: &str, _team: ScriptTeamId) -> Option<ObjectId> {
+        None
+    }
+    /// `setOrientation` (if given), then `setPosition`.
+    fn place_object(&mut self, _id: ObjectId, _angle: Option<Real>, _at: &Coord3D) {}
     fn frame(&self) -> UnsignedInt;
     /// `GameLogicRandomValue(lo, hi)`.
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int;

@@ -1,6 +1,7 @@
 //! `WP-6.4`: script data (`PKT-434`), the engine that runs it (`PKT-433`), its
 //! conditions (`PKT-432`) and actions (`PKT-431`).
 
+mod script_action_create;
 mod script_action_orders;
 pub mod script_actions;
 pub mod script_area;

@@ -129,6 +129,11 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_GUARD_AREA,
     at::NAMED_STOP,
     at::TEAM_STOP,
+    // `script_action_create.rs`.
+    at::CREATE_OBJECT,
+    at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
+    at::CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT,
+    at::UNIT_SPAWN_NAMED_LOCATION_ORIENTATION,
 ];
 
 impl ScriptEngine {
@@ -501,7 +506,9 @@ impl ScriptEngine {
                 world.ui(ScriptUiCommand::SetVictorious(false));
                 self.start_close_window_timer();
             }
-            _ => return self.execute_move_action(world, a),
+            _ => {
+                return self.execute_move_action(world, a) || self.execute_create_action(world, a)
+            }
         }
         true
     }
