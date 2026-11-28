@@ -1102,6 +1102,8 @@ fn script_engine_matches_the_reference() {
         at::NAMED_ATTACK_TEAM,
         at::TEAM_ATTACK_NAMED,
         at::NAMED_ATTACK_NAMED,
+        // Firing a special power; `golden_game_frames.rs` runs it.
+        at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1272,7 +1274,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 93);
+    assert_eq!(PORTED_ACTIONS.len(), 94);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
