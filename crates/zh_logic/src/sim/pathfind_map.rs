@@ -582,6 +582,36 @@ impl SimContext {
         Some(found)
     }
 
+    /// `Pathfinder::adjustToLandingDestination`.
+    pub(crate) fn adjust_to_landing_destination_on_map(
+        &self,
+        slot: ObjectSlot,
+        dest: &mut Coord3D,
+    ) {
+        let (Some(pathfinder), Some(agent), Some(obj)) = (
+            self.world.pathfinder.as_ref(),
+            self.path_agent(slot),
+            self.world.objects.get(slot),
+        ) else {
+            return;
+        };
+        let extent = self
+            .terrain
+            .terrain_logic()
+            .map(|t| t.maximum_pathfind_extent())
+            .or_else(|| self.terrain.playable_extent())
+            .unwrap_or_default();
+        let position = *obj.thing.get_position();
+        pathfinder.adjust_to_landing_destination(
+            self.terrain.as_ref(),
+            self,
+            &extent,
+            &agent,
+            &position,
+            dest,
+        );
+    }
+
     /// `Pathfinder::adjustToPossibleDestination`, or `None` without a map.
     pub(crate) fn adjust_to_possible_destination_on_map(
         &self,

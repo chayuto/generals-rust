@@ -2309,6 +2309,8 @@ pub trait SimApi: SimView {
     fn pathfinder_remove_goal(&mut self, owner: ObjectSlot);
     /// `Pathfinder::snapClosestGoalPosition` on the pathfind map.
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D);
+    /// `Pathfinder::adjustToLandingDestination`; `dest` is left without a map.
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D);
     /// `AIGroup::getSpeed` of the unit's group, for a unit in a formation.
     fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real>;
     /// `AIGroup::getSpeed` and `getCenter` of the unit's group.
@@ -10935,11 +10937,18 @@ impl SimApi for SimContext {
                 .push_deferred_op(cs, DeferredSelfOp::ContainWants { obj, wants });
             return;
         }
+        let mut waiting = None;
         let _ = self.dispatch_module(cs, |m, _, _| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.on_object_wants_to_enter_or_exit(obj, wants);
+                waiting = Some(contain.has_objects_wanting_to_enter_or_exit() != FALSE);
             }
         });
+        if let Some(waiting) = waiting {
+            crate::modules::update::chinook_ai_update::note_passengers_waiting(
+                self, container, waiting,
+            );
+        }
     }
 
     fn order_ai_exit(
@@ -11755,6 +11764,10 @@ impl SimApi for SimContext {
 
     fn pathfinder_remove_goal(&mut self, owner: ObjectSlot) {
         self.remove_goal_on_map(owner);
+    }
+
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) {
+        self.adjust_to_landing_destination_on_map(owner, dest);
     }
 
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
@@ -12998,6 +13011,9 @@ impl SimApi for MockSimApi {
 
     fn pathfinder_remove_goal(&mut self, owner: ObjectSlot) {
         self.ctx.pathfinder_remove_goal(owner);
+    }
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) {
+        self.ctx.pathfinder_adjust_to_landing_destination(owner, dest);
     }
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
         self.ctx.pathfinder_snap_closest_goal_position(owner, pos);

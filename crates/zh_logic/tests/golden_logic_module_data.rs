@@ -148,6 +148,7 @@ fn registered_as_data_only() {
         let created = [
             "BoneFXUpdate",
             "BridgeBehavior",
+            "ChinookAIUpdate",
             "DozerAIUpdate",
             "HackInternetAIUpdate",
             "MissileAIUpdate",

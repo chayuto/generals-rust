@@ -339,9 +339,21 @@ impl HackInternetAi {
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut flag = Bool::from(self.pending.is_some());
         xfer.xfer_bool(&mut flag)?;
-        let Some(parms) = &self.pending else {
-            return Ok(());
-        };
+        match &self.pending {
+            Some(parms) => xfer_command(parms, xfer),
+            None => Ok(()),
+        }
+    }
+
+    /// The derived class's version byte.
+    pub fn xfer_version(xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)
+    }
+}
+
+/// `AICommandParmsStorage::doXfer`.
+pub(super) fn xfer_command(parms: &AiCommandParms, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         // The reference writes the command twice; the source is not written.
         let mut command = command_number(parms.cmd);
         xfer.xfer_int(&mut command)?;
@@ -373,13 +385,6 @@ impl HackInternetAi {
         xfer.xfer_ascii_string(&mut String::new())?;
         let mut has_path = FALSE;
         xfer.xfer_bool(&mut has_path)
-    }
-
-    /// The derived class's version byte.
-    pub fn xfer_version(xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-    }
 }
 
 pub fn create_hack_internet_ai_update(

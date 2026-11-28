@@ -521,6 +521,8 @@ impl Locomotor {
         let time = if min_speed > 0.0 { radius / min_speed } else { 0.0 };
         (radius, time)
     }
+    pub fn is_invalid_position_allowed(&self) -> Bool { self.get_flag(LocomotorFlag::AllowInvalidPosition) }
+    pub fn get_preferred_height(&self) -> Real { self.preferred_height }
     pub fn set_allow_invalid_position(&mut self, allow: Bool) { self.set_flag(LocomotorFlag::AllowInvalidPosition, allow); }
     pub fn set_close_enough_dist(&mut self, dist: Real) { self.close_enough_dist = dist; }
     pub fn is_close_enough_dist3d(&self) -> Bool { self.get_flag(LocomotorFlag::CloseEnough3D) }

@@ -330,7 +330,7 @@ fn brain(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut DozerBrain {
     match &mut ai(sim, ctx).derived {
         DerivedAi::Dozer(dozer) => &mut dozer.brain,
         DerivedAi::Worker(worker) => &mut worker.brain,
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => panic!("a module without the dozer machine"),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => panic!("a module without the dozer machine"),
     }
 }
 
@@ -351,7 +351,7 @@ fn numbers(sim: &mut dyn SimApi, ctx: ModuleContext) -> (Real, Real, Real) {
             w.data.bored_time,
             w.data.bored_range,
         ),
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => (0.0, 0.0, 0.0),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => (0.0, 0.0, 0.0),
     }
 }
 
@@ -378,7 +378,7 @@ pub fn dozer_task_of(sim: &mut dyn SimApi, object: ObjectSlot) -> Option<(Int, O
     let brain = match &state.derived {
         DerivedAi::Dozer(d) => &d.brain,
         DerivedAi::Worker(w) => &w.brain,
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => return None,
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) => return None,
     };
     Some((
         brain.current_task,

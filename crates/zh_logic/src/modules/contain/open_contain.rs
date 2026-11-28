@@ -1,6 +1,7 @@
 //! `PKT-282`: `OpenContainModuleData`, `OpenContainCore`, and `OpenContain`
 //! (`OpenContain.h`, `OpenContain.cpp`).
 
+use crate::modules::update::chinook_ai_update;
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ObjectSlot};
 use crate::combat::damage::DamageInfo;
 use crate::modules::behavior::behavior_module::{
@@ -1167,6 +1168,7 @@ pub fn update_open_contain<C: ContainBehavior + ?Sized>(
         for id in dead_ids {
             c.open_core_mut().object_enter_exit_info.remove(&id);
         }
+        report_wanters(c.open_core(), sim, ctx.owner_slot);
     }
 
     UpdateSleepTime::NONE
@@ -1263,6 +1265,12 @@ pub fn order_all_passengers_to_exit<C: ContainBehavior + ?Sized>(
     }
 }
 
+/// Tells the container's AI whether anyone still wants in or out.
+fn report_wanters(core: &OpenContainCore, sim: &mut dyn SimApi, container: ObjectSlot) {
+    let waiting = !core.object_enter_exit_info.is_empty();
+    chinook_ai_update::note_passengers_waiting(sim, container, waiting);
+}
+
 /// `OpenContain::onObjectWantsToEnterOrExit`.
 pub fn note_enter_exit(core: &mut OpenContainCore, obj_id: ObjectId, wants: ObjectEnterExitType) {
     if matches!(wants, ObjectEnterExitType::WantsNeither) {
@@ -1286,7 +1294,8 @@ pub fn apply_contain_deferred_op<C: ContainBehavior + ?Sized>(
     match op {
         DeferredSelfOp::ContainAdd(rider) => add_to_contain(c, sim, ctx, rider),
         DeferredSelfOp::ContainWants { obj, wants } => {
-            note_enter_exit(c.open_core_mut(), obj, wants)
+            note_enter_exit(c.open_core_mut(), obj, wants);
+            report_wanters(c.open_core(), sim, ctx.owner_slot);
         }
         DeferredSelfOp::ContainRemove {
             obj,

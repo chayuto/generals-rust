@@ -48,6 +48,9 @@ const ATTACK_CLOSE_ENOUGH_CELLS: Int = 8;
 /// `MAA_Action_To_AttackMove`.
 pub(super) const MAA_ACTION_TO_ATTACK_MOVE: UnsignedInt = 0x04;
 
+use crate::modules::update::ai_update::DerivedAi;
+use crate::modules::update::chinook_ai_update as chinook;
+
 /// Whether this module ports the state.
 pub fn is_movement_state(id: StateId) -> bool {
     matches!(
@@ -212,6 +215,8 @@ pub struct MoveStates {
     pub follow_path: FollowPathData,
     pub exit_path: FollowPathData,
     pub attack_move: AttackMoveData,
+    /// The move states `ChinookAIStateMachine` adds.
+    pub chinook: [InternalMove; chinook::STATE_COUNT],
     /// The state objects of [`waypoint`].
     pub waypoint: WaypointStates,
     /// The state objects of [`crate::ai::ai_states::contain`].
@@ -233,6 +238,9 @@ impl MoveStates {
     fn internal(&mut self, id: StateId) -> &mut InternalMove {
         match id {
             _ if waypoint::is_waypoint_state(id) => self.waypoint.internal(id),
+            _ if chinook::state_index(id).is_some() => {
+                &mut self.chinook[chinook::state_index(id).unwrap_or(0)]
+            }
             state_id::ATTACK_MOVE_TO => &mut self.attack_move.base,
             state_id::ENTER => &mut self.container.enter.base,
             state_id::MOVE_AND_EVACUATE
@@ -457,7 +465,19 @@ pub(super) fn adjusts_destination(sim: &mut dyn SimApi, ctx: ModuleContext, id: 
     if has_status(sim, ctx.owner_slot, ObjectStatusType::Parachuting) {
         return false;
     }
-    // `isAllowedToAdjustDestination` is true but for the Chinook (not ported).
+    // `isAllowedToAdjustDestination` is true but for a landed chinook, or one
+    // allowed off the map.
+    let unit = ai(sim, ctx);
+    if let DerivedAi::Chinook(c) = &unit.derived {
+        let landed = c.flight_status == chinook::LANDED;
+        if landed
+            || unit
+                .cur_locomotor()
+                .is_some_and(|l| l.is_invalid_position_allowed() != FALSE)
+        {
+            return false;
+        }
+    }
     data(sim, ctx, id).adjust_destinations != FALSE
 }
 
@@ -703,7 +723,7 @@ fn half_height(sim: &dyn SimApi, slot: ObjectSlot) -> Real {
         / 2.0
 }
 
-fn move_to_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn move_to_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     set_adjusts_destination(sim, ctx, id, true);
     let goal_obj = goal_object(sim, ctx);
     if let Some((goal_id, _)) = goal_obj {
@@ -768,7 +788,7 @@ fn lead_goal(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, goal_slot: O
     data(sim, ctx, id).goal_position = goal;
 }
 
-fn move_to_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn move_to_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let adjustment = ai_update::mood_matrix_action_adjustment(sim, ctx, MoodMatrixAction::Move);
     if id == state_id::MOVE_TO && adjustment & MAA_ACTION_TO_ATTACK_MOVE != 0 {
         // The order leaves this state, which still runs to its end.

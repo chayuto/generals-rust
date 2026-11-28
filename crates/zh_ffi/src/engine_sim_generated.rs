@@ -1618,6 +1618,9 @@ impl SimApi for EngineSim<'_> {
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
         not_wired("pathfinder_snap_closest_goal_position")
     }
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) {
+        not_wired("pathfinder_adjust_to_landing_destination")
+    }
     fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real> {
         not_wired("ai_formation_speed")
     }

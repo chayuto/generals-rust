@@ -16,6 +16,10 @@
 //! hackers in the open and in an internet center under random orders; per frame
 //! every unit, whether it is idle, its experience and level, money, money
 //! earned and the RNG seed.
+//!
+//! With the `chinook` argument it traces `ChinookAIUpdate` (`PKT-312`): the
+//! units as above, and per chinook its flight status, held back order, original
+//! position, riders and the idle and availability answers.
 
 use std::fmt::Write as _;
 
@@ -33,6 +37,8 @@ use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::module::SupplyRole;
 use zh_logic::modules::update::ai_update::{self, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::modules::update::physics_update;
+use zh_logic::modules::update::ai_update::DerivedAi;
+use zh_logic::modules::update::chinook_ai_update;
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::disabled_types::DisabledType;
@@ -64,6 +70,12 @@ const TEMPLATES: [&str; 9] = [
     "S15_Worker", "S15_House",
 ];
 
+
+const CHINOOK_VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_Chinook.json");
+const CHINOOK_TEMPLATES: [&str; 8] = [
+    "S15_Big", "S15_Small", "S15_One", "S15_Center", "S15_Home", "S17_Chinook", "S17_Ranger",
+    "S17_Target",
+];
 
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
 
@@ -469,6 +481,7 @@ fn supply_text(sim: &mut SimContext, id: ObjectId) -> String {
     let (truck, worker) = match &state(sim, ms).derived {
         ai_update::DerivedAi::SupplyTruck(truck) => (&**truck, None),
         ai_update::DerivedAi::Worker(worker) => (&worker.supply, Some(&**worker)),
+        ai_update::DerivedAi::Chinook(chinook) => (&chinook.supply, None),
         _ => panic!("no supply unit"),
     };
     let mut text = format!(
@@ -1012,5 +1025,209 @@ fn hackers_match_the_reference() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());
         assert_eq!(end - start, 361, "scene {n} is cut short");
         run_hack(rows[start], &rows[start + 1..end], cells);
+    }
+}
+
+// --- the chinook trace -------------------------------------------------------
+
+/// `u,what,other,point`.
+fn apply_chinook(sim: &mut SimContext, ids: &[ObjectId], op: &str) {
+    let f: Vec<&str> = op.split(',').collect();
+    let id = ids[number(f[0]) as usize];
+    let Some((slot, ms)) = ai_module(sim, id) else {
+        return;
+    };
+    let other = usize::try_from(number(f[2])).ok().map(|i| ids[i]);
+    let (what, point) = (number(f[1]), coord(&f[3..6]));
+    let mut source = CommandSourceType::FromPlayer;
+    let cmd = match what {
+        0 => {
+            sim.with_supply_truck(slot, &mut |truck, _, _| truck.set_force_wanting_state(TRUE));
+            return;
+        }
+        1 => AiCommandType::Dock,
+        2 => AiCommandType::Idle,
+        3 => AiCommandType::MoveToPosition,
+        4 => AiCommandType::Evacuate,
+        5 => AiCommandType::MoveToPositionAndEvacuate,
+        6 => AiCommandType::MoveToPositionAndEvacuateAndExit,
+        7 => AiCommandType::Enter,
+        8 => {
+            source = CommandSourceType::FromScript;
+            AiCommandType::CombatDrop
+        }
+        9 => AiCommandType::Exit,
+        10 => AiCommandType::AttackObject,
+        unknown => panic!("unknown order {unknown}"),
+    };
+    let mut parms = AiCommandParms::new(cmd, source);
+    // `aiExit` of the container the unit is in.
+    parms.obj = match what {
+        9 => sim
+            .object(slot)
+            .and_then(|o| o.contained_by)
+            .and_then(|c| sim.object(c).map(|o| o.id))
+            .or(other),
+        _ => other,
+    };
+    if matches!(what, 3 | 5 | 6 | 8) {
+        parms.pos = point;
+    }
+    if what == 10 {
+        parms.int_value = 999;
+    }
+    let ctx = context(sim, ms);
+    ai_update::execute_command(sim, ctx, &parms);
+}
+
+fn chinook_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some(slot) = sim.find_object(id) else {
+        return "gone".to_owned();
+    };
+    let contained = sim
+        .object(slot)
+        .and_then(|o| o.contained_by)
+        .and_then(|c| sim.object(c))
+        .map_or(0, |o| o.id.0);
+    let Some((_, ms)) = ai_module(sim, id) else {
+        return contained.to_string();
+    };
+    if !matches!(state(sim, ms).derived, DerivedAi::Chinook(_)) {
+        return contained.to_string();
+    }
+    let supply = supply_text(sim, id);
+    let ctx = context(sim, ms);
+    let idle = state(sim, ms).is_idle() != FALSE;
+    let available = chinook_ai_update::is_available_for_supplying(sim, ctx);
+    let count = sim.contain_count(slot);
+    let held = sim
+        .object(slot)
+        .is_some_and(|o| o.is_disabled_by_type(DisabledType::Held) != FALSE);
+    let DerivedAi::Chinook(chinook) = &state(sim, ms).derived else {
+        unreachable!();
+    };
+    format!(
+        "{supply},{},{},{},{count},{},{},{}",
+        chinook.flight_status,
+        u8::from(chinook.pending.is_some()),
+        c3(&chinook.original_pos),
+        u8::from(idle),
+        u8::from(available),
+        u8::from(held)
+    )
+}
+
+fn run_chinook(scene: &str, frames: &[&str], cells: Int) {
+    let index = get_u32(scene, "s").expect("scene");
+    let mut sim = world(CHINOOK_VECTORS, cells);
+    sim.ai_seams = shared(EnterAllowed);
+    sim.world.frame = get_u32(scene, "frame").expect("frame");
+    sim.world
+        .rng
+        .init_random_with_seed(get_u32(scene, "seed").expect("seed"));
+    sim.world.next_object_id = 1000 + 100 * index as Int;
+    sim.new_pathfind_map(&extent(cells), 0.0);
+
+    let side = get_u32(scene, "side").expect("side") as usize;
+    let structures = get_u32(scene, "structures").expect("structures") as usize;
+    let mask = sim
+        .rules
+        .upgrade_center
+        .new_upgrade("Upgrade_AmericaSupplyLines", &mut sim.rules.name_keys)
+        .upgrade_mask()
+        .clone();
+    if get_u32(scene, "lines").expect("lines") != 0 {
+        sim.world
+            .players
+            .player_mut(side as i32)
+            .expect("player")
+            .upgrades_completed = mask;
+    }
+    let mut ids = Vec::new();
+    for (n, spawn) in get_str(scene, "spawns").expect("spawns").split(';').enumerate() {
+        let f: Vec<&str> = spawn.split(',').collect();
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id(CHINOOK_TEMPLATES[number(f[0]) as usize])
+            .expect("template");
+        let slot = sim.spawn_object(template, TEAMS[number(f[1]) as usize], Coord3D::default(), 0.0);
+        sim.set_object_orientation(slot, real(f[5]));
+        sim.set_object_position(slot, &coord(&f[2..5]));
+        if n < structures {
+            sim.pathfinder_add_object(slot);
+        }
+        build_complete(&mut sim, slot);
+        ids.push(sim.object(slot).expect("spawned").id);
+    }
+    let money = sim.player_money(TEAMS[side]);
+
+    let mut seen = vec![String::new(); ids.len() - structures];
+    for row in frames {
+        let frame = get_u32(row, "f").expect("frame");
+        let ops = get_str(row, "ops").expect("ops");
+        let context_text = format!("scene {index} frame {frame} [{ops}]");
+        for op in ops.split(';').filter(|o| !o.is_empty()) {
+            apply_chinook(&mut sim, &ids, op);
+        }
+        run_frame(&mut sim, &mut NoFrameSeams);
+        let states: Vec<String> = ids[structures..]
+            .iter()
+            .map(|&id| chinook_text(&mut sim, id))
+            .collect();
+        assert_eq!(
+            states.join(";"),
+            get_str(row, "state").expect("state"),
+            "{context_text}: chinooks and riders"
+        );
+        let units = get_str(row, "u").expect("units");
+        for (i, want) in units.split('~').enumerate() {
+            if want != "=" {
+                seen[i] = want.to_owned();
+            }
+            let got = observe(&mut sim, ids[structures + i]);
+            check(&context_text, i, &seen[i], &got);
+        }
+        let docks: Vec<String> = ids[..2].iter().map(|&id| dock_text(&mut sim, id)).collect();
+        assert_eq!(
+            docks.join(";"),
+            get_str(row, "docks").expect("docks"),
+            "{context_text}: docks"
+        );
+        assert_eq!(
+            sim.player_money(TEAMS[side]).wrapping_sub(money),
+            get_u32(row, "money").expect("money"),
+            "{context_text}: money"
+        );
+        assert_eq!(
+            format!("{:08x}", sim.world.rng.get_game_logic_random_seed_crc()),
+            get_str(row, "seed").expect("seed"),
+            "{context_text}: random seed"
+        );
+        assert_eq!(
+            cells_digest(&sim, cells),
+            get_str(row, "map").expect("map"),
+            "{context_text}: unit cells"
+        );
+    }
+}
+
+#[test]
+fn chinooks_match_the_reference() {
+    let rows: Vec<&str> = CHINOOK_VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(CHINOOK_VECTORS, "cells").expect("cells") as Int;
+    let scenes = get_u32(CHINOOK_VECTORS, "vector_count").expect("count") as usize;
+    let starts: Vec<usize> = (0..rows.len())
+        .filter(|&i| get_str(rows[i], "spawns").is_some())
+        .collect();
+    assert!(scenes >= 24);
+    assert_eq!(starts.len(), scenes);
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(rows.len());
+        assert_eq!(end - start, 601, "scene {n} is cut short");
+        run_chinook(rows[start], &rows[start + 1..end], cells);
     }
 }

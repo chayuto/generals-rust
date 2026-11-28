@@ -826,6 +826,7 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
         DerivedAi::Base
         | DerivedAi::Transport
         | DerivedAi::SupplyTruck(_)
+        | DerivedAi::Chinook(_)
         | DerivedAi::HackInternet(_)
         | DerivedAi::Missile(_) => return None,
     };

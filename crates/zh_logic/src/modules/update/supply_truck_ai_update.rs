@@ -5,8 +5,8 @@
 //!
 //! The module is an `AIUpdateInterface` with a [`SupplyTruckAi`]
 //! ([`DerivedAi::SupplyTruck`]). The dock states are [`crate::ai::ai_dock`]. The
-//! Worker holds a [`SupplyTruckAi`] too ([`DerivedAi::Worker`]); the Chinook
-//! shares the interface and the machine and is not ported.
+//! Worker holds a [`SupplyTruckAi`] too ([`DerivedAi::Worker`]), as does the
+//! Chinook ([`DerivedAi::Chinook`], `chinook_ai_update.rs`).
 //!
 //! Left out: the supplies-depleted voice and the drawable's supply status. The
 //! voice's warehouse search is made, as it drops dead warehouses from the list.
@@ -25,7 +25,7 @@ use crate::modules::update::ai_update::{
     self, ai, AiCommandParms, AiCommandType, AiUpdate, AiUpdateModuleData, DerivedAi,
 };
 use crate::modules::update::dozer_ai_update::{xfer_machine, xfer_version_one};
-use crate::modules::update::worker_ai_update;
+use crate::modules::update::{chinook_ai_update, worker_ai_update};
 use crate::player::resource_gathering_manager::{
     find_best_supply_center, find_best_supply_warehouse, Gatherer,
 };
@@ -89,6 +89,8 @@ pub struct SupplyTruckAi {
     /// `getUpgradedSupplyBoost` of a worker with the shoes upgrade; 0 for a
     /// supply truck.
     pub shoe_boost: Int,
+    /// The upgrade that gives `shoe_boost`.
+    pub boost_upgrade: &'static str,
     depth: u32,
 }
 
@@ -102,6 +104,7 @@ impl SupplyTruckAi {
             force_pending: FALSE,
             forced_busy_pending: FALSE,
             shoe_boost: 0,
+            boost_upgrade: "Upgrade_GLAWorkerShoes",
             depth: 0,
         }
     }
@@ -158,7 +161,7 @@ impl SupplyTruckAiFacet for SupplyTruckAi {
         let rules = sim.rules();
         let shoes = rules
             .upgrade_center
-            .lookup_upgrade("Upgrade_GLAWorkerShoes", &rules.name_keys);
+            .lookup_upgrade(self.boost_upgrade, &rules.name_keys);
         match shoes {
             Some(shoes) if sim.player_has_upgrade(team, shoes.upgrade_mask()) != FALSE => {
                 self.shoe_boost
@@ -215,12 +218,22 @@ fn truck(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut SupplyTruckAi {
     match &mut ai(sim, ctx).derived {
         DerivedAi::SupplyTruck(truck) => truck,
         DerivedAi::Worker(worker) => &mut worker.supply,
+        DerivedAi::Chinook(chinook) => &mut chinook.supply,
         _ => panic!("a module without a supply truck machine"),
     }
 }
 
 fn is_idle(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     ai(sim, ctx).is_idle() != FALSE
+}
+
+fn is_chinook(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
+    matches!(ai(sim, ctx).derived, DerivedAi::Chinook(_))
+}
+
+/// `isAvailableForSupplying`.
+fn is_available(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
+    !is_chinook(sim, ctx) || chinook_ai_update::is_available_for_supplying(sim, ctx)
 }
 
 fn gatherer(sim: &mut dyn SimApi, ctx: ModuleContext) -> Gatherer {
@@ -315,6 +328,9 @@ fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, state: UnsignedInt) -> Sta
 
 /// `SupplyTruckWantsToPickUpOrDeliverBoxesState::update`.
 fn wanting(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+    if !is_available(sim, ctx) {
+        return StateReturnType::Failure;
+    }
     let who = gatherer(sim, ctx);
     let best = if who.number_boxes > 0 {
         find_best_supply_center(sim, &who)
@@ -346,6 +362,8 @@ fn condition(sim: &mut dyn SimApi, ctx: ModuleContext, state: UnsignedInt) -> Op
     let forced_busy = truck(sim, ctx).forced_busy_pending != FALSE;
     let forced_wanting = truck(sim, ctx).force_pending != FALSE;
     let player = ai(sim, ctx).last_command_source == CommandSourceType::FromPlayer;
+    // `ownerAvailableForSupplying`, asked of a docking unit only.
+    let available = state == ST_DOCKING && is_available(sim, ctx) && idle;
     let list: &[(bool, UnsignedInt)] = match state {
         ST_BUSY => &[(idle, ST_IDLE), (docking, ST_DOCKING)],
         ST_IDLE => &[
@@ -356,7 +374,7 @@ fn condition(sim: &mut dyn SimApi, ctx: ModuleContext, state: UnsignedInt) -> Op
         ],
         ST_WANTING => &[(docking, ST_DOCKING), (neither, ST_BUSY)],
         ST_REGROUPING => &[(player, ST_BUSY)],
-        _ => &[(forced_busy, ST_BUSY), (idle, ST_WANTING), (neither, ST_BUSY)],
+        _ => &[(forced_busy, ST_BUSY), (available, ST_WANTING), (neither, ST_BUSY)],
     };
     list.iter().find(|c| c.0).map(|c| c.1)
 }

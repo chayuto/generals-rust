@@ -34,6 +34,7 @@ use crate::combat::turret_ai::{TurretAIData, WhichTurretType, TURRET_AI_DATA_FIE
 use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
+use crate::modules::update::chinook_ai_update::{self, ChinookAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
@@ -461,6 +462,8 @@ pub enum DerivedAi {
     Dozer(Box<DozerAi>),
     Worker(Box<WorkerAi>),
     SupplyTruck(Box<SupplyTruckAi>),
+    /// `ChinookAIUpdate`.
+    Chinook(Box<ChinookAi>),
     /// `TransportAIUpdate`.
     Transport,
     /// `HackInternetAIUpdate`.
@@ -599,7 +602,10 @@ impl AiUpdate {
             // The supply truck and worker machines enter states that do nothing
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
-            DerivedAi::SupplyTruck(_) | DerivedAi::Transport | DerivedAi::HackInternet(_) => {}
+            DerivedAi::SupplyTruck(_)
+            | DerivedAi::Chinook(_)
+            | DerivedAi::Transport
+            | DerivedAi::HackInternet(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
                     .object(ctx.owner_slot)
@@ -621,9 +627,16 @@ impl AiUpdate {
         self.locomotor_set.get_mut(index)
     }
 
-    /// `isIdle`: a hacker holding back an order is not.
+    /// `isIdle`: a hacker or chinook holding back an order is not.
     pub fn is_idle(&self) -> Bool {
-        if matches!(&self.derived, DerivedAi::HackInternet(h) if h.pending.is_some()) {
+        if matches!(&self.derived, DerivedAi::HackInternet(h) if h.pending.is_some())
+            || matches!(&self.derived, DerivedAi::Chinook(c) if c.pending.is_some())
+        {
+            return FALSE;
+        }
+        if matches!(&self.derived, DerivedAi::Chinook(c)
+            if c.flight_status == chinook_ai_update::LANDED && c.passengers_waiting)
+        {
             return FALSE;
         }
         self.is_base_idle()
@@ -814,6 +827,18 @@ impl AiUpdate {
             };
             return truck.xfer(xfer);
         }
+        if let DerivedAi::Chinook(_) = self.derived {
+            let mut written: XferVersion = 2;
+            xfer.xfer_version(&mut written, 2)?;
+            let mut truck_version: XferVersion = 1;
+            xfer.xfer_version(&mut truck_version, 1)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::Chinook(chinook) = &mut self.derived else {
+                return Ok(());
+            };
+            chinook.supply.xfer(xfer)?;
+            return chinook.xfer(xfer);
+        }
         if let DerivedAi::HackInternet(_) = self.derived {
             HackInternetAi::xfer_version(xfer)?;
             self.xfer_base(xfer, sim, owner, version)?;
@@ -840,6 +865,7 @@ impl AiUpdate {
             DerivedAi::Base
             | DerivedAi::Transport
             | DerivedAi::SupplyTruck(_)
+            | DerivedAi::Chinook(_)
             | DerivedAi::HackInternet(_)
             | DerivedAi::Missile(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
@@ -1177,6 +1203,13 @@ fn choose_locomotor_set_on(
 }
 
 fn effective_set(state: &AiUpdate, set_type: LocomotorSetType) -> LocomotorSetType {
+    // `ChinookAIUpdate::chooseLocomotorSet`: on the ground it taxis.
+    let set_type = match &state.derived {
+        DerivedAi::Chinook(c) if c.flight_status == chinook_ai_update::LANDED => {
+            LocomotorSetType::Taxiing
+        }
+        _ => set_type,
+    };
     if set_type == LocomotorSetType::Normal && state.upgraded_locomotors != FALSE {
         LocomotorSetType::NormalUpgraded
     } else {
@@ -1582,7 +1615,7 @@ pub(super) fn set_command_source(sim: &mut dyn SimApi, ctx: ModuleContext, sourc
 }
 
 /// `StateMachine::setGoalObject` with the object's id.
-fn set_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, id: Option<ObjectId>) {
+pub(super) fn set_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, id: Option<ObjectId>) {
     let goal = id.and_then(|id| {
         let slot = sim.find_object(id)?;
         Some((id, position_of(sim, slot)))
@@ -1601,7 +1634,7 @@ pub(crate) fn friend_set_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, i
 }
 
 /// `setGoalPositionClipped`.
-fn set_goal_position_clipped(
+pub(super) fn set_goal_position_clipped(
     sim: &mut dyn SimApi,
     ctx: ModuleContext,
     pos: &Coord3D,
@@ -1677,6 +1710,7 @@ pub(crate) fn supply_action_delay(
     let data = match &ai(sim, ctx).derived {
         DerivedAi::SupplyTruck(truck) => truck.data.clone(),
         DerivedAi::Worker(worker) => worker.supply.data.clone(),
+        DerivedAi::Chinook(chinook) => chinook.supply.data.clone(),
         _ => return 0,
     };
     let Some(dock) = dock else {
@@ -1698,6 +1732,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::Chinook(_) => chinook_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
     }
@@ -2458,6 +2493,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Dozer(_) => dozer_ai_update::update,
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
+                DerivedAi::Chinook(_) => chinook_ai_update::update,
                 DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
                 DerivedAi::Missile(_) => missile_ai_update::update,
             },
@@ -2581,7 +2617,21 @@ impl AiUpdateFacet for AiUpdate {
         match &mut self.derived {
             DerivedAi::SupplyTruck(truck) => Some(&mut **truck),
             DerivedAi::Worker(worker) => Some(&mut worker.supply),
+            DerivedAi::Chinook(chinook) => Some(&mut chinook.supply),
             _ => None,
+        }
+    }
+
+    /// `getAiFreeToExit`: a chinook lets nobody out in the air. The retail
+    /// exception for a rappeller does not get the exiter here.
+    fn is_free_to_exit(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
+        match &self.derived {
+            DerivedAi::Chinook(c) => Bool::from(
+                c.flight_status == chinook_ai_update::LANDED
+                    || (cfg!(feature = "retail-crc")
+                        && c.flight_status == chinook_ai_update::DOING_COMBAT_DROP),
+            ),
+            _ => TRUE,
         }
     }
 

@@ -28,6 +28,8 @@ use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, ObjectId, UnsignedInt, XferVersion, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferError, XferMode};
 
+use crate::modules::update::chinook_ai_update::{self as chinook, ChinookStates};
+
 /// `AIStateType`.
 pub mod state_id {
     use zh_common::core::state_machine::StateId;
@@ -137,6 +139,9 @@ pub struct AiStateMachine {
     pub then_idle_idle: IdleState,
     /// `m_framesRemaining` of the three hacker states.
     pub hacker_frames: [UnsignedInt; 3],
+    /// Whether this is a `ChinookAIStateMachine`, and its states' members.
+    pub is_chinook: Bool,
+    pub chinook_states: ChinookStates,
 }
 
 impl Default for AiStateMachine {
@@ -162,11 +167,21 @@ impl Default for AiStateMachine {
             then_idle: ThenIdle::default(),
             then_idle_idle: IdleState::new(FALSE),
             hacker_frames: [0; 3],
+            is_chinook: FALSE,
+            chinook_states: ChinookStates::default(),
         }
     }
 }
 
 impl AiStateMachine {
+    /// The success and failure targets of a state this machine defines.
+    pub fn links(&self, id: StateId) -> Option<(StateId, StateId)> {
+        match chinook::state_links(id) {
+            Some(links) if self.is_chinook != FALSE => Some(links),
+            _ => state_links(id),
+        }
+    }
+
     /// `getCurrentStateID`.
     pub fn current_state_id(&self) -> StateId {
         self.current
@@ -294,6 +309,14 @@ impl AiStateMachine {
         seams: &mut SeamsGuard,
     ) -> Result<(), XferError> {
         match id {
+            _ if self.is_chinook != FALSE && chinook::state_index(id).is_some() => {
+                match chinook::state_index(id) {
+                    Some(index) if chinook::is_move_state(id) => {
+                        self.moves.chinook[index].xfer(xfer)
+                    }
+                    _ => self.chinook_states.xfer(id, xfer),
+                }
+            }
             state_id::IDLE => self.idle.xfer(xfer),
             state_id::DEAD | state_id::BUSY => {
                 let mut version: XferVersion = 1;
@@ -363,7 +386,7 @@ fn internal_set_state(
         } else {
             new_id
         };
-        if state_links(next).is_none() {
+        if sm(sim, ctx).links(next).is_none() {
             return StateReturnType::Failure;
         }
     }
@@ -414,7 +437,7 @@ fn check_normal_transitions(
         machine.transition_depth = machine.transition_depth.wrapping_sub(1);
         return StateReturnType::Failure;
     }
-    let Some((success, failure)) = state_links(id) else {
+    let Some((success, failure)) = sm(sim, ctx).links(id) else {
         return StateReturnType::Failure;
     };
     let result = match status {
@@ -513,7 +536,7 @@ pub fn set_temporary_state(
         ai_states::on_exit(sim, ctx, old, StateExitType::Reset);
         sm(sim, ctx).temporary = INVALID_STATE_ID;
     }
-    if state_links(new_id).is_none() {
+    if sm(sim, ctx).links(new_id).is_none() {
         return StateReturnType::Failure;
     }
     sm(sim, ctx).temporary = new_id;

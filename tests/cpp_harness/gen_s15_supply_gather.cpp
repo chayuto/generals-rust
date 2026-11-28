@@ -12,6 +12,11 @@
 //   /tmp/gen docs/golden_vectors/S15_WorkerSupply.json worker
 //   /tmp/gen docs/golden_vectors/S15_Transport.json transport
 //   /tmp/gen docs/golden_vectors/S15_HackInternet.json hack
+//   /tmp/gen docs/golden_vectors/S17_Chinook.json chinook
+//
+// The `chinook` argument traces ChinookAIUpdate (PKT-312): gathering, loading
+// and unloading, the move and evacuate orders, combat drops (headless, so
+// without ropes) and attack orders.
 //
 // The `transport` argument traces TransportAIUpdate (PKT-384): attack orders to
 // a loaded transport reaching its passengers.
@@ -41,6 +46,8 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
+#include "GameLogic/Module/ChinookAIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
 
 #define S15_TAG(Tag, Type, Class, Member)                       \
     struct Tag { using type = Type Class::*; };                \
@@ -48,6 +55,10 @@
     Tag::type access_member(Tag);
 S15_TAG(S15WorkerMachineTag, WorkerStateMachine*, WorkerAIUpdate, m_workerMachine)
 S15_TAG(S15WorkerSupplyTag, SupplyTruckStateMachine*, WorkerAIUpdate, m_supplyTruckStateMachine)
+
+S15_TAG(S17FlightTag, ChinookFlightStatus, ChinookAIUpdate, m_flightStatus)
+S15_TAG(S17PendingTag, Bool, ChinookAIUpdate, m_hasPendingCommand)
+S15_TAG(S17OriginTag, Coord3D, ChinookAIUpdate, m_originalPos)
 
 static std::string s15_structure(const char* name, const char* kind_of, const char* modules) {
     return std::string("Object ") + name + "\n  KindOf = PRELOAD " + kind_of +
@@ -508,6 +519,250 @@ static int hack_trace(oracle_wp51::World& w, const char* path,
     return std::rename(tmp.c_str(), path) == 0 ? 0 : 1;
 }
 
+// --- the chinook trace --------------------------------------------------------
+
+enum { C_BIG, C_SMALL, C_ONE, C_CENTER, C_HOME, C_CHINOOK, C_RANGER, C_TARGET };
+static const char* const kS15C[] = {"S15_Big",     "S15_Small",   "S15_One",    "S15_Center", "S15_Home",
+                                    "S17_Chinook", "S17_Ranger",  "S17_Target"};
+
+static std::string s17_locomotor_ini() {
+    return "Locomotor S17_Heli\n  Surfaces = AIR\n  Appearance = HOVER\n  Speed = 90\n  TurnRate = 180\n"
+           "  Acceleration = 60\n  Braking = 60\n  MinSpeed = 0\n  Lift = 1800\n  PreferredHeight = 40\n"
+           "  AllowAirborneMotiveForce = Yes\n  ZAxisBehavior = SURFACE_RELATIVE_HEIGHT\nEnd\n"
+           "Locomotor S17_Taxi\n  Surfaces = AIR\n  Appearance = HOVER\n  Speed = 20\n  TurnRate = 180\n"
+           "  Acceleration = 30\n  Braking = 30\n  MinSpeed = 0\nEnd\n";
+}
+
+static std::string s17_objects_ini() {
+    return "Object S17_Chinook\n  KindOf = PRELOAD SELECTABLE VEHICLE HARVESTER AIRCRAFT CAN_ATTACK TRANSPORT\n"
+           "  Geometry = CYLINDER\n  GeometryMajorRadius = 9\n  GeometryMinorRadius = 9\n  GeometryHeight = 10\n"
+           "  GeometryIsSmall = Yes\n  VisionRange = 90\n"
+           "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 300.0\n    InitialHealth = 300.0\n  End\n"
+           "  Behavior = ChinookAIUpdate ModuleTag_AI\n    MaxBoxes = 4\n    SupplyWarehouseActionDelay = 300\n"
+           "    SupplyCenterActionDelay = 200\n    SupplyWarehouseScanDistance = 220\n"
+           "    UpgradedSupplyBoost = 60\n    MinDropHeight = 40\n  End\n"
+           "  Behavior = TransportContain ModuleTag_Contain\n    Slots = 4\n    PassengersAllowedToFire = Yes\n"
+           "    AllowInsideKindOf = INFANTRY\n  End\n"
+           "  Behavior = PhysicsBehavior ModuleTag_Physics\n    Mass = 50\n  End\n"
+           "  Locomotor = SET_NORMAL S17_Heli\n  Locomotor = SET_TAXIING S17_Taxi\nEnd\n"
+           "Object S17_Ranger\n  KindOf = PRELOAD SELECTABLE INFANTRY CAN_ATTACK\n  Geometry = CYLINDER\n"
+           "  GeometryMajorRadius = 3\n  GeometryMinorRadius = 3\n  GeometryHeight = 6\n"
+           "  GeometryIsSmall = Yes\n  VisionRange = 90\n  TransportSlotCount = 1\n"
+           "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100.0\n    InitialHealth = 100.0\n  End\n"
+           "  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n"
+           "  Behavior = PhysicsBehavior ModuleTag_Physics\n    Mass = 5\n  End\n"
+           "  Locomotor = SET_NORMAL S9_Legs\nEnd\n"
+           "Object S17_Target\n  KindOf = PRELOAD SELECTABLE STRUCTURE IMMOBILE\n  Geometry = BOX\n"
+           "  GeometryMajorRadius = 14\n  GeometryMinorRadius = 14\n  GeometryHeight = 25\n"
+           "  GeometryIsSmall = No\n"
+           "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 1000.0\n    InitialHealth = 1000.0\n  End\n"
+           "End\n";
+}
+
+/// Boxes, ferrying, preferred dock, flight status, a held back order, the
+/// original position, riders; for a passenger what holds it.
+static std::string chinook_text(Object* o) {
+    if (!o) return "gone";
+    AIUpdateInterface* ai = o->getAI();
+    SupplyTruckAIInterface* truck = ai->getSupplyTruckAIInterface();
+    if (!truck) return num(o->getContainedBy() ? static_cast<int>(o->getContainedBy()->getID()) : 0);
+    ChinookAIUpdate* c = static_cast<ChinookAIUpdate*>(ai);
+    return supply_text(o) + "," + num(c->*access_member(S17FlightTag())) + "," +
+           num(c->*access_member(S17PendingTag()) ? 1 : 0) + "," + c3(c->*access_member(S17OriginTag())) +
+           "," + num(static_cast<int>(o->getContain()->getContainCount())) + "," +
+           num(c->isIdle() ? 1 : 0) + "," + num(c->isAvailableForSupplying() ? 1 : 0) + "," +
+           num(static_cast<int>(o->getDisabledFlags().test(DISABLED_HELD)));
+}
+
+static int chinook_trace(oracle_wp51::World& w, const char* path,
+                         const std::function<std::string(const std::string&)>& escape) {
+    w.load_ini(s17_locomotor_ini());
+    w.load_ini(s17_objects_ini());
+    w.load_ini("Upgrade Upgrade_AmericaSupplyLines\n  Type = PLAYER\nEnd\n");
+    const std::string tmp = std::string(path) + ".tmp";
+    FILE* out = std::fopen(tmp.c_str(), "w");
+    if (!out) return 1;
+    const int kScenarios = 24;
+    const int kFrames = 600;
+    const std::string locomotors = locomotors_ini() + s17_locomotor_ini();
+    const std::string objects = s15_objects_ini() + s17_objects_ini();
+    std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
+                 kScenarios, kCells, escape(locomotors).c_str(), escape(objects).c_str());
+
+    bool first_row = true;
+    for (int scenario = 0; scenario < kScenarios; ++scenario) {
+        // 0..7 gather, 8..17 carry and unload, 18..23 drop and attack.
+        const int kind_of_scene = scenario < 8 ? 0 : (scenario < 18 ? 1 : 2);
+        const UnsignedInt frame = 100 + pick(3000);
+        const UnsignedInt seed = 1 + pick(1000000000);
+        g_terrain->cliff.assign(kCells * kCells, '0');
+
+        std::vector<Spawn> spawns;
+        const int side = 1 + static_cast<int>(pick(2));
+        spawns.push_back({static_cast<int>(pick(3)), 0, 60.0f + between(-10.0f, 10.0f),
+                          80.0f + between(-20.0f, 20.0f), 0.0f});
+        spawns.push_back({C_CENTER, side, 230.0f + between(-15.0f, 15.0f), 110.0f + between(-30.0f, 30.0f), 0.0f});
+        spawns.push_back({C_TARGET, 3 - side, 80.0f + between(-15.0f, 15.0f), 250.0f + between(-15.0f, 15.0f), 0.0f});
+        const int target = 2;
+        const int structures = static_cast<int>(spawns.size());
+        const int helis = 1 + scenario % 3;
+        for (int i = 0; i < helis; ++i)
+            spawns.push_back({C_CHINOOK, side, 130.0f + 35.0f * i + between(-5.0f, 5.0f),
+                              150.0f + between(-30.0f, 30.0f), between(-3.14f, 3.14f)});
+        const int riders = kind_of_scene == 0 ? (scenario % 4 == 3 ? 1 : 0) : 2 + scenario % 3;
+        for (int i = 0; i < riders; ++i)
+            spawns.push_back({C_RANGER, side, 120.0f + 14.0f * i + between(-3.0f, 3.0f),
+                              200.0f + between(-10.0f, 10.0f), between(-3.14f, 3.14f)});
+        const bool lines = scenario % 4 >= 2;
+
+        TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
+        InitRandom(seed);
+        TheGameLogic->setObjectIDCounter(static_cast<ObjectID>(1000 + 100 * scenario));
+        Pathfinder* pf = TheAI->pathfinder();
+        pf->reset();
+        PathfindCellInfo::allocateCellInfos();
+        pf->newMap();
+
+        g_ids.clear();
+        std::ostringstream spawn_text;
+        for (size_t i = 0; i < spawns.size(); ++i) {
+            const Spawn& s = spawns[i];
+            const ThingTemplate* tt = TheThingFactory->findTemplate(kS15C[s.kind]);
+            if (!tt) return 3;
+            Team* team = s.team == 0 ? ThePlayerList->getNeutralPlayer()->getDefaultTeam()
+                                     : (s.team == 1 ? w.team_a : w.team_b);
+            Object* o = TheThingFactory->newObject(tt, team, ObjectStatusMaskType());
+            Coord3D p = at(s.x, s.y);
+            o->setOrientation(s.angle);
+            o->setPosition(&p);
+            if (static_cast<int>(i) < structures) pf->addObjectToPathfindMap(o);
+            for (BehaviorModule** m = o->getBehaviorModules(); m && *m; ++m)
+                if (CreateModuleInterface* create = (*m)->getCreate()) create->onBuildComplete();
+            g_ids.push_back(o->getID());
+            spawn_text << (i ? ";" : "") << s.kind << "," << s.team << "," << c3(p) << "," << fx(s.angle);
+        }
+        const int units = static_cast<int>(g_ids.size());
+        Player* player = ThePlayerList->getNthPlayer(side);
+        const UnsignedInt money = player->getMoney()->countMoney();
+        const UpgradeTemplate* supply_lines = TheUpgradeCenter->findUpgrade("Upgrade_AmericaSupplyLines");
+        if (lines) player->addUpgrade(supply_lines, UPGRADE_STATUS_COMPLETE);
+
+        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"side\":%d,\"structures\":%d,\"spawns\":\"%s\",\"lines\":%d}",
+                     first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
+                     side, structures, spawn_text.str().c_str(), lines ? 1 : 0);
+        first_row = false;
+
+        std::vector<std::string> last(units);
+        for (int f = 0; f < kFrames; ++f) {
+            std::vector<std::string> ops;
+            for (int u = structures; u < units; ++u) {
+                Object* o = TheGameLogic->findObjectByID(g_ids[u]);
+                if (!o) continue;
+                const bool heli = o->getAI()->getSupplyTruckAIInterface() != nullptr;
+                const int first_heli = structures;
+                int what = -1;
+                if (heli) {
+                    if (kind_of_scene == 0) {
+                        if (f == 1) what = pick(3) == 0 ? 1 : 0;
+                        else if (f > 60 && pick(260) == 0) what = static_cast<int>(pick(4));
+                    } else if (kind_of_scene == 1) {
+                        if (f > 100 && pick(110) == 0) {
+                            const int any[] = {2, 3, 4, 4, 5, 5, 6, 0, 3};
+                            what = any[pick(9)];
+                        }
+                    } else {
+                        if (f > 90 && pick(130) == 0) {
+                            const int any[] = {2, 3, 8, 8, 10, 4, 3};
+                            what = any[pick(7)];
+                        }
+                    }
+                } else if (!o->getContainedBy()) {
+                    if (f == 2 || (f > 40 && pick(150) == 0)) what = 7;
+                } else if (f > 60 && pick(500) == 0) {
+                    what = 9;
+                }
+                if (what < 0) continue;
+                int other = -1;
+                Coord3D goal = at(80.0f + between(0.0f, 160.0f), 150.0f + between(-70.0f, 70.0f));
+                AIUpdateInterface* ai = o->getAI();
+                if (what == 0) {
+                    ai->getSupplyTruckAIInterface()->setForceWantingState(TRUE);
+                } else if (what == 1) {
+                    other = static_cast<int>(pick(2));
+                    Object* dock = TheGameLogic->findObjectByID(g_ids[other]);
+                    if (!dock) continue;
+                    ai->aiDock(dock, CMD_FROM_PLAYER);
+                } else if (what == 2) {
+                    ai->aiIdle(CMD_FROM_PLAYER);
+                } else if (what == 3) {
+                    ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+                } else if (what == 4) {
+                    ai->aiEvacuate(FALSE, CMD_FROM_PLAYER);
+                } else if (what == 5) {
+                    ai->aiMoveToAndEvacuate(&goal, CMD_FROM_PLAYER);
+                } else if (what == 6) {
+                    ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_PLAYER);
+                } else if (what == 7 || what == 9) {
+                    other = first_heli + static_cast<int>(pick(helis));
+                    Object* heli_object = what == 7 ? TheGameLogic->findObjectByID(g_ids[other]) : o->getContainedBy();
+                    if (!heli_object) continue;
+                    if (what == 7) ai->aiEnter(heli_object, CMD_FROM_PLAYER);
+                    else ai->aiExit(heli_object, CMD_FROM_PLAYER);
+                } else if (what == 8) {
+                    // Onto the ground, or (by a script) into the enemy's building.
+                    Object* house = pick(2) ? TheGameLogic->findObjectByID(g_ids[target]) : nullptr;
+                    if (house) other = target;
+                    ai->aiCombatDrop(house, goal, CMD_FROM_SCRIPT);
+                } else {
+                    Object* victim = TheGameLogic->findObjectByID(g_ids[target]);
+                    if (!victim) continue;
+                    other = target;
+                    ai->aiAttackObject(victim, 999, CMD_FROM_PLAYER);
+                }
+                ops.push_back(num(u) + "," + num(what) + "," + num(other) + "," + c3(goal));
+            }
+            TheGameLogic->update();
+            std::string ops_text;
+            for (size_t k = 0; k < ops.size(); ++k) ops_text += (k ? ";" : "") + ops[k];
+            std::string docks, state;
+            for (int i = 0; i < 2; ++i)
+                docks += (i ? ";" : "") + dock_text(TheGameLogic->findObjectByID(g_ids[i]));
+            for (int i = structures; i < units; ++i)
+                state += (i > structures ? ";" : "") + chinook_text(TheGameLogic->findObjectByID(g_ids[i]));
+            std::ostringstream row;
+            row << "{\"s\":" << scenario << ",\"f\":" << f << ",\"ops\":\"" << ops_text << "\",\"money\":"
+                << (player->getMoney()->countMoney() - money) << ",\"seed\":\"" << hex32(GetGameLogicRandomSeedCRC())
+                << "\",\"map\":\"" << cells_digest() << "\",\"state\":\"" << state << "\",\"docks\":\"" << docks
+                << "\",\"u\":\"";
+            for (int i = structures; i < units; ++i) {
+                const std::string now = observe(i);
+                row << (i > structures ? "~" : "") << (now == last[i] ? std::string("=") : now);
+                last[i] = now;
+            }
+            row << "\"}";
+            std::fprintf(out, ",\n%s", row.str().c_str());
+        }
+        std::fflush(out);
+        if (lines) player->removeUpgrade(supply_lines);
+
+        // Riders first, so a transport dies empty.
+        for (int i = units - 1; i >= 0; --i)
+            if (Object* o = TheGameLogic->findObjectByID(g_ids[i])) {
+                if (o->getContainedBy()) o->getContainedBy()->getContain()->removeFromContain(o);
+                if (!o->getAI()) pf->removeObjectFromPathfindMap(o);
+                TheGameLogic->destroyObject(o);
+            }
+        w.flush_destroy_list();
+        pf->processPathfindQueue();
+        pf->processPathfindQueue();
+        ThePartitionManager->update();
+        if (TheGameLogic->getFirstObject()) return 4;
+    }
+    std::fprintf(out, "\n]}\n");
+    std::fclose(out);
+    return std::rename(tmp.c_str(), path) == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s15_supply_gather <out.json> [worker]\n");
@@ -556,6 +811,10 @@ int main(int argc, char** argv) {
     if (argc > 2 && std::strcmp(argv[2], "hack") == 0) {
         g_state = 0x53313548u;
         return hack_trace(w, argv[1], escape);
+    }
+    if (argc > 2 && std::strcmp(argv[2], "chinook") == 0) {
+        g_state = 0x53313743u;
+        return chinook_trace(w, argv[1], escape);
     }
     if (argc > 2 && std::strcmp(argv[2], "transport") == 0) {
         g_state = 0x53313554u;
