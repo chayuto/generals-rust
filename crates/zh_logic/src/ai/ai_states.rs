@@ -21,6 +21,8 @@ pub mod hunt;
 pub mod movement;
 pub mod waypoint;
 
+use crate::modules::update::hack_internet_ai_update as hack;
+
 use crate::ai::ai_dock;
 use crate::ai::ai_state_machine::{self as machine, state_id};
 use crate::ai::seams::ai_seams;
@@ -98,6 +100,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
             attack::on_enter(sim, ctx, attack::Host::Main, id)
         }
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_enter(sim, ctx, id),
+        state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_enter(sim, ctx, id),
         _ => ai_seams(sim).state_enter(ctx.owner_id, id),
     }
 }
@@ -114,6 +117,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_errand(sim, ctx, id) => errand::update(sim, ctx, id),
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::update(sim, ctx, id),
+        state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::state_update(sim, ctx, id),
         _ => ai_seams(sim).state_update(ctx.owner_id, id),
     }
 }
@@ -133,6 +137,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
             attack::on_exit(sim, ctx, attack::Host::Main, status)
         }
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_exit(sim, ctx, id),
+        state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
     }
 }

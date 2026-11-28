@@ -35,6 +35,7 @@ use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
 use crate::modules::update::transport_ai_update;
+use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
 use crate::ai::ai_states::hunt;
 use crate::player::squad::Squad;
@@ -460,6 +461,8 @@ pub enum DerivedAi {
     SupplyTruck(Box<SupplyTruckAi>),
     /// `TransportAIUpdate`.
     Transport,
+    /// `HackInternetAIUpdate`.
+    HackInternet(Box<HackInternetAi>),
 }
 
 impl AiUpdate {
@@ -547,7 +550,7 @@ impl AiUpdate {
             // The supply truck and worker machines enter states that do nothing
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
-            DerivedAi::SupplyTruck(_) | DerivedAi::Transport => {}
+            DerivedAi::SupplyTruck(_) | DerivedAi::Transport | DerivedAi::HackInternet(_) => {}
         }
     }
 
@@ -562,8 +565,16 @@ impl AiUpdate {
         self.locomotor_set.get_mut(index)
     }
 
-    /// `isIdle`.
+    /// `isIdle`: a hacker holding back an order is not.
     pub fn is_idle(&self) -> Bool {
+        if matches!(&self.derived, DerivedAi::HackInternet(h) if h.pending.is_some()) {
+            return FALSE;
+        }
+        self.is_base_idle()
+    }
+
+    /// `AIUpdateInterface::isIdle`.
+    pub fn is_base_idle(&self) -> Bool {
         Bool::from(
             self.machine.current_state_id() == state_id::IDLE
                 || self.machine.is_in_idle_state() != FALSE,
@@ -747,13 +758,24 @@ impl AiUpdate {
             };
             return truck.xfer(xfer);
         }
+        if let DerivedAi::HackInternet(_) = self.derived {
+            HackInternetAi::xfer_version(xfer)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::HackInternet(hacker) = &mut self.derived else {
+                return Ok(());
+            };
+            return hacker.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
         xfer.xfer_version(&mut written, derived_version)?;
         self.xfer_base(xfer, sim, owner, version)?;
         match &mut self.derived {
-            DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) => Ok(()),
+            DerivedAi::Base
+            | DerivedAi::Transport
+            | DerivedAi::SupplyTruck(_)
+            | DerivedAi::HackInternet(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
         }
@@ -1486,7 +1508,7 @@ pub fn do_pathfind(sim: &mut dyn SimApi, ctx: ModuleContext) {
 // Orders
 // -----------------------------------------------------------------------------
 
-fn set_command_source(sim: &mut dyn SimApi, ctx: ModuleContext, source: CommandSourceType) {
+pub(super) fn set_command_source(sim: &mut dyn SimApi, ctx: ModuleContext, source: CommandSourceType) {
     ai(sim, ctx).last_command_source = source;
     if let Some(o) = sim.object_mut(ctx.owner_slot) {
         o.ai_last_command_source = source;
@@ -1611,6 +1633,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
     }
 }
 
@@ -1868,10 +1891,12 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             state.object_to_guard = ObjectId::INVALID;
             plain_order(sim, ctx, source, state_id::GUARD);
         }
-        // `HackInternetAIUpdate::hackInternet` follows (S15).
         C::HackInternet => {
             machine::clear(sim, ctx);
             set_command_source(sim, ctx, source);
+            if matches!(ai(sim, ctx).derived, DerivedAi::HackInternet(_)) {
+                hack_internet_ai_update::start(sim, ctx);
+            }
         }
         C::FaceObject => {
             if !is_mobile(sim, owner) {
@@ -2367,6 +2392,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Dozer(_) => dozer_ai_update::update,
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
+                DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
             },
             do_pathfind,
         })

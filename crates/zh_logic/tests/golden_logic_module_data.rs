@@ -149,6 +149,7 @@ fn registered_as_data_only() {
             "BoneFXUpdate",
             "BridgeBehavior",
             "DozerAIUpdate",
+            "HackInternetAIUpdate",
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",

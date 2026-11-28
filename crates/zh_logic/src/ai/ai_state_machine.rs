@@ -76,6 +76,10 @@ pub mod state_id {
     pub const BUSY: StateId = 41;
     pub const EXIT_INSTANTLY: StateId = 42;
     pub const GUARD_RETALIATE: StateId = 43;
+    /// The states `HackInternetStateMachine` adds.
+    pub const HACKER_UNPACKING: StateId = 1000;
+    pub const HACKER_HACKING: StateId = 1001;
+    pub const HACKER_PACKING: StateId = 1002;
 }
 
 /// The success and failure targets of a state `AIStateMachine` defines; `None` for
@@ -85,6 +89,10 @@ pub fn state_links(id: StateId) -> Option<(StateId, StateId)> {
     Some(match id {
         s::ATTACK_AND_FOLLOW_OBJECT => (s::IDLE, s::IDLE),
         s::GET_REPAIRED | s::HACK_INTERNET | s::COMBATDROP => return None,
+        // Only the hacker's own code sets these.
+        s::HACKER_UNPACKING => (s::HACKER_HACKING, s::HACKER_HACKING),
+        s::HACKER_HACKING => (s::HACKER_PACKING, s::HACKER_PACKING),
+        s::HACKER_PACKING => (s::IDLE, s::IDLE),
         s::MOVE_AWAY_FROM_REPULSORS => (s::WANDER_IN_PLACE, s::WANDER_IN_PLACE),
         s::WANDER_IN_PLACE => (s::MOVE_AWAY_FROM_REPULSORS, s::MOVE_AWAY_FROM_REPULSORS),
         s::MOVE_AND_EVACUATE_AND_EXIT => (s::MOVE_AND_DELETE, s::MOVE_AND_DELETE),
@@ -127,6 +135,8 @@ pub struct AiStateMachine {
     pub then_idle: ThenIdle,
     /// The idle state of their machine.
     pub then_idle_idle: IdleState,
+    /// `m_framesRemaining` of the three hacker states.
+    pub hacker_frames: [UnsignedInt; 3],
 }
 
 impl Default for AiStateMachine {
@@ -151,6 +161,7 @@ impl Default for AiStateMachine {
             attacks: AttackStates::default(),
             then_idle: ThenIdle::default(),
             then_idle_idle: IdleState::new(FALSE),
+            hacker_frames: [0; 3],
         }
     }
 }
@@ -322,6 +333,12 @@ impl AiStateMachine {
                     owner,
                     seams,
                 )
+            }
+            state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => {
+                let mut version: XferVersion = 1;
+                xfer.xfer_version(&mut version, 1)?;
+                let index = (id - state_id::HACKER_UNPACKING) as usize;
+                xfer.xfer_unsigned_int(&mut self.hacker_frames[index])
             }
             _ => seams.state_xfer(owner, id, xfer),
         }

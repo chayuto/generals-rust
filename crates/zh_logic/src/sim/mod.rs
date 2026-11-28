@@ -4074,15 +4074,69 @@ impl SimContext {
         }
     }
 
+    /// `Object::onVeterancyLevelChanged`. The level gain animation is left out.
+    fn veterancy_level_changed(
+        &mut self,
+        owner: ObjectSlot,
+        old_level: VeterancyLevel,
+        new_level: VeterancyLevel,
+        provide_feedback: Bool,
+    ) {
+        if cfg!(not(feature = "retail-crc"))
+            && self.world.objects.get(owner).is_some_and(|o| o.is_effectively_dead() != FALSE)
+        {
+            return;
+        }
+        self.update_upgrade_modules(owner);
+        let upgrade = self
+            .rules
+            .upgrade_center
+            .find_veterancy_upgrade(new_level, &mut self.rules.name_keys)
+            .map(|u| u.upgrade_mask().clone());
+        if let Some(mask) = upgrade {
+            if let Some(obj) = self.world.objects.get_mut(owner) {
+                obj.upgrades_completed.clear_and_set(&Default::default(), &mask);
+            }
+            self.update_upgrade_modules(owner);
+        }
+        if let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
+            let _ = self.dispatch_module(bs, |m, sim, ctx| {
+                if let Some(b) = m.as_body_mut() {
+                    b.on_veterancy_level_changed(sim, ctx, old_level, new_level, provide_feedback);
+                }
+            });
+        }
+        let sets = [
+            (VeterancyLevel::Veteran, WeaponSetType::Veteran, WeaponBonusConditionType::Veteran),
+            (VeterancyLevel::Elite, WeaponSetType::Elite, WeaponBonusConditionType::Elite),
+            (VeterancyLevel::Heroic, WeaponSetType::Hero, WeaponBonusConditionType::Hero),
+        ];
+        if new_level != VeterancyLevel::Invalid {
+            for (level, flag, _) in sets {
+                self.set_weapon_set_flag(owner, flag, Bool::from(level == new_level));
+            }
+            // The level's own bonus is set before the higher ones are cleared.
+            for (level, _, bonus) in sets {
+                if level == new_level {
+                    self.set_weapon_bonus_condition(owner, bonus);
+                } else {
+                    self.clear_weapon_bonus_condition(owner, bonus);
+                }
+            }
+        }
+        if let Some(id) = self.world.objects.id_of(owner) {
+            self.client
+                .on_veterancy_changed(id, old_level.as_i32(), new_level.as_i32());
+        }
+    }
+
     fn add_experience_to(&mut self, owner: ObjectSlot, gain: Int) {
-        let Some((sink, scalar, tmpl_ov, obj_id, body_slot)) =
+        let Some((sink, scalar, tmpl_ov)) =
             self.world.objects.get(owner).map(|o| {
                 (
                     o.experience_tracker.experience_sink,
                     o.experience_tracker.experience_scalar,
                     o.thing.template_override(),
-                    o.id,
-                    o.body_slot,
                 )
             })
         else {
@@ -4109,15 +4163,7 @@ impl SimContext {
                 .add_experience_points(&mut parent, gain, TRUE);
         }
         if let Some((old_lvl, new_lvl, fb)) = parent.level_change {
-            if let Some(bs) = body_slot {
-                let _ = self.dispatch_module(bs, |m, sim, ctx| {
-                    if let Some(b) = m.as_body_mut() {
-                        b.on_veterancy_level_changed(sim, ctx, old_lvl, new_lvl, fb);
-                    }
-                });
-            }
-            self.client
-                .on_veterancy_changed(obj_id, old_lvl.as_i32(), new_lvl.as_i32());
+            self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
         }
     }
 
@@ -8084,11 +8130,11 @@ impl SimApi for SimContext {
         min_only: Bool,
         provide_feedback: Bool,
     ) {
-        let Some((tmpl_ov, obj_id, body_slot)) = self
+        let Some(tmpl_ov) = self
             .world
             .objects
             .get(owner)
-            .map(|o| (o.thing.template_override(), o.id, o.body_slot))
+            .map(|o| o.thing.template_override())
         else {
             return;
         };
@@ -8111,15 +8157,7 @@ impl SimApi for SimContext {
             }
         }
         if let Some((old_lvl, new_lvl, fb)) = parent.level_change {
-            if let Some(bs) = body_slot {
-                let _ = self.dispatch_module(bs, |m, sim, ctx| {
-                    if let Some(b) = m.as_body_mut() {
-                        b.on_veterancy_level_changed(sim, ctx, old_lvl, new_lvl, fb);
-                    }
-                });
-            }
-            self.client
-                .on_veterancy_changed(obj_id, old_lvl.as_i32(), new_lvl.as_i32());
+            self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
         }
     }
 

@@ -144,6 +144,18 @@ Open:
 - Mutation: enter and exit states left 14 of 40 tried survivors unchecked; hunt, attack
   area and squad had no mutation run.
 
+## Slice L6 (mostly done; details in `AI_PORT_PLAN.md` S15)
+
+Done: the dock states, supply gathering, the supply truck and worker supply halves,
+`TransportAIUpdate` and `HackInternetAIUpdate`. S15's open items:
+
+- `PrisonDockUpdate` and `RailedTransportDockUpdate` (`PKT-353`, `PKT-361`).
+- Chinook supplying (L7), the `canDockAt` and `setCashValue` routes.
+- `ActionManager::canEnterObject` is unported, so outside tests an enter order is
+  refused, a hacker's too (S19).
+- Supply: a human player's shrouded dock is not refused; dock bones, drones, rally
+  points, closed or crippled docks and save loading have no vectors.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.

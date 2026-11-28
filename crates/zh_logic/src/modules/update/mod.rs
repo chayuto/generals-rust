@@ -102,7 +102,7 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         ai_update::parse_ai_update_data,
         ai_update::create_ai_update,
     );
-    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 4] = [
+    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 5] = [
         (
             "DozerAIUpdate",
             parse_data::<dozer_ai_update::DozerAIUpdateModuleData>,
@@ -122,6 +122,11 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
             "TransportAIUpdate",
             parse_data::<transport_ai_update::TransportAIUpdateModuleData>,
             transport_ai_update::create_transport_ai_update,
+        ),
+        (
+            "HackInternetAIUpdate",
+            parse_data::<hack_internet_ai_update::HackInternetAIUpdateModuleData>,
+            hack_internet_ai_update::create_hack_internet_ai_update,
         ),
     ];
     for (name, parse, create) in derived_ai {

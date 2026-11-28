@@ -11,6 +11,11 @@
 //! With the `transport` argument it traces `TransportAIUpdate` (`PKT-384`):
 //! attack orders to a loaded transport; per frame every unit and the target's
 //! health and the RNG seed.
+//!
+//! With the `hack` argument it traces `HackInternetAIUpdate` (`PKT-332`):
+//! hackers in the open and in an internet center under random orders; per frame
+//! every unit, whether it is idle, its experience and level, money, money
+//! earned and the RNG seed.
 
 use std::fmt::Write as _;
 
@@ -20,6 +25,7 @@ use zh_common::math::gamemath::real_to_int_floor;
 use zh_common::math::{Coord3D, Matrix3D, Region3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_common::xfer::{XferCrc, XferSave};
+use zh_logic::ai::seams::{shared, AiActionQuery, AiSeams};
 use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
@@ -46,6 +52,10 @@ use zh_logic::terrain::TerrainLogic;
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_SupplyGather.json");
 const WORKER_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_WorkerSupply.json");
 const TRANSPORT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_Transport.json");
+const HACK_VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_HackInternet.json");
+const HACK_TEMPLATES: [&str; 5] = [
+    "S15_HackA", "S15_HackB", "S15_HackC", "S15_Plain", "S15_Net",
+];
 const TRANSPORT_TEMPLATES: [&str; 5] = [
     "S15_Open", "S15_Shut", "S15_Rifle", "S15_Turret", "S15_Target",
 ];
@@ -210,13 +220,6 @@ fn observe(sim: &mut SimContext, id: ObjectId) -> String {
     let velocity =
         physics_update::physics_mut(sim, slot).map_or_else(|| "-".to_owned(), |p| c3(&p.vel));
     let path = path_text(state(sim, ms).path.as_ref());
-    let mut flags = format!("{},", state(sim, ms).machine.current_state_id());
-    let condition = &sim.object(slot).expect("object").model_condition;
-    for bit in 0..MODEL_CONDITIONS {
-        if condition.test(bit) != FALSE {
-            let _ = write!(flags, "{bit}.");
-        }
-    }
     let (save, crc) = sim
         .dispatch_module(ms, |m, sim, ctx| {
             let module = m
@@ -238,6 +241,15 @@ fn observe(sim: &mut SimContext, id: ObjectId) -> String {
             (hex, crc.get_crc())
         })
         .expect("dispatch");
+    // Read after the save, which gives an empty machine its default state, as
+    // the harness does.
+    let mut flags = format!("{},", state(sim, ms).machine.current_state_id());
+    let condition = &sim.object(slot).expect("object").model_condition;
+    for bit in 0..MODEL_CONDITIONS {
+        if condition.test(bit) != FALSE {
+            let _ = write!(flags, "{bit}.");
+        }
+    }
     let ai = state(sim, ms);
     format!(
         "{pos}|{heading}|{velocity}|{}{}{}{}{}{}|{},{}|{},{},{}|{},{},{},{},{layer}|{path}|{flags}|{crc:08x}|{:016x}",
@@ -813,4 +825,192 @@ fn supply_gathering_matches_the_reference() {
 #[test]
 fn worker_supply_and_switch_match_the_reference() {
     replay(WORKER_VECTORS, 16, 600);
+}
+
+/// `ActionManager::canEnterObject`, which is not ported. Every hacker here may
+/// enter the internet center.
+struct EnterAllowed;
+
+impl AiSeams for EnterAllowed {
+    fn can_act_on(
+        &mut self,
+        query: AiActionQuery,
+        _owner: ObjectId,
+        _target: ObjectId,
+        _source: CommandSourceType,
+    ) -> Bool {
+        Bool::from(matches!(
+            query,
+            AiActionQuery::Enter | AiActionQuery::EnterWithRoom
+        ))
+    }
+}
+
+/// `u,what,source,extra,point` or, for a path, `u,7,source,0,point,point`.
+fn apply_hack(sim: &mut SimContext, ids: &[ObjectId], start: u32, op: &str) {
+    let f: Vec<&str> = op.split(',').collect();
+    let id = ids[number(f[0]) as usize];
+    let slot = sim.find_object(id).expect("unit");
+    let what = number(f[1]);
+    let extra = number(f[3]) as u32;
+    match what {
+        5 => return sim.set_disabled_until(slot, DisabledType::Hacked, start + extra),
+        6 => return sim.add_experience_points(slot, extra as Int),
+        _ => {}
+    }
+    let cmd = match what {
+        0 => AiCommandType::HackInternet,
+        1 => AiCommandType::Idle,
+        2 => AiCommandType::MoveToPosition,
+        3 => AiCommandType::Exit,
+        4 => AiCommandType::Enter,
+        7 => AiCommandType::FollowPath,
+        _ => AiCommandType::AttackPosition,
+    };
+    let source = [
+        CommandSourceType::FromPlayer,
+        CommandSourceType::FromScript,
+        CommandSourceType::FromAi,
+    ]
+    .into_iter()
+    .find(|&s| s as i64 == number(f[2]))
+    .expect("source");
+    let (_, ms) = ai_module(sim, id).expect("unit with an AI");
+    let mut parms = AiCommandParms::new(cmd, source);
+    match what {
+        2 => parms.pos = coord(&f[4..7]),
+        3 => {
+            let slot = sim.find_object(id).expect("unit");
+            let container = sim.object(slot).and_then(|o| o.contained_by).expect("inside");
+            parms.obj = sim.object(container).map(|o| o.id);
+        }
+        4 => parms.obj = Some(ids[0]),
+        7 => parms.coords = vec![coord(&f[4..7]), coord(&f[7..10])],
+        8 => {
+            parms.pos = coord(&f[4..7]);
+            parms.int_value = extra as Int;
+        }
+        _ => {}
+    }
+    let ctx = context(sim, ms);
+    ai_update::execute_command(sim, ctx, &parms);
+}
+
+fn hack_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some(slot) = sim.find_object(id) else {
+        return "gone".to_owned();
+    };
+    let record = sim.object(slot).expect("object");
+    let experience = record.experience_tracker.current_experience;
+    let level = record.experience_tracker.current_level as Int;
+    let inside = i32::from(record.contained_by.is_some());
+    let ms = record.ai_slot.expect("AI");
+    let idle = i32::from(state(sim, ms).is_idle() != FALSE);
+    format!("{idle},{experience},{level},{inside}")
+}
+
+fn run_hack(scene: &str, frames: &[&str], cells: Int) {
+    let index = get_u32(scene, "s").expect("scene");
+    let mut sim = world(HACK_VECTORS, cells);
+    sim.ai_seams = shared(EnterAllowed);
+    let start = get_u32(scene, "frame").expect("frame");
+    sim.world.frame = start;
+    sim.world
+        .rng
+        .init_random_with_seed(get_u32(scene, "seed").expect("seed"));
+    sim.world.next_object_id = 1000 + 100 * index as Int;
+    sim.new_pathfind_map(&extent(cells), 0.0);
+    let side = get_u32(scene, "side").expect("side") as usize;
+    let mut ids = Vec::new();
+    let mut slots = Vec::new();
+    for spawn in get_str(scene, "spawns").expect("spawns").split(';') {
+        let f: Vec<&str> = spawn.split(',').collect();
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id(HACK_TEMPLATES[number(f[0]) as usize])
+            .expect("template");
+        let slot = sim.spawn_object(
+            template,
+            TEAMS[number(f[1]) as usize],
+            Coord3D::default(),
+            0.0,
+        );
+        sim.set_object_orientation(slot, real(f[5]));
+        sim.set_object_position(slot, &coord(&f[2..5]));
+        if ids.is_empty() {
+            sim.pathfinder_add_object(slot);
+        }
+        ids.push(sim.object(slot).expect("spawned").id);
+        slots.push(slot);
+    }
+    let inside = get_u32(scene, "inside").expect("inside") as usize;
+    for n in 1..=inside {
+        sim.contain_add(slots[0], slots[n]);
+    }
+    let money = sim.player_money(TEAMS[side]);
+    let earned = |sim: &SimContext| {
+        sim.world
+            .players
+            .player(side as i32)
+            .map_or(0, |p| p.score_keeper.total_money_earned)
+    };
+    let earned_before = earned(&sim);
+    let mut seen = vec![String::new(); ids.len() - 1];
+    for row in frames {
+        let frame = get_u32(row, "f").expect("frame");
+        let ops = get_str(row, "ops").expect("ops");
+        let context_text = format!("hack scene {index} frame {frame} [{ops}]");
+        for op in ops.split(';').filter(|o| !o.is_empty()) {
+            apply_hack(&mut sim, &ids, start, op);
+        }
+        run_frame(&mut sim, &mut NoFrameSeams);
+        let units = get_str(row, "u").expect("units");
+        for (i, want) in units.split('~').enumerate() {
+            if want != "=" {
+                seen[i] = want.to_owned();
+            }
+            let got = observe(&mut sim, ids[i + 1]);
+            check(&context_text, i + 1, &seen[i], &got);
+        }
+        let hack: Vec<String> = ids[1..].iter().map(|&id| hack_text(&mut sim, id)).collect();
+        assert_eq!(
+            hack.join(";"),
+            get_str(row, "hack").expect("hack"),
+            "{context_text}: idle, experience, level, inside"
+        );
+        assert_eq!(
+            sim.player_money(TEAMS[side]) - money,
+            get_u32(row, "money").expect("money"),
+            "{context_text}: money"
+        );
+        assert_eq!(
+            (earned(&sim) - earned_before) as u32,
+            get_u32(row, "earned").expect("earned"),
+            "{context_text}: money earned"
+        );
+        assert_eq!(
+            format!("{:08x}", sim.world.rng.get_game_logic_random_seed_crc()),
+            get_str(row, "seed").expect("seed"),
+            "{context_text}: random seed"
+        );
+    }
+}
+
+#[test]
+fn hackers_match_the_reference() {
+    let rows: Vec<&str> = HACK_VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(HACK_VECTORS, "cells").expect("cells") as Int;
+    let starts: Vec<usize> = (0..rows.len())
+        .filter(|&i| get_str(rows[i], "spawns").is_some())
+        .collect();
+    assert_eq!(starts.len(), 16);
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(rows.len());
+        assert_eq!(end - start, 361, "scene {n} is cut short");
+        run_hack(rows[start], &rows[start + 1..end], cells);
+    }
 }

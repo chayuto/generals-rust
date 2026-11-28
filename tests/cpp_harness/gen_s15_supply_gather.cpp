@@ -11,6 +11,7 @@
 //   /tmp/gen docs/golden_vectors/S15_SupplyGather.json
 //   /tmp/gen docs/golden_vectors/S15_WorkerSupply.json worker
 //   /tmp/gen docs/golden_vectors/S15_Transport.json transport
+//   /tmp/gen docs/golden_vectors/S15_HackInternet.json hack
 //
 // The `transport` argument traces TransportAIUpdate (PKT-384): attack orders to
 // a loaded transport reaching its passengers.
@@ -36,6 +37,8 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "Common/Upgrade.h"
+#include "Common/Player.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
 
@@ -320,6 +323,191 @@ static int transport_trace(oracle_wp51::World& w, const char* path,
     return std::rename(tmp.c_str(), path) == 0 ? 0 : 1;
 }
 
+static std::string s15_hack_ini() {
+    auto hacker = [](const char* name, const char* variation, const char* cash) {
+        return std::string("Object ") + name +
+               "\n  KindOf = PRELOAD SELECTABLE INFANTRY\n  TransportSlotCount = 1\n  Geometry = CYLINDER\n"
+               "  GeometryMajorRadius = 5\n  GeometryMinorRadius = 5\n  GeometryHeight = 8\n"
+               "  GeometryIsSmall = Yes\n  VisionRange = 90\n  IsTrainable = Yes\n"
+               "  ExperienceRequired = 0 6 14 24\n  ExperienceValue = 1 1 1 1\n"
+               "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100.0\n    InitialHealth = 100.0\n  End\n"
+               "  Behavior = PhysicsBehavior ModuleTag_Physics\n    Mass = 5\n  End\n"
+               "  Behavior = HackInternetAIUpdate ModuleTag_AI\n    UnpackTime = 700\n    PackTime = 500\n"
+               "    PackUnpackVariationFactor = " + variation +
+               "\n    CashUpdateDelay = 400\n    CashUpdateDelayFast = 200\n" + cash +
+               "  End\n  Locomotor = SET_NORMAL S9_Legs\nEnd\n";
+    };
+    return hacker("S15_HackA", "0.0",
+                  "    RegularCashAmount = 5\n    VeteranCashAmount = 6\n    EliteCashAmount = 8\n"
+                  "    HeroicCashAmount = 10\n    XpPerCashUpdate = 1\n") +
+           // Missing entries fall through to the next lower level.
+           hacker("S15_HackB", "0.5",
+                  "    RegularCashAmount = 4\n    EliteCashAmount = 9\n    XpPerCashUpdate = 2\n") +
+           hacker("S15_HackC", "1.5", "    XpPerCashUpdate = 3\n") +
+           "Object S15_Plain\n  KindOf = PRELOAD SELECTABLE INFANTRY\n  TransportSlotCount = 1\n"
+           "  Geometry = CYLINDER\n"
+           "  GeometryMajorRadius = 5\n  GeometryMinorRadius = 5\n  GeometryHeight = 8\n  GeometryIsSmall = Yes\n"
+           "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100.0\n    InitialHealth = 100.0\n  End\n"
+           "  Behavior = PhysicsBehavior ModuleTag_Physics\n    Mass = 5\n  End\n"
+           "  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n  Locomotor = SET_NORMAL S9_Legs\nEnd\n" +
+           s15_structure("S15_Net", "FS_INTERNET_CENTER",
+                         "  Behavior = InternetHackContain ModuleTag_Contain\n    Slots = 8\n"
+                         "    AllowInsideKindOf = INFANTRY\n  End\n");
+}
+
+enum { H_A, H_B, H_C, H_PLAIN, H_NET };
+static const char* const kS15H[] = {"S15_HackA", "S15_HackB", "S15_HackC", "S15_Plain", "S15_Net"};
+
+static std::string hack_text(Object* o) {
+    if (!o) return "gone";
+    const ExperienceTracker* xp = o->getExperienceTracker();
+    return num(o->getAI()->isIdle() ? 1 : 0) + "," + num(xp->getCurrentExperience()) + "," +
+           num(static_cast<int>(xp->getVeterancyLevel())) + "," + num(o->getContainedBy() ? 1 : 0);
+}
+
+static int hack_trace(oracle_wp51::World& w, const char* path,
+                      const std::function<std::string(const std::string&)>& escape) {
+    w.load_ini(s15_hack_ini());
+    const std::string tmp = std::string(path) + ".tmp";
+    FILE* out = std::fopen(tmp.c_str(), "w");
+    if (!out) return 1;
+    const int kScenarios = 16;
+    const int kFrames = 360;
+    std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
+                 kScenarios, kCells, escape(locomotors_ini()).c_str(), escape(s15_hack_ini()).c_str());
+    bool first_row = true;
+    for (int scenario = 0; scenario < kScenarios; ++scenario) {
+        const UnsignedInt frame = 100 + pick(3000);
+        const UnsignedInt seed = 1 + pick(1000000000);
+        g_terrain->cliff.assign(kCells * kCells, '0');
+        const int side = 1 + static_cast<int>(pick(2));
+        const int count = 1 + scenario % 4;
+        std::vector<Spawn> spawns;
+        spawns.push_back({H_NET, side, 220.0f + between(-10.0f, 10.0f), 160.0f + between(-20.0f, 20.0f), 0.0f});
+        for (int i = 0; i < count; ++i)
+            spawns.push_back({i == 3 ? H_PLAIN : (scenario + i) % 3, side, 60.0f + 25.0f * i,
+                              90.0f + between(-20.0f, 20.0f), between(-3.14f, 3.14f)});
+
+        TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
+        InitRandom(seed);
+        TheGameLogic->setObjectIDCounter(static_cast<ObjectID>(1000 + 100 * scenario));
+        Pathfinder* pf = TheAI->pathfinder();
+        pf->reset();
+        PathfindCellInfo::allocateCellInfos();
+        pf->newMap();
+        ThePartitionManager->revealMapForPlayerPermanently(1);
+        ThePartitionManager->revealMapForPlayerPermanently(2);
+
+        g_ids.clear();
+        std::ostringstream spawn_text;
+        for (size_t i = 0; i < spawns.size(); ++i) {
+            const Spawn& s = spawns[i];
+            const ThingTemplate* tt = TheThingFactory->findTemplate(kS15H[s.kind]);
+            if (!tt) return 3;
+            Object* o = TheThingFactory->newObject(tt, s.team == 1 ? w.team_a : w.team_b);
+            Coord3D p = at(s.x, s.y);
+            o->setOrientation(s.angle);
+            o->setPosition(&p);
+            if (s.kind == H_NET) pf->addObjectToPathfindMap(o);
+            g_ids.push_back(o->getID());
+            spawn_text << (i ? ";" : "") << s.kind << "," << s.team << "," << c3(p) << "," << fx(s.angle);
+        }
+        const int units = static_cast<int>(g_ids.size());
+        // Some scenes start with their hackers inside.
+        const int inside_count = scenario % 4 == 2 ? count : (scenario % 4 == 3 ? count / 2 : 0);
+        for (int i = 1; i <= inside_count; ++i)
+            TheGameLogic->findObjectByID(g_ids[0])->getContain()->addToContain(
+                TheGameLogic->findObjectByID(g_ids[i]));
+        Player* player = ThePlayerList->getNthPlayer(side);
+        const UnsignedInt money = player->getMoney()->countMoney();
+        const Int earned = player->getScoreKeeper()->getTotalMoneyEarned();
+        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"side\":%d,\"inside\":%d,\"spawns\":\"%s\"}",
+                     first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
+                     side, inside_count, spawn_text.str().c_str());
+        first_row = false;
+
+        std::vector<std::string> last(units);
+        for (int f = 0; f < kFrames; ++f) {
+            std::vector<std::string> ops;
+            for (int u = 1; u < units; ++u) {
+                Object* o = TheGameLogic->findObjectByID(g_ids[u]);
+                Object* net = TheGameLogic->findObjectByID(g_ids[0]);
+                if (!o) continue;
+                int what = -1;
+                if (f == 2 && u > inside_count) what = 0;
+                else if (f > 2 && pick(45) == 0) what = static_cast<int>(pick(9));
+                if (what < 0) continue;
+                const CommandSourceType source =
+                    f == 2 || pick(3) == 0 ? CMD_FROM_PLAYER : (pick(2) ? CMD_FROM_AI : CMD_FROM_SCRIPT);
+                Coord3D goal = at(60.0f + between(0.0f, 100.0f), 150.0f + between(-60.0f, 60.0f));
+                UnsignedInt extra = 0;
+                if (what == 0) o->getAI()->aiHackInternet(source);
+                else if (what == 1) o->getAI()->aiIdle(source);
+                else if (what == 2) o->getAI()->aiMoveToPosition(&goal, source);
+                else if (what == 3) {
+                    if (!o->getContainedBy()) continue;
+                    o->getAI()->aiExit(o->getContainedBy(), source);
+                } else if (what == 4) {
+                    if (!net || o->getContainedBy()) continue;
+                    o->getAI()->aiEnter(net, source);
+                } else if (what == 5) {
+                    extra = TheGameLogic->getFrame() + 10 + pick(40);
+                    o->setDisabledUntil(DISABLED_HACKED, extra);
+                    extra -= frame;
+                } else if (what == 6) {
+                    extra = 1 + pick(6);
+                    o->getExperienceTracker()->addExperiencePoints(static_cast<Int>(extra));
+                } else if (what == 7) {
+                    std::vector<Coord3D> points;
+                    points.push_back(goal);
+                    points.push_back(at(100.0f + between(0.0f, 60.0f), 220.0f + between(-30.0f, 30.0f)));
+                    const std::string text = c3(points[0]) + "," + c3(points[1]);
+                    o->getAI()->aiFollowPath(&points, nullptr, source);
+                    ops.push_back(num(u) + ",7," + num(static_cast<int>(source)) + ",0," + text);
+                    continue;
+                } else {
+                    extra = static_cast<UnsignedInt>(pick(3)) + 1;
+                    o->getAI()->aiAttackPosition(&goal, static_cast<Int>(extra), source);
+                }
+                ops.push_back(num(u) + "," + num(what) + "," + num(static_cast<int>(source)) + "," +
+                              num(static_cast<int>(extra)) + "," + c3(goal));
+            }
+            TheGameLogic->update();
+            std::string ops_text, hack;
+            for (size_t k = 0; k < ops.size(); ++k) ops_text += (k ? ";" : "") + ops[k];
+            for (int i = 1; i < units; ++i)
+                hack += (i > 1 ? ";" : "") + hack_text(TheGameLogic->findObjectByID(g_ids[i]));
+            std::ostringstream row;
+            row << "{\"s\":" << scenario << ",\"f\":" << f << ",\"ops\":\"" << ops_text << "\",\"money\":"
+                << (player->getMoney()->countMoney() - money)
+                << ",\"earned\":" << (player->getScoreKeeper()->getTotalMoneyEarned() - earned) << ",\"seed\":\""
+                << hex32(GetGameLogicRandomSeedCRC()) << "\",\"hack\":\"" << hack << "\",\"u\":\"";
+            for (int i = 1; i < units; ++i) {
+                const std::string now = observe(i);
+                row << (i > 1 ? "~" : "") << (now == last[i] ? std::string("=") : now);
+                last[i] = now;
+            }
+            row << "\"}";
+            std::fprintf(out, ",\n%s", row.str().c_str());
+        }
+        std::fflush(out);
+
+        for (ObjectID id : g_ids)
+            if (Object* o = TheGameLogic->findObjectByID(id)) {
+                if (!o->getAI()) pf->removeObjectFromPathfindMap(o);
+                TheGameLogic->destroyObject(o);
+            }
+        w.flush_destroy_list();
+        pf->processPathfindQueue();
+        pf->processPathfindQueue();
+        ThePartitionManager->update();
+        if (TheGameLogic->getFirstObject()) return 4;
+    }
+    std::fprintf(out, "\n]}\n");
+    std::fclose(out);
+    return std::rename(tmp.c_str(), path) == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s15_supply_gather <out.json> [worker]\n");
@@ -365,6 +553,10 @@ int main(int argc, char** argv) {
         for (char c : text) escaped += c == '\n' ? std::string("\\n") : std::string(1, c);
         return escaped;
     };
+    if (argc > 2 && std::strcmp(argv[2], "hack") == 0) {
+        g_state = 0x53313548u;
+        return hack_trace(w, argv[1], escape);
+    }
     if (argc > 2 && std::strcmp(argv[2], "transport") == 0) {
         g_state = 0x53313554u;
         return transport_trace(w, argv[1], escape);
