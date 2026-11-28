@@ -217,6 +217,16 @@ under construction, which held the computer player's barracks back. `winding_riv
 `alpine_assault` differ through the unported `RailroadBehavior`. The table and the first
 items below are older. 300 frames is about ten seconds of play: longer runs are not compared.
 
+## Slice L9 (in progress, 2026-11-29)
+
+Done: `RebuildHoleBehavior`, `EMPUpdate`, `LeafletDropBehavior`.
+
+Open: the other contain and combat modules (Overlord and rider contains, sticky bomb, demo
+trap, countermeasures, hijacker, pilot), firestorm, laser, wave guide, Spectre gunship,
+particle uplink, and the support modules. Rebuild hole: `transferBombs` and script name
+transfer unported; `maskObject`'s deselect was written without reading the reference and is
+**unverified**, as are turret transfer, loading and the human-owner can-make skip.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
