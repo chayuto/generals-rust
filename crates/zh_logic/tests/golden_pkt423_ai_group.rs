@@ -890,7 +890,7 @@ fn the_orders_the_oracle_does_not_give() {
     let (v, house) = (ids[0].0, ids[1].0);
 
     ai_group::group_hunt(&mut sim, group, script);
-    ai_group::group_attack_team(&mut sim, group, 4, script);
+    ai_group::group_attack_team(&mut sim, group, None, 4, script);
     ai_group::group_follow_waypoint_path(
         &mut sim,
         group,

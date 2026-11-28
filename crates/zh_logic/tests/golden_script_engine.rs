@@ -1071,6 +1071,16 @@ fn script_engine_matches_the_reference() {
         at::AI_PLAYER_BUILD_TYPE_NEAREST_TEAM,
         at::BUILD_TEAM,
         at::RECRUIT_TEAM,
+        // The hunt and attack orders, which this world does not take.
+        at::TEAM_HUNT,
+        at::NAMED_HUNT,
+        at::PLAYER_HUNT,
+        at::TEAM_ATTACK_AREA,
+        at::NAMED_ATTACK_AREA,
+        at::TEAM_ATTACK_TEAM,
+        at::NAMED_ATTACK_TEAM,
+        at::TEAM_ATTACK_NAMED,
+        at::NAMED_ATTACK_NAMED,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1241,7 +1251,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 51);
-    assert_eq!(PORTED_ACTIONS.len(), 84);
+    assert_eq!(PORTED_ACTIONS.len(), 93);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

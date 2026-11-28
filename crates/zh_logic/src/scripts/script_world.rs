@@ -14,6 +14,15 @@
 //! - team creation, idle, sighting and destroyed scripts run inside
 //!   `updateTeamStates` there; here they are counted as unported.
 
+use super::script_engine::AttackOrder;
+use crate::ai::ai_group::{
+    add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
+    group_order_on_area, leave_group, GroupId,
+};
+use crate::combat::locomotor_set::LocomotorSetType;
+use crate::modules::module::CommandSourceType;
+use crate::modules::update::ai_update::{AiCommandParms, AiCommandType};
+use crate::object::weapon::NO_MAX_SHOTS_LIMIT;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -347,6 +356,64 @@ impl<'a> LiveWorld<'a> {
     }
 }
 
+impl LiveWorld<'_> {
+    /// `getTeamAsAIGroup` into a new group. With `RETAIL_COMPATIBLE_AIGROUP`
+    /// nobody destroys it.
+    fn team_group(&mut self, team: ScriptTeamId) -> GroupId {
+        let members = self.team_members(team);
+        let group = create_group(self.sim);
+        for member in members {
+            add_to_group(self.sim, group, member);
+        }
+        group
+    }
+
+    /// A named unit's order: the normal locomotors first, and out of its group
+    /// where the action says so.
+    fn order_unit(&mut self, unit: ObjectId, parms: AiCommandParms, leaves_group: bool) {
+        let Some(slot) = self.sim.find_object(unit) else {
+            return;
+        };
+        if self.sim.object(slot).is_none_or(|o| o.ai_slot.is_none()) {
+            return;
+        }
+        if leaves_group {
+            leave_group(self.sim, unit);
+        }
+        self.sim
+            .ai_choose_locomotor_set(slot, LocomotorSetType::Normal);
+        self.sim.deliver_ai_command(slot, parms);
+    }
+
+    /// `getQualifiedTriggerAreaByName`, without the skirmish qualification.
+    fn attack_area_named(&self, name: &str) -> Option<(String, Coord3D)> {
+        self.sim.terrain.trigger_area(name)?;
+        Some((name.to_owned(), Coord3D::default()))
+    }
+
+    /// `Player::setUnitsShouldHunt`.
+    fn player_hunt(&mut self, player: ScriptPlayer) {
+        let Some(record) = self.sim.world.players.player_mut(player) else {
+            return;
+        };
+        record.units_should_hunt = true;
+        for slot in self.sim.player_object_slots(player) {
+            let kind = |k| self.sim.object_is_kind_of(slot, k) != 0;
+            if kind(KindOfType::Dozer)
+                || kind(KindOfType::Harvester)
+                || kind(KindOfType::IgnoresSelectAll)
+            {
+                continue;
+            }
+            let Some(id) = self.sim.object(slot).map(|o| o.id) else {
+                continue;
+            };
+            leave_group(self.sim, id);
+            self.sim.ai_hunt(slot, CommandSourceType::FromScript);
+        }
+    }
+}
+
 impl ScriptWorld for LiveWorld<'_> {
     fn frame(&self) -> UnsignedInt {
         self.sim.world.frame
@@ -652,6 +719,84 @@ impl ScriptWorld for LiveWorld<'_> {
     fn team_group_is_ai_dead(&mut self, _team: ScriptTeamId) -> bool {
         self.missing("AIGroup::isGroupAiDead");
         false
+    }
+
+    fn attack_order(&mut self, order: AttackOrder<'_>) {
+        match order {
+            AttackOrder::TeamHunt(team) => {
+                let group = self.team_group(team);
+                group_hunt(self.sim, group, CommandSourceType::FromScript);
+            }
+            AttackOrder::UnitHunt(unit) => {
+                let hunt = AiCommandParms::new(AiCommandType::Hunt, CommandSourceType::FromScript);
+                self.order_unit(unit, hunt, false);
+            }
+            AttackOrder::PlayerHunt(player) => self.player_hunt(player),
+            AttackOrder::TeamArea(team, name) => {
+                let Some(area) = self.attack_area_named(name) else {
+                    return;
+                };
+                let group = self.team_group(team);
+                group_order_on_area(
+                    self.sim,
+                    group,
+                    AiCommandType::AttackArea,
+                    area,
+                    0,
+                    CommandSourceType::FromScript,
+                );
+            }
+            AttackOrder::UnitArea(unit, name) => {
+                let Some(area) = self.attack_area_named(name) else {
+                    return;
+                };
+                let mut parms = AiCommandParms::new(
+                    AiCommandType::AttackArea,
+                    CommandSourceType::FromScript,
+                );
+                parms.area = Some(area);
+                self.order_unit(unit, parms, true);
+            }
+            AttackOrder::TeamTeam(team, victim) => {
+                let group = self.team_group(team);
+                group_attack_team(
+                    self.sim,
+                    group,
+                    Some(team_id(victim)),
+                    NO_MAX_SHOTS_LIMIT,
+                    CommandSourceType::FromScript,
+                );
+            }
+            AttackOrder::UnitTeam(unit, victim) => {
+                let mut parms = AiCommandParms::new(
+                    AiCommandType::AttackTeam,
+                    CommandSourceType::FromScript,
+                );
+                parms.team = Some(team_id(victim));
+                parms.int_value = NO_MAX_SHOTS_LIMIT;
+                self.order_unit(unit, parms, true);
+            }
+            AttackOrder::TeamUnit(team, victim) => {
+                let group = self.team_group(team);
+                group_attack_object(
+                    self.sim,
+                    group,
+                    false,
+                    victim,
+                    NO_MAX_SHOTS_LIMIT,
+                    CommandSourceType::FromScript,
+                );
+            }
+            AttackOrder::UnitUnit(unit, victim) => {
+                let mut parms = AiCommandParms::new(
+                    AiCommandType::ForceAttackObject,
+                    CommandSourceType::FromScript,
+                );
+                parms.obj = Some(victim);
+                parms.int_value = NO_MAX_SHOTS_LIMIT;
+                self.order_unit(unit, parms, true);
+            }
+        }
     }
 
     fn team_group_idle(&mut self, _team: ScriptTeamId) {

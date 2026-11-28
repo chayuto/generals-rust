@@ -93,9 +93,35 @@ pub enum ScriptUiCommand {
     Client(Int),
 }
 
+/// What a hunt or attack action of `ScriptActions` asks of the world.
+#[derive(Debug, Clone, Copy)]
+pub enum AttackOrder<'a> {
+    /// `doTeamHunt`.
+    TeamHunt(ScriptTeamId),
+    /// `doNamedHunt`.
+    UnitHunt(ObjectId),
+    /// `doPlayerHunt`.
+    PlayerHunt(ScriptPlayer),
+    /// `doTeamAttackArea`, by the area's name.
+    TeamArea(ScriptTeamId, &'a str),
+    /// `doNamedAttackArea`.
+    UnitArea(ObjectId, &'a str),
+    /// `doAttack`: a team attacks a team.
+    TeamTeam(ScriptTeamId, ScriptTeamId),
+    /// `doNamedAttackTeam`.
+    UnitTeam(ObjectId, ScriptTeamId),
+    /// `doTeamAttackNamed`.
+    TeamUnit(ScriptTeamId, ObjectId),
+    /// `doNamedAttack`.
+    UnitUnit(ObjectId, ObjectId),
+}
+
 /// What the script engine needs from the rest of the game. No method has a
 /// default: a host must say what it does with each.
 pub trait ScriptWorld {
+    /// The script actions that order a hunt or an attack. A world that gives no
+    /// orders ignores them.
+    fn attack_order(&mut self, _order: AttackOrder<'_>) {}
     fn frame(&self) -> UnsignedInt;
     /// `GameLogicRandomValue(lo, hi)`.
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int;

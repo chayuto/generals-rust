@@ -8,6 +8,7 @@
 //! the host as unported. A ported action that changes players, teams or objects
 //! does so through the host.
 
+use super::script_engine::AttackOrder;
 use zh_common::types::Int;
 
 use super::script_engine::{
@@ -104,6 +105,15 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::AI_PLAYER_BUILD_TYPE_NEAREST_TEAM,
     at::BUILD_TEAM,
     at::RECRUIT_TEAM,
+    at::TEAM_HUNT,
+    at::NAMED_HUNT,
+    at::PLAYER_HUNT,
+    at::TEAM_ATTACK_AREA,
+    at::NAMED_ATTACK_AREA,
+    at::TEAM_ATTACK_TEAM,
+    at::NAMED_ATTACK_TEAM,
+    at::TEAM_ATTACK_NAMED,
+    at::NAMED_ATTACK_NAMED,
 ];
 
 impl ScriptEngine {
@@ -122,6 +132,55 @@ impl ScriptEngine {
             }
             at::OBJECTLIST_REMOVEOBJECTTYPE => {
                 self.maintain_object_type_list(&first, &second.string_val, false)
+            }
+            at::TEAM_HUNT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.attack_order(AttackOrder::TeamHunt(team));
+                }
+            }
+            at::NAMED_HUNT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.attack_order(AttackOrder::UnitHunt(unit));
+                }
+            }
+            at::PLAYER_HUNT => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    world.attack_order(AttackOrder::PlayerHunt(p));
+                }
+            }
+            at::TEAM_ATTACK_AREA => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.attack_order(AttackOrder::TeamArea(team, &second.string_val));
+                }
+            }
+            at::NAMED_ATTACK_AREA => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.attack_order(AttackOrder::UnitArea(unit, &second.string_val));
+                }
+            }
+            at::TEAM_ATTACK_TEAM => {
+                let victim = self.team_named(world, &second.string_val);
+                if let (Some(team), Some(victim)) = (self.team_named(world, &first), victim) {
+                    world.attack_order(AttackOrder::TeamTeam(team, victim));
+                }
+            }
+            at::NAMED_ATTACK_TEAM => {
+                let victim = self.team_named(world, &second.string_val);
+                if let (Some(unit), Some(victim)) = (self.unit_named(&first), victim) {
+                    world.attack_order(AttackOrder::UnitTeam(unit, victim));
+                }
+            }
+            at::TEAM_ATTACK_NAMED => {
+                let victim = self.unit_named(&second.string_val);
+                if let (Some(team), Some(victim)) = (self.team_named(world, &first), victim) {
+                    world.attack_order(AttackOrder::TeamUnit(team, victim));
+                }
+            }
+            at::NAMED_ATTACK_NAMED => {
+                let victim = self.unit_named(&second.string_val);
+                if let (Some(unit), Some(victim)) = (self.unit_named(&first), victim) {
+                    world.attack_order(AttackOrder::UnitUnit(unit, victim));
+                }
             }
             at::TEAM_EXECUTE_SEQUENTIAL_SCRIPT => {
                 self.team_start_sequential(world, &first, &second.string_val, 0)

@@ -17,6 +17,7 @@
 //! `groupSetEmoticon` (client), `getCommandButtonSourceObject` (command sets), and
 //! the surrender orders (not compiled in the reference).
 
+use zh_common::types::TeamId;
 use crate::ai::seams::ai_seams;
 use crate::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use crate::modules::module::{AttitudeType, CanMakeType, CommandSourceType, SpecialPowerFacet};
@@ -1743,14 +1744,16 @@ pub fn group_attack_move_to_position(
     });
 }
 
-/// `groupAttackTeam`. The AI order does not carry the team yet.
+/// `groupAttackTeam`.
 pub fn group_attack_team(
     sim: &mut SimContext,
     group: GroupId,
+    team: Option<TeamId>,
     max_shots: Int,
     source: CommandSourceType,
 ) {
     let mut command = parms(AiCommandType::AttackTeam, source);
+    command.team = team;
     command.int_value = max_shots;
     order_all(sim, group, &command);
 }
