@@ -133,7 +133,7 @@ pub const BUILTIN_ZH_MODULES: [BuiltinModuleEntry; 198] = [
     BuiltinModuleEntry { name: "LeafletDropBehavior", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "AutoDepositUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "WeaponBonusUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "MissileAIUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::AI_UPDATE.0), update_phase: SleepyUpdatePhase::Initial, is_ai_module: true },
+    BuiltinModuleEntry { name: "MissileAIUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::AI_UPDATE.0 | FacetMask::PROJECTILE_UPDATE.0), update_phase: SleepyUpdatePhase::Initial, is_ai_module: true },
     BuiltinModuleEntry { name: "NeutronMissileUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x003 | FacetMask::PROJECTILE_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "FireSpreadUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "FireWeaponUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },

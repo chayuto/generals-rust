@@ -471,6 +471,12 @@ pub trait BehaviorModule: Send {
     ) -> Option<crate::modules::update::ai_update::AiCollisionEntry> {
         None
     }
+    /// The projectile entry of a resident AI module that is one.
+    fn ai_projectile_entry(
+        &self,
+    ) -> Option<crate::modules::update::ai_update::AiProjectileEntry> {
+        None
+    }
     /// The command entry of a resident AI module: orders go there instead of to
     /// its `&mut self` facet methods.
     fn ai_call_entry(&self) -> Option<crate::modules::update::ai_update::AiCallEntry> {

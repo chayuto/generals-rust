@@ -153,7 +153,8 @@ fn position_of(sim: &dyn SimView, slot: ObjectSlot) -> Coord3D {
 enum FireMode {
     Normal,
     IgnoreRanges,
-    Detonation(UnsignedInt),
+    /// With `extraBonusFlags` and `inflictDamage`.
+    Detonation(UnsignedInt, Bool),
 }
 
 /// `Weapon::privateFireWeapon`. Returns `TRUE` when the clip was reloaded by this shot, and
@@ -167,7 +168,7 @@ fn private_fire_weapon(
     mode: FireMode,
 ) -> (Bool, Option<ObjectSlot>) {
     let detonation = match mode {
-        FireMode::Detonation(flags) => Some(flags),
+        FireMode::Detonation(flags, _) => Some(flags),
         _ => None,
     };
     // A networked weapon tells everyone nearby, whether or not it then fires.
@@ -248,7 +249,10 @@ fn private_fire_weapon(
             bonus: &bonus,
             is_detonation: Bool::from(detonation.is_some()),
             ignore_ranges: Bool::from(matches!(mode, FireMode::IgnoreRanges)),
-            inflict_damage: TRUE,
+            inflict_damage: match mode {
+                FireMode::Detonation(_, inflict) => inflict,
+                _ => TRUE,
+            },
         };
         projectile = weapon_effects::fire_weapon_template(sim, weapon, owner, &shot);
     }
@@ -357,6 +361,18 @@ pub fn handle_projectile_detonation(
     pos: &Coord3D,
     extra_bonus_flags: UnsignedInt,
 ) {
+    handle_projectile_detonation_with(sim, owner, name, pos, extra_bonus_flags, TRUE);
+}
+
+/// [`handle_projectile_detonation`] with `inflictDamage`.
+pub fn handle_projectile_detonation_with(
+    sim: &mut dyn SimApi,
+    owner: ObjectSlot,
+    name: &str,
+    pos: &Coord3D,
+    extra_bonus_flags: UnsignedInt,
+    inflict_damage: Bool,
+) {
     let Some(mut weapon) = allocate_temp_weapon(sim, name) else {
         return;
     };
@@ -367,7 +383,7 @@ pub fn handle_projectile_detonation(
         owner,
         None,
         Some(*pos),
-        FireMode::Detonation(extra_bonus_flags),
+        FireMode::Detonation(extra_bonus_flags, inflict_damage),
     );
 }
 

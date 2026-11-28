@@ -39,7 +39,7 @@ use zh_logic::modules::module::{DockFacet, SupplyTruckAiFacet};
 use zh_logic::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use zh_logic::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use zh_logic::modules::module::AiUpdateFacet;
-use zh_logic::modules::update::ai_update::{AiCall, AiCommandParms, AiCommandType, AiUpdate};
+use zh_logic::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
 use zh_logic::modules::update::special_ability_update::{AbilityFeedback, SpecialAbilityUpdateModuleData};
 use zh_logic::rules::command_button::{CommandButtonId, CommandStore, ControlBarOverrideKey};
@@ -1348,11 +1348,17 @@ impl SimApi for EngineSim<'_> {
     fn cave_tracker_mut(&mut self, cave_index: Int) -> Option<&mut TunnelTrackerState> {
         not_wired("cave_tracker_mut")
     }
-    fn launch_projectile( &mut self, proj: ObjectSlot, victim: Option<ObjectSlot>, victim_pos: &Coord3D, launcher: ObjectSlot, wslot: WeaponSlotType, weapon_name: &str, ) {
+    fn launch_projectile( &mut self, proj: ObjectSlot, victim: Option<ObjectSlot>, victim_pos: &Coord3D, launcher: ObjectSlot, wslot: WeaponSlotType, weapon_name: &str, barrel: Int, exhaust_name: &str, ) {
         not_wired("launch_projectile")
     }
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
         not_wired("report_missile_to_countermeasures")
+    }
+    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
+        not_wired("calculate_countermeasure_to_divert_to")
+    }
+    fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
+        not_wired("projectile_now_jammed")
     }
     fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt) {
         not_wired("divert_projectile_to_target")

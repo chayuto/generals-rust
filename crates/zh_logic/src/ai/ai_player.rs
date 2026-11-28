@@ -823,7 +823,11 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
             &w.brain,
             ai.machine.current_state_id() == state_id::DOCK || w.supply.force_pending != FALSE,
         ),
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::HackInternet(_) => return None,
+        DerivedAi::Base
+        | DerivedAi::Transport
+        | DerivedAi::SupplyTruck(_)
+        | DerivedAi::HackInternet(_)
+        | DerivedAi::Missile(_) => return None,
     };
     Some(DozerState {
         any_task_pending: (0..brain.tasks.len() as Int).any(|t| is_task_pending(brain, t)),

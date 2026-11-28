@@ -46,7 +46,7 @@ use crate::modules::module::{DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use crate::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use crate::modules::module::AiUpdateFacet;
-use crate::modules::update::ai_update::{AiCall, AiCommandParms, AiCommandType, AiUpdate};
+use crate::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use crate::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
 use crate::modules::update::special_ability_update::{AbilityFeedback, SpecialAbilityUpdateModuleData};
 use crate::rules::command_button::{CommandButtonId, CommandStore, ControlBarOverrideKey};
@@ -2081,8 +2081,14 @@ pub trait SimApi: SimView {
         launcher: ObjectSlot,
         wslot: WeaponSlotType,
         weapon_name: &str,
+        barrel: Int,
+        exhaust_name: &str,
     );
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot);
+    /// `Object::calculateCountermeasureToDivertTo`: asked of the victim.
+    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId;
+    /// `ProjectileUpdateInterface::projectileNowJammed`.
+    fn projectile_now_jammed(&mut self, projectile: ObjectSlot);
     fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt);
     fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool);
     fn notify_bridge_tower_damage(&mut self, bridge_slot: ObjectSlot, dmg: &mut DamageInfo);
@@ -2997,6 +3003,18 @@ impl SimContext {
         let ctx = self.world.modules.meta(ms).context(ms);
         entry(self, ctx, call);
         true
+    }
+
+    /// The projectile entry of a resident AI module; `None` when the module in `ms`
+    /// is not one.
+    fn call_ai_projectile(&mut self, ms: ModuleSlot, call: &ProjectileCall<'_>) -> Option<Bool> {
+        let entry = self
+            .world
+            .modules
+            .payload(ms)
+            .and_then(|m| m.ai_projectile_entry())?;
+        let ctx = self.world.modules.meta(ms).context(ms);
+        Some(entry(self, ctx, call))
     }
 
     /// [`Self::call_ai`] with a command.
@@ -10143,6 +10161,9 @@ impl SimApi for SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.projectile_slot) else {
             return FALSE;
         };
+        if let Some(handled) = self.call_ai_projectile(ms, &ProjectileCall::Collide(other)) {
+            return handled;
+        }
         self.dispatch_module(ms, |m, sim, ctx| {
             m.as_projectile_mut()
                 .map_or(FALSE, |p| p.projectile_handle_collision(sim, ctx, other))
@@ -10197,6 +10218,8 @@ impl SimApi for SimContext {
         launcher: ObjectSlot,
         wslot: WeaponSlotType,
         weapon_name: &str,
+        barrel: Int,
+        exhaust_name: &str,
     ) {
         let proj_id = self.world.objects.id_of(proj).unwrap_or(ObjectId::INVALID);
         let victim_id = victim.and_then(|v| self.world.objects.id_of(v));
@@ -10210,6 +10233,18 @@ impl SimApi for SimContext {
             } else {
                 Some(weapon_name)
             };
+            let call = ProjectileCall::Launch {
+                victim,
+                victim_pos: *victim_pos,
+                launcher: Some(launcher),
+                wslot,
+                barrel,
+                weapon: det_name,
+                exhaust: exhaust_name,
+            };
+            if self.call_ai_projectile(ps, &call).is_some() {
+                return;
+            }
             let _ = self.dispatch_module(ps, |m, sim, ctx| {
                 if let Some(p) = m.as_projectile_mut() {
                     p.projectile_launch_at_object_or_position(
@@ -10219,9 +10254,9 @@ impl SimApi for SimContext {
                         victim_pos,
                         Some(launcher),
                         wslot,
-                        0,
+                        barrel,
                         det_name,
-                        None,
+                        Some(exhaust_name),
                     );
                 }
             });
@@ -10261,12 +10296,57 @@ impl SimApi for SimContext {
             .get(missile)
             .and_then(|o| o.projectile_slot)
         {
+            if self
+                .call_ai_projectile(ps, &ProjectileCall::Divert(frames))
+                .is_some()
+            {
+                return;
+            }
             let _ = self.dispatch_module(ps, |m, _, _| {
                 if let Some(p) = m.as_projectile_mut() {
                     p.set_frames_till_countermeasure_diversion_occurs(frames);
                 }
             });
         }
+    }
+
+    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
+        let Some(ms) = self
+            .world
+            .objects
+            .get(victim)
+            .and_then(|o| o.countermeasures_slot)
+        else {
+            return ObjectId::INVALID;
+        };
+        if self.world.modules.is_executing(ms) {
+            return ObjectId::INVALID;
+        }
+        self.dispatch_module(ms, |m, sim, ctx| {
+            m.as_countermeasures_mut().map_or(ObjectId::INVALID, |cm| {
+                cm.calculate_countermeasure_to_divert_to(sim, ctx, victim)
+            })
+        })
+        .unwrap_or(ObjectId::INVALID)
+    }
+
+    fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
+        let Some(ms) = self
+            .world
+            .objects
+            .get(projectile)
+            .and_then(|o| o.projectile_slot)
+        else {
+            return;
+        };
+        if self.call_ai_projectile(ms, &ProjectileCall::Jam).is_some() {
+            return;
+        }
+        let _ = self.dispatch_module(ms, |m, _, _| {
+            if let Some(p) = m.as_projectile_mut() {
+                p.projectile_now_jammed();
+            }
+        });
     }
 
     fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool) {
@@ -14106,9 +14186,27 @@ impl SimApi for MockSimApi {
         launcher: ObjectSlot,
         wslot: WeaponSlotType,
         weapon_name: &str,
+        barrel: Int,
+        exhaust_name: &str,
     ) {
-        self.ctx
-            .launch_projectile(proj, victim, victim_pos, launcher, wslot, weapon_name);
+        self.ctx.launch_projectile(
+            proj,
+            victim,
+            victim_pos,
+            launcher,
+            wslot,
+            weapon_name,
+            barrel,
+            exhaust_name,
+        );
+    }
+
+    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
+        self.ctx.calculate_countermeasure_to_divert_to(victim)
+    }
+
+    fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
+        self.ctx.projectile_now_jammed(projectile);
     }
 
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {

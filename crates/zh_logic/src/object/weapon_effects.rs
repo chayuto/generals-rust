@@ -6,8 +6,7 @@
 //! Client work (fire FX, recoil, the laser beam) goes to the `ClientSink`. The sneaky
 //! targeting offset of `JetAIUpdate` and the records of bridges are asked of
 //! [`crate::ai::seams::AiSeams`]. A projectile without a `ProjectileUpdateInterface` is put
-//! at its destination, as C++ does; that includes every `MissileAIUpdate` projectile, which
-//! therefore never detonates.
+//! at its destination, as C++ does.
 
 use std::collections::BTreeMap;
 
@@ -375,7 +374,20 @@ fn launch(
     {
         let aim = if scatter_radius > 0.0 { None } else { victim };
         let name = weapon.template.name.clone();
-        sim.launch_projectile(projectile, aim, destination, source, weapon.wslot, &name);
+        let veterancy = sim
+            .object(source)
+            .map_or(0, |o| o.experience_tracker.get_veterancy_level() as usize);
+        let exhaust = weapon.template.projectile_exhaust[veterancy].clone();
+        sim.launch_projectile(
+            projectile,
+            aim,
+            destination,
+            source,
+            weapon.wslot,
+            &name,
+            weapon.cur_barrel,
+            &exhaust,
+        );
     } else {
         sim.set_object_position(projectile, destination);
     }

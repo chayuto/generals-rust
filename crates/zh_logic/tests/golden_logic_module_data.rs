@@ -144,12 +144,13 @@ fn registered_as_data_only() {
             .unwrap();
         assert!(desc.parse_data.is_some(), "{}", module.name);
         // These have been given behaviour since: the bridge and the bone effects in
-        // full, the others their AI (`golden_s16_dozer_worker`, `golden_s15_supply_gather`).
+        // full, the others their AI (`golden_s16_dozer_worker`, `golden_s15_supply_gather`, `golden_s17_missile_ai`).
         let created = [
             "BoneFXUpdate",
             "BridgeBehavior",
             "DozerAIUpdate",
             "HackInternetAIUpdate",
+            "MissileAIUpdate",
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",

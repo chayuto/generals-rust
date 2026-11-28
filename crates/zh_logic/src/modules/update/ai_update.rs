@@ -36,6 +36,8 @@ use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
+use crate::modules::update::missile_ai_update::{self, MissileAi};
+use crate::modules::module::ProjectileFacet;
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
 use crate::ai::ai_states::hunt;
 use crate::player::squad::Squad;
@@ -463,6 +465,53 @@ pub enum DerivedAi {
     Transport,
     /// `HackInternetAIUpdate`.
     HackInternet(Box<HackInternetAi>),
+    /// `MissileAIUpdate`, also its object's projectile interface.
+    Missile(Box<MissileAi>),
+}
+
+/// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
+#[derive(Debug, Clone, Copy)]
+pub enum ProjectileCall<'a> {
+    /// `projectileLaunchAtObjectOrPosition`; `weapon` is the detonation weapon.
+    Launch {
+        victim: Option<ObjectSlot>,
+        victim_pos: Coord3D,
+        launcher: Option<ObjectSlot>,
+        wslot: WeaponSlotType,
+        barrel: Int,
+        weapon: Option<&'a str>,
+        exhaust: &'a str,
+    },
+    /// `projectileHandleCollision`.
+    Collide(Option<ObjectSlot>),
+    /// `setFramesTillCountermeasureDiversionOccurs`.
+    Divert(UnsignedInt),
+    /// `projectileNowJammed`.
+    Jam,
+}
+
+/// The projectile entry of a resident AI module.
+pub type AiProjectileEntry = fn(&mut dyn SimApi, ModuleContext, &ProjectileCall<'_>) -> Bool;
+
+/// A missile is never blocked by other objects.
+fn missile_process_collision(_: &mut dyn SimApi, _: ModuleContext, _: ObjectSlot) -> Bool {
+    FALSE
+}
+
+impl ProjectileFacet for AiUpdate {
+    fn projectile_is_armed(&self) -> Bool {
+        match &self.derived {
+            DerivedAi::Missile(m) => m.is_armed,
+            _ => FALSE,
+        }
+    }
+
+    fn projectile_get_launcher_id(&self) -> ObjectId {
+        match &self.derived {
+            DerivedAi::Missile(m) => m.launcher_id,
+            _ => ObjectId::INVALID,
+        }
+    }
 }
 
 impl AiUpdate {
@@ -551,6 +600,13 @@ impl AiUpdate {
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
             DerivedAi::SupplyTruck(_) | DerivedAi::Transport | DerivedAi::HackInternet(_) => {}
+            DerivedAi::Missile(m) => {
+                let pos = sim
+                    .object(ctx.owner_slot)
+                    .map(|o| *o.thing.get_position())
+                    .unwrap_or_default();
+                m.on_construct(sim.frame(), pos);
+            }
         }
     }
 
@@ -766,6 +822,15 @@ impl AiUpdate {
             };
             return hacker.xfer(xfer);
         }
+        if let DerivedAi::Missile(_) = self.derived {
+            let mut written: XferVersion = 6;
+            xfer.xfer_version(&mut written, 6)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::Missile(missile) = &mut self.derived else {
+                return Ok(());
+            };
+            return missile.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
@@ -775,7 +840,8 @@ impl AiUpdate {
             DerivedAi::Base
             | DerivedAi::Transport
             | DerivedAi::SupplyTruck(_)
-            | DerivedAi::HackInternet(_) => Ok(()),
+            | DerivedAi::HackInternet(_)
+            | DerivedAi::Missile(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
         }
@@ -1628,7 +1694,7 @@ pub(crate) fn supply_action_delay(
 /// `aiDoCommand`, which the dozer, the worker and the supply truck override.
 pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
     match ai(sim, ctx).derived {
-        DerivedAi::Base => base_command(sim, ctx, parms),
+        DerivedAi::Base | DerivedAi::Missile(_) => base_command(sim, ctx, parms),
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
@@ -2393,6 +2459,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
                 DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
+                DerivedAi::Missile(_) => missile_ai_update::update,
             },
             do_pathfind,
         })
@@ -2403,7 +2470,19 @@ impl BehaviorModule for AiUpdate {
     }
 
     fn ai_collision_entry(&self) -> Option<AiCollisionEntry> {
-        Some(process_collision)
+        match self.derived {
+            DerivedAi::Missile(_) => Some(missile_process_collision),
+            _ => Some(process_collision),
+        }
+    }
+
+    fn ai_projectile_entry(&self) -> Option<AiProjectileEntry> {
+        matches!(self.derived, DerivedAi::Missile(_))
+            .then_some(missile_ai_update::projectile_call as AiProjectileEntry)
+    }
+
+    fn as_projectile(&self) -> Option<&dyn ProjectileFacet> {
+        matches!(self.derived, DerivedAi::Missile(_)).then_some(self as &dyn ProjectileFacet)
     }
 
     /// The constructor: the turrets, the normal locomotor set, then the next frame.

@@ -102,6 +102,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         ai_update::parse_ai_update_data,
         ai_update::create_ai_update,
     );
+    reg.register_module(
+        nk,
+        "MissileAIUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001 | FacetMask::AI_UPDATE.0 | FacetMask::PROJECTILE_UPDATE.0),
+        SleepyUpdatePhase::Initial,
+        true,
+        parse_data::<missile_ai_update::MissileAIUpdateModuleData>,
+        missile_ai_update::create_missile_ai_update,
+    );
     let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 5] = [
         (
             "DozerAIUpdate",
