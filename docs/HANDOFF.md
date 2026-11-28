@@ -199,6 +199,17 @@ Open: the attack-aggressor state is **unverified**; area guards find nothing aft
 scan because trigger-area tracking is not connected; enter and hijack guards and crate pickup
 are seams; `AIGuardRetaliate`, `AITNGuard`, `DeliverPayload`, rail and deploy AI not started.
 
+## Slice L11 (first part done, 2026-11-29)
+
+19 trigger area, skirmish, special power and tech building conditions and script action 251
+are ported. `golden_game_frames`: `dark_night` now agrees for all 300 frames (the first
+gain since slice L3; the table above is older).
+
+Open: action 251 has no C++ oracle (checked by the recorded stock game only; its sneak
+attack and non-skirmish branches are unverified); unit creation, reinforcement, waypoint and
+move actions; action 241; seven surviving mutants in the area conditions; the objects
+changed trigger areas frame; the team crossed flag is not in the `Team` save.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
