@@ -18,7 +18,7 @@ use zh_common::math::geometry::{GeometryInfo, GeometryType};
 use zh_common::math::{
     gm_cosf, gm_floorf, gm_sinf, gm_sqrt, gm_sqrtf, Coord3D, Matrix3D, Region3D,
 };
-use zh_common::types::{Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
+use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
 
 use crate::arena::{ObjectSlot, ThingTemplateId};
 use crate::gamelogic::game_engine::StartupStores;
@@ -304,18 +304,20 @@ pub fn build_object_with_dozer(
         *unported.entry("aiIdle without resident AI").or_insert(0) += 1;
         return None;
     }
-    dozer_construct(sim, dozer, what, pos, angle, team)
+    dozer_construct(sim, dozer, what, pos, angle, team, false)
 }
 
 /// `DozerAIUpdate::construct` and `WorkerAIUpdate::construct` of a new building
-/// (not a rebuild). The worker leaves its supply truck state in `new_task`.
-fn dozer_construct(
+/// (`is_rebuild` for a rebuild hole's worker: no checks, no cost). The worker leaves
+/// its supply truck state in `new_task`.
+pub(crate) fn dozer_construct(
     sim: &mut SimContext,
     dozer: ObjectSlot,
     what: ThingTemplateId,
     pos: &Coord3D,
     angle: Real,
     team: TeamId,
+    is_rebuild: bool,
 ) -> Option<ObjectSlot> {
     // `m_isRebuild` is set before anything is checked.
     let module = sim.world.objects.get(dozer)?.ai_slot?;
@@ -324,14 +326,14 @@ fn dozer_construct(
         .and_then(|state| state.downcast_mut::<AiUpdate>())
     {
         match &mut ai.derived {
-            DerivedAi::Dozer(d) => d.brain.is_rebuild = FALSE,
-            DerivedAi::Worker(w) => w.brain.is_rebuild = FALSE,
+            DerivedAi::Dozer(d) => d.brain.is_rebuild = Bool::from(is_rebuild),
+            DerivedAi::Worker(w) => w.brain.is_rebuild = Bool::from(is_rebuild),
             DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) => return None,
         }
     }
     let human = sim.player_is_human(team) != FALSE;
     // The computer's worker skips the check; its orders do not come this way.
-    if human && sim.production_can_make_unit(dozer, what, None) != CanMakeType::Ok {
+    if !is_rebuild && human && sim.production_can_make_unit(dozer, what, None) != CanMakeType::Ok {
         return None;
     }
     let ctx = sim.world.modules.meta(module).context(module);
@@ -339,14 +341,19 @@ fn dozer_construct(
 
     let mut status = ObjectStatusMaskType::new();
     status.set(ObjectStatusType::UnderConstruction.as_i32(), 1);
+    if is_rebuild {
+        status.set(ObjectStatusType::Reconstructing.as_i32(), 1);
+    }
     let slot = sim.factory_new_object_with_status(what, team, status);
     {
         let object = sim.world.objects.get_mut(slot)?;
         object.producer_id = dozer_id;
         object.builder_id = dozer_id;
     }
-    let cost = sim.unit_cost_to_build(team, what);
-    sim.withdraw_player_money(team, cost as UnsignedInt);
+    if !is_rebuild {
+        let cost = sim.unit_cost_to_build(team, what);
+        sim.withdraw_player_money(team, cost as UnsignedInt);
+    }
     sim.set_object_position(slot, pos);
     sim.set_object_orientation(slot, angle);
     let shape = {

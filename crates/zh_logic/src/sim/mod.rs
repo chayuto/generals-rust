@@ -2334,6 +2334,19 @@ pub trait SimApi: SimView {
     );
     /// PRNG-visible part of the `AIUpdateInterface` constructor: `chooseLocomotorSet(NORMAL)`.
     fn ai_construct(&mut self, owner: ObjectSlot);
+    /// `DozerAIInterface::construct` with `isRebuild` set.
+    fn rebuild_hole_construct(
+        &mut self,
+        worker: ObjectSlot,
+        what: ThingTemplateId,
+        pos: &Coord3D,
+        angle: Real,
+        team: TeamId,
+    ) -> Option<ObjectSlot>;
+    /// `aiResumeConstruction` from the AI.
+    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot);
+    /// `AIUpdateInterface::transferAttack`.
+    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId);
     /// `Pathfinder::queueForPath`.
     fn queue_for_path(&mut self, id: ObjectId) -> Bool;
     /// `removeUnitFromPathfindMap`, `updatePos` and `updateGoal` where the unit stands.
@@ -12082,6 +12095,33 @@ impl SimApi for SimContext {
         self.ai_choose_locomotor_set(owner, LocomotorSetType::Normal);
     }
 
+    fn rebuild_hole_construct(
+        &mut self,
+        worker: ObjectSlot,
+        what: ThingTemplateId,
+        pos: &Coord3D,
+        angle: Real,
+        team: TeamId,
+    ) -> Option<ObjectSlot> {
+        crate::player::build_assistant::dozer_construct(self, worker, what, pos, angle, team, true)
+    }
+
+    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
+        let mut parms = crate::modules::update::ai_update::AiCommandParms::new(
+            crate::modules::update::ai_update::AiCommandType::ResumeConstruction,
+            CommandSourceType::FromAi,
+        );
+        parms.obj = self.world.objects.id_of(target);
+        let _ = self.deliver_ai_command(builder, parms);
+    }
+
+    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
+        let _ = self.call_ai(
+            owner,
+            &crate::modules::update::ai_update::AiCall::TransferAttack(from, to),
+        );
+    }
+
     fn ai_init_state_machine(&mut self, owner: ObjectSlot) {
         if self.world.objects.get(owner).is_none() {
             return;
@@ -14836,6 +14876,26 @@ impl SimApi for MockSimApi {
 
     fn ai_construct(&mut self, owner: ObjectSlot) {
         self.ctx.ai_construct(owner);
+    }
+
+    fn rebuild_hole_construct(
+        &mut self,
+        worker: ObjectSlot,
+        what: ThingTemplateId,
+        pos: &Coord3D,
+        angle: Real,
+        team: TeamId,
+    ) -> Option<ObjectSlot> {
+        self.ctx
+            .rebuild_hole_construct(worker, what, pos, angle, team)
+    }
+
+    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
+        self.ctx.ai_resume_construction(builder, target);
+    }
+
+    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
+        self.ctx.ai_transfer_attack(owner, from, to);
     }
 
     fn ai_init_state_machine(&mut self, owner: ObjectSlot) {

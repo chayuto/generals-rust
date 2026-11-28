@@ -199,6 +199,18 @@ pub fn register_behavior_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGener
     );
     reg.register_module(
         nk,
+        "RebuildHoleBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x003 | FacetMask::REBUILD_HOLE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<
+            rebuild_hole_behavior::RebuildHoleBehaviorModuleData,
+        >,
+        rebuild_hole_behavior::create_rebuild_hole_behavior,
+    );
+    reg.register_module(
+        nk,
         "PoisonedBehavior",
         ModuleType::Behavior,
         FacetMask(0x005),

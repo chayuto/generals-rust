@@ -114,6 +114,16 @@ pub(super) fn update(
     run(sim, ctx, turret, |t, w| t.update_turret_ai(w).0)
 }
 
+/// `getTurretTargetObject`, keeping a dead target.
+pub(super) fn target_object(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    turret: usize,
+) -> Option<ObjectId> {
+    let held = ai(sim, ctx).turrets.get(turret)?.as_deref()?;
+    (held.target == TurretTargetType::Object).then(|| held.sm.get_goal_object_id())
+}
+
 /// `setTurretTargetObject`.
 pub fn set_target_object(
     sim: &mut dyn SimApi,

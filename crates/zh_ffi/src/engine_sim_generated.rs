@@ -1624,6 +1624,15 @@ impl SimApi for EngineSim<'_> {
     fn ai_construct(&mut self, owner: ObjectSlot) {
         not_wired("ai_construct")
     }
+    fn rebuild_hole_construct( &mut self, worker: ObjectSlot, what: ThingTemplateId, pos: &Coord3D, angle: Real, team: TeamId, ) -> Option<ObjectSlot> {
+        not_wired("rebuild_hole_construct")
+    }
+    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
+        not_wired("ai_resume_construction")
+    }
+    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
+        not_wired("ai_transfer_attack")
+    }
     fn queue_for_path(&mut self, id: ObjectId) -> Bool {
         not_wired("queue_for_path")
     }

@@ -156,6 +156,8 @@ fn registered_as_data_only() {
             "MissileAIUpdate",
             "NeutronMissileSlowDeathBehavior",
             "NeutronMissileUpdate",
+            // `golden_rebuild_hole_behavior`.
+            "RebuildHoleBehavior",
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",

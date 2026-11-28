@@ -344,6 +344,8 @@ pub enum AiCall {
     LoadPostProcess,
     /// `markAsDead`.
     MarkAsDead,
+    /// `transferAttack`, from one victim to another.
+    TransferAttack(ObjectId, ObjectId),
     ChooseLocomotorSet(LocomotorSetType),
     SetLocomotorUpgrade(Bool),
     SetLocomotorGoalNone,
@@ -2517,12 +2519,33 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
     }
 }
 
+/// `transferAttack`.
+fn transfer_attack(sim: &mut dyn SimApi, ctx: ModuleContext, from: ObjectId, to: ObjectId) {
+    let new_target = sim.find_object(to).map(|_| to);
+    if ai(sim, ctx).current_victim_id == from {
+        ai(sim, ctx).current_victim_id = to;
+    }
+    // The reference compares objects, so a victim that is gone matches nothing.
+    if sim.find_object(from).is_none() {
+        return;
+    }
+    if ai(sim, ctx).machine.goal_object_id == from {
+        set_goal_object(sim, ctx, new_target);
+    }
+    for turret in 0..MAX_TURRETS {
+        if turrets::target_object(sim, ctx, turret) == Some(from) {
+            turrets::set_target_object(sim, ctx, turret, new_target, TRUE);
+        }
+    }
+}
+
 /// The command entry.
 pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
     match call {
         AiCall::Command(parms) => execute_command(sim, ctx, parms),
         AiCall::ObjectCreated => on_object_created(sim, ctx),
         AiCall::LoadPostProcess => load_post_process(sim, ctx),
+        AiCall::TransferAttack(from, to) => transfer_attack(sim, ctx, *from, *to),
         AiCall::MarkAsDead => {
             ai(sim, ctx).is_ai_dead = TRUE;
             if let Some(o) = sim.object_mut(ctx.owner_slot) {
