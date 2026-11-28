@@ -143,7 +143,6 @@ fn face_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> State
 }
 
 fn face_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
-    let owner = ctx.owner_slot;
     let (pos, turns) = if id == state_id::FACE_OBJECT {
         let target = ai(sim, ctx).machine.goal_object_id;
         let Some(slot) = sim.find_object(target) else {
@@ -156,7 +155,18 @@ fn face_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRe
             states(sim, ctx).face_position,
         )
     };
-    let relative = relative_angle_2d(sim, owner, &pos);
+    face_toward(sim, ctx, &pos, turns)
+}
+
+/// `AIFaceState::update` once the point to face is known.
+pub(crate) fn face_toward(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    pos: &Coord3D,
+    turns: Bool,
+) -> StateReturnType {
+    let owner = ctx.owner_slot;
+    let relative = relative_angle_2d(sim, owner, pos);
     if relative.abs() < FACING_THRESHOLD {
         return StateReturnType::Success;
     }
@@ -164,7 +174,7 @@ fn face_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRe
         let heading = sim.object(owner).map_or(0.0, |o| o.thing.get_orientation());
         ai(sim, ctx).set_goal_orientation(heading + relative);
     } else {
-        ai(sim, ctx).set_goal_position_explicit(&pos);
+        ai(sim, ctx).set_goal_position_explicit(pos);
     }
     StateReturnType::Continue
 }

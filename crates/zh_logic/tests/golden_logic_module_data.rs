@@ -151,6 +151,7 @@ fn registered_as_data_only() {
             "ChinookAIUpdate",
             "DozerAIUpdate",
             "HackInternetAIUpdate",
+            "JetAIUpdate",
             "MissileAIUpdate",
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",

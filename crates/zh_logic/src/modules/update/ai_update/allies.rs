@@ -221,7 +221,7 @@ pub(super) fn private_move_away_from_unit(
     let Some(new_path) = new_path else {
         return;
     };
-    ai(sim, ctx).destroy_path();
+    super::destroy_path(sim, ctx);
     super::set_path(sim, ctx, Some(new_path));
     super::wake_up_now(sim, ctx);
     machine::set_temporary_state(

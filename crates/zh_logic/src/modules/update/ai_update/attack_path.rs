@@ -199,7 +199,7 @@ fn can_shoot_from_here(
 fn contact_path(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     let owner = ctx.owner_slot;
     let mut to = ai(sim, ctx).requested_destination;
-    ai(sim, ctx).destroy_path();
+    super::destroy_path(sim, ctx);
     if let Some(locomotor) = ai(sim, ctx).cur_locomotor_mut() {
         locomotor.set_no_slow_down(TRUE);
     }
@@ -223,7 +223,7 @@ fn contact_path(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     let dy = from.y - end.y;
     if dx * dx + dy * dy < PATHFIND_CELL_SIZE_F * PATHFIND_CELL_SIZE_F {
         // Too short: the goal cannot be reached.
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         return false;
     }
     ok
@@ -279,7 +279,7 @@ pub(super) fn compute_attack_path(
         return false;
     }
     if can_shoot_from_here(sim, ctx, victim, &victim_pos) {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         return true;
     }
     if current_weapon(sim, owner).is_some_and(|w| w.template.is_contact_weapon() != FALSE) {
@@ -331,7 +331,7 @@ pub(super) fn compute_attack_path(
                 }
             }
         }
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         let mut path = Path::new();
         path.prepend_node(&aim, PathfindLayerEnum::Ground);
         let mut from = position_of(sim, owner);
@@ -343,7 +343,7 @@ pub(super) fn compute_attack_path(
         }
         set_path(sim, ctx, Some(path));
     } else {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         let ignored = ai(sim, ctx).ignore_obstacle_id;
         set_ignore_obstacle(sim, ignored);
         let path = find_attack_path(sim, ctx, victim, &aim);
@@ -360,7 +360,7 @@ pub(super) fn compute_attack_path(
                 goal.y -= position.y;
                 goal.z -= position.z;
                 if goal.length() < 3.0 * PATHFIND_CELL_SIZE_F {
-                    ai(sim, ctx).destroy_path();
+                    super::destroy_path(sim, ctx);
                     sim.pathfinder_adjust_destination(owner, &mut position);
                     let path = closest_path(sim, ctx, &mut position, Bool::from(false), 0.2);
                     set_path(sim, ctx, path);

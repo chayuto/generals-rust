@@ -40,7 +40,7 @@ use crate::modules::update::spy_vision_update::SpyVisionUpdate;
 use crate::modules::{
     AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType, ObjectEnterExitType,
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
-    JetAiState, ParkingPlaceInfo, StealthParams,
+    JetAiState, ParkingPlaceFacet, ParkingPlaceInfo, StealthParams,
 };
 use crate::modules::module::{DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
@@ -1837,6 +1837,14 @@ pub trait SimApi: SimView {
     fn trigger_repulsor(&mut self, owner: ObjectSlot, until_frame: UnsignedInt);
     fn trigger_slow_death(&mut self, owner: ObjectSlot, dmg: &DamageInfo);
 
+    /// Runs `f` on the owner's `ParkingPlaceBehavior`; `FALSE` without one, or
+    /// while it is itself running.
+    fn with_parking_place(
+        &mut self,
+        owner: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool;
+
     fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int;
     fn withdraw_player_money(&mut self, team_id: TeamId, amount: UnsignedInt) -> UnsignedInt;
     fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool;
@@ -2593,6 +2601,8 @@ pub struct SimWorld {
     /// What each object's weapons answer; stands in for the unported `WeaponSet` queries.
     pub attack_abilities: BTreeMap<ObjectId, AttackAbility>,
     pub exit_path_orders: Vec<ExitPathOrder>,
+    /// The exit order of a jet leaving the airfield module that is running.
+    pub pending_jet_exit: Option<(ObjectSlot, AiCommandParms)>,
     /// Pristine model bones by template name and bone prefix, as a model loader would
     /// report them. No entry means the model has no such bones.
     pub pristine_bones: BTreeMap<(String, String), Vec<Matrix3D>>,
@@ -2720,6 +2730,7 @@ impl SimWorld {
             selected_objects: Vec::new(),
             attack_abilities: BTreeMap::new(),
             exit_path_orders: Vec::new(),
+            pending_jet_exit: None,
             pristine_bones: BTreeMap::new(),
             attach_bone_offsets: Default::default(),
             pathfind_map_objects: BTreeSet::new(),
@@ -6755,6 +6766,10 @@ impl SimView for SimContext {
         let Some(obj) = self.world.objects.get(owner) else {
             return FALSE;
         };
+        // `JetAIUpdate` overrides the question: never.
+        if self.object_jet_ai(owner).is_some() {
+            return FALSE;
+        }
         if obj.is_disabled_by_type(DisabledType::Unmanned) != FALSE
             && self.object_is_kind_of(owner, KindOfType::ProducedAtHelipad) != FALSE
         {
@@ -9110,6 +9125,24 @@ impl SimApi for SimContext {
         });
     }
 
+    fn with_parking_place(
+        &mut self,
+        owner: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        let Some(ps) = self.world.objects.get(owner).and_then(|o| o.parking_slot) else {
+            return FALSE;
+        };
+        self.dispatch_module(ps, |m, sim, ctx| match m.as_parking_place_mut() {
+            Some(parking) => {
+                f(parking, sim, ctx);
+                TRUE
+            }
+            None => FALSE,
+        })
+        .unwrap_or(FALSE)
+    }
+
     fn with_dock(
         &mut self,
         owner: ObjectSlot,
@@ -11016,6 +11049,11 @@ impl SimApi for SimContext {
                     e.exit_object_via_door(sim, ctx, obj, door);
                 }
             });
+            // A jet asks its airfield about parking as soon as it is told to
+            // leave, so that order waited for the airfield module to be free.
+            if let Some((jet, parms)) = self.world.pending_jet_exit.take() {
+                self.call_ai(jet, &AiCall::Command(parms));
+            }
         }
     }
 
@@ -11502,15 +11540,18 @@ impl SimApi for SimContext {
         cmd_source: CommandSourceType,
     ) {
         // A resident AI takes the order; the record below is kept for both.
-        self.command_ai(
-            owner,
-            AiCommandType::FollowExitProductionPath,
-            cmd_source,
-            |s, p| {
-                p.coords = path.to_vec();
-                p.obj = ignore_obj.and_then(|o| s.world.objects.id_of(o));
-            },
-        );
+        let mut parms = AiCommandParms::new(AiCommandType::FollowExitProductionPath, cmd_source);
+        parms.coords = path.to_vec();
+        parms.obj = ignore_obj.and_then(|o| self.world.objects.id_of(o));
+        let airfield_busy = ignore_obj
+            .and_then(|o| self.world.objects.get(o))
+            .and_then(|o| o.parking_slot)
+            .is_some_and(|ps| self.world.modules.is_executing(ps));
+        if airfield_busy && self.object_jet_ai(owner).is_some() {
+            self.world.pending_jet_exit = Some((owner, parms));
+        } else {
+            self.call_ai(owner, &AiCall::Command(parms));
+        }
         let Some(obj_id) = self.world.objects.id_of(owner) else {
             return;
         };
@@ -12991,6 +13032,14 @@ impl SimView for MockSimApi {
 }
 
 impl SimApi for MockSimApi {
+    fn with_parking_place(
+        &mut self,
+        _owner: ObjectSlot,
+        _f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        FALSE
+    }
+
     fn projectile_launch_offset(
         &mut self,
         owner: ObjectSlot,

@@ -50,6 +50,7 @@ pub(super) const MAA_ACTION_TO_ATTACK_MOVE: UnsignedInt = 0x04;
 
 use crate::modules::update::ai_update::DerivedAi;
 use crate::modules::update::chinook_ai_update as chinook;
+use crate::modules::update::jet_ai_update as jet;
 
 /// Whether this module ports the state.
 pub fn is_movement_state(id: StateId) -> bool {
@@ -217,6 +218,9 @@ pub struct MoveStates {
     pub attack_move: AttackMoveData,
     /// The move states `ChinookAIStateMachine` adds.
     pub chinook: [InternalMove; chinook::STATE_COUNT],
+    /// The move and follow-path states a jet's machine adds.
+    pub is_jet: bool,
+    pub jet: [FollowPathData; jet::STATE_COUNT],
     /// The state objects of [`waypoint`].
     pub waypoint: WaypointStates,
     /// The state objects of [`crate::ai::ai_states::contain`].
@@ -235,7 +239,32 @@ impl MoveStates {
         self.attack_move.sub.default_state_inited = TRUE;
     }
 
+    /// The jet state with this id, on a jet's machine.
+    fn jet_index(&self, id: StateId) -> Option<usize> {
+        jet::state_index(id).filter(|_| self.is_jet)
+    }
+
+    /// `State::xfer` of a jet's movement states.
+    pub fn xfer_jet(&mut self, id: StateId, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let Some(index) = self.jet_index(id) else {
+            return Err(XferError::InvalidParameters);
+        };
+        let data = &mut self.jet[index];
+        if !jet::is_follow_state(id) {
+            return data.base.xfer(xfer);
+        }
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)?;
+        data.base.xfer(xfer)?;
+        xfer.xfer_int(&mut data.index)?;
+        xfer.xfer_bool(&mut data.adjust_final)?;
+        xfer.xfer_bool(&mut data.adjust_final_override)
+    }
+
     fn internal(&mut self, id: StateId) -> &mut InternalMove {
+        if let Some(index) = self.jet_index(id) {
+            return &mut self.jet[index].base;
+        }
         match id {
             _ if waypoint::is_waypoint_state(id) => self.waypoint.internal(id),
             _ if chinook::state_index(id).is_some() => {
@@ -255,7 +284,9 @@ impl MoveStates {
     }
 
     fn follow(&mut self, id: StateId) -> &mut FollowPathData {
-        if id == state_id::FOLLOW_EXITPRODUCTION_PATH {
+        if let Some(index) = self.jet_index(id) {
+            &mut self.jet[index]
+        } else if id == state_id::FOLLOW_EXITPRODUCTION_PATH {
             &mut self.exit_path
         } else {
             &mut self.follow_path
@@ -490,7 +521,10 @@ pub(super) fn compute_path(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId
     if let Some((host, state)) = attack::split_move_key(id) {
         return attack::compute_path(sim, ctx, host, state);
     }
-    match id {
+    // The taxi states are move-out-of-the-way states.
+    let taxi = moves(sim, ctx).jet_index(id).is_some() && jet::is_taxi_state(id);
+    let class = if taxi { state_id::MOVE_OUT_OF_THE_WAY } else { id };
+    match class {
         state_id::MOVE_AWAY_FROM_REPULSORS => waypoint::repulsors_compute_path(sim, ctx),
         state_id::MOVE_OUT_OF_THE_WAY => {
             data(sim, ctx, id).waiting_for_path = TRUE;
@@ -845,7 +879,7 @@ fn extra_distance(
     ai(sim, ctx).path_extra_distance = offset;
 }
 
-fn follow_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn follow_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     moves(sim, ctx).follow(id).index = 0;
     let Some(pos) = path_point(sim, ctx, 0) else {
         return StateReturnType::Failure;
@@ -881,13 +915,13 @@ fn follow_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Sta
     result
 }
 
-fn follow_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
+pub(crate) fn follow_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
     internal_on_exit(sim, ctx, id);
     ai(sim, ctx).set_can_path_through_units(FALSE);
     set_use_precise_z_pos(sim, ctx, FALSE);
 }
 
-fn follow_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn follow_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let goal = data(sim, ctx, id).goal_position;
     ai(sim, ctx).machine.set_goal_position(Some(&goal));
 
@@ -1201,19 +1235,41 @@ fn attack_move_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnTy
 // The state table
 // -----------------------------------------------------------------------------
 
+/// `setAdjustsDestination` and the goal of a state outside this module.
+pub(crate) fn set_goal(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, goal: &Coord3D) {
+    data(sim, ctx, id).goal_position = *goal;
+}
+
+/// `AIMoveOutOfTheWayState::onEnter`.
+pub(crate) fn move_out_of_way_on_enter(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    id: StateId,
+) -> StateReturnType {
+    set_adjusts_destination(sim, ctx, id, true);
+    if ai(sim, ctx).has_path == FALSE {
+        return StateReturnType::Failure;
+    }
+    if let Some((pos, _)) = last_node(sim, ctx) {
+        data(sim, ctx, id).goal_position = pos;
+    }
+    internal_on_enter(sim, ctx, id)
+}
+
+/// `AIMoveOutOfTheWayState::onExit`.
+pub(crate) fn move_out_of_way_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
+    internal_on_exit(sim, ctx, id);
+    let unit = ai(sim, ctx);
+    unit.destroy_path();
+    unit.set_can_path_through_units(FALSE);
+    unit.move_out_of_way1 = ObjectId::INVALID;
+    unit.move_out_of_way2 = ObjectId::INVALID;
+}
+
 pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
         state_id::ATTACK_MOVE_TO => attack_move_on_enter(sim, ctx),
-        state_id::MOVE_OUT_OF_THE_WAY => {
-            set_adjusts_destination(sim, ctx, id, true);
-            if ai(sim, ctx).has_path == FALSE {
-                return StateReturnType::Failure;
-            }
-            if let Some((pos, _)) = last_node(sim, ctx) {
-                data(sim, ctx, id).goal_position = pos;
-            }
-            internal_on_enter(sim, ctx, id)
-        }
+        state_id::MOVE_OUT_OF_THE_WAY => move_out_of_way_on_enter(sim, ctx, id),
         state_id::MOVE_AND_TIGHTEN => {
             set_adjusts_destination(sim, ctx, id, false);
             let state = &mut moves(sim, ctx).tighten;
@@ -1262,14 +1318,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
 pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
     match id {
         state_id::ATTACK_MOVE_TO => attack_move_on_exit(sim, ctx),
-        state_id::MOVE_OUT_OF_THE_WAY => {
-            internal_on_exit(sim, ctx, id);
-            let unit = ai(sim, ctx);
-            unit.destroy_path();
-            unit.set_can_path_through_units(FALSE);
-            unit.move_out_of_way1 = ObjectId::INVALID;
-            unit.move_out_of_way2 = ObjectId::INVALID;
-        }
+        state_id::MOVE_OUT_OF_THE_WAY => move_out_of_way_on_exit(sim, ctx, id),
         state_id::FOLLOW_PATH | state_id::FOLLOW_EXITPRODUCTION_PATH => {
             follow_on_exit(sim, ctx, id)
         }

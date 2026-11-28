@@ -33,7 +33,7 @@ use zh_logic::modules::update::spy_vision_update::SpyVisionUpdate;
 use zh_logic::modules::{
     AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType, ObjectEnterExitType,
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
-    JetAiState, ParkingPlaceInfo, StealthParams,
+    JetAiState, ParkingPlaceFacet, ParkingPlaceInfo, StealthParams,
 };
 use zh_logic::modules::module::{DockFacet, SupplyTruckAiFacet};
 use zh_logic::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
@@ -1053,6 +1053,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn trigger_slow_death(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
         not_wired("trigger_slow_death")
+    }
+    fn with_parking_place( &mut self, owner: ObjectSlot, f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext), ) -> Bool {
+        not_wired("with_parking_place")
     }
     fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int {
         not_wired("add_player_money")

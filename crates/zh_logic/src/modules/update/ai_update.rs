@@ -19,6 +19,7 @@
 //! S18; the dozer and worker are in `dozer_ai_update.rs` and
 //! `worker_ai_update.rs`, see [`DerivedAi`]); groups and command buttons.
 
+use crate::modules::module::JetAiState;
 use crate::object::weapon_queries;
 use crate::object::weapon_set::WeaponSlotType;
 use crate::ai::ai_state_machine::{self as machine, state_id, AiStateMachine};
@@ -35,6 +36,7 @@ use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
 use crate::modules::update::chinook_ai_update::{self, ChinookAi};
+use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
@@ -88,7 +90,8 @@ pub use crate::ai::mood::MoodMatrixAction;
 pub(crate) use mood_target::{closest_attackable_enemy, current_team_target};
 pub use mood_target::{drop_team_target, next_mood_target, offer_team_target};
 pub(crate) use path_follow::{goal_position, maximum_pathfind_extent, update_goal};
-use path_follow::{point_on_path, set_path, with_pathfinder};
+pub(crate) use path_follow::set_path;
+use path_follow::{point_on_path, with_pathfinder};
 
 /// `AI::findClosestRepulsor` for the unit of `ctx`.
 pub fn closest_repulsor(sim: &mut dyn SimApi, ctx: ModuleContext, range: Real) -> Option<ObjectId> {
@@ -464,6 +467,8 @@ pub enum DerivedAi {
     SupplyTruck(Box<SupplyTruckAi>),
     /// `ChinookAIUpdate`.
     Chinook(Box<ChinookAi>),
+    /// `JetAIUpdate`.
+    Jet(Box<JetAi>),
     /// `TransportAIUpdate`.
     Transport,
     /// `HackInternetAIUpdate`.
@@ -602,6 +607,7 @@ impl AiUpdate {
             // The supply truck and worker machines enter states that do nothing
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
+            DerivedAi::Jet(jet) => jet.constructed = true,
             DerivedAi::SupplyTruck(_)
             | DerivedAi::Chinook(_)
             | DerivedAi::Transport
@@ -629,7 +635,8 @@ impl AiUpdate {
 
     /// `isIdle`: a hacker or chinook holding back an order is not.
     pub fn is_idle(&self) -> Bool {
-        if matches!(&self.derived, DerivedAi::HackInternet(h) if h.pending.is_some())
+        if matches!(&self.derived, DerivedAi::Jet(j) if j.flag(jet_ai_update::HAS_PENDING_COMMAND))
+            || matches!(&self.derived, DerivedAi::HackInternet(h) if h.pending.is_some())
             || matches!(&self.derived, DerivedAi::Chinook(c) if c.pending.is_some())
         {
             return FALSE;
@@ -847,6 +854,17 @@ impl AiUpdate {
             };
             return hacker.xfer(xfer);
         }
+        if let DerivedAi::Jet(_) = self.derived {
+            let current: XferVersion = if version < 5 { 2 } else { 3 };
+            let mut written = current;
+            xfer.xfer_version(&mut written, current)?;
+            self.machine.jet_states.retail_save = version < 5;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::Jet(jet) = &mut self.derived else {
+                return Ok(());
+            };
+            return jet.xfer(xfer, current);
+        }
         if let DerivedAi::Missile(_) = self.derived {
             let mut written: XferVersion = 6;
             xfer.xfer_version(&mut written, 6)?;
@@ -866,6 +884,7 @@ impl AiUpdate {
             | DerivedAi::Transport
             | DerivedAi::SupplyTruck(_)
             | DerivedAi::Chinook(_)
+            | DerivedAi::Jet(_)
             | DerivedAi::HackInternet(_)
             | DerivedAi::Missile(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
@@ -1059,6 +1078,10 @@ fn layer_of(sim: &dyn SimApi, owner: ObjectSlot) -> PathfindLayerEnum {
 /// `isDoingGroundMovement`.
 pub fn is_doing_ground_movement(sim: &mut dyn SimApi, ctx: ModuleContext) -> Bool {
     let owner = ctx.owner_slot;
+    // Jets never move on the ground, not even while taxiing.
+    if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) {
+        return FALSE;
+    }
     if is_disabled(sim, owner, DisabledType::Unmanned)
         && sim.object_is_kind_of(owner, KindOfType::ProducedAtHelipad) != FALSE
     {
@@ -1208,6 +1231,7 @@ fn effective_set(state: &AiUpdate, set_type: LocomotorSetType) -> LocomotorSetTy
         DerivedAi::Chinook(c) if c.flight_status == chinook_ai_update::LANDED => {
             LocomotorSetType::Taxiing
         }
+        DerivedAi::Jet(jet) => jet.locomotor_set(set_type),
         _ => set_type,
     };
     if set_type == LocomotorSetType::Normal && state.upgraded_locomotors != FALSE {
@@ -1303,7 +1327,26 @@ pub fn set_ignore_collision_time(sim: &mut dyn SimApi, owner: ObjectSlot, frames
     }
 }
 
+/// `destroyPath`, which ends in the virtual `setLocomotorGoalNone`.
+pub fn destroy_path(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    ai(sim, ctx).destroy_path();
+    if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) {
+        set_locomotor_goal_none(sim, ctx);
+    }
+}
+
 pub fn set_locomotor_goal_none(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    if matches!(&ai(sim, ctx).derived, DerivedAi::Jet(j) if jet_ai_update::keeps_flying_straight(j)) {
+        let Some((mut desired, dir)) = sim.object(ctx.owner_slot).map(|o| {
+            (*o.thing.get_position(), o.thing.get_unit_direction_vector_2d())
+        }) else {
+            return;
+        };
+        desired.x += dir.x * 1000.0;
+        desired.y += dir.y * 1000.0;
+        ai(sim, ctx).set_goal_position_explicit(&desired);
+        return;
+    }
     ai(sim, ctx).locomotor_goal_type = LocoGoalType::None;
 }
 
@@ -1549,7 +1592,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
 fn finish_movement(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let owner = ctx.owner_slot;
     set_queue_for_path_time(sim, ctx, 0);
-    ai(sim, ctx).destroy_path();
+    destroy_path(sim, ctx);
     set_locomotor_goal_none(sim, ctx);
     sim.clear_model_condition_state(owner, ModelConditionFlagType::Moving);
     if let Some(mut goal) = goal_position(sim, ctx) {
@@ -1586,7 +1629,7 @@ pub fn do_pathfind(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let early = state.is_safe_path != FALSE
         || (state.is_approach_path != FALSE && is_doing_ground_movement(sim, ctx) != FALSE);
     if early {
-        ai(sim, ctx).destroy_path();
+        destroy_path(sim, ctx);
     } else if ai(sim, ctx).is_approach_path != FALSE {
         ai(sim, ctx).is_approach_path = FALSE;
     }
@@ -1607,7 +1650,7 @@ pub fn do_pathfind(sim: &mut dyn SimApi, ctx: ModuleContext) {
 // Orders
 // -----------------------------------------------------------------------------
 
-pub(super) fn set_command_source(sim: &mut dyn SimApi, ctx: ModuleContext, source: CommandSourceType) {
+pub(crate) fn set_command_source(sim: &mut dyn SimApi, ctx: ModuleContext, source: CommandSourceType) {
     ai(sim, ctx).last_command_source = source;
     if let Some(o) = sim.object_mut(ctx.owner_slot) {
         o.ai_last_command_source = source;
@@ -1733,6 +1776,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Chinook(_) => chinook_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::Jet(_) => jet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
     }
@@ -1885,6 +1929,9 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         }
         // The base class does nothing; dozers and workers take these over (S16).
         C::Repair | C::ResumeConstruction | C::ExecuteRailedTransport => {}
+        C::GetRepaired if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) => {
+            jet_ai_update::enter_or_repair(sim, ctx, AiActionQuery::GetRepairedAt, obj, source)
+        }
         C::GetHealed | C::GetRepaired => {
             let Some(depot) = obj else {
                 return;
@@ -1900,6 +1947,9 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             let mut follow = AiCommandParms::new(next, source);
             follow.obj = Some(depot);
             execute_command(sim, ctx, &follow);
+        }
+        C::Enter if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) => {
+            jet_ai_update::enter_or_repair(sim, ctx, AiActionQuery::Enter, obj, source)
         }
         C::Enter => {
             if !is_mobile(sim, owner) {
@@ -2045,6 +2095,9 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             plain_order(sim, ctx, source, state_id::WANDER_IN_PLACE);
         }
         C::Busy => plain_order(sim, ctx, source, state_id::BUSY),
+        C::MoveAwayFromUnit
+            if matches!(&ai(sim, ctx).derived, DerivedAi::Jet(j)
+                if !j.flag(jet_ai_update::ALLOW_AIR_LOCO) || j.is_takeoff_or_landing()) => {}
         C::MoveAwayFromUnit => private_move_away_from_unit(sim, ctx, obj),
     }
 }
@@ -2158,6 +2211,10 @@ fn private_follow_path(
     source: CommandSourceType,
     exit_production: bool,
 ) {
+    if exit_production && matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) {
+        jet_ai_update::follow_exit_production(sim, ctx, ignore, source);
+        return;
+    }
     if !is_mobile(sim, ctx.owner_slot) {
         return;
     }
@@ -2264,7 +2321,7 @@ fn private_attack_position(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         }
     }
     machine::clear(sim, ctx);
-    ai(sim, ctx).destroy_path();
+    destroy_path(sim, ctx);
     set_goal_position_clipped(sim, ctx, &pos, source);
     set_command_source(sim, ctx, source);
     machine::set_state(sim, ctx, state_id::ATTACK_POSITION);
@@ -2371,6 +2428,9 @@ fn on_object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
     machine::init_default_state(sim, ctx);
     if let Some(o) = sim.object_mut(ctx.owner_slot) {
         o.ai_state_machine_ready = TRUE;
+    }
+    if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) {
+        jet_ai_update::on_object_created(sim, ctx);
     }
 }
 
@@ -2494,6 +2554,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
                 DerivedAi::Chinook(_) => chinook_ai_update::update,
+                DerivedAi::Jet(_) => jet_ai_update::update,
                 DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
                 DerivedAi::Missile(_) => missile_ai_update::update,
             },
@@ -2576,6 +2637,16 @@ impl BehaviorModule for AiUpdate {
 /// The queries, and the setters that only touch the module. What acts goes
 /// through [`execute`].
 impl AiUpdateFacet for AiUpdate {
+    fn jet_ai(&self) -> Option<JetAiState> {
+        match &self.derived {
+            DerivedAi::Jet(j) => Some(JetAiState {
+                takeoff_or_landing_in_progress: Bool::from(j.is_takeoff_or_landing()),
+                parking_offset: j.data.parking_offset,
+            }),
+            _ => None,
+        }
+    }
+
     fn which_turret_for_cur_weapon(&self, sim: &dyn SimView, ctx: ModuleContext) -> WhichTurretType {
         turrets::which_for_cur_weapon(sim, self, ctx.owner_slot)
             .map_or(WhichTurretType::Invalid, |t| WhichTurretType::from_i32(t as Int))
@@ -2680,7 +2751,17 @@ impl AiUpdateFacet for AiUpdate {
         )
     }
 
-    fn set_locomotor_goal_none(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {
+    fn set_locomotor_goal_none(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
+        if matches!(&self.derived, DerivedAi::Jet(j) if jet_ai_update::keeps_flying_straight(j)) {
+            if let Some(o) = sim.object(ctx.owner_slot) {
+                let mut desired = *o.thing.get_position();
+                let dir = o.thing.get_unit_direction_vector_2d();
+                desired.x += dir.x * 1000.0;
+                desired.y += dir.y * 1000.0;
+                self.set_goal_position_explicit(&desired);
+                return;
+            }
+        }
         self.locomotor_goal_type = LocoGoalType::None;
     }
 

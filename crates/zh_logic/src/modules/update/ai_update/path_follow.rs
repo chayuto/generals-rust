@@ -9,6 +9,8 @@
 //! harness whose reference replaced them answers through
 //! [`crate::ai::seams::AiSeams::replaces_searches`].
 
+use crate::modules::update::ai_update::DerivedAi;
+use crate::modules::update::jet_ai_update;
 use super::attack_path::compute_attack_path;
 use super::{ai, is_doing_ground_movement, is_projectile, layer_of, position_of};
 use crate::ai::ai_state_machine::state_id;
@@ -291,7 +293,7 @@ pub fn request_safe_path(sim: &mut dyn SimApi, ctx: ModuleContext, repulsor: Obj
 pub(super) fn do_pathfind_on_map(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let owner = ctx.owner_slot;
     if ai(sim, ctx).is_safe_path != FALSE {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         let (repulsor1, repulsor2) = {
             let state = ai(sim, ctx);
             (state.repulsor1, state.repulsor2)
@@ -315,7 +317,7 @@ pub(super) fn do_pathfind_on_map(sim: &mut dyn SimApi, ctx: ModuleContext) {
         ai(sim, ctx).is_approach_path = FALSE;
     }
     if ai(sim, ctx).is_approach_path != FALSE {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         let mut to = ai(sim, ctx).requested_destination;
         let blocked = ai(sim, ctx).is_blocked_and_stuck;
         let path = closest_path(sim, ctx, &mut to, blocked, 0.2);
@@ -358,7 +360,7 @@ pub(super) fn do_pathfind_on_map(sim: &mut dyn SimApi, ctx: ModuleContext) {
 }
 
 /// `m_path = path`.
-pub(super) fn set_path(sim: &mut dyn SimApi, ctx: ModuleContext, path: Option<Path>) {
+pub(crate) fn set_path(sim: &mut dyn SimApi, ctx: ModuleContext, path: Option<Path>) {
     let state = ai(sim, ctx);
     state.has_path = Bool::from(path.is_some());
     state.path = path;
@@ -392,7 +394,7 @@ pub fn compute_quick_path(sim: &mut dyn SimApi, ctx: ModuleContext, destination:
             }
         }
     }
-    ai(sim, ctx).destroy_path();
+    super::destroy_path(sim, ctx);
     let path = if sim.object_is_kind_of(owner, KindOfType::Aircraft) != FALSE
         && !is_projectile(sim, owner)
     {
@@ -435,7 +437,7 @@ pub fn compute_quick_path(sim: &mut dyn SimApi, ctx: ModuleContext, destination:
 pub fn compute_path(sim: &mut dyn SimApi, ctx: ModuleContext, destination: &mut Coord3D) -> bool {
     let owner = ctx.owner_slot;
     if ai(sim, ctx).is_blocked_and_stuck == FALSE {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
     }
     if can_compute_quick_path(sim, ctx) {
         return compute_quick_path(sim, ctx, destination);
@@ -508,7 +510,7 @@ pub fn compute_path(sim: &mut dyn SimApi, ctx: ModuleContext, destination: &mut 
     }
     set_ignore_obstacle(sim, ObjectId::INVALID);
     if let Some(new_path) = new_path {
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         set_path(sim, ctx, Some(new_path));
         if ai(sim, ctx)
             .cur_locomotor()
@@ -525,16 +527,16 @@ pub fn compute_path(sim: &mut dyn SimApi, ctx: ModuleContext, destination: &mut 
         }
     } else if ai(sim, ctx).path.is_some() && ai(sim, ctx).is_blocked_and_stuck != FALSE {
         // Stop and ask again later.
-        ai(sim, ctx).destroy_path();
+        super::destroy_path(sim, ctx);
         super::set_queue_for_path_time(sim, ctx, SECOND);
         let mut goal = position_of(sim, owner);
         sim.pathfinder_snap_position(owner, &mut goal);
         let state = ai(sim, ctx);
         state.set_final_position(&goal);
-        state.locomotor_goal_type = LocoGoalType::None;
         state.blocked_frames = 0;
         state.is_blocked = FALSE;
         state.is_blocked_and_stuck = FALSE;
+        super::set_locomotor_goal_none(sim, ctx);
     }
     let now = sim.frame();
     let state = ai(sim, ctx);
@@ -647,6 +649,9 @@ fn update_layer(sim: &mut dyn SimApi, owner: ObjectSlot, wanted: PathfindLayerEn
 
 /// `getTreatAsAircraftForLocoDistToGoal`.
 fn treat_as_aircraft(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
+    if matches!(&ai(sim, ctx).derived, DerivedAi::Jet(j) if j.flag(jet_ai_update::TAXI_IN_PROGRESS)) {
+        return false;
+    }
     let mut treat = is_doing_ground_movement(sim, ctx) == FALSE;
     let state = ai(sim, ctx);
     if state.path_extra_distance > PATHFIND_CLOSE_ENOUGH {

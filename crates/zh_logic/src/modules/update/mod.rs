@@ -112,7 +112,7 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         parse_data::<missile_ai_update::MissileAIUpdateModuleData>,
         missile_ai_update::create_missile_ai_update,
     );
-    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 6] = [
+    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 7] = [
         (
             "DozerAIUpdate",
             parse_data::<dozer_ai_update::DozerAIUpdateModuleData>,
@@ -132,6 +132,11 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
             "ChinookAIUpdate",
             parse_data::<chinook_ai_update::ChinookAIUpdateModuleData>,
             chinook_ai_update::create_chinook_ai_update,
+        ),
+        (
+            "JetAIUpdate",
+            parse_data::<jet_ai_update::JetAIUpdateModuleData>,
+            jet_ai_update::create_jet_ai_update,
         ),
         (
             "TransportAIUpdate",

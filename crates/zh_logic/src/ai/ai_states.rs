@@ -22,6 +22,7 @@ pub mod movement;
 pub mod waypoint;
 
 use crate::modules::update::chinook_ai_update as chinook;
+use crate::modules::update::jet_ai_update as jet;
 use crate::modules::update::hack_internet_ai_update as hack;
 
 use crate::ai::ai_dock;
@@ -83,6 +84,7 @@ pub fn idle_on_enter(sim: &mut dyn SimApi) -> UnsignedShort {
 
 pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
+        _ if is_jet_state(sim, ctx, id) => jet::state_on_enter(sim, ctx, id),
         _ if is_chinook_state(sim, ctx, id) => chinook::state_on_enter(sim, ctx, id),
         state_id::IDLE => {
             ai_update::reset_next_mood_check_time(sim, ctx);
@@ -109,6 +111,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
 
 pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
+        _ if is_jet_state(sim, ctx, id) => jet::state_update(sim, ctx, id),
         _ if is_chinook_state(sim, ctx, id) => chinook::state_update(sim, ctx, id),
         state_id::IDLE => idle_update(sim, ctx),
         state_id::DEAD => dead_update(sim, ctx),
@@ -127,6 +130,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
 
 pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: StateExitType) {
     match id {
+        _ if is_jet_state(sim, ctx, id) => jet::state_on_exit(sim, ctx, id),
         _ if is_chinook_state(sim, ctx, id) => chinook::state_on_exit(sim, ctx, id),
         state_id::IDLE | state_id::BUSY => {}
         state_id::DEAD => {
@@ -144,6 +148,12 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
     }
+}
+
+/// A ported state a jet's machine adds, on such a machine.
+fn is_jet_state(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    let machine = &ai(sim, ctx).machine;
+    machine.is_jet != FALSE && jet::is_ported_state(id, machine.jet_states.needs_runway)
 }
 
 /// A state `ChinookAIStateMachine` adds, on such a machine.

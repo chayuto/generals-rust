@@ -29,6 +29,7 @@ use zh_common::types::{Bool, Int, ObjectId, UnsignedInt, XferVersion, FALSE, TRU
 use zh_common::xfer::{Xfer, XferError, XferMode};
 
 use crate::modules::update::chinook_ai_update::{self as chinook, ChinookStates};
+use crate::modules::update::jet_ai_update::{self as jet, JetStates};
 
 /// `AIStateType`.
 pub mod state_id {
@@ -142,6 +143,9 @@ pub struct AiStateMachine {
     /// Whether this is a `ChinookAIStateMachine`, and its states' members.
     pub is_chinook: Bool,
     pub chinook_states: ChinookStates,
+    /// Whether this is a jet's or helicopter's machine, and its states' members.
+    pub is_jet: Bool,
+    pub jet_states: JetStates,
 }
 
 impl Default for AiStateMachine {
@@ -169,6 +173,8 @@ impl Default for AiStateMachine {
             hacker_frames: [0; 3],
             is_chinook: FALSE,
             chinook_states: ChinookStates::default(),
+            is_jet: FALSE,
+            jet_states: JetStates::default(),
         }
     }
 }
@@ -176,6 +182,11 @@ impl Default for AiStateMachine {
 impl AiStateMachine {
     /// The success and failure targets of a state this machine defines.
     pub fn links(&self, id: StateId) -> Option<(StateId, StateId)> {
+        if self.is_jet != FALSE {
+            if let Some(links) = jet::state_links(id, self.jet_states.needs_runway) {
+                return Some(links);
+            }
+        }
         match chinook::state_links(id) {
             Some(links) if self.is_chinook != FALSE => Some(links),
             _ => state_links(id),
@@ -309,6 +320,16 @@ impl AiStateMachine {
         seams: &mut SeamsGuard,
     ) -> Result<(), XferError> {
         match id {
+            _ if self.is_jet != FALSE
+                && jet::state_index(id).is_some()
+                && jet::is_ported_state(id, self.jet_states.needs_runway) =>
+            {
+                if jet::is_follow_state(id) || jet::is_taxi_state(id) || id == jet::state_id::RETURNING_FOR_LANDING {
+                    self.moves.xfer_jet(id, xfer)
+                } else {
+                    self.jet_states.xfer(id, xfer)
+                }
+            }
             _ if self.is_chinook != FALSE && chinook::state_index(id).is_some() => {
                 match chinook::state_index(id) {
                     Some(index) if chinook::is_move_state(id) => {
