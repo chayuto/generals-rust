@@ -3,6 +3,7 @@
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a AIPathfind.cpp.o __ZN10Pathfinder19getMoveAwayFromPathEP6ObjectS1_P4PathS1_S3_
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a PartitionManager.cpp.o __ZN16PartitionManager26getGroundOrStructureHeightEff
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a AIUpdate.cpp.o __ZN17AIUpdateInterface17getNextMoodTargetEbb
+// oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a Drawable.cpp.o __ZNK8Drawable24getPristineBonePositionsEPKciP7Coord3DP8Matrix3Di
 // Trace of DeliverPayloadAIUpdate (PKT-317) on the unmodified reference:
 // transports made by DeliverPayload object creation lists (and one ordered to
 // move, evacuate and exit), the game stepped by TheGameLogic->update(). All
@@ -16,7 +17,10 @@
 // gen_s10_movement_states.cpp, included here with its main renamed. No module
 // state is replaced.
 //
-// Not covered: model bones (headless drawables have none), sub-object hiding,
+// Headless drawables have no model, so the pristine bone query is answered
+// here: the prefix "Bone" has three bones, every other query none.
+//
+// Not covered: sub-object hiding,
 // the delivery decal of a local player, the dive sound and strafe effects,
 // loading a save.
 #define main s10_main
@@ -24,6 +28,15 @@
 #undef main
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Weapon.h"
+
+Int Drawable::getPristineBonePositions(const char* prefix, Int start, Coord3D* positions, Matrix3D*,
+                                       Int max) const {
+    if (std::strcmp(prefix, "Bone") != 0 || start < 1 || start > 3 || max < 1 || !positions) return 0;
+    positions->x = 2.0f * start;
+    positions->y = (start & 1) ? 3.0f : -3.0f;
+    positions->z = -1.5f * start;
+    return 1;
+}
 
 static const char* kPlaneKind = "PRELOAD SELECTABLE VEHICLE AIRCRAFT TRANSPORT";
 
@@ -159,7 +172,15 @@ static std::string module_save(Object* o, uint32_t* crc) {
         if ((*m)->getModuleNameKey() == key) {
             UpdateModule* update = static_cast<UpdateModule*>(*m);
             *crc = oracle_wp51::World::snapshot_crc(update);
-            return oracle_wp51::World::snapshot_save_hex(update);
+            std::string save = oracle_wp51::World::snapshot_save_hex(update);
+            // `Path::xfer` writes an uninitialized word before its last byte; zero it.
+            if (Path* path = o->getAI()->getPath()) {
+                const std::string bytes = oracle_wp51::World::snapshot_save_hex(path);
+                const size_t at_path = save.find(bytes.substr(0, bytes.size() - 10));
+                if (at_path == std::string::npos) std::abort();
+                for (size_t k = at_path + bytes.size() - 10; k < at_path + bytes.size() - 2; ++k) save[k] = '0';
+            }
+            return save;
         }
     return "";
 }

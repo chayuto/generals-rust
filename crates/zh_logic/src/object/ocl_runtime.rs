@@ -7,6 +7,8 @@ use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};
 use crate::combat::locomotor_set::LocomotorSetType;
 use crate::modules::contain::open_contain::kill_object;
 use crate::modules::module::CommandSourceType;
+use crate::modules::update::ai_update::{AiUpdate, DerivedAi};
+use crate::modules::update::deliver_payload_ai_update;
 use crate::modules::update::float_update::FloatUpdate;
 use crate::modules::update::lifetime_update::LifetimeUpdate;
 use crate::modules::update::physics_update;
@@ -140,7 +142,7 @@ impl OclCreateArgs {
     }
 }
 
-/// Recorded payload delivery order for `DeliverPayloadAIUpdate` (unported until Slice L8).
+/// Log of the payload delivery orders given to `DeliverPayloadAIUpdate`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeliveredPayloadRecord {
     pub transport_id: ObjectId,
@@ -371,6 +373,29 @@ fn default_team_for_object(sim: &SimContext, slot: ObjectSlot) -> TeamId {
     sim.player_default_team(neutral)
 }
 
+/// `DeliverPayloadAIUpdate::deliverPayload` on a transport that has the module.
+fn deliver_payload(
+    sim: &mut SimContext,
+    transport: ObjectSlot,
+    move_to_pos: Coord3D,
+    target_pos: Coord3D,
+    data: &DeliverPayloadData,
+) {
+    let Some(ctx) = SimView::ai_context(sim, transport) else {
+        return;
+    };
+    let delivers = sim
+        .world
+        .modules
+        .payload(ctx.mod_slot)
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<AiUpdate>())
+        .is_some_and(|ai| matches!(ai.derived, DerivedAi::DeliverPayload(_)));
+    if delivers {
+        deliver_payload_ai_update::deliver_payload(sim, ctx, move_to_pos, target_pos, data);
+    }
+}
+
 fn set_producer(sim: &mut SimContext, obj: ObjectSlot, producer_id: ObjectId) {
     if let Some(rec) = sim.world.objects.get_mut(obj) {
         rec.producer_id = producer_id;
@@ -536,6 +561,7 @@ fn exec_deliver_payload(
                 .objects
                 .get(transport)
                 .map_or(ObjectId::INVALID, |o| o.id);
+            deliver_payload(sim, transport, move_to_pos, target_pos, &data);
             sim.world.delivered_payloads.push(DeliveredPayloadRecord {
                 transport_id,
                 move_to_pos,

@@ -1341,6 +1341,12 @@ impl SimApi for EngineSim<'_> {
     fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
         not_wired("set_in_partition")
     }
+    fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool {
+        not_wired("contain_set_override_destination")
+    }
+    fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D) {
+        not_wired("set_delivered_payload_targets")
+    }
     fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
         not_wired("set_body_damage_state")
     }

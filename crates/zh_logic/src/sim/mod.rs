@@ -2101,6 +2101,11 @@ pub trait SimApi: SimView {
     /// nothing if the object is already in that state. A newly registered object is
     /// not seen by searches until the next [`SimContext::update_partition`].
     fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool);
+    /// `getContain()->setOverrideDestination`; `FALSE` without a contain.
+    fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool;
+    /// A dropped item's `GenerateMinefieldBehavior` and
+    /// `SmartBombTargetHomingUpdate` learn where it is headed.
+    fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D);
     /// `BodyModuleInterface::setDamageState`.
     fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType);
     fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D);
@@ -6958,7 +6963,9 @@ impl SimView for SimContext {
                     .get(&(t.get_name().to_owned(), bone_prefix.to_owned()))
             });
         if let Some(bones) = forced {
-            return bones.iter().take(max_bones).copied().collect();
+            // The entry lists the bones from index 1 (or the bare name).
+            let from = start_index.saturating_sub(1).max(0) as usize;
+            return bones.iter().skip(from).take(max_bones).copied().collect();
         }
         crate::object::model_bones::object_bones(&self.rules, object).map_or_else(Vec::new, |b| {
             b.pristine_bone_transforms(bone_prefix, start_index, max_bones)
@@ -10333,6 +10340,42 @@ impl SimApi for SimContext {
         }
     }
 
+    fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool {
+        let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
+            return FALSE;
+        };
+        let _ = self.dispatch_module(cs, |m, _, _| {
+            if let Some(contain) = m.as_contain_mut() {
+                contain.set_override_destination(pos);
+            }
+        });
+        TRUE
+    }
+
+    fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D) {
+        use crate::modules::update::smart_bomb_target_homing_update::SmartBombTargetHomingUpdate;
+        let Some(modules) = self
+            .world
+            .objects
+            .get(item)
+            .map(|o| o.behaviors.iter().map(|&(ms, _)| ms).collect::<Vec<_>>())
+        else {
+            return;
+        };
+        for ms in modules {
+            let _ = self.dispatch_module(ms, |m, _, _| {
+                if let Some(mines) = m.as_generate_minefield_mut() {
+                    mines.set_minefield_target(Some(pos));
+                } else if let Some(bomb) = m
+                    .as_any_mut()
+                    .and_then(|a| a.downcast_mut::<SmartBombTargetHomingUpdate>())
+                {
+                    bomb.set_target_position(pos);
+                }
+            });
+        }
+    }
+
     fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
         let Some(id) = self.world.objects.id_of(owner) else {
             return;
@@ -13347,6 +13390,14 @@ impl SimView for MockSimApi {
 }
 
 impl SimApi for MockSimApi {
+    fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool {
+        self.ctx.contain_set_override_destination(owner, pos)
+    }
+
+    fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D) {
+        self.ctx.set_delivered_payload_targets(item, pos);
+    }
+
     fn with_parking_place(
         &mut self,
         _owner: ObjectSlot,

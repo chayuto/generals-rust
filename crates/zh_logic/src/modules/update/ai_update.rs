@@ -37,6 +37,7 @@ use crate::modules::update::dozer_ai_update::{self, DozerAi};
 use crate::modules::module::SupplyTruckAiFacet;
 use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
 use crate::modules::update::chinook_ai_update::{self, ChinookAi};
+use crate::modules::update::deliver_payload_ai_update::{self, DeliverPayloadAi};
 use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
@@ -482,6 +483,8 @@ pub enum DerivedAi {
     Missile(Box<MissileAi>),
     /// `FlightDeckBehavior`, also its object's parking, exit and die interfaces.
     FlightDeck(Box<crate::modules::behavior::flight_deck_behavior::FlightDeck>),
+    /// `DeliverPayloadAIUpdate`.
+    DeliverPayload(Box<DeliverPayloadAi>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -650,6 +653,7 @@ impl AiUpdate {
             | DerivedAi::Chinook(_)
             | DerivedAi::Transport
             | DerivedAi::HackInternet(_)
+            | DerivedAi::DeliverPayload(_)
             | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
@@ -923,6 +927,15 @@ impl AiUpdate {
             };
             return deck.xfer(xfer);
         }
+        if let DerivedAi::DeliverPayload(_) = self.derived {
+            let mut written: XferVersion = 5;
+            xfer.xfer_version(&mut written, 5)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::DeliverPayload(delivery) = &mut self.derived else {
+                return Ok(());
+            };
+            return delivery.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
@@ -936,6 +949,7 @@ impl AiUpdate {
             | DerivedAi::Jet(_)
             | DerivedAi::HackInternet(_)
             | DerivedAi::Missile(_)
+            | DerivedAi::DeliverPayload(_)
             | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
@@ -1784,6 +1798,10 @@ pub(super) fn is_allowed_to_respond(sim: &mut dyn SimApi, ctx: ModuleContext, pa
     {
         return false;
     }
+    if matches!(&ai(sim, ctx).derived, DerivedAi::DeliverPayload(d) if d.accepting_commands == FALSE)
+    {
+        return false;
+    }
     let mood = mood_matrix_value(sim, ctx);
     if mood & MM_CONTROLLER_AI != 0
         && mood & MM_MOOD_SLEEP != 0
@@ -1826,7 +1844,9 @@ pub(crate) fn supply_action_delay(
 /// `aiDoCommand`, which the dozer, the worker and the supply truck override.
 pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
     match ai(sim, ctx).derived {
-        DerivedAi::Base | DerivedAi::Missile(_) => base_command(sim, ctx, parms),
+        DerivedAi::Base | DerivedAi::Missile(_) | DerivedAi::DeliverPayload(_) => {
+            base_command(sim, ctx, parms)
+        }
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
@@ -1871,9 +1891,17 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         C::MoveToPositionAndEvacuate => {
             move_order(sim, ctx, &pos, source, state_id::MOVE_AND_EVACUATE)
         }
-        // `DeliverPayloadAIUpdate` takes this one over (S17).
+        // `DeliverPayloadAIUpdate` delivers instead of evacuating.
         C::MoveToPositionAndEvacuateAndExit => {
-            move_order(sim, ctx, &pos, source, state_id::MOVE_AND_EVACUATE_AND_EXIT)
+            if !matches!(ai(sim, ctx).derived, DerivedAi::DeliverPayload(_)) {
+                move_order(sim, ctx, &pos, source, state_id::MOVE_AND_EVACUATE_AND_EXIT)
+            } else if is_mobile(sim, owner) {
+                machine::clear(sim, ctx);
+                set_goal_position_clipped(sim, ctx, &pos, source);
+                ai(sim, ctx).clear_blocked();
+                set_command_source(sim, ctx, source);
+                deliver_payload_ai_update::deliver_payload_via_module_data(sim, ctx, pos);
+            }
         }
         C::Idle => private_idle(sim, ctx, source),
         C::FollowWaypointPath => waypoint_order(
@@ -2634,6 +2662,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::HackInternet(_) => hack_internet_ai_update::update,
                 DerivedAi::Missile(_) => missile_ai_update::update,
                 DerivedAi::FlightDeck(_) => flight_deck_behavior::update,
+                DerivedAi::DeliverPayload(_) => deliver_payload_ai_update::update,
             },
             do_pathfind,
         })
@@ -2787,10 +2816,17 @@ impl AiUpdateFacet for AiUpdate {
         }
     }
 
-    /// `getAiFreeToExit`: a chinook lets nobody out in the air. The retail
-    /// exception for a rappeller does not get the exiter here.
-    fn is_free_to_exit(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
+    /// `getAiFreeToExit`: a chinook lets nobody out in the air, and a delivery
+    /// only while it is dropping. The retail exception for a rappeller does not
+    /// get the exiter here.
+    fn is_free_to_exit(&self, sim: &dyn SimView, ctx: ModuleContext) -> Bool {
         match &self.derived {
+            DerivedAi::DeliverPayload(d) => Bool::from(
+                d.free_to_exit != FALSE
+                    && sim
+                        .object(ctx.owner_slot)
+                        .is_some_and(|o| o.is_effectively_dead() == FALSE),
+            ),
             DerivedAi::Chinook(c) => Bool::from(
                 c.flight_status == chinook_ai_update::LANDED
                     || (cfg!(feature = "retail-crc")
