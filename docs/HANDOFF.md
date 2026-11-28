@@ -221,10 +221,11 @@ items below are older. 300 frames is about ten seconds of play: longer runs are 
 
 ## Slice L9 (in progress, 2026-11-29)
 
-Done: `RebuildHoleBehavior`, `EMPUpdate`, `LeafletDropBehavior`.
+Done: `RebuildHoleBehavior`, `EMPUpdate`, `LeafletDropBehavior`, `StickyBombUpdate`,
+`DemoTrapUpdate` (and booby traps going off on death; neither has had a mutation run).
 
-Open: the other contain and combat modules (Overlord and rider contains, sticky bomb, demo
-trap, countermeasures, hijacker, pilot), firestorm, laser, wave guide, Spectre gunship,
+Open: the other contain and combat modules (Overlord and rider contains, countermeasures,
+hijacker, pilot), firestorm, laser, wave guide, Spectre gunship,
 particle uplink, and the support modules. Rebuild hole: `transferBombs` and script name
 transfer unported; `maskObject`'s deselect was written without reading the reference and is
 **unverified**, as are turret transfer, loading and the human-owner can-make skip.
