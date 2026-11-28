@@ -274,7 +274,7 @@
 | `PKT-359` | `RadiusDecalUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/radius_decal_update.rs` | `packets/phase5/PKT-359_RadiusDecalUpdate.md` |
 | `PKT-360` | `RailedTransportAIUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/railed_transport_ai_update.rs` | `-` |
 | `PKT-361` | `RailedTransportDockUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/railed_transport_dock_update.rs` | `packets/phase5/PKT-361_RailedTransportDockUpdate.md` |
-| `PKT-362` | `RailroadGuideAIUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/railroad_guide_ai_update.rs` | `-` |
+| `PKT-362` | `RailroadGuideAIUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/railroad_guide_ai_update.rs` | `packets/phase5/PKT-362_RailroadGuideAIUpdate.md` |
 | `PKT-363` | `RepairDockUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/repair_dock_update.rs` | `packets/phase5/PKT-363_RepairDockUpdate.md` |
 | `PKT-365` | `SlavedUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/slaved_update.rs` | `packets/phase5/PKT-365_SlavedUpdate.md` |
 | `PKT-366` | `SmartBombTargetHomingUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/smart_bomb_target_homing_update.rs` | `packets/phase5/PKT-366_SmartBombTargetHomingUpdate.md` |
@@ -404,6 +404,7 @@
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/mood_target.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/path_follow.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/turrets.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/modules/update/railroad_train.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/object/model_bones.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/object/model_draw.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/object/ocl_runtime.rs` | `implemented` |
@@ -518,6 +519,7 @@
 | `docs/golden_vectors/PKT348_Physics.json` | 1200 | no |
 | `docs/golden_vectors/PKT354_ProductionUpdate.json` | 1000 | no |
 | `docs/golden_vectors/PKT358_351_RadarPower.json` | 1000 | no |
+| `docs/golden_vectors/PKT362_Railroad.json` | 120 | no |
 | `docs/golden_vectors/PKT368_314_Ability.json` | 1300 | no |
 | `docs/golden_vectors/PKT374_373_Stealth.json` | 1600 | no |
 | `docs/golden_vectors/PKT383_377_305_Topple.json` | 1800 | no |
@@ -668,6 +670,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt348_physics.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt354_production.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt358_351_radar_power.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_pkt362_railroad.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt368_314_ability.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt374_373_stealth.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt383_377_305_topple.rs` | `active` |

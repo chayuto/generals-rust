@@ -8,7 +8,6 @@ use crate::arena::ObjectSlot;
 use crate::combat::damage::DamageInfo;
 use crate::combat::turret_ai::normalize_angle_cpp;
 use crate::modules::contain::open_contain::kill_object;
-use crate::modules::CommandSourceType;
 use crate::modules::update::physics_update::{
     physics, physics_mut, velocity_magnitude, ALLOW_BOUNCE, ALLOW_TO_FALL,
     APPLY_FRICTION2D_WHEN_AIRBORNE,
@@ -17,6 +16,7 @@ use crate::modules::update::railroad_guide_ai_update::{
     railroad, PullInfo, RailroadBehaviorModuleData, RailroadState, TrackPoint, TrainTrack,
     ACCELERATE, APPLY_BRAKES, COAST, INVALID_WAYPOINT_ID, WAIT_AT_STATION,
 };
+use crate::modules::CommandSourceType;
 use crate::rules::combat_types::{DamageType, DeathType};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
@@ -748,7 +748,10 @@ pub fn on_collide(
     {
         return;
     }
-    if sim.object(other).is_some_and(|o| o.contained_by == Some(car)) {
+    if sim
+        .object(other)
+        .is_some_and(|o| o.contained_by == Some(car))
+    {
         return;
     }
     let infantry = sim.object_is_kind_of(other, KindOfType::Infantry) != FALSE;
