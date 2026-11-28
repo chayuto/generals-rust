@@ -1,0 +1,535 @@
+//! The supply gathering loop (`PKT-380`, `PKT-422`, `PKT-407`) against a frame
+//! trace of the unmodified reference: `tests/cpp_harness/gen_s15_supply_gather.cpp`.
+//! Per frame: truck position, heading, velocity, path, state, AI CRC and save
+//! digest, boxes, dock boxes and save digests, money, unit cells and RNG seed.
+
+use std::fmt::Write as _;
+
+use zh_common::golden_json::{get_str, get_u32};
+use zh_common::ini::{IniLoadType, IniReader};
+use zh_common::math::gamemath::real_to_int_floor;
+use zh_common::math::{Coord3D, Matrix3D, Region3D};
+use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
+use zh_common::xfer::{XferCrc, XferSave};
+use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
+use zh_logic::combat::locomotor::LocomotorTemplate;
+use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
+use zh_logic::gamelogic::global_data::BodyDamageType;
+use zh_logic::modules::module::SupplyRole;
+use zh_logic::modules::update::ai_update::{self, AiCommandParms, AiCommandType, AiUpdate};
+use zh_logic::modules::update::physics_update;
+use zh_logic::modules::CommandSourceType;
+use zh_logic::object::thing::ThingTerrainAccess;
+use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
+use zh_logic::pathfinder::Path;
+use zh_logic::rules::model_state::MODELCONDITION_COUNT;
+use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::terrain::TerrainLogic;
+
+const VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_SupplyGather.json");
+const TEMPLATES: [&str; 7] = [
+    "S15_Big", "S15_Small", "S15_One", "S15_Center", "S15_Home", "S15_Truck", "S15_Lorry",
+];
+
+
+const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
+
+const MODEL_CONDITIONS: Int = MODELCONDITION_COUNT as Int;
+
+fn bits(value: Real) -> String {
+    format!("{:08x}", value.to_bits())
+}
+
+fn real(text: &str) -> Real {
+    Real::from_bits(u32::from_str_radix(text, 16).expect("real bits"))
+}
+
+fn c3(p: &Coord3D) -> String {
+    format!("{},{},{}", bits(p.x), bits(p.y), bits(p.z))
+}
+
+fn coord(f: &[&str]) -> Coord3D {
+    Coord3D::new(real(f[0]), real(f[1]), real(f[2]))
+}
+
+fn number(text: &str) -> i64 {
+    text.parse().expect("number")
+}
+
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(1_469_598_103_934_665_603, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(1_099_511_628_211)
+    })
+}
+
+/// Flat ground with cliff cells.
+struct Terrain {
+    cells: Int,
+    cliff: Vec<u8>,
+    /// Holds the waypoints.
+    map: TerrainLogic,
+}
+
+impl ThingTerrainAccess for Terrain {
+    fn terrain_logic(&self) -> Option<&TerrainLogic> {
+        Some(&self.map)
+    }
+    fn get_ground_height(&self, _x: Real, _y: Real, normal: Option<&mut Coord3D>) -> Real {
+        if let Some(normal) = normal {
+            *normal = Coord3D::new(0.0, 0.0, 1.0);
+        }
+        0.0
+    }
+    fn align_on_terrain(
+        &self,
+        angle: Real,
+        pos: &Coord3D,
+        stick_to_ground: Bool,
+        mtx: &mut Matrix3D,
+    ) -> PathfindLayerEnum {
+        zh_logic::sim::FlatTerrain.align_on_terrain(angle, pos, stick_to_ground, mtx)
+    }
+    fn is_cliff_cell(&self, x: Real, y: Real) -> Bool {
+        let cell = |v: Real| real_to_int_floor(v / 10.0).clamp(0, self.cells - 1);
+        Bool::from(self.cliff[(cell(y) * self.cells + cell(x)) as usize] == b'1')
+    }
+    fn is_underwater(
+        &self,
+        _x: Real,
+        _y: Real,
+        water_z: Option<&mut Real>,
+        terrain_z: Option<&mut Real>,
+    ) -> Bool {
+        if let Some(z) = water_z {
+            *z = 0.0;
+        }
+        if let Some(z) = terrain_z {
+            *z = 0.0;
+        }
+        FALSE
+    }
+    fn playable_extent(&self) -> Option<Region3D> {
+        Some(extent(self.cells))
+    }
+}
+
+fn extent(cells: Int) -> Region3D {
+    let side = cells as Real * 10.0;
+    Region3D {
+        lo: Coord3D::new(0.0, 0.0, 0.0),
+        hi: Coord3D::new(side, side, 100.0),
+    }
+}
+
+fn text(key: &str) -> String {
+    get_str(VECTORS, key).expect("text").replace("\\n", "\n")
+}
+
+fn empty_map(cells: Int) -> TerrainLogic {
+    let mut map = TerrainLogic::new();
+    map.set_synthetic_bounds(cells, cells, 100.0);
+    map
+}
+
+fn ai_module(sim: &SimContext, id: ObjectId) -> Option<(ObjectSlot, ModuleSlot)> {
+    let slot = sim.find_object(id)?;
+    Some((slot, sim.object(slot)?.ai_slot?))
+}
+
+fn context(sim: &SimContext, ms: ModuleSlot) -> ModuleContext {
+    sim.world.modules.meta(ms).context(ms)
+}
+
+fn state(sim: &mut SimContext, ms: ModuleSlot) -> &mut AiUpdate {
+    sim.resident_state_mut(ms)
+        .and_then(|a| a.downcast_mut::<AiUpdate>())
+        .expect("AI module")
+}
+
+fn path_text(path: Option<&Path>) -> String {
+    let Some(path) = path else {
+        return "-".to_owned();
+    };
+    let mut nodes = Vec::new();
+    let mut node = path.first_node();
+    while let Some(n) = node {
+        nodes.push(n);
+        node = path.node(n).next();
+    }
+    let mut text = nodes.len().to_string();
+    for &n in &nodes {
+        let node = path.node(n);
+        let next = node
+            .next_optimized()
+            .and_then(|to| nodes.iter().position(|&k| k == to))
+            .map_or(-1, |k| k as i64);
+        let _ = write!(
+            text,
+            "/{},{},{next}",
+            c3(node.position()),
+            node.layer() as Int
+        );
+    }
+    text
+}
+
+fn observe(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some(slot) = sim.find_object(id) else {
+        return "gone".to_owned();
+    };
+    let record = sim.object(slot).expect("object");
+    let pos = c3(record.thing.get_position());
+    let heading = bits(record.thing.get_orientation());
+    let layer = record.layer as Int;
+    let Some(ms) = record.ai_slot else {
+        return pos;
+    };
+    let velocity =
+        physics_update::physics_mut(sim, slot).map_or_else(|| "-".to_owned(), |p| c3(&p.vel));
+    let path = path_text(state(sim, ms).path.as_ref());
+    let mut flags = format!("{},", state(sim, ms).machine.current_state_id());
+    let condition = &sim.object(slot).expect("object").model_condition;
+    for bit in 0..MODEL_CONDITIONS {
+        if condition.test(bit) != FALSE {
+            let _ = write!(flags, "{bit}.");
+        }
+    }
+    let (save, crc) = sim
+        .dispatch_module(ms, |m, sim, ctx| {
+            let module = m
+                .as_any_mut()
+                .and_then(|a| a.downcast_mut::<AiUpdate>())
+                .expect("AI module");
+            let mut save = XferSave::new();
+            module
+                .xfer_as_version(&mut save, sim, ctx.owner_id, 4)
+                .expect("save");
+            let mut crc = XferCrc::new();
+            module
+                .xfer_as_version(&mut crc, sim, ctx.owner_id, 4)
+                .expect("crc");
+            let mut hex = String::new();
+            for byte in save.as_bytes() {
+                let _ = write!(hex, "{byte:02x}");
+            }
+            (hex, crc.get_crc())
+        })
+        .expect("dispatch");
+    let ai = state(sim, ms);
+    format!(
+        "{pos}|{heading}|{velocity}|{}{}{}{}{}{}|{},{}|{},{},{}|{},{},{},{},{layer}|{path}|{flags}|{crc:08x}|{:016x}",
+        ai.blocked_frames,
+        i32::from(ai.is_blocked != FALSE),
+        i32::from(ai.is_blocked_and_stuck != FALSE),
+        i32::from(ai.retry_path != FALSE),
+        i32::from(ai.waiting_for_path != FALSE),
+        i32::from(ai.is_moving() != FALSE),
+        bits(ai.cur_max_blocked_speed),
+        bits(ai.bump_speed_limit),
+        ai.path_timestamp,
+        ai.queue_for_path_frame,
+        ai.ignore_collisions_until,
+        ai.pathfind_goal_cell.x,
+        ai.pathfind_goal_cell.y,
+        ai.pathfind_cur_cell.x,
+        ai.pathfind_cur_cell.y,
+        fnv(&save)
+    )
+}
+
+const FIELDS: [&str; 11] = [
+    "position",
+    "heading",
+    "velocity",
+    "blocked frames, blocked, stuck, retry, waiting, moving",
+    "blocked and bump speed",
+    "path time, queue frame, ignore collisions",
+    "goal cell, current cell, layer",
+    "path",
+    "state, model conditions",
+    "AI crc",
+    "AI save digest",
+];
+
+fn check(context: &str, unit: usize, want: &str, got: &str) {
+    if want == got {
+        return;
+    }
+    for (i, (w, g)) in want.split('|').zip(got.split('|')).enumerate() {
+        assert_eq!(
+            g,
+            w,
+            "{context}: unit {unit}, {}",
+            FIELDS.get(i).unwrap_or(&"?")
+        );
+    }
+    assert_eq!(got, want, "{context}: unit {unit}");
+}
+
+/// Which unit stands in and wants which ground cell.
+fn cells_digest(sim: &SimContext, cells: Int) -> String {
+    let pathfinder = sim.world.pathfinder.as_ref().expect("map");
+    let mut text = String::new();
+    for y in 0..cells {
+        for x in 0..cells {
+            let Some(cell) = pathfinder.get_cell(PathfindLayerEnum::Ground, x, y) else {
+                continue;
+            };
+            let (goal, present) = (
+                pathfinder.goal_unit(cell).0,
+                pathfinder.unit_present(cell).0,
+            );
+            if goal != 0 || present != 0 {
+                let _ = write!(text, "{x},{y},{goal},{present};");
+            }
+        }
+    }
+    format!("{:016x}", fnv(&text))
+}
+
+fn world(cells: Int) -> SimContext {
+    let mut sim = SimContext::new();
+    for block in text("locomotors").split_inclusive("End\n") {
+        let mut t = LocomotorTemplate::new();
+        t.parse_ini_block(block).expect("locomotor");
+        t.name = block.split_whitespace().nth(1).expect("name").to_owned();
+        sim.rules.locomotor_store.add_template(t);
+    }
+    let ini = text("objects");
+    let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
+    sim.rules
+        .load_thing_templates_from_ini(&mut reader)
+        .expect("templates");
+    sim.rules.global_data.gravity = -1.0;
+    sim.rules.global_data.partition_cell_size = 20.0;
+    sim.rules.global_data.base_value_per_supply_box = 75;
+    sim.rules.global_data.movement_penalty_damage_state = BodyDamageType::ReallyDamaged;
+    sim.rules.ai_data.force_idle_frames_count = 45;
+    sim.terrain = Box::new(Terrain {
+        cells,
+        cliff: vec![b'0'; (cells * cells) as usize],
+        map: empty_map(cells),
+    });
+    sim.world.ai_enable_repulsors = FALSE;
+    sim.init_partition(20.0, extent(cells));
+    let w = &mut sim.world;
+    for (player, team) in TEAMS.into_iter().enumerate() {
+        w.team_players.insert(team, player as i32);
+        w.player_default_teams.insert(player as i32, team);
+        w.players
+            .player_mut(player as i32)
+            .expect("player")
+            .has_economy_trackers = true;
+    }
+    w.set_team_human(TEAMS[1], FALSE);
+    w.set_team_human(TEAMS[2], FALSE);
+    w.team_is_neutral.insert(TEAMS[0], TRUE);
+    w.neutral_team_id = TEAMS[0];
+    w.local_player_index = 5;
+    for i in 0..3 {
+        for j in 0..3 {
+            let rel = if i == j {
+                Relationship::Allies
+            } else if i == 0 || j == 0 {
+                Relationship::Neutral
+            } else {
+                Relationship::Enemies
+            };
+            w.set_player_relation(i, j, rel);
+        }
+    }
+    sim
+}
+
+fn build_complete(sim: &mut SimContext, slot: ObjectSlot) {
+    let modules: Vec<ModuleSlot> = sim
+        .world
+        .objects
+        .get(slot)
+        .expect("object")
+        .behaviors
+        .iter()
+        .map(|&(ms, _)| ms)
+        .collect();
+    for ms in modules {
+        let _ = sim.dispatch_module(ms, |m, sim, ctx| {
+            if let Some(create) = m.as_create_mut() {
+                create.on_build_complete(sim, ctx);
+            }
+        });
+    }
+}
+
+/// A dock's boxes and save digest.
+fn dock_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some(slot) = sim.find_object(id) else {
+        return "gone".to_owned();
+    };
+    let Some(ds) = sim.dock_slot(slot) else {
+        return String::new();
+    };
+    let mut role = SupplyRole::None;
+    sim.with_dock(slot, &mut |dock, _, _| role = dock.supply_role());
+    let digest = sim
+        .dispatch_module(ds, |m, sim, _| {
+            let mut save = XferSave::new();
+            m.xfer(&mut save, sim).expect("save");
+            let mut hex = String::new();
+            for byte in save.as_bytes() {
+                let _ = write!(hex, "{byte:02x}");
+            }
+            format!("{:016x}", fnv(&hex))
+        })
+        .expect("dispatch");
+    match role {
+        SupplyRole::Warehouse(boxes) => format!("{boxes},{digest}"),
+        _ => digest,
+    }
+}
+
+/// Boxes, whether ferrying, preferred dock.
+fn supply_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some((_, ms)) = ai_module(sim, id) else {
+        return "gone".to_owned();
+    };
+    let ai_update::DerivedAi::SupplyTruck(truck) = &state(sim, ms).derived else {
+        panic!("not a truck");
+    };
+    format!(
+        "{},{},{}",
+        truck.number_boxes,
+        i32::from(truck.is_ferrying()),
+        truck.preferred_dock.0
+    )
+}
+
+fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str) {
+    let f: Vec<&str> = op.split(',').collect();
+    let id = ids[number(f[0]) as usize];
+    let Some((slot, ms)) = ai_module(sim, id) else {
+        return;
+    };
+    let cmd = match number(f[1]) {
+        0 => {
+            sim.with_supply_truck(slot, &mut |truck, _, _| truck.set_force_wanting_state(TRUE));
+            return;
+        }
+        1 => AiCommandType::Dock,
+        2 => AiCommandType::Idle,
+        _ => AiCommandType::MoveToPosition,
+    };
+    let mut parms = AiCommandParms::new(cmd, CommandSourceType::FromPlayer);
+    if cmd == AiCommandType::Dock {
+        parms.obj = Some(ids[number(f[2]) as usize]);
+    }
+    if cmd == AiCommandType::MoveToPosition {
+        parms.pos = coord(&f[3..6]);
+    }
+    let ctx = context(sim, ms);
+    ai_update::execute_command(sim, ctx, &parms);
+}
+
+fn run(scene: &str, frames: &[&str], cells: Int) {
+    let index = get_u32(scene, "s").expect("scene");
+    let mut sim = world(cells);
+    sim.world.frame = get_u32(scene, "frame").expect("frame");
+    sim.world
+        .rng
+        .init_random_with_seed(get_u32(scene, "seed").expect("seed"));
+    sim.world.next_object_id = 1000 + 100 * index as Int;
+    sim.new_pathfind_map(&extent(cells), 0.0);
+
+    let side = get_u32(scene, "side").expect("side") as usize;
+    let structures = get_u32(scene, "structures").expect("structures") as usize;
+    let mut ids = Vec::new();
+    for (n, spawn) in get_str(scene, "spawns").expect("spawns").split(';').enumerate() {
+        let f: Vec<&str> = spawn.split(',').collect();
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id(TEMPLATES[number(f[0]) as usize])
+            .expect("template");
+        let team = TEAMS[number(f[1]) as usize];
+        let slot = sim.spawn_object(template, team, Coord3D::default(), 0.0);
+        sim.set_object_orientation(slot, real(f[5]));
+        sim.set_object_position(slot, &coord(&f[2..5]));
+        if n < structures {
+            sim.pathfinder_add_object(slot);
+        }
+        build_complete(&mut sim, slot);
+        ids.push(sim.object(slot).expect("spawned").id);
+    }
+    let money = sim.player_money(TEAMS[side]);
+
+    let mut seen = vec![String::new(); ids.len() - structures];
+    for row in frames {
+        let frame = get_u32(row, "f").expect("frame");
+        let ops = get_str(row, "ops").expect("ops");
+        let context_text = format!("scene {index} frame {frame} [{ops}]");
+        for op in ops.split(';').filter(|o| !o.is_empty()) {
+            apply(&mut sim, &ids, op);
+        }
+        run_frame(&mut sim, &mut NoFrameSeams);
+        let supplies: Vec<String> = ids[structures..]
+            .iter()
+            .map(|&id| supply_text(&mut sim, id))
+            .collect();
+        assert_eq!(
+            supplies.join(";"),
+            get_str(row, "supply").expect("supply"),
+            "{context_text}: boxes"
+        );
+        let docks: Vec<String> = ids[..structures]
+            .iter()
+            .map(|&id| dock_text(&mut sim, id))
+            .collect();
+        let units = get_str(row, "u").expect("units");
+        for (i, want) in units.split('~').enumerate() {
+            if want != "=" {
+                seen[i] = want.to_owned();
+            }
+            let got = observe(&mut sim, ids[structures + i]);
+            check(&context_text, i, &seen[i], &got);
+        }
+        assert_eq!(
+            docks.join(";"),
+            get_str(row, "docks").expect("docks"),
+            "{context_text}: docks"
+        );
+        assert_eq!(
+            sim.player_money(TEAMS[side]).wrapping_sub(money),
+            get_u32(row, "money").expect("money"),
+            "{context_text}: money"
+        );
+        assert_eq!(
+            format!("{:08x}", sim.world.rng.get_game_logic_random_seed_crc()),
+            get_str(row, "seed").expect("seed"),
+            "{context_text}: random seed"
+        );
+        assert_eq!(
+            cells_digest(&sim, cells),
+            get_str(row, "map").expect("map"),
+            "{context_text}: unit cells"
+        );
+    }
+}
+
+#[test]
+fn supply_gathering_matches_the_reference() {
+    let rows: Vec<&str> = VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
+    let scenes = get_u32(VECTORS, "vector_count").expect("count") as usize;
+    let starts: Vec<usize> = (0..rows.len())
+        .filter(|&i| get_str(rows[i], "spawns").is_some())
+        .collect();
+    assert!(scenes >= 12);
+    assert_eq!(starts.len(), scenes);
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(rows.len());
+        assert_eq!(end - start, 521, "scene {n} is cut short");
+        run(rows[start], &rows[start + 1..end], cells);
+    }
+}
