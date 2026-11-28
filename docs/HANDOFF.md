@@ -161,6 +161,18 @@ Done: the dock states, supply gathering, the supply truck and worker supply halv
 - Supply: a human player's shrouded dock is not refused; dock bones, drones, rally
   points, closed or crippled docks and save loading have no vectors.
 
+## Slice L7 (in progress, 2026-11-29; details in `AI_PORT_PLAN.md` S17)
+
+Done: missile AI, Chinook AI, jet parking, takeoff, orders, landing, reload and attack runs.
+
+Open:
+
+- **No jet climbs in any jet vector**: the test locomotors name no `ZAxisBehavior`, so jet
+  altitude behaviour is untested.
+- Dead airfield states and the search for another, helipads, special locomotors.
+- `NeutronMissileUpdate` with its slow death, `FlightDeckBehavior`.
+- Weak mutation results (Chinook 19 of 31 survived; missile and jet part one not run).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
