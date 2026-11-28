@@ -631,6 +631,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "FirestormDynamicGeometryInfoUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        firestorm_dynamic_geometry_info_update::parse_firestorm_data,
+        firestorm_dynamic_geometry_info_update::create_firestorm,
+    );
+    reg.register_module(
+        nk,
         "ProjectileStreamUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),

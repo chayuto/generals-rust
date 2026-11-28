@@ -1293,6 +1293,12 @@ pub trait SimView {
         owner: ObjectSlot,
         radius: Real,
     ) -> Vec<ObjectSlot>;
+    /// The position form of the search under `FROM_BOUNDINGSPHERE_2D`.
+    fn find_objects_in_range_bounding_sphere_2d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot>;
     /// The position form of the search under `FROM_BOUNDINGSPHERE_3D`.
     fn find_objects_in_range_bounding_sphere_3d_at(
         &self,
@@ -1656,6 +1662,8 @@ pub trait SimApi: SimView {
     );
     /// `AcademyStats::recordBuildingCapture`.
     fn record_building_capture(&mut self, team_id: TeamId);
+    /// `AcademyStats::recordFirestormCreated` of the team's player.
+    fn record_firestorm_created(&mut self, team_id: TeamId);
     /// `StickyBombUpdate::initStickyBomb` of the charge.
     fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot);
     /// `StickyBombUpdate::detonate`; `FALSE` without the module.
@@ -6063,6 +6071,18 @@ impl SimView for SimContext {
         )
     }
 
+    fn find_objects_in_range_bounding_sphere_2d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot> {
+        self.search_partition(
+            QueryCenter::Position(*pos),
+            radius,
+            DistanceCalculationType::FromBoundingSphere2d,
+        )
+    }
+
     fn find_objects_in_range_bounding_sphere_3d_at(
         &self,
         pos: &Coord3D,
@@ -7730,6 +7750,12 @@ impl SimApi for SimContext {
         };
         if let Some(academy) = self.academy(team) {
             academy.record_special_power_used(classification);
+        }
+    }
+
+    fn record_firestorm_created(&mut self, team_id: TeamId) {
+        if let Some(academy) = self.academy(team_id) {
+            academy.record_firestorm_created();
         }
     }
 
@@ -12910,6 +12936,14 @@ impl SimView for MockSimApi {
             .find_objects_in_range_bounding_sphere_3d(owner, radius)
     }
 
+    fn find_objects_in_range_bounding_sphere_2d_at(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+    ) -> Vec<ObjectSlot> {
+        self.ctx.find_objects_in_range_bounding_sphere_2d_at(pos, radius)
+    }
+
     fn find_objects_in_range_bounding_sphere_3d_at(
         &self,
         pos: &Coord3D,
@@ -13637,6 +13671,10 @@ impl SimApi for MockSimApi {
         classification: AcademyClassificationType,
     ) {
         self.ctx.record_special_power_used(owner, classification);
+    }
+
+    fn record_firestorm_created(&mut self, team_id: TeamId) {
+        self.ctx.record_firestorm_created(team_id);
     }
 
     fn record_building_capture(&mut self, team_id: TeamId) {

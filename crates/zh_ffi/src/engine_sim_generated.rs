@@ -354,6 +354,9 @@ impl SimView for EngineSim<'_> {
     fn find_objects_in_range_bounding_sphere_3d( &self, owner: ObjectSlot, radius: Real, ) -> Vec<ObjectSlot> {
         not_wired("find_objects_in_range_bounding_sphere_3d")
     }
+    fn find_objects_in_range_bounding_sphere_2d_at( &self, pos: &Coord3D, radius: Real, ) -> Vec<ObjectSlot> {
+        not_wired("find_objects_in_range_bounding_sphere_2d_at")
+    }
     fn find_objects_in_range_bounding_sphere_3d_at( &self, pos: &Coord3D, radius: Real, ) -> Vec<ObjectSlot> {
         not_wired("find_objects_in_range_bounding_sphere_3d_at")
     }
@@ -833,6 +836,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn record_building_capture(&mut self, team_id: TeamId) {
         not_wired("record_building_capture")
+    }
+    fn record_firestorm_created(&mut self, team_id: TeamId) {
+        not_wired("record_firestorm_created")
     }
     fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot) {
         not_wired("sticky_bomb_init")

@@ -155,6 +155,8 @@ fn registered_as_data_only() {
             "DemoTrapUpdate",
             "DozerAIUpdate",
             "EMPUpdate",
+            // `golden_firestorm_geometry`.
+            "FirestormDynamicGeometryInfoUpdate",
             "FlightDeckBehavior",
             "HackInternetAIUpdate",
             "JetAIUpdate",
