@@ -112,7 +112,7 @@ fn brain(sim: &mut SimContext, ms: ModuleSlot) -> DozerBrain {
     match &ai.derived {
         DerivedAi::Dozer(d) => d.brain.clone(),
         DerivedAi::Worker(w) => w.brain.clone(),
-        DerivedAi::Base => panic!("not a builder"),
+        DerivedAi::Base | DerivedAi::SupplyTruck(_) => panic!("not a builder"),
     }
 }
 

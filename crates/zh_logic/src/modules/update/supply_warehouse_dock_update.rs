@@ -13,7 +13,7 @@ use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;
 use crate::modules::contain::open_contain::kill_object;
 use crate::modules::contain::transport_contain::is_using_airborne_locomotor;
-use crate::modules::module::{BehaviorModule, DockFacet, ModuleData, UpdateFacet};
+use crate::modules::module::{SupplyRole, BehaviorModule, DockFacet, ModuleData, UpdateFacet};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::modules::CommandSourceType;
 use crate::object::weapon::PATHFIND_CELL_SIZE_F;
@@ -95,6 +95,10 @@ impl SupplyWarehouseDockUpdate {
 }
 
 impl DockFacet for SupplyWarehouseDockUpdate {
+    fn supply_role(&self) -> SupplyRole {
+        SupplyRole::Warehouse(self.boxes_stored)
+    }
+
     fn dock_state(&self) -> &DockUpdateState {
         &self.state
     }

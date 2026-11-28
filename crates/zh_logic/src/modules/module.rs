@@ -2182,6 +2182,11 @@ pub trait DockFacet {
     fn dock_state(&self) -> &DockUpdateState;
     fn dock_state_mut(&mut self) -> &mut DockUpdateState;
 
+    /// Which of the two supply dock modules this is.
+    fn supply_role(&self) -> SupplyRole {
+        SupplyRole::None
+    }
+
     /// `action`: what the dock does for the docker this frame.
     fn action(
         &mut self,
@@ -2275,8 +2280,18 @@ pub trait DockFacet {
     }
 }
 
-/// `SupplyTruckAIInterface`, as far as the docks use it. The supply truck AIs are
-/// unported, so only test stand-ins implement it so far.
+/// What `ActionManager` and the supply AI read of a supply dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SupplyRole {
+    None,
+    /// `SupplyWarehouseDockUpdate`, with `getBoxesStored`.
+    Warehouse(Int),
+    /// `SupplyCenterDockUpdate`.
+    Center,
+}
+
+/// `SupplyTruckAIInterface`, as far as the docks use it. The Worker and Chinook
+/// supply halves are unported.
 pub trait SupplyTruckAiFacet {
     fn number_boxes(&self) -> Int;
     /// `getMaxBoxes`.

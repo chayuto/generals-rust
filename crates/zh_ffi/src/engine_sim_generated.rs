@@ -35,7 +35,7 @@ use zh_logic::modules::{
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceInfo, StealthParams,
 };
-use zh_logic::modules::module::SupplyTruckAiFacet;
+use zh_logic::modules::module::{DockFacet, SupplyTruckAiFacet};
 use zh_logic::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use zh_logic::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use zh_logic::modules::module::AiUpdateFacet;
@@ -534,6 +534,9 @@ impl SimView for EngineSim<'_> {
     }
     fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool {
         not_wired("contain_is_passenger_allowed_to_fire")
+    }
+    fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D> {
+        not_wired("exit_rally_point")
     }
     fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool {
         not_wired("exit_use_spawn_rally_point")
@@ -1149,6 +1152,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool) {
         not_wired("set_dock_crippled")
+    }
+    fn with_dock( &mut self, owner: ObjectSlot, f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext), ) -> Bool {
+        not_wired("with_dock")
+    }
+    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
+        not_wired("live_supply_docks")
     }
     fn with_supply_truck( &mut self, owner: ObjectSlot, f: &mut dyn FnMut(&mut dyn SupplyTruckAiFacet, &mut dyn SimApi, ModuleContext), ) -> Bool {
         not_wired("with_supply_truck")

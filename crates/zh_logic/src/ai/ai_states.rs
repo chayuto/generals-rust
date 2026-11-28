@@ -5,6 +5,8 @@
 //! doc: `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s8_ai_orders.rs`.
 //!
+//! The dock state is [`crate::ai::ai_dock`].
+//!
 //! Every other state of `AIStateMachine` (the rest of the non-combat states S11,
 //! the attack-follow of a waypoint path,
 //! guard S18) is answered by
@@ -19,6 +21,7 @@ pub mod hunt;
 pub mod movement;
 pub mod waypoint;
 
+use crate::ai::ai_dock;
 use crate::ai::ai_state_machine::{self as machine, state_id};
 use crate::ai::seams::ai_seams;
 use crate::arena::ModuleContext;
@@ -85,6 +88,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
             StateReturnType::Continue
         }
         state_id::DEAD => dead_on_enter(sim, ctx),
+        _ if is_ported_dock(sim, ctx, id) => ai_dock::state_on_enter(sim, ctx),
         state_id::BUSY => StateReturnType::Continue,
         _ if is_ported_movement(sim, ctx, id) => movement::on_enter(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_enter(sim, ctx, id),
@@ -102,6 +106,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
     match id {
         state_id::IDLE => idle_update(sim, ctx),
         state_id::DEAD => dead_update(sim, ctx),
+        _ if is_ported_dock(sim, ctx, id) => ai_dock::state_update(sim, ctx),
         state_id::BUSY => StateReturnType::Continue,
         _ if is_ported_movement(sim, ctx, id) => movement::update(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::update(sim, ctx, id),
@@ -119,6 +124,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         state_id::DEAD => {
             sim.clear_model_condition_state(ctx.owner_slot, ModelConditionFlagType::Dying);
         }
+        _ if is_ported_dock(sim, ctx, id) => ai_dock::state_on_exit(sim, ctx),
         _ if is_ported_movement(sim, ctx, id) => movement::on_exit(sim, ctx, id),
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_exit(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::on_exit(sim, ctx, id),
@@ -129,6 +135,11 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
     }
+}
+
+/// The dock state, unless the seams answer in its stead.
+fn is_ported_dock(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::DOCK && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
 /// A movement state that the seams do not answer in its stead.

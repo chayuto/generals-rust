@@ -9,7 +9,7 @@ use super::dock_update::{
 };
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;
-use crate::modules::module::{BehaviorModule, DockFacet, ModuleData, UpdateFacet};
+use crate::modules::module::{SupplyRole, BehaviorModule, DockFacet, ModuleData, UpdateFacet};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{SimApi, SimView};
@@ -68,6 +68,10 @@ impl SupplyCenterDockUpdate {
 }
 
 impl DockFacet for SupplyCenterDockUpdate {
+    fn supply_role(&self) -> SupplyRole {
+        SupplyRole::Center
+    }
+
     fn dock_state(&self) -> &DockUpdateState {
         &self.state
     }

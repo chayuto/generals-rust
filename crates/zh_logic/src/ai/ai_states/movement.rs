@@ -11,6 +11,7 @@
 //! through `AIInternalMoveToState` here; crate pickup (S11) is answered by
 //! [`crate::ai::seams::AiSeams`].
 
+use crate::ai::ai_dock;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::attack::{self, AttackState, Host};
 use crate::ai::ai_states::contain::ContainerStates;
@@ -91,7 +92,7 @@ impl Default for InternalMove {
 
 impl InternalMove {
     /// `AIInternalMoveToState::xfer`.
-    pub(super) fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+    pub(crate) fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
         xfer.xfer_version(&mut version, 1)?;
         xfer.xfer_coord3d(&mut self.goal_position)?;
@@ -217,6 +218,8 @@ pub struct MoveStates {
     pub container: ContainerStates,
     /// The state objects of [`crate::ai::ai_states::errand`].
     pub errand: ErrandStates,
+    /// `m_dockMachine` of `AIDockState`.
+    pub dock: Option<ai_dock::DockMachine>,
 }
 
 impl MoveStates {
@@ -327,6 +330,10 @@ fn moves(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut MoveStates {
 }
 
 fn data(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> &mut InternalMove {
+    if let Some(state) = ai_dock::split_move_key(id) {
+        let dock = moves(sim, ctx).dock.as_mut();
+        return dock.expect("a dock state runs in a dock machine").internal(state);
+    }
     match attack::split_move_key(id) {
         Some((host, state)) => ai(sim, ctx).machine.attacks.internal_move(host, state),
         None => moves(sim, ctx).internal(id),
@@ -454,7 +461,7 @@ pub(super) fn adjusts_destination(sim: &mut dyn SimApi, ctx: ModuleContext, id: 
     data(sim, ctx, id).adjust_destinations != FALSE
 }
 
-pub(super) fn set_adjusts_destination(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, adjusts: bool) {
+pub(crate) fn set_adjusts_destination(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, adjusts: bool) {
     data(sim, ctx, id).adjust_destinations = Bool::from(adjusts);
 }
 
@@ -497,7 +504,7 @@ pub(super) fn compute_path(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId
     }
 }
 
-pub(super) fn internal_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn internal_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let owner = ctx.owner_slot;
     let waiting = ai(sim, ctx).waiting_for_path;
     data(sim, ctx, id).waiting_for_path = waiting;
@@ -549,7 +556,7 @@ pub(super) fn internal_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: St
     StateReturnType::Continue
 }
 
-pub(super) fn internal_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
+pub(crate) fn internal_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
     ai(sim, ctx).ending_move();
     // Every object has a team here.
     if ai_update::is_doing_ground_movement(sim, ctx) != FALSE && is_ultra_accurate(sim, ctx) {
@@ -563,7 +570,7 @@ pub(super) fn internal_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: Sta
     }
 }
 
-pub(super) fn internal_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+pub(crate) fn internal_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     use ModelConditionFlagType as M;
     let owner = ctx.owner_slot;
     let had_path = ai(sim, ctx).has_path != FALSE;

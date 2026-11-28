@@ -2,8 +2,9 @@
 //! doc: `packets/phase6/PKT-401_ActionManager.md`. Golden test:
 //! `tests/golden_s16_dozer_worker_frames.rs`.
 //!
-//! Only the two questions the dozer and worker AI ask (AI plan slice S16):
-//! `canRepairObject` and `canResumeConstructionOf`.
+//! Only the questions the dozer, worker and supply truck AI ask (AI plan slices
+//! S15 and S16): `canRepairObject`, `canResumeConstructionOf` and
+//! `canTransferSuppliesAt`.
 //!
 //! `isObjectShroudedForAction` is not answered: the port has no per-object shroud
 //! status, so every target counts as seen. The reference refuses a human
@@ -11,7 +12,7 @@
 //! structures never are.
 
 use crate::arena::ObjectSlot;
-use crate::modules::module::CommandSourceType;
+use crate::modules::module::{CommandSourceType, SupplyRole};
 use crate::modules::update::dozer_ai_update::{dozer_task_of, DOZER_TASK_BUILD};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
@@ -106,4 +107,41 @@ pub fn can_resume_construction_of(
         }
     }
     TRUE
+}
+
+/// `canTransferSuppliesAt` for a unit with a `SupplyTruckAIInterface` that carries
+/// `number_boxes`. A human player's shrouded dock is not refused (no per-object
+/// shroud status, as above).
+pub fn can_transfer_supplies_at(
+    sim: &mut dyn SimApi,
+    obj: ObjectSlot,
+    number_boxes: zh_common::types::Int,
+    dest: ObjectSlot,
+) -> bool {
+    let sold = sim
+        .object(dest)
+        .is_some_and(|o| o.status.test(ObjectStatusType::Sold.as_i32()) != FALSE);
+    if effectively_dead(sim, dest)
+        || under_construction(sim, obj)
+        || under_construction(sim, dest)
+        || sold
+    {
+        return false;
+    }
+    let mut role = SupplyRole::None;
+    sim.with_dock(dest, &mut |dock, _, _| role = dock.supply_role());
+    match role {
+        SupplyRole::Warehouse(boxes) => {
+            boxes != 0 && sim.player_relationship(dest, obj) != Relationship::Enemies
+        }
+        SupplyRole::Center => {
+            let (Some(mine), Some(theirs)) = (sim.object(obj), sim.object(dest)) else {
+                return false;
+            };
+            let (mine, theirs) = (mine.team_id, theirs.team_id);
+            number_boxes != 0
+                && sim.player_index(mine) == sim.player_index(theirs)
+        }
+        SupplyRole::None => false,
+    }
 }

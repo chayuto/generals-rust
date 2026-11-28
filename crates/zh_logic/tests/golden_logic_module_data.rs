@@ -150,6 +150,7 @@ fn registered_as_data_only() {
             "BridgeBehavior",
             "DozerAIUpdate",
             "StructureCollapseUpdate",
+            "SupplyTruckAIUpdate",
             "WorkerAIUpdate",
         ]
         .contains(&module.name);

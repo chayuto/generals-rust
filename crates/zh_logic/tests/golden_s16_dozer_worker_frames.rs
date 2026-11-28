@@ -469,7 +469,7 @@ fn status_text(sim: &SimContext, slot: ObjectSlot) -> String {
 
 fn dozer_text(derived: &DerivedAi) -> String {
     let (brain, worker): (&DozerBrain, Option<u32>) = match derived {
-        DerivedAi::Base => return "-".to_owned(),
+        DerivedAi::Base | DerivedAi::SupplyTruck(_) => return "-".to_owned(),
         DerivedAi::Dozer(d) => (&d.brain, None),
         DerivedAi::Worker(w) => (&w.brain, Some(w.state)),
     };

@@ -326,7 +326,7 @@ fn dozer_construct(
         match &mut ai.derived {
             DerivedAi::Dozer(d) => d.brain.is_rebuild = FALSE,
             DerivedAi::Worker(w) => w.brain.is_rebuild = FALSE,
-            DerivedAi::Base => return None,
+            DerivedAi::Base | DerivedAi::SupplyTruck(_) => return None,
         }
     }
     let human = sim.player_is_human(team) != FALSE;

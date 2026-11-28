@@ -9,6 +9,7 @@
 //! data one statement at a time, so a state can order its own unit and the order
 //! reaches the machine while the state is still running.
 
+use crate::ai::ai_dock;
 use crate::ai::ai_states::hunt::{self, ThenIdle};
 use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
@@ -286,6 +287,9 @@ impl AiStateMachine {
             state_id::DEAD | state_id::BUSY => {
                 let mut version: XferVersion = 1;
                 xfer.xfer_version(&mut version, 1)
+            }
+            state_id::DOCK if seams.replaces_state(owner, id) == FALSE => {
+                ai_dock::xfer(&mut self.moves.dock, xfer)
             }
             _ if movement::is_movement_state(id) && seams.replaces_state(owner, id) == FALSE => {
                 self.moves.xfer(

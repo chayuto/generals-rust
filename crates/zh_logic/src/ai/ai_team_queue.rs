@@ -2187,6 +2187,21 @@ fn supply_truck_state(sim: &mut SimContext, slot: ObjectSlot) -> Option<(ObjectI
     if worker_state.is_some() {
         return worker_state;
     }
+    let truck_state = sim
+        .world
+        .modules
+        .payload(ai_ms)?
+        .as_any()
+        .and_then(|a| a.downcast_ref::<AiUpdate>())
+        .and_then(|ai| match &ai.derived {
+            DerivedAi::SupplyTruck(t) => {
+                Some((t.preferred_dock, t.is_ferrying(), t.force_pending != FALSE))
+            }
+            _ => None,
+        });
+    if truck_state.is_some() {
+        return truck_state;
+    }
     if sim.with_supply_truck(slot, &mut |_, _, _| {}) != FALSE {
         return Some((ObjectId::INVALID, false, false));
     }

@@ -42,7 +42,7 @@ use crate::modules::{
     MaxHealthChangeType, ModuleData, ModuleDataStore, ModuleRegistry, ModuleType,
     JetAiState, ParkingPlaceInfo, StealthParams,
 };
-use crate::modules::module::SupplyTruckAiFacet;
+use crate::modules::module::{DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use crate::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
 use crate::modules::module::AiUpdateFacet;
@@ -1392,6 +1392,8 @@ pub trait SimView {
     fn contain_is_special_overlord_style(&self, owner: ObjectSlot) -> Bool;
     fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId>;
     fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool;
+    /// `getObjectExitInterface()->getRallyPoint()`.
+    fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D>;
     fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool;
     fn has_physics(&self, owner: ObjectSlot) -> Bool;
     fn physics_velocity(&self, owner: ObjectSlot) -> Coord3D;
@@ -1899,6 +1901,15 @@ pub trait SimApi: SimView {
     fn set_dock_open(&mut self, owner: ObjectSlot, open: Bool);
     /// `DockUpdateInterface::setDockCrippled`.
     fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool);
+    /// Runs `f` on the `DockUpdateInterface` of `owner`. `FALSE` without one.
+    fn with_dock(
+        &mut self,
+        owner: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool;
+    /// The warehouses or centers of the `ResourceGatheringManager` of the player
+    /// of `team_id`, after dropping those that no longer exist.
+    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId>;
     /// Runs `f` on the `SupplyTruckAIInterface` of the owner's AI module. `FALSE`
     /// when there is none.
     fn with_supply_truck(
@@ -6426,6 +6437,13 @@ impl SimView for SimContext {
         FALSE
     }
 
+    fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D> {
+        let obj = self.world.objects.get(owner)?;
+        let slot = obj.exit_slot.or(obj.contain_slot)?;
+        let exit = self.world.modules.payload(slot)?.as_exit()?;
+        exit.get_rally_point().copied()
+    }
+
     fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool {
         let Some(obj) = self.world.objects.get(owner) else {
             return FALSE;
@@ -9032,6 +9050,41 @@ impl SimApi for SimContext {
                 d.set_dock_crippled(sim, ctx, crippled);
             }
         });
+    }
+
+    fn with_dock(
+        &mut self,
+        owner: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        let Some(ds) = self.dock_slot(owner) else {
+            return FALSE;
+        };
+        self.dispatch_module(ds, |m, sim, ctx| match m.as_dock_mut() {
+            Some(dock) => {
+                f(dock, sim, ctx);
+                TRUE
+            }
+            None => FALSE,
+        })
+        .unwrap_or(FALSE)
+    }
+
+    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
+        let Some(index) = self.controlling_player(team_id) else {
+            return Vec::new();
+        };
+        let world = &mut self.world;
+        let Some(player) = world.players.player_mut(index) else {
+            return Vec::new();
+        };
+        let list = if warehouses != FALSE {
+            &mut player.supply_warehouses
+        } else {
+            &mut player.supply_centers
+        };
+        list.retain(|&id| world.objects.slot_by_id(id).is_some());
+        list.clone()
     }
 
     fn with_supply_truck(
@@ -12563,6 +12616,10 @@ impl SimView for MockSimApi {
         self.ctx.contain_is_passenger_allowed_to_fire(owner, id)
     }
 
+    fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D> {
+        self.ctx.exit_rally_point(owner)
+    }
+
     fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool {
         self.ctx.exit_use_spawn_rally_point(owner)
     }
@@ -13628,6 +13685,18 @@ impl SimApi for MockSimApi {
 
     fn retract_power_plant(&mut self, owner: ObjectSlot) {
         self.ctx.retract_power_plant(owner);
+    }
+
+    fn with_dock(
+        &mut self,
+        owner: ObjectSlot,
+        f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        self.ctx.with_dock(owner, f)
+    }
+
+    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
+        self.ctx.live_supply_docks(team_id, warehouses)
     }
 
     fn with_supply_truck(

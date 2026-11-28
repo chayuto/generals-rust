@@ -32,6 +32,8 @@ use crate::ai::ai::{MM_CONTROLLER_AI, MM_MOOD_SLEEP};
 use crate::ai::mood;
 use crate::combat::turret_ai::{TurretAIData, WhichTurretType, TURRET_AI_DATA_FIELD_PARSE};
 use crate::modules::update::dozer_ai_update::{self, DozerAi};
+use crate::modules::module::SupplyTruckAiFacet;
+use crate::modules::update::supply_truck_ai_update::{self, SupplyTruckAi};
 use crate::modules::update::worker_ai_update::{self, WorkerAi};
 use crate::ai::ai_states::hunt;
 use crate::player::squad::Squad;
@@ -454,6 +456,7 @@ pub enum DerivedAi {
     Base,
     Dozer(Box<DozerAi>),
     Worker(Box<WorkerAi>),
+    SupplyTruck(Box<SupplyTruckAi>),
 }
 
 impl AiUpdate {
@@ -541,6 +544,7 @@ impl AiUpdate {
             // The supply truck and worker machines enter states that do nothing
             // while the object has no AI yet.
             DerivedAi::Worker(worker) => worker.brain.create_machine(sim, ctx),
+            DerivedAi::SupplyTruck(_) => {}
         }
     }
 
@@ -726,13 +730,22 @@ impl AiUpdate {
         if matches!(self.derived, DerivedAi::Base) {
             return self.xfer_base(xfer, sim, owner, version);
         }
+        if let DerivedAi::SupplyTruck(_) = self.derived {
+            let mut written: XferVersion = 1;
+            xfer.xfer_version(&mut written, 1)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::SupplyTruck(truck) = &mut self.derived else {
+                return Ok(());
+            };
+            return truck.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
         xfer.xfer_version(&mut written, derived_version)?;
         self.xfer_base(xfer, sim, owner, version)?;
         match &mut self.derived {
-            DerivedAi::Base => Ok(()),
+            DerivedAi::Base | DerivedAi::SupplyTruck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
         }
@@ -1555,12 +1568,40 @@ pub(super) fn is_allowed_to_respond(sim: &mut dyn SimApi, ctx: ModuleContext, pa
         && ai(sim, ctx).data.forbid_player_commands != FALSE)
 }
 
-/// `aiDoCommand`, which the dozer and the worker override.
+fn has_dozer_machine(ai: &AiUpdate) -> bool {
+    matches!(ai.derived, DerivedAi::Dozer(_) | DerivedAi::Worker(_))
+}
+
+/// `SupplyTruckAIInterface::getActionDelayForDock`; 0 for a unit without it (the
+/// Worker's is not ported).
+pub(crate) fn supply_action_delay(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    dock: Option<ObjectSlot>,
+) -> UnsignedInt {
+    let DerivedAi::SupplyTruck(truck) = &ai(sim, ctx).derived else {
+        return 0;
+    };
+    let data = truck.data.clone();
+    let Some(dock) = dock else {
+        return 0;
+    };
+    if sim.object_has_template_module(dock, "SupplyWarehouseDockUpdate") != FALSE {
+        data.warehouse_delay
+    } else if sim.object_has_template_module(dock, "SupplyCenterDockUpdate") != FALSE {
+        data.center_delay
+    } else {
+        0
+    }
+}
+
+/// `aiDoCommand`, which the dozer, the worker and the supply truck override.
 pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
     match ai(sim, ctx).derived {
         DerivedAi::Base => base_command(sim, ctx, parms),
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
     }
 }
 
@@ -2267,17 +2308,17 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
         }
         AiCall::JoinTeam => join_team(sim, ctx),
         AiCall::CancelAllDozerTasks => {
-            if !matches!(self::ai(sim, ctx).derived, DerivedAi::Base) {
+            if has_dozer_machine(self::ai(sim, ctx)) {
                 dozer_ai_update::cancel_all_tasks(sim, ctx);
             }
         }
         AiCall::DisabledEdge(now_disabled) => {
-            if !matches!(ai(sim, ctx).derived, DerivedAi::Base) {
+            if has_dozer_machine(ai(sim, ctx)) {
                 dozer_ai_update::on_disabled_edge(sim, ctx, *now_disabled);
             }
         }
         AiCall::Delete => {
-            if !matches!(ai(sim, ctx).derived, DerivedAi::Base) {
+            if has_dozer_machine(ai(sim, ctx)) {
                 dozer_ai_update::on_delete(sim, ctx);
             }
         }
@@ -2316,6 +2357,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Base => update,
                 DerivedAi::Dozer(_) => dozer_ai_update::update,
                 DerivedAi::Worker(_) => worker_ai_update::update,
+                DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
             },
             do_pathfind,
         })
@@ -2338,8 +2380,15 @@ impl BehaviorModule for AiUpdate {
         self.construct_derived(sim, ctx);
     }
 
-    /// The destructor halts the machine: no state exits.
-    fn on_destruct(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {
+    /// The destructor halts the machine: no state exits. The dock state's own
+    /// destructor halts its machine, which gives up the place at the dock.
+    fn on_destruct(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
+        if let Some(dock) = self.machine.moves.dock.take() {
+            if let Some(slot) = sim.find_object(dock.goal_object_id) {
+                let docker = ctx.owner_slot;
+                sim.with_dock(slot, &mut |d, sim, dc| d.cancel_dock(sim, dc, docker));
+            }
+        }
         self.machine.halt();
     }
 
@@ -2412,6 +2461,13 @@ impl AiUpdateFacet for AiUpdate {
 
     fn is_idle(&self) -> Bool {
         AiUpdate::is_idle(self)
+    }
+
+    fn supply_truck(&mut self) -> Option<&mut dyn SupplyTruckAiFacet> {
+        match &mut self.derived {
+            DerivedAi::SupplyTruck(truck) => Some(&mut **truck),
+            _ => None,
+        }
     }
 
     fn is_ai_in_dead_state(&self) -> Bool {
