@@ -165,7 +165,8 @@ Done: the dock states, supply gathering, the supply truck and worker supply halv
 
 Done: missile AI, Chinook AI, jet parking, takeoff, orders, landing, reload, attack runs
 and flight (`S17_JetFlight.json`; a flying fixture needs the retail height behaviour,
-gravity and `Apply2DFrictionWhenAirborne`, see S17).
+gravity and `Apply2DFrictionWhenAirborne`, see S17). Also the neutron missile and its slow
+death (`S17_NeutronMissile.json`).
 
 Open:
 
@@ -173,7 +174,8 @@ Open:
 - `canEnterObject` and `canGetRepairedAt` are ported for jets at airfields only; the rest
   of `ActionManager` is S19.
 - Dead airfield states and the search for another, helipads, special locomotors.
-- `NeutronMissileUpdate` with its slow death, `FlightDeckBehavior`.
+- `FlightDeckBehavior`. The neutron missile has not been fired through its silo or special
+  power in a trace.
 - Weak mutation results (Chinook 19 of 31 survived; missile and jet part one not run).
 
 ## What to do next

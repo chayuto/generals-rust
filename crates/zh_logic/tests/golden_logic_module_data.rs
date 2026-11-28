@@ -153,6 +153,8 @@ fn registered_as_data_only() {
             "HackInternetAIUpdate",
             "JetAIUpdate",
             "MissileAIUpdate",
+            "NeutronMissileSlowDeathBehavior",
+            "NeutronMissileUpdate",
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",
