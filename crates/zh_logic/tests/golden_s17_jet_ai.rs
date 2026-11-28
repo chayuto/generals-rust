@@ -3,6 +3,9 @@
 //! jet: state, idleness, transform bits, health, ammunition, model conditions,
 //! status, AI save digest and CRC, and on every state change the save bytes; the
 //! airfield's parking save and CRC and the RNG seed.
+//!
+//! `S17_JetAttack.json` (the harness's `attack` mode) adds buildings and guns of
+//! the other side, with the same observation of every gun.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -16,9 +19,11 @@ use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::module::CommandSourceType;
-use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
+use zh_logic::modules::update::ai_update::{
+    self, AiCall, AiCommandParms, AiCommandType, AiUpdate, DerivedAi,
+};
 use zh_logic::object::thing::ThingTerrainAccess;
-use zh_logic::object::weapon::WeaponTemplate;
+use zh_logic::object::weapon::{WeaponTemplate, NO_MAX_SHOTS_LIMIT};
 use zh_logic::object::weapon_set::WeaponSlotType;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::model_state::MODELCONDITION_COUNT;
@@ -27,6 +32,7 @@ use zh_logic::sim::{SimApi, SimContext, SimView};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_JetAI.json");
+const ATTACK_VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_JetAttack.json");
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
 
 fn bits(value: Real) -> String {
@@ -109,25 +115,25 @@ fn extent(cells: Int) -> Region3D {
     }
 }
 
-fn text(key: &str) -> String {
-    get_str(VECTORS, key).expect("text").replace("\\n", "\n")
+fn text(vectors: &str, key: &str) -> String {
+    get_str(vectors, key).expect("text").replace("\\n", "\n")
 }
 
-fn world(cells: Int) -> SimContext {
+fn world(vectors: &str, cells: Int) -> SimContext {
     let mut sim = SimContext::new();
-    for block in text("locomotors").split_inclusive("End\n") {
+    for block in text(vectors, "locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
         t.parse_ini_block(block).expect("locomotor");
         t.name = block.split_whitespace().nth(1).expect("name").to_owned();
         t.validate().expect("valid locomotor");
         sim.rules.locomotor_store.add_template(t);
     }
-    for block in text("weapons").split_inclusive("End\n") {
+    for block in text(vectors, "weapons").split_inclusive("End\n") {
         let mut weapon = WeaponTemplate::new();
         weapon.parse_ini_block(block).expect("weapon");
         sim.rules.weapon_store.add_template(weapon);
     }
-    let ini = text("objects");
+    let ini = text(vectors, "objects");
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
     sim.rules
         .load_thing_templates_from_ini(&mut reader)
@@ -177,8 +183,8 @@ const FIELDS: [&str; 9] = [
     "CRC",
 ];
 
-/// The record of a jet and its save bytes.
-fn observe(sim: &mut SimContext, id: ObjectId) -> Option<(String, String)> {
+/// The record of a unit with an AI and its save bytes.
+fn observe(sim: &mut SimContext, id: ObjectId, is_jet: bool) -> Option<(String, String)> {
     let slot = sim.find_object(id)?;
     let health = bits(sim.object_health(slot));
     let now = sim.world.frame;
@@ -208,14 +214,14 @@ fn observe(sim: &mut SimContext, id: ObjectId) -> Option<(String, String)> {
             let _ = write!(status, "{bit}.");
         }
     }
-    let ms = record.ai_slot.expect("a jet has an AI");
+    let ms = record.ai_slot.expect("an AI");
     let (state, idle, save, crc) = sim
         .dispatch_module(ms, |m, sim, ctx| {
             let module = m
                 .as_any_mut()
                 .and_then(|a| a.downcast_mut::<AiUpdate>())
                 .expect("AI module");
-            assert!(matches!(module.derived, DerivedAi::Jet(_)));
+            assert_eq!(matches!(module.derived, DerivedAi::Jet(_)), is_jet);
             let mut save = XferSave::new();
             module
                 .xfer_as_version(&mut save, sim, ctx.owner_id, 4)
@@ -259,6 +265,8 @@ fn parking(sim: &mut SimContext, field: ObjectId) -> String {
 #[derive(Default)]
 struct Seen {
     states: BTreeMap<String, usize>,
+    ops: BTreeMap<String, usize>,
+    dead_units: usize,
 }
 
 fn template(sim: &SimContext, name: &str) -> zh_logic::arena::ThingTemplateId {
@@ -268,9 +276,56 @@ fn template(sim: &SimContext, name: &str) -> zh_logic::arena::ThingTemplateId {
         .expect("template")
 }
 
-fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
+/// One wanted record against the observed one; `last` carries it over `~`.
+fn check_unit(wanted: &str, record: &str, save: &str, last: &mut String, place: &str) {
+    let (head, want_save) = wanted
+        .split_once('|')
+        .map_or((wanted, None), |(a, b)| (a, Some(b)));
+    if head != "~" {
+        *last = head.to_owned();
+    }
+    let w: Vec<&str> = last.split(',').collect();
+    let g: Vec<&str> = record.split(',').collect();
+    for (i, name) in FIELDS.iter().enumerate().take(7) {
+        assert_eq!(
+            g.get(i),
+            w.get(i),
+            "{place} {name}\n got {record}\nwant {last}\nsave {save}"
+        );
+    }
+    if let Some(want_save) = want_save {
+        let first = save
+            .bytes()
+            .zip(want_save.bytes())
+            .position(|(a, b)| a != b);
+        assert_eq!(
+            save, want_save,
+            "{place} state {} save, first difference at {first:?}",
+            w[0]
+        );
+    }
+    assert_eq!(record, last, "{place}\nsave {save}");
+}
+
+/// The buildings and guns of the other side, and whether each has an AI.
+fn place_targets(sim: &mut SimContext, row: &str) -> Vec<(ObjectId, bool)> {
+    get_str(row, "targets")
+        .expect("targets")
+        .split(';')
+        .map(|target| {
+            let f: Vec<&str> = target.split(',').collect();
+            let tmpl = template(sim, f[0]);
+            let slot = sim.spawn_object(tmpl, TEAMS[2], Coord3D::default(), 0.0);
+            sim.set_object_position(slot, &coord(&f[1..4]));
+            let object = sim.object(slot).expect("target");
+            (object.id, object.ai_slot.is_some())
+        })
+        .collect()
+}
+
+fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
     let index = get_u32(scene, "s").expect("scene");
-    let mut sim = world(cells);
+    let mut sim = world(vectors, cells);
     sim.world.frame = get_u32(scene, "frame").expect("frame");
     sim.world
         .rng
@@ -300,8 +355,16 @@ fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
     let field_id = sim.object(field).expect("field").id;
     let kind = get_str(scene, "kind").expect("kind");
 
+    let (targets, frames) = match rows.first() {
+        Some(row) if get_str(row, "targets").is_some() => {
+            (place_targets(&mut sim, row), &rows[1..])
+        }
+        _ => (Vec::new(), rows),
+    };
+
     let mut jets: Vec<ObjectId> = Vec::new();
     let mut last: Vec<String> = Vec::new();
+    let mut last_units = vec![String::new(); targets.len()];
     let mut last_field = String::new();
     for row in frames {
         let frame = get_u32(row, "f").expect("frame");
@@ -310,6 +373,14 @@ fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
         for op in ops.split(';').filter(|o| !o.is_empty()) {
             let f: Vec<&str> = op.split(',').collect();
             let n: usize = f[1].parse().expect("number");
+            *seen.ops.entry(f[0].to_owned()).or_default() += 1;
+            if f[0] == "gun" {
+                let k: usize = f[2].parse().expect("jet");
+                let gun = sim.find_object(targets[n].0).expect("gun");
+                let jet = sim.find_object(jets[k]).expect("target jet");
+                sim.ai_attack_object(gun, jet, NO_MAX_SHOTS_LIMIT, CommandSourceType::FromScript);
+                continue;
+            }
             if f[0] == "exit" {
                 let tmpl = template(&sim, kind);
                 let es = sim
@@ -336,6 +407,28 @@ fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
                 }
                 "idle" => sim.ai_idle(jet, CommandSourceType::FromScript),
                 "enter" => sim.ai_enter(jet, field, CommandSourceType::FromScript),
+                "attack" => {
+                    let victim: usize = f[2].parse().expect("target");
+                    let victim = sim.find_object(targets[victim].0).expect("victim");
+                    sim.ai_attack_object(
+                        jet,
+                        victim,
+                        NO_MAX_SHOTS_LIMIT,
+                        CommandSourceType::FromScript,
+                    );
+                }
+                "amove" => {
+                    let ms = sim.object(jet).and_then(|o| o.ai_slot).expect("an AI");
+                    let ctx = sim.world.modules.meta(ms).context(ms);
+                    let mut parms = AiCommandParms::new(
+                        AiCommandType::AttackMoveToPosition,
+                        CommandSourceType::FromScript,
+                    );
+                    parms.pos = coord(&f[2..5]);
+                    parms.int_value = NO_MAX_SHOTS_LIMIT;
+                    ai_update::execute(&mut sim, ctx, &AiCall::Command(parms));
+                }
+                // The third field is the ammunition left: none, or a quarter.
                 "drain" => {
                     let now = sim.world.frame;
                     let percent = if f[2] == "0" { 0.0 } else { 0.25 };
@@ -361,39 +454,47 @@ fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
         assert_eq!(want.len(), jets.len(), "{place}: jets");
         last.resize(jets.len(), String::new());
         for (n, wanted) in want.iter().enumerate() {
-            let (record, save) = match observe(&mut sim, jets[n]) {
+            let (record, save) = match observe(&mut sim, jets[n], true) {
                 Some(found) => found,
                 None => ("gone".to_owned(), String::new()),
             };
-            let (head, want_save) = wanted
-                .split_once('|')
-                .map_or((*wanted, None), |(a, b)| (a, Some(b)));
-            if head != "~" {
-                last[n] = head.to_owned();
+            check_unit(
+                wanted,
+                &record,
+                &save,
+                &mut last[n],
+                &format!("{place}: jet {n}"),
+            );
+            let state = last[n].split(',').next().expect("state").to_owned();
+            *seen.states.entry(state).or_default() += 1;
+        }
+
+        if !targets.is_empty() {
+            let units: Vec<&str> = get_str(row, "u").expect("units").split('^').collect();
+            assert_eq!(units.len(), targets.len(), "{place}: units");
+            for (n, wanted) in units.iter().enumerate() {
+                let (id, has_ai) = targets[n];
+                let place = format!("{place}: unit {n}");
+                match sim.find_object(id) {
+                    None => {
+                        assert_eq!(*wanted, "gone", "{place}");
+                        seen.dead_units += 1;
+                    }
+                    Some(_) if has_ai => {
+                        let (record, save) = observe(&mut sim, id, false).expect("unit");
+                        check_unit(wanted, &record, &save, &mut last_units[n], &place);
+                    }
+                    Some(slot) => {
+                        if *wanted != "~" {
+                            last_units[n] = (*wanted).to_owned();
+                        }
+                        assert_eq!(bits(sim.object_health(slot)), last_units[n], "{place}");
+                        if last_units[n] == "00000000" {
+                            seen.dead_units += 1;
+                        }
+                    }
+                }
             }
-            let w: Vec<&str> = last[n].split(',').collect();
-            let g: Vec<&str> = record.split(',').collect();
-            for (i, name) in FIELDS.iter().enumerate().take(7) {
-                assert_eq!(
-                    g.get(i),
-                    w.get(i),
-                    "{place}: jet {n} {name}\n got {record}\nwant {}\nsave {save}",
-                    last[n]
-                );
-            }
-            if let Some(want_save) = want_save {
-                let first = save
-                    .bytes()
-                    .zip(want_save.bytes())
-                    .position(|(a, b)| a != b);
-                assert_eq!(
-                    save, want_save,
-                    "{place}: jet {n} state {} save, first difference at {first:?}",
-                    w[0]
-                );
-            }
-            assert_eq!(record, last[n], "{place}: jet {n}\nsave {save}");
-            *seen.states.entry(w[0].to_owned()).or_default() += 1;
         }
 
         let got = parking(&mut sim, field_id);
@@ -437,32 +538,65 @@ fn split_jets<'a>(text: &'a str, count: usize, simple: Vec<&'a str>) -> Vec<&'a 
     out
 }
 
-#[test]
-fn jets_leave_fly_and_land_as_the_reference_does() {
-    let rows: Vec<&str> = VECTORS
+/// Runs every scene of a vector file; `extra` counts the rows of a scene other
+/// than its frames.
+fn run_all(vectors: &str, scenes: usize, extra: usize) -> Seen {
+    let rows: Vec<&str> = vectors
         .lines()
         .filter(|l| l.starts_with("{\"s\":"))
         .collect();
-    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
-    let frames = get_u32(VECTORS, "frames").expect("frames") as usize;
+    let cells = get_u32(vectors, "cells").expect("cells") as Int;
+    let frames = get_u32(vectors, "frames").expect("frames") as usize;
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "bones").is_some())
         .collect();
-    assert_eq!(starts.len(), 16);
+    assert_eq!(starts.len(), scenes);
     let mut seen = Seen::default();
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());
-        assert_eq!(end - start, frames + 1, "scene {n} is cut short");
-        run(rows[start], &rows[start + 1..end], cells, &mut seen);
+        assert_eq!(end - start, frames + 1 + extra, "scene {n} is cut short");
+        run(
+            vectors,
+            rows[start],
+            &rows[start + 1..end],
+            cells,
+            &mut seen,
+        );
     }
-    // Idle, every state from the hangar to the reload and the return, and a move.
-    for state in [
-        0, 1, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
-    ] {
+    seen
+}
+
+fn assert_states(seen: &Seen, states: &[u32]) {
+    for state in states {
         assert!(
             seen.states.get(&state.to_string()).copied().unwrap_or(0) > 0,
             "state {state}: {:?}",
             seen.states
         );
     }
+}
+
+#[test]
+fn jets_leave_fly_and_land_as_the_reference_does() {
+    let seen = run_all(VECTORS, 16, 0);
+    // Idle, every state from the hangar to the reload and the return, and a move.
+    assert_states(
+        &seen,
+        &[
+            0, 1, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
+        ],
+    );
+}
+
+#[test]
+fn jets_attack_and_are_shot_at_as_the_reference_does() {
+    let seen = run_all(ATTACK_VECTORS, 12, 1);
+    for op in ["exit", "attack", "amove", "idle", "drain", "gun"] {
+        assert!(seen.ops.contains_key(op), "no {op}: {:?}", seen.ops);
+    }
+    assert!(seen.dead_units > 0, "no target died");
+    println!(
+        "states {:?}\nops {:?}\ndead unit frames {}",
+        seen.states, seen.ops, seen.dead_units
+    );
 }

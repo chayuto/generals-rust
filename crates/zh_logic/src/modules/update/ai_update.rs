@@ -1149,9 +1149,14 @@ pub fn reset_next_mood_check_time(sim: &mut dyn SimApi, ctx: ModuleContext) {
     state.randomly_offset_mood_check = timer.randomly_offset_mood_check;
 }
 
-/// `setCurrentVictim`. Telling the old victim it lost a targeter only matters to
-/// jets, which are not ported.
+/// `setCurrentVictim`. Forgetting the victim tells it that it lost a targeter.
 pub fn set_current_victim(sim: &mut dyn SimApi, ctx: ModuleContext, victim: Option<ObjectId>) {
+    if victim.is_none() {
+        let old = ai(sim, ctx).current_victim_id;
+        if let Some(old) = sim.find_object(old) {
+            jet_ai_update::add_targeter(sim, old, ctx.owner_id, false);
+        }
+    }
     ai(sim, ctx).current_victim_id = victim.unwrap_or(ObjectId::INVALID);
 }
 

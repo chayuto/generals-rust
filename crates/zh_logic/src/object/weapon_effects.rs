@@ -24,7 +24,7 @@ use crate::arena::ObjectSlot;
 use crate::combat::damage::DamageInfo;
 use crate::combat::locomotor_set::LocomotorSetType;
 use crate::gamelogic::global_data::WeaponBonus;
-use crate::modules::update::battle_plan_update;
+use crate::modules::update::{battle_plan_update, jet_ai_update};
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
@@ -124,7 +124,10 @@ struct Aim {
     dist_sqr: Real,
 }
 
-fn aim_at(sim: &dyn SimView, source: ObjectSlot, shot: &Shot<'_>) -> Aim {
+fn aim_at(sim: &mut dyn SimApi, source: ObjectSlot, shot: &Shot<'_>) -> Aim {
+    let sneaky = shot
+        .victim
+        .and_then(|v| jet_ai_update::sneaky_targeting_offset(sim, v));
     let distance = |victim, pos: &Coord3D| {
         sim.partition_distance_squared(source, victim, pos, ATTACK_RANGE)
     };
@@ -136,18 +139,16 @@ fn aim_at(sim: &dyn SimView, source: ObjectSlot, shot: &Shot<'_>) -> Aim {
         };
     };
     let mut pos = position_of(sim, v);
-    if let Some((id, true)) = sim.object(v).map(|o| (o.id, o.ai_slot.is_some())) {
-        if let Some(offset) = ai_seams(sim).sneaky_targeting_offset(id) {
-            pos.x += offset.x;
-            pos.y += offset.y;
-            pos.z += offset.z;
-            // A dodging jet is shot at as a position.
-            return Aim {
-                victim: None,
-                pos,
-                dist_sqr: distance(None, &pos),
-            };
-        }
+    if let Some(offset) = sneaky {
+        pos.x += offset.x;
+        pos.y += offset.y;
+        pos.z += offset.z;
+        // A dodging jet is shot at as a position.
+        return Aim {
+            victim: None,
+            pos,
+            dist_sqr: distance(None, &pos),
+        };
     }
     if !is_kind(sim, v, KindOfType::Bridge) {
         return Aim {

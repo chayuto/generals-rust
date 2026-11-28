@@ -732,6 +732,90 @@ fn idle_update(sim: &mut dyn SimApi, ctx: ModuleContext, now: UnsignedInt) {
     }
 }
 
+/// The jet members of another unit's AI, unless that module is dispatching.
+fn jet_of(sim: &mut dyn SimApi, object: ObjectSlot) -> Option<&mut JetAi> {
+    let module = sim.object(object)?.ai_slot?;
+    match &mut sim
+        .resident_state_mut(module)?
+        .downcast_mut::<AiUpdate>()?
+        .derived
+    {
+        DerivedAi::Jet(jet) => Some(jet),
+        _ => None,
+    }
+}
+
+/// `notifyVictimIsDead`: only a jet that needs a runway goes home at once.
+pub fn notify_victim_is_dead(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    let now = sim.frame();
+    if let DerivedAi::Jet(jet) = &mut ai(sim, ctx).derived {
+        if jet.data.needs_runway != FALSE {
+            jet.return_to_base_frame = now;
+        }
+    }
+}
+
+/// `addTargeter`: only a jet with a lock-on time keeps the list. The first
+/// targeter starts the time during which aiming at the jet does not succeed. The
+/// lock-on cursor is a drawable and is not made.
+pub fn add_targeter(sim: &mut dyn SimApi, target: ObjectSlot, targeter: ObjectId, add: bool) {
+    let now = sim.frame();
+    let Some(jet) = jet_of(sim, target) else {
+        return;
+    };
+    let lockon = jet.data.lockon_time;
+    if lockon == 0 {
+        return;
+    }
+    let found = jet.targeted_by.iter().position(|&id| id == targeter);
+    match (add, found) {
+        (true, None) => {
+            jet.targeted_by.push(targeter);
+            if jet.untargetable_expire_frame == 0 && jet.targeted_by.len() == 1 {
+                jet.untargetable_expire_frame = now.wrapping_add(lockon);
+            }
+        }
+        (false, Some(index)) => {
+            jet.targeted_by.remove(index);
+            if jet.targeted_by.is_empty() {
+                jet.untargetable_expire_frame = 0;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `isTemporarilyPreventingAimSuccess`.
+pub fn is_temporarily_preventing_aim_success(sim: &mut dyn SimApi, target: ObjectSlot) -> bool {
+    let now = sim.frame();
+    jet_of(sim, target).is_some_and(|jet| {
+        jet.untargetable_expire_frame != 0 && now < jet.untargetable_expire_frame
+    })
+}
+
+/// `getSneakyTargetingOffset`: where shots at a jet go while it is dodging. Any
+/// other unit is left to the seam.
+pub fn sneaky_targeting_offset(sim: &mut dyn SimApi, victim: ObjectSlot) -> Option<Coord3D> {
+    let (id, has_ai, direction) = {
+        let o = sim.object(victim)?;
+        let direction = o.thing.get_unit_direction_vector_2d();
+        (o.id, o.ai_slot.is_some(), direction)
+    };
+    if !has_ai {
+        return None;
+    }
+    let now = sim.frame();
+    if let Some(jet) = jet_of(sim, victim) {
+        let expire = jet.attackers_miss_expire_frame;
+        if expire == 0 || now >= expire {
+            return None;
+        }
+        let offset = jet.data.sneaky_offset_when_attacking;
+        return Some(Coord3D::new(direction.x * offset, direction.y * offset, 0.0));
+    }
+    ai_seams(sim).sneaky_targeting_offset(id)
+}
+
 fn prune_dead_targeters(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let mut list = std::mem::take(&mut jet(sim, ctx).targeted_by);
     list.retain(|&id| sim.find_object(id).is_some());

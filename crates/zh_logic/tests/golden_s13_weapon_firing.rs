@@ -484,6 +484,21 @@ fn queries(
     };
     let now = sim.world.frame;
     let own_pos = *sim.object(s).expect("shooter").thing.get_position();
+    // Asked first: it takes the whole simulation, and changes nothing.
+    let name = sim
+        .object(s)
+        .and_then(|o| o.weapon_set.get_weapon_in_weapon_slot(wslot))
+        .map(|w| w.template.name.clone());
+    let collides = t.filter(|&t| t != s).map(|t| {
+        weapon_fire::should_projectile_collide_with(
+            sim,
+            name.as_deref(),
+            None,
+            s,
+            t,
+            ObjectId::INVALID,
+        )
+    });
     weapon_actions::with_weapon_in_slot(sim, s, wslot, |w, sim| {
         let sim: &dyn SimView = sim;
         let b = |v: Bool| i32::from(v);
@@ -578,15 +593,7 @@ fn queries(
             let first = weapon_queries::is_clear_firing_los_terrain(sim, s, t);
             let second = weapon_queries::is_clear_goal_firing_los_terrain(sim, s, pos, t);
             let _ = write!(out, ",L{}{}", b(first), b(second));
-            let collides = weapon_fire::should_projectile_collide_with(
-                sim,
-                Some(&w.template.name),
-                None,
-                s,
-                t,
-                ObjectId::INVALID,
-            );
-            let _ = write!(out, ",K{}", i32::from(collides));
+            let _ = write!(out, ",K{}", i32::from(collides == Some(true)));
         }
         out.push(';');
         out

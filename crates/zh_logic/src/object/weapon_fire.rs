@@ -24,6 +24,7 @@ use super::weapon_actions;
 use super::weapon_effects::{self, Shot};
 use super::weapon_set::WeaponSlotType;
 use crate::modules::update::ai_update::turrets;
+use crate::modules::update::jet_ai_update;
 use crate::ai::seams::ai_seams;
 use crate::arena::ObjectSlot;
 use crate::combat::WhichTurretType;
@@ -467,13 +468,15 @@ pub fn position_projectile_for_launch(
 
 /// `WeaponTemplate::shouldProjectileCollideWith`.
 pub fn should_projectile_collide_with(
-    sim: &dyn SimView,
+    sim: &mut dyn SimApi,
     weapon_name: Option<&str>,
     launcher: Option<ObjectSlot>,
     projectile: ObjectSlot,
     other: ObjectSlot,
     intended_victim_id: ObjectId,
 ) -> bool {
+    // Asked here, ahead of the borrows below; it changes nothing.
+    let dodging = jet_ai_update::sneaky_targeting_offset(sim, other).is_some();
     let (Some(shell), Some(thing)) = (sim.object(projectile), sim.object(other)) else {
         return false;
     };
@@ -505,10 +508,8 @@ pub fn should_projectile_collide_with(
     }
 
     // A jet dodging with a sneaky offset cannot be hit by accident.
-    if let Some((id, true)) = sim.object(other).map(|o| (o.id, o.ai_slot.is_some())) {
-        if ai_seams(sim).sneaky_targeting_offset(id).is_some() {
-            return false;
-        }
+    if dodging {
+        return false;
     }
 
     let mut required = match sim.player_relationship(projectile, other) {

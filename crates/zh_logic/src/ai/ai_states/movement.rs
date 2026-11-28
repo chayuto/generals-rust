@@ -1165,7 +1165,14 @@ fn attack_move_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnTy
     let owner = ctx.owner_slot;
     let mut retarget_now = false;
     let mut repath_now = false;
-    // `JetAIUpdate::isOutOfSpecialReloadAmmo`: the jet AI is not ported.
+    // A jet with nothing left goes back to reload instead.
+    if matches!(
+        ai(sim, ctx).derived,
+        crate::modules::update::ai_update::DerivedAi::Jet(_)
+    ) && jet::is_out_of_special_reload_ammo(sim, owner)
+    {
+        return StateReturnType::Success;
+    }
 
     if !sub(sim, ctx).is_in_idle_state() {
         ai_update::set_locomotor_goal_none(sim, ctx);

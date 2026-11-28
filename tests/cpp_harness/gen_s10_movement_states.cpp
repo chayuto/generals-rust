@@ -195,8 +195,18 @@ static Path* safe_answer(const Object* obj, const Coord3D* from, const Coord3D* 
     return path;
 }
 
+// A harness that includes this file sets it to have the searches and the mood
+// target answered by the reference instead of by the stand-ins.
+static bool g_s10_reference_answers = false;
+
+Path* real_move_away(Pathfinder*, Object*, Object*, Path*, Object*, Path*)
+    __asm__("_oracle_real__ZN10Pathfinder19getMoveAwayFromPathEP6ObjectS1_P4PathS1_S3_");
+Object* real_next_mood_target(AIUpdateInterface*, Bool, Bool)
+    __asm__("_oracle_real__ZN17AIUpdateInterface17getNextMoodTargetEbb");
+
 Path* Pathfinder::getMoveAwayFromPath(Object* obj, Object* otherObj, Path* pathToAvoid, Object* otherObj2,
                                       Path* pathToAvoid2) {
+    if (g_s10_reference_answers) return real_move_away(this, obj, otherObj, pathToAvoid, otherObj2, pathToAvoid2);
     Coord3D to = *obj->getPosition();
     to.x += between(-30.0f, 30.0f);
     to.y += between(-30.0f, 30.0f);
@@ -236,7 +246,7 @@ void real_do_pathfind(AIUpdateInterface*, PathfindServicesInterface*)
 void AIUpdateInterface::doPathfind(PathfindServicesInterface* pathfinder) {
     static Services services;
     services.real = pathfinder;
-    real_do_pathfind(this, &services);
+    real_do_pathfind(this, g_s10_reference_answers ? pathfinder : &services);
 }
 
 Real PartitionManager::getGroundOrStructureHeight(Real, Real) { return 0.0f; }
@@ -256,6 +266,7 @@ static Object* some_enemy(const Object* me) {
 }
 
 Object* AIUpdateInterface::getNextMoodTarget(Bool calledByAI, Bool calledDuringIdle) {
+    if (g_s10_reference_answers) return real_next_mood_target(this, calledByAI, calledDuringIdle);
     if (calledDuringIdle) return nullptr;
     Object* target = chance(8) ? some_enemy(getObject()) : nullptr;
     tape("T," + who(getObject()) + "," + num(calledByAI ? 1 : 0) + "=" + who(target));

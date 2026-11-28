@@ -21,7 +21,7 @@ use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{
     self, ai, turrets, MoodMatrixAction, FAST_AS_POSSIBLE, MAX_TURRETS,
 };
-use crate::modules::update::physics_update;
+use crate::modules::update::{jet_ai_update, physics_update};
 use crate::object::weapon::{Weapon, NO_MAX_SHOTS_LIMIT};
 use crate::object::weapon_actions;
 use crate::object::weapon_queries;
@@ -1008,7 +1008,7 @@ fn is_disarming(sim: &dyn SimApi, weapon: Option<&Weapon>, victim: ObjectSlot) -
 
 /// The state's own victim is gone.
 fn forget_victim(sim: &mut dyn SimApi, ctx: ModuleContext) {
-    // `notifyVictimIsDead` is only for jets.
+    jet_ai_update::notify_victim_is_dead(sim, ctx);
     ai_update::set_current_victim(sim, ctx, None);
 }
 
@@ -1297,7 +1297,10 @@ fn aim_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRe
     } else {
         reaches_position(sim, &weapon, owner, &target)
     };
-    // `addTargeter` on the victim's AI is only for jets.
+    // Add ourselves before asking whether the victim holds the aim off.
+    if let Some(victim) = victim {
+        jet_ai_update::add_targeter(sim, victim, ctx.owner_id, true);
+    }
 
     let m = machine(sim, ctx, host);
     let (object, force) = (m.attacking_object != FALSE, m.force_attacking);
@@ -1314,8 +1317,10 @@ fn aim_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRe
         }
     } else if let Some(turret) = cur_turret(sim, ctx) {
         aim_turret(sim, turret);
-    } else if weapon.template.is_contact_weapon() != FALSE && in_range {
-        // Nothing but a jet's AI holds off the aim.
+    } else if weapon.template.is_contact_weapon() != FALSE
+        && in_range
+        && !victim.is_some_and(|v| jet_ai_update::is_temporarily_preventing_aim_success(sim, v))
+    {
         return StateReturnType::Success;
     }
     machine(sim, ctx, host).set_locomotor = FALSE;
@@ -1374,6 +1379,12 @@ fn aim_update(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRetu
         ai(sim, ctx).set_goal_position_explicit(&at);
     }
     if gm_fabsf(relative) < aim_delta {
+        if let Some(victim) = victim {
+            jet_ai_update::add_targeter(sim, victim, ctx.owner_id, true);
+            if jet_ai_update::is_temporarily_preventing_aim_success(sim, victim) {
+                return StateReturnType::Continue;
+            }
+        }
         return StateReturnType::Success;
     }
 
@@ -1905,6 +1916,7 @@ pub fn on_enter(
             .find_object(victim)
             .filter(|&v| !is_effectively_dead(sim, v));
         let Some(victim) = victim else {
+            jet_ai_update::notify_victim_is_dead(sim, ctx);
             return StateReturnType::Failure;
         };
         let team = sim.object(victim).map(|o| o.team_id);
@@ -1980,12 +1992,14 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRetu
             .find_object(victim)
             .filter(|&v| !is_effectively_dead(sim, v));
         let Some(victim) = victim else {
+            jet_ai_update::notify_victim_is_dead(sim, ctx);
             return StateReturnType::Success;
         };
         set_current_victim(sim, ctx, victim);
         let team = sim.object(victim).map(|o| o.team_id);
         if team != attack_state(sim, ctx, host).victim_team && !still_attackable(sim, ctx, victim) {
             release_victim(sim, ctx, victim);
+            jet_ai_update::notify_victim_is_dead(sim, ctx);
             return StateReturnType::Failure;
         }
         let victim_id = id_of(sim, victim);

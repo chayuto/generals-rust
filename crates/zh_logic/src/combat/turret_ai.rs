@@ -203,7 +203,7 @@ pub trait TurretWorldAccess {
         force_attacking: Bool,
     ) -> CanAttackResult;
     fn add_targeter(&mut self, target: ObjectId, targeter: ObjectId, add: Bool);
-    fn is_temporarily_preventing_aim_success(&self, target: ObjectId) -> Bool;
+    fn is_temporarily_preventing_aim_success(&mut self, target: ObjectId) -> Bool;
     fn get_bridge_closest_attack_point(&self, owner: ObjectId, bridge: ObjectId) -> Coord3D;
     fn get_relative_angle_2d(&self, owner: ObjectId, pos: &Coord3D) -> Real;
     fn get_vector_to_center_3d(&self, owner: ObjectId, pos: &Coord3D) -> Coord3D;

@@ -17,6 +17,7 @@ use crate::combat::turret_ai::{
     FireStateStep, TurretAI, TurretStateType, TurretTargetType, TurretWorldAccess, WhichTurretType,
 };
 use crate::modules::module::CommandSourceType;
+use crate::modules::update::jet_ai_update;
 use crate::object::weapon::Weapon;
 use crate::object::weapon_queries;
 use crate::object::weapon_set::{
@@ -407,9 +408,16 @@ impl TurretWorldAccess for World<'_> {
         }
     }
     // Only a jet's AI keeps targeters or holds off an aim.
-    fn add_targeter(&mut self, _target: ObjectId, _targeter: ObjectId, _add: Bool) {}
-    fn is_temporarily_preventing_aim_success(&self, _target: ObjectId) -> Bool {
-        FALSE
+    fn add_targeter(&mut self, target: ObjectId, targeter: ObjectId, add: Bool) {
+        if let Some(target) = self.sim.find_object(target) {
+            jet_ai_update::add_targeter(self.sim, target, targeter, add != FALSE);
+        }
+    }
+    fn is_temporarily_preventing_aim_success(&mut self, target: ObjectId) -> Bool {
+        let preventing = self.sim.find_object(target).is_some_and(|target| {
+            jet_ai_update::is_temporarily_preventing_aim_success(self.sim, target)
+        });
+        Bool::from(preventing)
     }
     fn get_bridge_closest_attack_point(&self, _owner: ObjectId, bridge: ObjectId) -> Coord3D {
         let owner = self.owner();

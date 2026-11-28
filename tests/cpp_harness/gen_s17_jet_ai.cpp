@@ -9,13 +9,23 @@
 //
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_s17_jet_ai.cpp -o /tmp/gen
 //   /tmp/gen docs/golden_vectors/S17_JetAI.json
+//   /tmp/gen docs/golden_vectors/S17_JetAttack.json attack
+//
+// `attack` adds ground targets and anti-aircraft guns of the other side: the
+// jets attack and attack move, and are shot at while they dodge and are locked on.
+// In that mode the path searches and the mood target are the reference's own, not
+// the stand-ins of the included fixture.
 //
 // The fixture helpers (terrain, observation text) are those of
 // gen_s10_movement_states.cpp, included here with its main renamed. Layout bones
 // come from the stand-in draw module of gen_pkt286_parking_place.cpp, because the
 // headless drawable has none. No jet or parking state is replaced.
 //
-// Not covered (part two): attacks, a lost airfield, helipads, lock-on.
+// No jet climbs: the flying locomotors name no ZAxisBehavior. With one, the jets
+// of this fixture do not finish taking off. `attack` therefore counts a jet at
+// any height as an airborne target.
+//
+// Not covered (part two): flight, a lost airfield, helipads.
 //
 // A jet or airfield field equal to the one of the previous frame is written `~`;
 // the save bytes follow `|` when the state changed and every 150 frames.
@@ -101,9 +111,14 @@ OracleDraw::~OracleDraw() {}
 
 class OracleDrawData : public ModuleData {};
 
+// Set in `attack` mode: only a flier above this height can be shot at as an
+// aircraft.
+static const char* g_airborne = "";
+
 static std::string jet_ini_locomotors() {
     auto loco = [](const char* name, const char* body) {
-        return std::string("Locomotor ") + name + "\n" + body + "End\n";
+        const bool flies = std::string(body).find("Surfaces = AIR") != std::string::npos;
+        return std::string("Locomotor ") + name + "\n" + body + (flies ? g_airborne : "") + "End\n";
     };
     return loco("S17_Fly",
                 "  Surfaces = AIR\n  Appearance = WINGS\n  Speed = 120\n  MinSpeed = 60\n  TurnRate = 120\n"
@@ -189,6 +204,41 @@ static std::string jet_bones() {
     return text;
 }
 
+static const char* const kAttackJets[] = {"S17_Stealth", "S17_Bomber"};
+
+static std::string attack_ini_weapons() {
+    return "Weapon S17_Flak\n  PrimaryDamage = 3.0\n  PrimaryDamageRadius = 0\n  AttackRange = 1000.0\n"
+           "  DamageType = EXPLOSION\n  DeathType = EXPLODED\n  WeaponSpeed = 999999\n"
+           "  DelayBetweenShots = 300\n  AntiAirborneVehicle = Yes\n  AntiGround = No\nEnd\n";
+}
+
+static std::string attack_ini_objects() {
+    std::ostringstream s;
+    s << jet_object(kAttackJets[0],
+                    "    TakeoffDistForMaxLift = 30%\n    SneakyOffsetWhenAttacking = -20\n"
+                    "    AttackersMissPersistTime = 2000\n    LockonTime = 1500\n"
+                    "    AttackLocomotorType = SET_SLUGGISH\n    AttackLocomotorPersistTime = 1000\n");
+    const char* const huts[] = {"S17_Hut", "S17_Bunker"};
+    for (int i = 0; i < 2; ++i)
+        s << "Object " << huts[i] << "\n  KindOf = PRELOAD SELECTABLE STRUCTURE IMMOBILE\n"
+          << "  Geometry = BOX\n  GeometryMajorRadius = 8\n  GeometryMinorRadius = 8\n  GeometryHeight = 6\n"
+          << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = " << (i ? 400 : 20)
+          << "\n    InitialHealth = " << (i ? 400 : 20) << "\n  End\nEnd\n";
+    const char* const guns[] = {"S17_Gun", "S17_TurretGun"};
+    for (int i = 0; i < 2; ++i)
+        s << "Object " << guns[i] << "\n  KindOf = PRELOAD SELECTABLE VEHICLE CAN_ATTACK\n"
+          << "  Geometry = BOX\n  GeometryMajorRadius = 5\n  GeometryMinorRadius = 5\n  GeometryHeight = 5\n"
+          << "  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY S17_Flak\n  End\n"
+          << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 150\n    InitialHealth = 150\n  End\n"
+          << "  Behavior = AIUpdateInterface ModuleTag_AI\n"
+          << (i ? "    Turret\n      TurretTurnRate = 180\n      ControlledWeaponSlots = PRIMARY\n    End\n" : "")
+          << "  End\n  Behavior = PhysicsBehavior ModuleTag_Phys\n    Mass = 20\n  End\n"
+          << "  Locomotor = SET_NORMAL S17_Taxi\nEnd\n";
+    return s.str();
+}
+
+static const char* const kTargets[] = {"S17_Hut", "S17_Bunker", "S17_Gun", "S17_TurretGun"};
+
 static std::vector<ObjectID> g_jets;
 static std::map<int, std::string> g_last;
 
@@ -257,9 +307,23 @@ int main(int argc, char** argv) {
     TheWritableGlobalData->m_partitionCellSize = 20.0f;
     ThePartitionManager = NEW PartitionManager;
     ThePartitionManager->init();
+    const bool attack = argc > 2 && std::string(argv[2]) == "attack";
+    // Attacks search for paths and targets, which the port does for itself.
+    g_s10_reference_answers = attack;
+    // The fixture's fliers stay on the ground, so any height makes them airborne
+    // targets for the guns.
+    if (attack) g_airborne = "  AirborneTargetingHeight = -1\n";
     w.load_ini(jet_ini_locomotors());
     w.load_ini(jet_ini_weapons());
+    std::string weapons_ini = jet_ini_weapons();
+    std::string objects_ini = jet_ini_objects();
+    if (attack) {
+        weapons_ini += attack_ini_weapons();
+        w.load_ini(attack_ini_weapons());
+        objects_ini += attack_ini_objects();
+    }
     w.load_ini(jet_ini_objects());
+    if (attack) w.load_ini(attack_ini_objects());
     w.init_with_neutral_player();
     TheGameLogic->setDrawIconUI(FALSE);
     ThePlayerList->getNthPlayer(1)->setPlayerType(PLAYER_COMPUTER, FALSE);
@@ -274,17 +338,18 @@ int main(int argc, char** argv) {
     const std::string tmp = std::string(argv[1]) + ".tmp";
     FILE* out = std::fopen(tmp.c_str(), "w");
     if (!out) return 1;
-    const int kScenarios = 16;
-    const int kFrames = 750;
+    const int kScenarios = attack ? 12 : 16;
+    const int kFrames = attack ? 600 : 750;
     std::fprintf(out, "{\"vector_count\":%d,\"frames\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"weapons\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kFrames, kCells, escape(jet_ini_locomotors()).c_str(),
-                 escape(jet_ini_weapons()).c_str(), escape(jet_ini_objects()).c_str());
+                 escape(weapons_ini).c_str(), escape(objects_ini).c_str());
     static OracleDrawData draw_data;
     bool first_row = true;
     for (int scenario = 0; scenario < kScenarios; ++scenario) {
         const int hangars = scenario % 2;
         const int kind = (scenario / 2) % 2;
-        const int jets = 1 + (scenario / 4) % 3;
+        const int jets = attack ? 1 + (scenario / 4) % 2 : 1 + (scenario / 4) % 3;
+        const char* const kind_name = attack ? kAttackJets[kind] : kJets[kind];
         const UnsignedInt frame = 100 + pick(3000);
         const UnsignedInt seed = 1 + pick(1000000000);
         g_terrain->cliff.assign(kCells * kCells, '0');
@@ -317,15 +382,32 @@ int main(int argc, char** argv) {
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"field\":\"%s\",\"at\":\"%s\",\"angle\":\"%s\",\"jets\":%d,\"kind\":\"%s\",\"bones\":\"%s\"}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
                      field_name.c_str(), c3(*field->getPosition()).c_str(), fx(field_angle).c_str(), jets,
-                     kJets[kind], bones.c_str());
+                     kind_name, bones.c_str());
         first_row = false;
+
+        // The other side: two buildings and two guns, spread round the airfield.
+        std::vector<ObjectID> targets;
+        std::vector<int> last_unit_state(4, -1);
+        if (attack) {
+            std::string placed;
+            for (int k = 0; k < 4; ++k) {
+                const float side = static_cast<float>(k) * 1.5707963f + between(-0.4f, 0.4f);
+                const float far = between(95.0f, 130.0f);
+                const Coord3D p = at(160.0f + far * cosf(side), 160.0f + far * sinf(side));
+                Object* o = TheThingFactory->newObject(TheThingFactory->findTemplate(kTargets[k]), w.team_b);
+                o->setPosition(&p);
+                targets.push_back(o->getID());
+                placed += (k ? ";" : "") + std::string(kTargets[k]) + "," + c3(*o->getPosition());
+            }
+            std::fprintf(out, ",\n{\"s\":%d,\"targets\":\"%s\"}", scenario, placed.c_str());
+        }
 
         std::vector<int> last_state(8, -1);
         for (int f = 0; f < kFrames; ++f) {
             std::vector<std::string> ops;
             // Jets leave the airfield one after another.
             if (f >= 2 && (f - 2) % 20 == 0 && static_cast<int>(g_jets.size()) < jets) {
-                const ThingTemplate* tt = TheThingFactory->findTemplate(kJets[kind]);
+                const ThingTemplate* tt = TheThingFactory->findTemplate(kind_name);
                 ExitInterface* exit = field->getObjectExitInterface();
                 const ExitDoorType door = exit->reserveDoorForExit(tt, nullptr);
                 if (door != DOOR_NONE_AVAILABLE) {
@@ -344,11 +426,40 @@ int main(int argc, char** argv) {
                 // Scripted points first, so that every phase is reached, then chance.
                 const int t = f - static_cast<int>(k) * 25;
                 int what = -1;
-                if (t == 90 && scenario % 8 != 7) what = 0;
+                if (attack) {
+                    // An attack on a building, an attack move or an attack on a
+                    // gun, then further orders by chance.
+                    int order = -1;
+                    if (t == 60) order = scenario % 3;
+                    else if (t == 280) order = (scenario + 1) % 3;
+                    else if (t > 60 && pick(140) == 0) order = static_cast<int>(pick(5));
+                    if (order == 0 || order == 2) {
+                        const int n = (order == 0 ? 0 : 2) + static_cast<int>(pick(2));
+                        Object* victim = TheGameLogic->findObjectByID(targets[n]);
+                        if (victim && !victim->isEffectivelyDead()) {
+                            ai->aiAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+                            ops.push_back("attack," + who_k + "," + num(n));
+                        }
+                    } else if (order == 1) {
+                        const float gx = between(40.0f, 280.0f);
+                        const float gy = between(40.0f, 280.0f);
+                        const Coord3D goal = at(gx, gy);
+                        ai->aiAttackMoveToPosition(&goal, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+                        ops.push_back("amove," + who_k + "," + c3(goal));
+                    } else if (order == 3) {
+                        ai->aiIdle(CMD_FROM_SCRIPT);
+                        ops.push_back("idle," + who_k);
+                    } else if (order == 4) {
+                        Weapon* weapon = jet->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+                        weapon->setClipPercentFull(pick(3) ? 0.0f : 0.25f, true);
+                        ops.push_back("drain," + who_k + "," + num(static_cast<int>(weapon->getRemainingAmmo())));
+                    }
+                }
+                else if (t == 90 && scenario % 8 != 7) what = 0;
                 else if (t == 330 && scenario % 3 == 0) what = 1;
                 else if (t == 300 && scenario % 3 == 1) what = 2;
                 else if (t == 320 && scenario % 3 == 2) what = 3;
-                else if (t > 90 && pick(160) == 0) what = static_cast<int>(pick(4));
+                else if (!attack && t > 90 && pick(160) == 0) what = static_cast<int>(pick(4));
                 if (what == 0) {
                     const float gx = between(40.0f, 280.0f);
                     const float gy = between(40.0f, 280.0f);
@@ -367,8 +478,36 @@ int main(int argc, char** argv) {
                     ops.push_back("drain," + who_k + "," + num(static_cast<int>(weapon->getRemainingAmmo())));
                 }
             }
+            // Each gun is told to shoot at a jet now and then.
+            if (attack && !g_jets.empty() && f % 90 == 45) {
+                for (int n = 2; n < 4; ++n) {
+                    Object* gun = TheGameLogic->findObjectByID(targets[n]);
+                    const int k = static_cast<int>(pick(static_cast<unsigned>(g_jets.size())));
+                    Object* jet = TheGameLogic->findObjectByID(g_jets[k]);
+                    if (gun && !gun->isEffectivelyDead() && jet && !jet->isEffectivelyDead() &&
+                        jet->isAirborneTarget()) {
+                        gun->getAI()->aiAttackObject(jet, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+                        ops.push_back("gun," + num(n) + "," + num(k));
+                    }
+                }
+            }
             TheGameLogic->update();
-            std::string ops_text, jets_text;
+            std::string ops_text, jets_text, units_text;
+            for (size_t n = 0; n < targets.size(); ++n) {
+                Object* o = TheGameLogic->findObjectByID(targets[n]);
+                std::string t = "gone";
+                if (o && o->getAI()) {
+                    const int state = static_cast<int>(o->getAI()->getCurrentStateID());
+                    const bool want = state != last_unit_state[n] || f % 150 == 0;
+                    last_unit_state[n] = state;
+                    std::string save;
+                    t = jet_delta(10 + static_cast<int>(n), jet_text(o, &save));
+                    if (want) t += "|" + save;
+                } else if (o) {
+                    t = jet_delta(10 + static_cast<int>(n), fx(o->getBodyModule()->getHealth()));
+                }
+                units_text += (n ? "^" : "") + t;
+            }
             for (size_t k = 0; k < ops.size(); ++k) ops_text += (k ? ";" : "") + ops[k];
             for (size_t k = 0; k < g_jets.size(); ++k) {
                 Object* o = TheGameLogic->findObjectByID(g_jets[k]);
@@ -383,9 +522,11 @@ int main(int argc, char** argv) {
                 }
                 jets_text += (k ? "~~" : "") + t;
             }
-            std::fprintf(out, ",\n{\"s\":%d,\"f\":%d,\"ops\":\"%s\",\"j\":\"%s\",\"p\":\"%s\",\"seed\":\"%s\"}", scenario, f,
+            std::fprintf(out, ",\n{\"s\":%d,\"f\":%d,\"ops\":\"%s\",\"j\":\"%s\",\"p\":\"%s\",\"seed\":\"%s\"", scenario, f,
                          ops_text.c_str(), jets_text.c_str(), jet_delta(100, field_text(field)).c_str(),
                          hex32(GetGameLogicRandomSeedCRC()).c_str());
+            if (attack) std::fprintf(out, ",\"u\":\"%s\"", units_text.c_str());
+            std::fprintf(out, "}");
         }
         (d->*access_member(DrawArrayTag()))[0] = saved;
         for (Object* o = TheGameLogic->getFirstObject(); o; o = o->getNextObject()) TheGameLogic->destroyObject(o);

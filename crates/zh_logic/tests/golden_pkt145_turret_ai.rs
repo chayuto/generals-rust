@@ -331,7 +331,7 @@ impl TurretWorldAccess for MockTurretWorld {
 
     fn add_targeter(&mut self, _target: ObjectId, _targeter: ObjectId, _add: Bool) {}
 
-    fn is_temporarily_preventing_aim_success(&self, _target: ObjectId) -> Bool {
+    fn is_temporarily_preventing_aim_success(&mut self, _target: ObjectId) -> Bool {
         FALSE
     }
 
