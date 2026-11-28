@@ -2,6 +2,7 @@
 //! conditions (`PKT-432`) and actions (`PKT-431`).
 
 pub mod script_actions;
+pub mod script_area;
 pub mod script_conditions;
 pub mod script_engine;
 pub mod script_types;

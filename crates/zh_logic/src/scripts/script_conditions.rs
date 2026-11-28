@@ -69,6 +69,26 @@ pub const PORTED_CONDITIONS: &[Int] = &[
     ct::DEFUNCT_PLAYER_SELECTED_GENERAL_FROM_NAMED,
     ct::SUPPLY_SOURCE_SAFE,
     ct::SUPPLY_SOURCE_ATTACKED,
+    // `script_area.rs`.
+    ct::TEAM_INSIDE_AREA_PARTIALLY,
+    ct::TEAM_INSIDE_AREA_ENTIRELY,
+    ct::TEAM_OUTSIDE_AREA_ENTIRELY,
+    ct::TEAM_ENTERED_AREA_ENTIRELY,
+    ct::TEAM_ENTERED_AREA_PARTIALLY,
+    ct::TEAM_EXITED_AREA_ENTIRELY,
+    ct::TEAM_EXITED_AREA_PARTIALLY,
+    ct::NAMED_INSIDE_AREA,
+    ct::NAMED_OUTSIDE_AREA,
+    ct::NAMED_ENTERED_AREA,
+    ct::NAMED_EXITED_AREA,
+    ct::PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA,
+    ct::PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA,
+    ct::SKIRMISH_VALUE_IN_AREA,
+    ct::SKIRMISH_PLAYER_HAS_UNITS_IN_AREA,
+    ct::SKIRMISH_PLAYER_IS_OUTSIDE_AREA,
+    ct::SKIRMISH_SPECIAL_POWER_READY,
+    ct::SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE,
+    ct::SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS,
 ];
 
 #[derive(Clone, Copy)]
@@ -81,7 +101,7 @@ enum PowerEvent {
 
 impl ScriptEngine {
     /// `playerFromParam`: the mask kept in the parameter, else the name.
-    fn player_from_parm(
+    pub(super) fn player_from_parm(
         &self,
         world: &dyn ScriptWorld,
         parms: &mut [Parameter],
@@ -251,6 +271,9 @@ impl ScriptEngine {
         world: &mut dyn ScriptWorld,
         c: &mut Condition,
     ) -> Option<bool> {
+        if let Some(answer) = self.evaluate_area_condition(world, c) {
+            return Some(answer);
+        }
         let world: &dyn ScriptWorld = world;
         let first = parm(&c.parms, 0);
         let answer = match c.condition_type {

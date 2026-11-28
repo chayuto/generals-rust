@@ -29,6 +29,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferMode};
 
+use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_types::{
     action_type as at, condition_type as ct, ACTION_TEMPLATES, CONDITION_TEMPLATES,
 };
@@ -300,7 +301,53 @@ pub trait ScriptWorld {
     fn ui(&mut self, command: ScriptUiCommand);
     fn exit_game(&mut self);
 
+    // What the area and skirmish conditions read (`script_area.rs`). A world
+    // that has none of it answers with nothing.
+    fn trigger_area_exists(&self, _name: &str) -> bool {
+        false
+    }
+    /// The player's team instances in the order of its prototypes.
+    fn player_teams_in_order(&self, _player: ScriptPlayer) -> Vec<ScriptTeamId> {
+        Vec::new()
+    }
+    /// `Team::didEnterOrExit`.
+    fn team_entered_or_exited(&self, _team: ScriptTeamId) -> bool {
+        false
+    }
+    /// The team's members against the area.
+    fn area_units(&self, _team: ScriptTeamId, _area: &str) -> Vec<AreaUnit> {
+        Vec::new()
+    }
+    fn unit_area(&self, _unit: ObjectId, _area: &str) -> UnitArea {
+        UnitArea::default()
+    }
+    /// `isKindOf` of the kind with this index.
+    fn object_is_kind(&self, _id: ObjectId, _kind: Int) -> bool {
+        false
+    }
+    fn neutral_player(&self) -> Option<ScriptPlayer> {
+        None
+    }
+    fn has_special_power(&self, _name: &str) -> bool {
+        false
+    }
+    /// The modules of that power the player's objects could fire: not under
+    /// construction, not disabled and passing `canUseSpecialPower`.
+    fn special_power_modules(
+        &mut self,
+        _player: ScriptPlayer,
+        _name: &str,
+    ) -> Vec<PowerModuleState> {
+        Vec::new()
+    }
+    /// Whether a tech building of another player lies within `distance` of the
+    /// area's radius.
+    fn tech_building_within(&self, _player: ScriptPlayer, _area: &str, _distance: Real) -> bool {
+        false
+    }
+
     // Not ported.
+
     /// `ScriptConditions::evaluateSkirmishCommandButtonIsReady` for a team's
     /// sequential script.
     fn command_button_ready(&mut self, team: &Parameter, button: &Parameter, all: bool) -> bool;

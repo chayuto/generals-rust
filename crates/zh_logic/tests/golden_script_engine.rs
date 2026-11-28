@@ -1030,6 +1030,27 @@ fn script_engine_matches_the_reference() {
                         | ct::MUSIC_TRACK_HAS_COMPLETED
                         | ct::SUPPLY_SOURCE_SAFE
                         | ct::SUPPLY_SOURCE_ATTACKED
+                        // `golden_script_areas.rs`.
+                        | ct::TEAM_INSIDE_AREA_PARTIALLY
+                        | ct::TEAM_INSIDE_AREA_ENTIRELY
+                        | ct::TEAM_OUTSIDE_AREA_ENTIRELY
+                        | ct::TEAM_ENTERED_AREA_ENTIRELY
+                        | ct::TEAM_ENTERED_AREA_PARTIALLY
+                        | ct::TEAM_EXITED_AREA_ENTIRELY
+                        | ct::TEAM_EXITED_AREA_PARTIALLY
+                        | ct::NAMED_INSIDE_AREA
+                        | ct::NAMED_OUTSIDE_AREA
+                        | ct::NAMED_ENTERED_AREA
+                        | ct::NAMED_EXITED_AREA
+                        | ct::PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA
+                        | ct::PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA
+                        | ct::SKIRMISH_VALUE_IN_AREA
+                        | ct::SKIRMISH_PLAYER_HAS_UNITS_IN_AREA
+                        | ct::SKIRMISH_PLAYER_IS_OUTSIDE_AREA
+                        | ct::SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS
+                        // No oracle yet.
+                        | ct::SKIRMISH_SPECIAL_POWER_READY
+                        | ct::SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE
                 ),
             "condition {c} never generated"
         );
@@ -1250,7 +1271,7 @@ fn every_type_is_ported_or_reaches_the_host() {
             assert_eq!(world.unported - before, 1, "action {kind}");
         }
     }
-    assert_eq!(PORTED_CONDITIONS.len(), 51);
+    assert_eq!(PORTED_CONDITIONS.len(), 70);
     assert_eq!(PORTED_ACTIONS.len(), 93);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());

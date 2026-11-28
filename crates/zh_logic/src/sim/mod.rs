@@ -9,6 +9,7 @@
 mod bridges;
 mod pathfind_map;
 mod production;
+mod script_queries;
 
 use crate::combat::WhichTurretType;
 use crate::modules::update::battle_plan_update::{self, PlayerBattlePlans};
@@ -810,6 +811,8 @@ pub struct ObjectRecord {
     pub health_box_offset: Coord3D,
     /// Copy of the body's last damage type, read while the body is executing.
     pub body_last_damage_type: Option<DamageType>,
+    /// `Object::m_triggerInfo` and what goes with it.
+    pub trigger_state: crate::object::trigger_areas::TriggerState,
 }
 
 impl ObjectRecord {
@@ -826,6 +829,7 @@ impl ObjectRecord {
             status: ObjectStatusMaskType::new(),
             private_status: 0,
             script_status: 0,
+            trigger_state: Default::default(),
             geometry,
             disabled_mask: DisabledMaskType::new(),
             disabled_till_frame: [0; DISABLED_COUNT],
@@ -2674,6 +2678,8 @@ pub struct SimWorld {
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
+    /// `Team::m_enteredOrExited` of the teams, until their next `updateState`.
+    pub teams_entered_exited: Vec<TeamId>,
     /// `(player, unit_id)` supply gatherers produced synchronously during step 10.
     pub pending_supply_truck_dock: Vec<(Int, ObjectId)>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
@@ -2791,6 +2797,7 @@ impl SimWorld {
             object_count_changed_frame: 0,
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
+            teams_entered_exited: Vec::new(),
             pending_supply_truck_dock: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
@@ -4157,6 +4164,7 @@ impl SimContext {
             }
         }
         if moved {
+            self.update_trigger_areas(owner);
             self.update_off_map(owner);
             self.update_pathfind_position_after_move(owner);
         }

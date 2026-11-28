@@ -10,6 +10,7 @@ pub mod r#override;
 pub mod thing;
 pub mod thing_factory;
 pub mod thing_template;
+pub mod trigger_areas;
 pub mod weapon;
 pub mod weapon_actions;
 pub mod weapon_effects;

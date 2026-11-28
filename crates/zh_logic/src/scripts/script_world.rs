@@ -14,6 +14,7 @@
 //! - team creation, idle, sighting and destroyed scripts run inside
 //!   `updateTeamStates` there; here they are counted as unported.
 
+use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_engine::AttackOrder;
 use crate::ai::ai_group::{
     add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
@@ -696,6 +697,8 @@ impl ScriptWorld for LiveWorld<'_> {
     }
 
     fn update_team_states(&mut self) {
+        // `updateState` clears `m_enteredOrExited`.
+        self.sim.world.teams_entered_exited.clear();
         // The frames keep the member lists in the world.
         for index in 0..self.sim.world.players.player_count() {
             for team in self.player_teams(index) {
@@ -1054,6 +1057,71 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn exit_game(&mut self) {
         *self.exit_requested = true;
+    }
+
+    fn trigger_area_exists(&self, name: &str) -> bool {
+        self.sim.terrain.trigger_area(name).is_some()
+    }
+
+    fn player_teams_in_order(&self, player: ScriptPlayer) -> Vec<ScriptTeamId> {
+        self.player_teams(player)
+            .into_iter()
+            .map(|t| t.0 as ScriptTeamId)
+            .collect()
+    }
+
+    fn team_entered_or_exited(&self, team: ScriptTeamId) -> bool {
+        let id = team_id(team);
+        self.sim.world.teams_entered_exited.contains(&id)
+            || self
+                .game
+                .teams
+                .team(id)
+                .is_some_and(|t| t.entered_or_exited)
+    }
+
+    fn area_units(&self, team: ScriptTeamId, area: &str) -> Vec<AreaUnit> {
+        self.team_members(team)
+            .into_iter()
+            .filter_map(|id| self.sim.script_area_unit(id, area))
+            .collect()
+    }
+
+    fn unit_area(&self, unit: ObjectId, area: &str) -> UnitArea {
+        self.sim.script_unit_area(unit, area)
+    }
+
+    fn object_is_kind(&self, id: ObjectId, kind: Int) -> bool {
+        // `m_templates` order is the kind's bit.
+        self.object(id).is_some_and(|o| {
+            self.template_of(o)
+                .is_some_and(|t| t.is_kind_of(KindOfType::from_i32(kind)) != 0)
+        })
+    }
+
+    fn neutral_player(&self) -> Option<ScriptPlayer> {
+        (self.sim.world.players.player_count() > 0).then_some(0)
+    }
+
+    fn has_special_power(&self, name: &str) -> bool {
+        self.sim
+            .rules
+            .special_power_store
+            .find_special_power_template(name)
+            .is_some()
+    }
+
+    fn special_power_modules(&mut self, player: ScriptPlayer, name: &str) -> Vec<PowerModuleState> {
+        let objects: Vec<ObjectId> = self
+            .player_teams(player)
+            .into_iter()
+            .flat_map(|t| self.team_members(t.0 as ScriptTeamId))
+            .collect();
+        self.sim.script_special_power_modules(&objects, name)
+    }
+
+    fn tech_building_within(&self, player: ScriptPlayer, area: &str, distance: Real) -> bool {
+        self.sim.script_tech_building_within(player, area, distance)
     }
 
     fn command_button_ready(&mut self, _team: &Parameter, _button: &Parameter, _all: bool) -> bool {
