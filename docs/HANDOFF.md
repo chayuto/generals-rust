@@ -190,6 +190,15 @@ shroud of an own unseen object, `retail-crc` paths. Unported: the special power 
 `canFireWeapon*`, the destination override; command button hunt still reads
 `action_permissions`; `DISABLED_UNMANNED` handling is missing.
 
+## Slice L8 (first part done, 2026-11-29; `AI_PORT_PLAN.md` S18)
+
+`AIGuard` is ported (`ai/ai_guard.rs`, `golden_s18_guard_states`); scripts do not call its
+orders yet.
+
+Open: the attack-aggressor state is **unverified**; area guards find nothing after the first
+scan because trigger-area tracking is not connected; enter and hijack guards and crate pickup
+are seams; `AIGuardRetaliate`, `AITNGuard`, `DeliverPayload`, rail and deploy AI not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
