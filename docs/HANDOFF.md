@@ -210,6 +210,13 @@ attack and non-skirmish branches are unverified); unit creation, reinforcement, 
 move actions; action 241; seven surviving mutants in the area conditions; the objects
 changed trigger areas frame; the team crossed flag is not in the `Team` save.
 
+## Frame comparison (2026-11-29)
+
+22 of the 24 games now agree for all 300 frames. Script object counts included buildings
+under construction, which held the computer player's barracks back. `winding_river` and
+`alpine_assault` differ through the unported `RailroadBehavior`. The table and the first
+items below are older. 300 frames is about ten seconds of play: longer runs are not compared.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
