@@ -24,6 +24,7 @@ use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use zh_logic::player::seams::AiKind;
 use zh_logic::rules::kind_of::KindOfType;
+use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scripts::script_types::{action_type as at, condition_type as ct};
 use zh_logic::scripts::{
     script_template_registry, OrCondition, Parameter, Script, ScriptAction, ScriptEngine,
@@ -329,10 +330,41 @@ fn retail_script_world_answers_and_acts() {
     let computer = named(&game, "player1");
     let home = game.sim.world.players.player(human).unwrap().default_team.unwrap();
     let home_name = game.teams.prototype_of(home).unwrap().name.clone();
+    counts_leave_out_buildings_under_construction(&mut game, human);
     queries(&mut game, human, computer, home, &home_name);
     more_queries(&mut game, human, computer);
     actions(&mut game, human, computer, &home_name);
     updates(&mut game, human, computer);
+}
+
+/// `Player::countObjectsByThingTemplate`, as every script condition calls it:
+/// `ignoreUnderConstruction` is left at its default of true, while the building
+/// counts take the unfinished too.
+fn counts_leave_out_buildings_under_construction(game: &mut GameStart, human: Int) {
+    let (_, slot) = *objects_of(game, human)
+        .iter()
+        .find(|&&(_, s)| is_kind(game, s, KindOfType::Structure))
+        .expect("a structure");
+    let name = [template_name(game, slot)];
+    let count = |game: &mut GameStart| {
+        with(game, |_, w| {
+            (
+                w.player_count_objects_by_template(human, &name, false),
+                w.player_count_objects_by_template(human, &name, true),
+                w.player_count_buildings(human),
+            )
+        })
+    };
+    let (built, living, buildings) = count(game);
+    assert!(built[0] > 0 && living == built);
+    let set = |game: &mut GameStart, on| {
+        let object = game.sim.world.objects.get_mut(slot).expect("object");
+        object.status.set(ObjectStatusType::UnderConstruction.as_i32(), on);
+    };
+    set(game, 1);
+    let without = vec![built[0] - 1];
+    assert_eq!(count(game), (without.clone(), without, buildings));
+    set(game, 0);
 }
 
 fn queries(game: &mut GameStart, human: Int, computer: Int, home: TeamId, home_name: &str) {

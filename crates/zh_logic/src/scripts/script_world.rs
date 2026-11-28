@@ -65,6 +65,7 @@ use crate::player::team::{
     TeamFactory,
 };
 use crate::rules::kind_of::KindOfType;
+use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::{ScienceType, SCIENCE_INVALID};
 use crate::rules::upgrade::UpgradeMaskType;
 use crate::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
@@ -560,6 +561,11 @@ impl ScriptWorld for LiveWorld<'_> {
                     continue;
                 }
                 if ignore_dead && object.is_effectively_dead() != FALSE {
+                    continue;
+                }
+                // `ignoreUnderConstruction` defaults to true, and no condition
+                // passes it.
+                if object.status.test(ObjectStatusType::UnderConstruction.as_i32()) != FALSE {
                     continue;
                 }
                 counts[i] += 1;
