@@ -72,6 +72,23 @@ fn goal_distance_squared(
     measure(ATTACK_RANGE, goal_pos, Some(&from), &to).0
 }
 
+/// `PartitionManager::getVectorTo(obj, pos, FROM_BOUNDINGSPHERE_3D)`.
+pub(crate) fn vector_to_position_bounding_sphere_3d(
+    sim: &dyn SimView,
+    from: ObjectSlot,
+    to_pos: &Coord3D,
+) -> Coord3D {
+    let from = distance_end(sim, Some(from), to_pos);
+    let to = distance_end(sim, None, to_pos);
+    measure(
+        DistanceCalculationType::FromBoundingSphere3d,
+        &from.pos,
+        Some(&from),
+        &to,
+    )
+    .1
+}
+
 /// `PartitionManager::getVectorTo`.
 fn vector_to(
     sim: &dyn SimView,

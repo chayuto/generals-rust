@@ -1024,6 +1024,9 @@ impl SimApi for EngineSim<'_> {
     fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) {
         not_wired("trigger_fx_list")
     }
+    fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
+        not_wired("add_scorch")
+    }
     fn trigger_damage_fx( &mut self, damage_fx_name: &str, damage_type: DamageType, damage_amount: Real, source: ObjectId, victim: ObjectSlot, ) {
         not_wired("trigger_damage_fx")
     }

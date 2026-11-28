@@ -163,6 +163,26 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     }
     reg.register_module(
         nk,
+        "NeutronMissileUpdate",
+        ModuleType::Behavior,
+        neutron_missile_update::NEUTRON_MISSILE_FACETS,
+        SleepyUpdatePhase::Normal,
+        false,
+        parse_data::<neutron_missile_update::NeutronMissileUpdateModuleData>,
+        neutron_missile_update::create_neutron_missile_update,
+    );
+    reg.register_module(
+        nk,
+        "NeutronMissileSlowDeathBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x003 | FacetMask::SLOW_DEATH.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        parse_data::<neutron_missile_slow_death_update::NeutronMissileSlowDeathBehaviorModuleData>,
+        neutron_missile_slow_death_update::create_neutron_missile_slow_death_behavior,
+    );
+    reg.register_module(
+        nk,
         "BattlePlanUpdate",
         ModuleType::Behavior,
         FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),

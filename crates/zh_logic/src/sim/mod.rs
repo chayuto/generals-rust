@@ -1798,6 +1798,8 @@ pub trait SimApi: SimView {
         args: crate::object::ocl_runtime::OclCreateArgs,
     ) -> Option<ObjectSlot>;
     fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D);
+    /// `GameClient::addScorch`; drawing only, so the call is just recorded.
+    fn add_scorch(&mut self, pos: &Coord3D, radius: Real);
     fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
@@ -2536,6 +2538,8 @@ pub struct SimWorld {
     /// The module `attempt_damage_watching` waits for, and the status seen at its turn.
     pub damage_watch: Option<(ModuleSlot, Option<ObjectStatusMaskType>)>,
     pub triggered_fx_lists: Vec<(String, Coord3D)>,
+    /// `GameClient::addScorch` calls: position and radius.
+    pub scorches: Vec<(Coord3D, Real)>,
     pub triggered_damage_fx: Vec<(String, DamageType, Real, ObjectId, ObjectId)>,
     pub team_is_neutral: BTreeMap<TeamId, Bool>,
     /// `Player::m_ai` of every computer player, by player index.
@@ -2681,6 +2685,7 @@ impl SimWorld {
             transferred_object_names: Vec::new(),
             damage_watch: None,
             triggered_fx_lists: Vec::new(),
+            scorches: Vec::new(),
             triggered_damage_fx: Vec::new(),
             team_is_neutral: BTreeMap::new(),
             ai_players: BTreeMap::new(),
@@ -8375,6 +8380,10 @@ impl SimApi for SimContext {
             .push((fx_name.to_owned(), *pos));
     }
 
+    fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
+        self.world.scorches.push((*pos, radius));
+    }
+
     fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
@@ -13654,6 +13663,10 @@ impl SimApi for MockSimApi {
 
     fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) {
         self.ctx.trigger_fx_list(fx_name, pos);
+    }
+
+    fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
+        self.ctx.add_scorch(pos, radius);
     }
 
     fn trigger_damage_fx(
