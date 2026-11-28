@@ -473,6 +473,18 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "RailroadBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x011 | FacetMask::PHYSICS_UPDATE.0),
+        SleepyUpdatePhase::Physics,
+        false,
+        crate::modules::module_data::parse_data::<
+            railroad_guide_ai_update::RailroadBehaviorModuleData,
+        >,
+        railroad_guide_ai_update::create_railroad_behavior,
+    );
+    reg.register_module(
+        nk,
         "StealthDetectorUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),

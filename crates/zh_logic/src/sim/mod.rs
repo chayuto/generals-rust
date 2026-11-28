@@ -788,6 +788,8 @@ pub struct ObjectRecord {
     pub ai_enter_target: Option<ObjectSlot>,
     /// `Object::m_physics`: the members of the object's `PhysicsBehavior`.
     pub physics: Option<Box<PhysicsState>>,
+    /// The members of the object's `RailroadBehavior`.
+    pub railroad: Option<Box<crate::modules::update::railroad_guide_ai_update::RailroadState>>,
     pub ai_attitude: AttitudeType,
     pub ai_free_to_exit: Bool,
     pub ai_current_victim: Option<ObjectSlot>,
@@ -900,6 +902,7 @@ impl ObjectRecord {
             ai_dead: FALSE,
             ai_enter_target: None,
             physics: None,
+            railroad: None,
             ai_attitude: AttitudeType::Normal,
             ai_free_to_exit: TRUE,
             ai_current_victim: None,
