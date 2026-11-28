@@ -16,6 +16,7 @@
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_engine::AttackOrder;
+use crate::ai::ai_group::send_order;
 use crate::ai::ai_group::{
     add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
     group_order_on_area, leave_group, GroupId,
@@ -201,6 +202,9 @@ struct LiveWorld<'a> {
 
 #[path = "script_world_actions.rs"]
 mod actions;
+#[path = "script_orders.rs"]
+mod orders;
+pub use orders::MoveOrder;
 
 impl Drop for LiveWorld<'_> {
     fn drop(&mut self) {
@@ -387,10 +391,10 @@ impl LiveWorld<'_> {
         }
         self.sim
             .ai_choose_locomotor_set(slot, LocomotorSetType::Normal);
-        self.sim.deliver_ai_command(slot, parms);
+        send_order(self.sim, slot, parms);
     }
 
-    /// `getQualifiedTriggerAreaByName`, without the skirmish qualification.
+    /// The area an attack order carries; the caller qualified the name.
     fn attack_area_named(&self, name: &str) -> Option<(String, Coord3D)> {
         self.sim.terrain.trigger_area(name)?;
         Some((name.to_owned(), Coord3D::default()))
@@ -745,10 +749,11 @@ impl ScriptWorld for LiveWorld<'_> {
             }
             AttackOrder::PlayerHunt(player) => self.player_hunt(player),
             AttackOrder::TeamArea(team, name) => {
+                // The group is formed even when the map lacks the area.
+                let group = self.team_group(team);
                 let Some(area) = self.attack_area_named(name) else {
                     return;
                 };
-                let group = self.team_group(team);
                 group_order_on_area(
                     self.sim,
                     group,
@@ -809,6 +814,10 @@ impl ScriptWorld for LiveWorld<'_> {
                 self.order_unit(unit, parms, true);
             }
         }
+    }
+
+    fn move_order(&mut self, order: MoveOrder<'_>) {
+        self.move_order_now(order);
     }
 
     fn team_group_idle(&mut self, _team: ScriptTeamId) {

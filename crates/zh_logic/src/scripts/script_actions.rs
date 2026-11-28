@@ -115,6 +115,20 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_ATTACK_TEAM,
     at::TEAM_ATTACK_NAMED,
     at::NAMED_ATTACK_NAMED,
+    // `script_action_orders.rs`.
+    at::MOVE_TEAM_TO,
+    at::MOVE_NAMED_UNIT_TO,
+    at::TEAM_FOLLOW_WAYPOINTS,
+    at::TEAM_FOLLOW_WAYPOINTS_EXACT,
+    at::NAMED_FOLLOW_WAYPOINTS,
+    at::NAMED_FOLLOW_WAYPOINTS_EXACT,
+    at::NAMED_GUARD,
+    at::TEAM_GUARD,
+    at::TEAM_GUARD_POSITION,
+    at::TEAM_GUARD_OBJECT,
+    at::TEAM_GUARD_AREA,
+    at::NAMED_STOP,
+    at::TEAM_STOP,
 ];
 
 impl ScriptEngine {
@@ -158,12 +172,20 @@ impl ScriptEngine {
             }
             at::TEAM_ATTACK_AREA => {
                 if let Some(team) = self.team_named(world, &first) {
-                    world.attack_order(AttackOrder::TeamArea(team, &second.string_val));
+                    // An unknown area is passed on empty: the world still
+                    // forms the group.
+                    let area = self.qualified_area(world, &second.string_val);
+                    world.attack_order(AttackOrder::TeamArea(
+                        team,
+                        area.as_deref().unwrap_or_default(),
+                    ));
                 }
             }
             at::NAMED_ATTACK_AREA => {
                 if let Some(unit) = self.unit_named(&first) {
-                    world.attack_order(AttackOrder::UnitArea(unit, &second.string_val));
+                    if let Some(area) = self.qualified_area(world, &second.string_val) {
+                        world.attack_order(AttackOrder::UnitArea(unit, &area));
+                    }
                 }
             }
             at::TEAM_ATTACK_TEAM => {
@@ -479,7 +501,7 @@ impl ScriptEngine {
                 world.ui(ScriptUiCommand::SetVictorious(false));
                 self.start_close_window_timer();
             }
-            _ => return false,
+            _ => return self.execute_move_action(world, a),
         }
         true
     }

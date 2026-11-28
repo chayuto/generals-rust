@@ -1,0 +1,92 @@
+//! `PKT-431`: the dispatch of the movement, guard and stop actions: the names
+//! are resolved here, in the order of the reference's `do...` functions.
+//! Golden test: `tests/golden_script_orders.rs`.
+
+use super::script_engine::{parm, ScriptEngine, ScriptWorld};
+use super::script_types::action_type as at;
+use super::script_world::MoveOrder;
+use super::scripts::ScriptAction;
+
+impl ScriptEngine {
+    /// `false` if the type is not one of these orders.
+    pub(crate) fn execute_move_action(
+        &mut self,
+        world: &mut dyn ScriptWorld,
+        a: &ScriptAction,
+    ) -> bool {
+        let first = parm(&a.parms, 0).string_val;
+        let second = parm(&a.parms, 1).string_val;
+        let third = parm(&a.parms, 2).int_val;
+        let kind = a.action_type;
+        match kind {
+            at::MOVE_TEAM_TO => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamMoveTo(team, &second));
+                }
+            }
+            at::MOVE_NAMED_UNIT_TO => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitMoveTo(unit, &second));
+                }
+            }
+            at::TEAM_FOLLOW_WAYPOINTS | at::TEAM_FOLLOW_WAYPOINTS_EXACT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamFollow {
+                        team,
+                        label: &second,
+                        as_team: third != 0,
+                        exact: kind == at::TEAM_FOLLOW_WAYPOINTS_EXACT,
+                    });
+                }
+            }
+            at::NAMED_FOLLOW_WAYPOINTS | at::NAMED_FOLLOW_WAYPOINTS_EXACT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitFollow {
+                        unit,
+                        label: &second,
+                        exact: kind == at::NAMED_FOLLOW_WAYPOINTS_EXACT,
+                    });
+                }
+            }
+            at::NAMED_GUARD => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitGuard(unit));
+                }
+            }
+            at::TEAM_GUARD => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamGuard(team));
+                }
+            }
+            at::TEAM_GUARD_POSITION => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamGuardWaypoint(team, &second));
+                }
+            }
+            at::TEAM_GUARD_OBJECT => {
+                let victim = self.unit_named(&second);
+                if let (Some(team), Some(victim)) = (self.team_named(world, &first), victim) {
+                    world.move_order(MoveOrder::TeamGuardObject(team, victim));
+                }
+            }
+            at::TEAM_GUARD_AREA => {
+                let area = self.qualified_area(world, &second);
+                if let (Some(team), Some(area)) = (self.team_named(world, &first), area) {
+                    world.move_order(MoveOrder::TeamGuardArea(team, &area));
+                }
+            }
+            at::NAMED_STOP => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitStop(unit));
+                }
+            }
+            at::TEAM_STOP => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamStop(team));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}

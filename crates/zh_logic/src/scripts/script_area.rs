@@ -101,7 +101,7 @@ fn some_inside_some_outside(units: &[AreaUnit], wanted: u32) -> bool {
 
 impl ScriptEngine {
     /// `getQualifiedTriggerAreaByName`: the area's name, if the map has it.
-    fn qualified_area(&self, world: &dyn ScriptWorld, name: &str) -> Option<String> {
+    pub(crate) fn qualified_area(&self, world: &dyn ScriptWorld, name: &str) -> Option<String> {
         let name = if name == MY_INNER_PERIMETER || name == MY_OUTER_PERIMETER {
             let index = world
                 .player_start_index(self.current_player?)

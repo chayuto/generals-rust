@@ -30,6 +30,7 @@ use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVers
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferMode};
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
+use super::script_world::MoveOrder;
 use super::script_types::{
     action_type as at, condition_type as ct, ACTION_TEMPLATES, CONDITION_TEMPLATES,
 };
@@ -123,6 +124,8 @@ pub trait ScriptWorld {
     /// The script actions that order a hunt or an attack. A world that gives no
     /// orders ignores them.
     fn attack_order(&mut self, _order: AttackOrder<'_>) {}
+    /// The movement, guard and stop orders.
+    fn move_order(&mut self, _order: MoveOrder<'_>) {}
     fn frame(&self) -> UnsignedInt;
     /// `GameLogicRandomValue(lo, hi)`.
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int;
