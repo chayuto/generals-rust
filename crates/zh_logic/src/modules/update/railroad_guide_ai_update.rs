@@ -17,6 +17,7 @@ use crate::modules::module_data::parse::{
     ascii, audio, boolean, duration, real, string_vec_append,
 };
 use crate::modules::update::physics_update::{PhysicsBehavior, PhysicsBehaviorModuleData};
+use crate::modules::update::railroad_train;
 use crate::rules::disabled_types::DisabledMaskType;
 use crate::scheduler::SleepyUpdatePhase;
 use crate::sim::{SimApi, SimView};
@@ -55,7 +56,7 @@ module_data! {
 /// The handle, and waypoint, that stands for none.
 const NO_HANDLE: Int = 0x00fa_cade;
 /// `INVALID_WAYPOINT_ID`.
-const INVALID_WAYPOINT_ID: UnsignedInt = 0x7fff_ffff;
+pub(crate) const INVALID_WAYPOINT_ID: UnsignedInt = 0x7fff_ffff;
 
 /// `ConductorState`.
 pub const APPLY_BRAKES: Int = 0;
@@ -249,7 +250,8 @@ impl RailroadBehavior {
 }
 
 impl UpdateFacet for RailroadBehavior {
-    fn update(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) -> UpdateSleepTime {
+    fn update(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
+        railroad_train::update(sim, ctx.owner_slot, &self.data);
         UpdateSleepTime::NONE
     }
 

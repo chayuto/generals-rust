@@ -74,6 +74,7 @@ pub mod pilot_find_vehicle_update;
 pub mod railed_transport_ai_update;
 pub mod railed_transport_dock_update;
 pub mod railroad_guide_ai_update;
+pub mod railroad_train;
 pub mod spectre_gunship_update;
 pub mod sticky_bomb_update;
 pub mod structure_collapse_update;
