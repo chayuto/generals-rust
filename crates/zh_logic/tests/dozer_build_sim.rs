@@ -72,7 +72,8 @@ fn world() -> SimContext {
     sim.world.players.player_mut(1).expect("player").is_preorder = true;
     sim.world.player_default_teams.insert(1, TEAM);
     sim.world.set_team_human(TEAM, TRUE);
-    sim.world.set_player_relation(1, 1, zh_common::types::Relationship::Allies);
+    sim.world
+        .set_player_relation(1, 1, zh_common::types::Relationship::Allies);
     sim
 }
 
@@ -112,7 +113,9 @@ fn brain(sim: &mut SimContext, ms: ModuleSlot) -> DozerBrain {
     match &ai.derived {
         DerivedAi::Dozer(d) => d.brain.clone(),
         DerivedAi::Worker(w) => w.brain.clone(),
-        DerivedAi::Base | DerivedAi::SupplyTruck(_) => panic!("not a builder"),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) => {
+            panic!("not a builder")
+        }
     }
 }
 
@@ -169,7 +172,15 @@ fn builds_to_completion(builder: &str) {
     );
     let id = sim.object(unit).expect("builder").id;
     assert_eq!(sim.object(building).expect("building").producer_id, id);
-    assert_eq!(sim.world.players.player(1).expect("player").score_keeper.total_buildings_built, 1);
+    assert_eq!(
+        sim.world
+            .players
+            .player(1)
+            .expect("player")
+            .score_keeper
+            .total_buildings_built,
+        1
+    );
     let state = brain(&mut sim, ms);
     assert_eq!(state.current_task, DOZER_TASK_INVALID);
     assert_eq!(state.tasks[0].target.0, 0);

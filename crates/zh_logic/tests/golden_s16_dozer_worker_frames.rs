@@ -469,7 +469,9 @@ fn status_text(sim: &SimContext, slot: ObjectSlot) -> String {
 
 fn dozer_text(derived: &DerivedAi) -> String {
     let (brain, worker): (&DozerBrain, Option<u32>) = match derived {
-        DerivedAi::Base | DerivedAi::SupplyTruck(_) => return "-".to_owned(),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::SupplyTruck(_) => {
+            return "-".to_owned()
+        }
         DerivedAi::Dozer(d) => (&d.brain, None),
         DerivedAi::Worker(w) => (&w.brain, Some(w.state)),
     };
@@ -657,11 +659,19 @@ fn players_text(sim: &SimContext) -> String {
     let mut text = String::new();
     for player in 1..=2 {
         let built = sim
-            .world.players.player(player).map(|p| &p.score_keeper)
+            .world
+            .players
+            .player(player)
+            .map(|p| &p.score_keeper)
             .map_or(0, |s| s.total_buildings_built);
-        let (production, consumption) = sim.world.players.player(player).map(|p| &p.energy).map_or((0, 0), |e| {
-            (e.get_production(sim.world.frame), e.get_consumption())
-        });
+        let (production, consumption) = sim
+            .world
+            .players
+            .player(player)
+            .map(|p| &p.energy)
+            .map_or((0, 0), |e| {
+                (e.get_production(sim.world.frame), e.get_consumption())
+            });
         let _ = write!(text, "{built},{production},{consumption};");
     }
     text

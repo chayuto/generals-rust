@@ -188,14 +188,17 @@ All slices also follow `tests/cpp_harness/README.md`: identical output at `-O0`,
 - **First part done: the supply truck loop.** The dock state and its machine are `ai/ai_dock.rs`, the best-warehouse and best-center queries `player/resource_gathering_manager.rs` (with `canTransferSuppliesAt` in `player/action_manager.rs`), and `SupplyTruckAIUpdate` is a resident AI module (`modules/update/supply_truck_ai_update.rs`). `golden_s15_supply_gather` traces 12 scenes of 520 frames on the unmodified reference (position, path, AI CRC and save digest, boxes, dock boxes and save digests, money, unit cells, RNG seed). `golden_game_frames` did not move; probably no supply truck exists within the recorded frames (not checked).
 - Not covered by vectors: dock bones, drones, rally points after docking, a closed or crippled dock, a docker destroyed while docked, human players, the player's preferred center, loading a save, the `retail-crc` paths.
 - Gaps: a human player's shrouded dock is not refused (no per-object shroud status). The supplies-depleted voice is not played.
-- Open: the Worker's supply half (its action delay answers 0 and it has no `SupplyTruckAIInterface`), Chinook supplying, `TransportAIUpdate`, `HackInternetAIUpdate`, `PrisonDockUpdate`, `RailedTransportDockUpdate`, `canDockAt` and `setCashValue` routes.
+- **Second part done: the Worker's supply half and `TransportAIUpdate`.** A worker holds the same `SupplyTruckAi` as a supply truck (preferred dock, boxes, forced wanting state), runs the same machine, gets the shoes boost and switches with its dozer half. `TransportAIUpdate` (`DerivedAi::Transport`) gives a player's or script's attack to the passengers allowed to fire; before this, such units had no AI module at all. The supply gathering harness has two more modes: `worker` (16 scenes of 600 frames, `S15_WorkerSupply.json`: also both machines, dozer task, mine clearing weapon set and a house repaired or built) and `transport` (12 scenes of 90 frames, `S15_Transport.json`).
+- `golden_game_frames` did not move: GLA workers exist and move in 12 of the compared games, but no supply machine, worker's or truck's, changed state in their 300 frames (checked with a temporary probe). So the frames do not exercise the GLA economy.
+- Not covered by vectors, second part: a worker's player-given preferred dock changing the choice (preferred docks are set, not asserted to matter), clearing mines while carrying boxes, a worker disabled mid-switch, loading a save, the `retail-crc` and `retail-xfer-save` paths; a transport without a contain module, a transport ordered by `CMD_FROM_DOZER` or by the other command sources.
+- Open: Chinook supplying (L7), `HackInternetAIUpdate`, `PrisonDockUpdate`, `RailedTransportDockUpdate` (`PKT-332`, `PKT-353`, `PKT-361`), `canDockAt` and `setCashValue` routes.
 
 ### S16. Dozer and worker AI
 - C++: Dozer (1,390), Worker (860). Two workers, Dozer first.
 - Seams: `is_clearing_mines`, construction percent, build and repair orders. Stubbed: build legality from tape until S19.
 - Risks: task order; the worker switches between two state machines.
 - Seen: **a base can be built**.
-- **Done except the construct order and the supply half.** `golden_s16_dozer_worker_frames` traces 48 scenes (machines, tasks, dock points, positions, health, construction, cells, energy, AI CRC and save digest); `dozer_build_sim` builds a structure by an order alone. Gaps: `OPEN_DECISIONS.md`.
+- **Done except the construct order** (the supply half is part of S15). `golden_s16_dozer_worker_frames` traces 48 scenes (machines, tasks, dock points, positions, health, construction, cells, energy, AI CRC and save digest); `dozer_build_sim` builds a structure by an order alone. Gaps: `OPEN_DECISIONS.md`.
 
 ### S17. Aircraft and missiles
 - C++: Chinook (1,250), Jet (2,170), `ParkingPlaceBehavior` (840), Missile AI (670). Four workers: Chinook, Jet (two with parking), missile.
