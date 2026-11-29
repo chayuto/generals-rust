@@ -92,6 +92,8 @@ pub struct StartParms {
     pub seed: UnsignedInt,
     /// `Data\Scripts\SkirmishScripts.scb`.
     pub skirmish_scripts: Option<Vec<u8>>,
+    /// `Data\Scripts\MultiplayerScripts.scb`, the victory and defeat scripts.
+    pub multiplayer_scripts: Option<Vec<u8>>,
     /// `Data\INI\ChallengeMode.ini`, for the generals that start locked.
     pub challenge_mode_ini: Vec<u8>,
     /// The models of the bridge definitions, for the bridges drawn into the map.
@@ -361,6 +363,46 @@ fn skirmish_file_scripts(
         input.close_data_chunk()?;
     }
     Ok(names.into_iter().zip(lists).collect())
+}
+
+/// The first script list of `MultiplayerScripts.scb`.
+fn multiplayer_file_scripts(
+    bytes: &[u8],
+    name_keys: &mut NameKeyGenerator,
+    templates: &ScriptTemplateRegistry,
+) -> Result<Option<ScriptList>, DataChunkError> {
+    let mut lists = Vec::new();
+    let mut stream = CachedFileInputStream::from_bytes(bytes);
+    let mut input: DataChunkInput<'_, ()> = DataChunkInput::new(&mut stream);
+    if !input.is_valid_file_type() {
+        return Err(DataChunkError::InvalidHeader);
+    }
+    input.reset()?;
+    while !input.at_end_of_file() {
+        let (label, _) = input.open_data_chunk()?;
+        if label == "PlayerScriptsList" {
+            ScriptList::read_player_scripts_chunk(&mut input, &mut lists, name_keys, templates)?;
+        }
+        input.close_data_chunk()?;
+    }
+    Ok(lists.into_iter().next())
+}
+
+/// `startNewGame`'s count of the sides that can win: the slots that play, a run of
+/// one team number counting once.
+fn playing_teams(game: &GameOptions) -> Int {
+    let mut count = 0;
+    let mut last = -1;
+    for slot in &game.slots {
+        if is_occupied(slot)
+            && slot.player_template != PLAYERTEMPLATE_OBSERVER
+            && (slot.team_number == -1 || slot.team_number != last)
+        {
+            count += 1;
+            last = slot.team_number;
+        }
+    }
+    count
 }
 
 // ---- `PlayerWorld` at game start --------------------------------------------
@@ -1032,7 +1074,19 @@ pub fn sync_teams(sim: &mut SimContext, teams: &TeamFactory) {
     }
 }
 
-/// The player state the sim keeps itself, once after `PlayerList::newGame`.
+impl GameStart {
+    /// The end of `startNewGame` in a replay: the observer is watched, so
+    /// `<Local Player>` is the observer.
+    pub fn watch_as_observer(&mut self) {
+        let players = &mut self.sim.world.players;
+        if let Some(observer) = players.find_player_with_name("ReplayObserver") {
+            players.change_local_player(observer);
+            sync_players(&mut self.sim);
+        }
+    }
+}
+
+/// The player state the sim keeps itself, after the local player is chosen.
 fn sync_players(sim: &mut SimContext) {
     sim.world.local_player_index = sim.world.players.local_player();
 }
@@ -1757,9 +1811,13 @@ pub fn start_new_game_observed(
         players.new_game(&mut sides, &mut teams, e)
     });
     sim.world.players = players;
-    // The sides that stayed keep their map scripts; players take the copies.
+    // The sides that stayed keep their map scripts; players take the copies. A side
+    // made since the map was read has no list, whatever the map had for its name.
     let mut scripts: Vec<Option<ScriptList>> = (0..sides.num_sides())
-        .map(|i| map_scripts.get(&side_name(&sides, i, &keys)).cloned())
+        .map(|i| {
+            sides.side_info(i).ok()?.scripts.as_ref()?;
+            map_scripts.get(&side_name(&sides, i, &keys)).cloned()
+        })
         .collect();
     for copy in copies {
         let list = skirmish_scripts.get(&copy.source).map(|l| {
@@ -1791,6 +1849,18 @@ pub fn start_new_game_observed(
         },
         scripts,
     );
+    // After `newMap`, each script goes to the head of the first side's list.
+    let playing = game.as_ref().is_some_and(|g| playing_teams(g) > 1);
+    if let Some(bytes) = parms.multiplayer_scripts.as_deref().filter(|_| playing) {
+        let file = multiplayer_file_scripts(bytes, &mut sim.rules.name_keys, &script_templates)
+            .map_err(|e| StartError::Sides(format!("{e:?}")))?;
+        let first = script_run.engine.sides.first_mut().and_then(Option::as_mut);
+        if let (Some(file), Some(list)) = (file, first) {
+            for script in &file.scripts {
+                list.add_script(script.duplicate(&script_templates), 0);
+            }
+        }
+    }
 
     // `ThePartitionManager->init` and `TheTerrainLogic->newMap`.
     let extent = terrain.extent();

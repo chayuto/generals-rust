@@ -264,6 +264,12 @@ impl PlayerList {
         }
     }
 
+    /// `rts::changeLocalPlayer` for the simulation: what
+    /// `Player::becomingLocalPlayer` refreshes is the client's.
+    pub fn change_local_player(&mut self, player: PlayerIndex) {
+        self.local = Some(player);
+    }
+
     pub fn find_player_with_name_key(&self, key: NameKeyType) -> Option<PlayerIndex> {
         self.active().find(|p| p.name_key == key).map(|p| p.index)
     }

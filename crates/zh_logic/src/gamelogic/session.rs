@@ -206,7 +206,10 @@ impl<'r> GameSession<'r> {
         parms: StartParms,
         replay: Option<ReplayReader<'r>>,
     ) -> Result<Self, StartError> {
-        let state = start_new_game(loader, parms)?;
+        let mut state = start_new_game(loader, parms)?;
+        if replay.is_some() {
+            state.watch_as_observer();
+        }
         let mut commands = CommandState::default();
         commands.select_at_start(&state.selections);
         let cadence = replay

@@ -32,26 +32,14 @@ const GAME_REPLAY: i32 = 3;
 /// block)`. The test fails when this list is wrong either way.
 const DIFFERENT: &[(&str, u32, &str)] = &[
     ("alpine_assault.rep", 0, "CHUNK_Players"),
-    ("alpine_assault.rep", 0, "CHUNK_ScriptEngine"),
-    ("alpine_assault.rep", 0, "CHUNK_SidesList"),
     ("alpine_assault.rep", 300, "CHUNK_TeamFactory"),
     ("alpine_assault.rep", 300, "CHUNK_Players"),
-    ("alpine_assault.rep", 300, "CHUNK_ScriptEngine"),
-    ("alpine_assault.rep", 300, "CHUNK_SidesList"),
     ("defcon6.rep", 0, "CHUNK_Players"),
-    ("defcon6.rep", 0, "CHUNK_ScriptEngine"),
-    ("defcon6.rep", 0, "CHUNK_SidesList"),
     ("defcon6.rep", 300, "CHUNK_TeamFactory"),
     ("defcon6.rep", 300, "CHUNK_Players"),
-    ("defcon6.rep", 300, "CHUNK_ScriptEngine"),
-    ("defcon6.rep", 300, "CHUNK_SidesList"),
     ("macos_2p_vanilla_map.rep", 0, "CHUNK_Players"),
-    ("macos_2p_vanilla_map.rep", 0, "CHUNK_ScriptEngine"),
-    ("macos_2p_vanilla_map.rep", 0, "CHUNK_SidesList"),
     ("macos_2p_vanilla_map.rep", 300, "CHUNK_TeamFactory"),
     ("macos_2p_vanilla_map.rep", 300, "CHUNK_Players"),
-    ("macos_2p_vanilla_map.rep", 300, "CHUNK_ScriptEngine"),
-    ("macos_2p_vanilla_map.rep", 300, "CHUNK_SidesList"),
 ];
 
 #[derive(Default)]
@@ -218,6 +206,13 @@ fn retail_saves_match_the_reference_block_by_block() {
                     let at = 1 + 4 + 1 + usize::from(payload[5]);
                     assert_eq!(payload[at..at + 16], [0; 16]);
                     payload[at..at + 16].fill(0);
+                }
+                if token == "CHUNK_ScriptEngine" && !cfg!(feature = "retail-xfer-save") {
+                    // Version 6 is the reference's version 5 and a last flag, the
+                    // letter box's.
+                    assert_eq!(payload[0], 6);
+                    payload[0] = 5;
+                    assert!(payload.pop().is_some_and(|flag| flag <= 1));
                 }
                 if payload.len() != size || fnv(&payload) != digest {
                     different.push((name, frame, token));

@@ -204,13 +204,18 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 6 | `CHUNK_Players` | differs: the port keeps the label `SCIENCE:GeneralName` where the reference stores the game text it fetches; later bytes not yet compared |
 | 7 | `CHUNK_GameLogic` | not written: no `Object::xfer` or `GameLogic::xfer` |
 | 8 | `CHUNK_Radar` | not written: `Radar` is not in the session and its `xfer` is partial |
-| 9 | `CHUNK_ScriptEngine` | differs: 42 counters where the reference has 51 (probably follows from 10) |
-| 10 | `CHUNK_SidesList` | differs: side 0 lacks the reference's 26 top-level scripts (a game-start gap), side 4 has an empty list where the reference has none, two scripts of side 2 differ in `active` |
+| 9 | `CHUNK_ScriptEngine` | matches (in a default build after removing version 6's letter box flag) |
+| 10 | `CHUNK_SidesList` | matches |
 | 11-13 | `CHUNK_TacticalView`, `CHUNK_GameClient`, `CHUNK_InGameUI` | not written: client state |
 | 14 | `CHUNK_Partition` | matches |
 
-Next: the side 0 scripts, then `Object::xfer` and `GameLogic::xfer`. Loading comes
-after saving matches.
+The game start now adds `MultiplayerScripts.scb` to the first side, gives no list to
+the neutral side made after the map was read, and watches a replay as its observer
+(`<Local Player>`). The added scripts reach conditions 43 to 45, which need the
+unported `VictoryConditions` (`PKT-435`): `zh-sim` and the frame test now name them in
+every multiplayer game, and they answer false.
+
+Next: `Object::xfer` and `GameLogic::xfer`. Loading comes after saving matches.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

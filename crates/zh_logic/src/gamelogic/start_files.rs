@@ -132,6 +132,7 @@ pub fn start_parms(
         seed: options.seed as u32,
         game: Some(options),
         skirmish_scripts: read("Data\\Scripts\\SkirmishScripts.scb"),
+        multiplayer_scripts: read("Data\\Scripts\\MultiplayerScripts.scb"),
         challenge_mode_ini: read("Data\\INI\\ChallengeMode.ini").unwrap_or_default(),
         bridge_models: BridgeModels::load(loader.rules.terrain_roads.bridges.iter(), read),
         model_bones: None,
