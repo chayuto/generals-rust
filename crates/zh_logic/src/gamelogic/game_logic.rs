@@ -1713,6 +1713,8 @@ pub fn start_new_game_observed(
     sim.world.rng.init_random_with_seed(seed);
     sim.world.frame = 0;
     sim.world.next_object_id = 1;
+    // A new game keeps the restriction itself: a replay or save has no `TheGameInfo`.
+    sim.world.superweapon_restriction = game.as_ref().map_or(0, |g| g.superweapon_restriction);
 
     // The terrain, whose waypoints stand in for `TheMapCache` too.
     let water = ICoord2D::new(
