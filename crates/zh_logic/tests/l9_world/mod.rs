@@ -112,6 +112,39 @@ impl AiUpdateFacet for Ai {
             cmd_source as i32
         ));
     }
+
+    fn ai_attack_object(
+        &mut self,
+        sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        target: ObjectSlot,
+        max_shots: i32,
+        cmd_source: CommandSourceType,
+    ) {
+        let target = sim.object(target).expect("target").id;
+        order(format_args!(
+            " A {} {} {max_shots} {}",
+            ctx.owner_id.0, target.0, cmd_source as i32
+        ));
+    }
+
+    fn ai_attack_position(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        pos: &Coord3D,
+        max_shots: i32,
+        cmd_source: CommandSourceType,
+    ) {
+        order(format_args!(
+            " P {} {} {} {} {max_shots} {}",
+            ctx.owner_id.0,
+            pos.x.to_bits(),
+            pos.y.to_bits(),
+            pos.z.to_bits(),
+            cmd_source as i32
+        ));
+    }
 }
 
 impl BehaviorModule for Ai {

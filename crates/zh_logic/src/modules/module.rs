@@ -2167,6 +2167,7 @@ pub trait AiUpdateFacet {
     fn set_locomotor_max_turn_rate(&mut self, _max_turn_rate: Real) {}
     fn set_locomotor_max_braking(&mut self, _max_braking: Real) {}
     fn set_locomotor_ultra_accurate(&mut self, _ultra: Bool) {}
+    fn set_locomotor_allow_invalid_position(&mut self, _allow: Bool) {}
     fn set_locomotor_close_enough_dist(&mut self, _dist: Real) {}
     fn set_locomotor_close_enough_dist_3d(&mut self, _is_3d: Bool) {}
     /// `AICommandInterface::aiGetHealed`.
@@ -2520,6 +2521,18 @@ pub trait SpecialPowerUpdateFacet {
         _sim: &dyn SimView,
         _command: Option<&CommandButton>,
     ) -> Bool {
+        FALSE
+    }
+    /// `setSpecialPowerOverridableDestination`.
+    fn set_special_power_overridable_destination(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        _ctx: ModuleContext,
+        _loc: &Coord3D,
+    ) {
+    }
+    /// `doesSpecialPowerHaveOverridableDestinationActive`.
+    fn has_overridable_destination_active(&self) -> Bool {
         FALSE
     }
     /// `onExit`.

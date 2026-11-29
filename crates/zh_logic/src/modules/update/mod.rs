@@ -96,6 +96,16 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "SpectreGunshipUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<spectre_gunship_update::SpectreGunshipUpdateModuleData>,
+        spectre_gunship_update::create_spectre_gunship_update,
+    );
+    reg.register_module(
+        nk,
         "PilotFindVehicleUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),

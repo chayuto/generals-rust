@@ -176,6 +176,8 @@ fn registered_as_data_only() {
             "RailroadBehavior",
             // `golden_rebuild_hole_behavior`.
             "RebuildHoleBehavior",
+            // `golden_spectre_gunship_update`.
+            "SpectreGunshipUpdate",
             // `golden_sticky_bomb_update`.
             "StickyBombUpdate",
             "StructureCollapseUpdate",

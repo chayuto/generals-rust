@@ -656,7 +656,7 @@ fn player_is_enemy_of_player(sim: &dyn SimView, me: ObjectSlot, other_player: In
 }
 
 /// `PartitionFilterLiveMapEnemies`.
-fn allow_live_map_enemy(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
+pub(crate) fn allow_live_map_enemy(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
     !is_dead(sim, other)
         && is_off_map(sim, other) == is_off_map(sim, me)
         && is_enemy(sim, me, other)
@@ -709,7 +709,7 @@ fn allow_insignificant_buildings(sim: &dyn SimView, other: ObjectSlot) -> bool {
 }
 
 /// `PartitionFilterStealthedAndUndetected(me, false)`: `true` keeps `other`.
-fn allow_not_stealthed(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
+pub(crate) fn allow_not_stealthed(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
     let stealthed = has_status(sim, other, ObjectStatusType::Stealthed);
     let detected = has_status(sim, other, ObjectStatusType::Detected);
     if stealthed && !detected {

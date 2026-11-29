@@ -1177,6 +1177,8 @@ pub trait SimView {
     fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot>;
     /// `iterateObjectsInRange(owner, radius, rule, filters, ITER_SORTED_NEAR_TO_FAR)`.
     fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot>;
+    /// `iterateObjectsInRange(pos, radius, rule, filters, ITER_SORTED_NEAR_TO_FAR)`.
+    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot>;
     /// `getClosestObject(pos, radius, rule, filters)`.
     fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot>;
     /// `getSpawnBehaviorInterface()->getCanAnySlavesUseWeaponAgainstTarget`; `None`
@@ -2345,6 +2347,8 @@ pub trait SimApi: SimView {
     fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real);
     fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real);
     fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool);
+    /// `getCurLocomotor()->setAllowInvalidPosition`.
+    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool);
     fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real);
     fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool);
     fn find_position_around(
@@ -5454,6 +5458,19 @@ impl SimView for SimContext {
         let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
         let found = self.world.partition.get_closest_object(QueryCenter::Object(&me), radius, rule, &lookup, &mut allow);
         found.id.and_then(|id| objects.slot_by_id(id))
+    }
+
+    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        let objects = &self.world.objects;
+        let factory = &self.rules.thing_factory;
+        let lookup = |id| partition_object(objects, factory, id);
+        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
+        self.world
+            .partition
+            .iterate_objects_in_range(QueryCenter::Position(*pos), radius, rule, IterOrderType::SortedNearToFar, &lookup, &mut allow)
+            .into_iter()
+            .filter_map(|(id, _)| objects.slot_by_id(id))
+            .collect()
     }
 
     fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
@@ -11809,6 +11826,25 @@ impl SimApi for SimContext {
         }
     }
 
+    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
+        let Some(obj) = self.world.objects.get_mut(owner) else {
+            return;
+        };
+        if let Some(loco) = obj.ai_locomotor.as_mut() {
+            loco.set_allow_invalid_position(allow);
+        }
+        let Some(ai_ms) = obj.ai_slot else {
+            return;
+        };
+        if !self.world.modules.is_executing(ai_ms) {
+            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+                if let Some(ai) = m.as_ai_mut() {
+                    ai.set_locomotor_allow_invalid_position(allow);
+                }
+            });
+        }
+    }
+
     fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
         let Some(obj) = self.world.objects.get_mut(owner) else {
             return;
@@ -12708,6 +12744,10 @@ impl SimView for MockSimApi {
 
     fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
         self.ctx.closest_object_from(owner, radius, rule, filter)
+    }
+
+    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        self.ctx.objects_near_to_far_at(pos, radius, rule, filter)
     }
 
     fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
@@ -15103,6 +15143,10 @@ impl SimApi for MockSimApi {
 
     fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real) {
         self.ctx.set_locomotor_max_turn_rate(owner, max_turn_rate);
+    }
+
+    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
+        self.ctx.set_locomotor_allow_invalid_position(owner, allow);
     }
 
     fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {

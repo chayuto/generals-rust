@@ -177,6 +177,9 @@ impl SimView for EngineSim<'_> {
     fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
         not_wired("objects_from_near_to_far")
     }
+    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        not_wired("objects_near_to_far_at")
+    }
     fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
         not_wired("closest_object_to_position")
     }
@@ -1631,6 +1634,9 @@ impl SimApi for EngineSim<'_> {
     }
     fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
         not_wired("set_locomotor_ultra_accurate")
+    }
+    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
+        not_wired("set_locomotor_allow_invalid_position")
     }
     fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real) {
         not_wired("set_locomotor_close_enough_dist")

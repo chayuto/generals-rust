@@ -156,7 +156,7 @@ pub const BUILTIN_ZH_MODULES: [BuiltinModuleEntry; 198] = [
     BuiltinModuleEntry { name: "PilotFindVehicleUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "DemoTrapUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "ParticleUplinkCannonUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "SpectreGunshipUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
+    BuiltinModuleEntry { name: "SpectreGunshipUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SpectreGunshipDeploymentUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "BaikonurLaunchPower", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x100), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "BattlePlanUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },

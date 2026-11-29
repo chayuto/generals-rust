@@ -2913,6 +2913,12 @@ impl AiUpdateFacet for AiUpdate {
         }
     }
 
+    fn set_locomotor_allow_invalid_position(&mut self, allow: Bool) {
+        if let Some(l) = self.cur_locomotor_mut() {
+            l.set_allow_invalid_position(allow);
+        }
+    }
+
     fn set_locomotor_ultra_accurate(&mut self, ultra: Bool) {
         if let Some(l) = self.cur_locomotor_mut() {
             l.set_ultra_accurate(ultra);
