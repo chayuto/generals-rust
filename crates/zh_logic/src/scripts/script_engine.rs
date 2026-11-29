@@ -319,6 +319,9 @@ pub trait ScriptWorld {
     fn thing_template_name(&self, index: u32) -> String;
     /// Numbers of every template with the `KindOfType`.
     fn thing_templates_of_kind(&self, kind: Int) -> Vec<u32>;
+    /// Tells the world a changed attack priority set, which the searches for
+    /// enemies read.
+    fn attack_priority_changed(&mut self, _info: &AttackPriorityInfo) {}
     fn science_from_name(&self, name: &str) -> Option<ScienceType>;
     fn science_name(&self, science: ScienceType) -> String;
     fn waypoint_location(&self, name: &str) -> Option<Coord3D>;
@@ -1238,7 +1241,7 @@ impl ScriptEngine {
             at::CAMERA_FADE_MULTIPLY => self.set_fade(action, ScriptFade::Multiply),
             at::SET_ATTACK_PRIORITY_THING => self.set_priority_thing(world, action),
             at::SET_ATTACK_PRIORITY_KIND_OF => self.set_priority_kind(world, action),
-            at::SET_DEFAULT_ATTACK_PRIORITY => self.set_priority_default(action),
+            at::SET_DEFAULT_ATTACK_PRIORITY => self.set_priority_default(world, action),
             at::NO_OP => {}
             _ => {
                 if !self.execute_world_action(world, action) {
@@ -1574,6 +1577,7 @@ impl ScriptEngine {
                 return;
             };
             info.priorities.insert(template, priority);
+            world.attack_priority_changed(info);
         }
     }
 
@@ -1587,13 +1591,15 @@ impl ScriptEngine {
         for template in world.thing_templates_of_kind(kind) {
             info.priorities.insert(template, priority);
         }
+        world.attack_priority_changed(info);
     }
 
-    fn set_priority_default(&mut self, a: &mut ScriptAction) {
+    fn set_priority_default(&mut self, world: &mut dyn ScriptWorld, a: &mut ScriptAction) {
         let set = parm(&a.parms, 0).string_val;
         let priority = parm(&a.parms, 1).int_val;
         if let Some(info) = self.attack_info_mut(&set) {
             info.default_priority = priority;
+            world.attack_priority_changed(info);
         }
     }
 
@@ -1663,14 +1669,7 @@ impl ScriptEngine {
 
     /// `getSkirmishEnemyPlayer`: the current enemy, else the first human.
     pub fn skirmish_enemy(&self, world: &dyn ScriptWorld) -> Option<ScriptPlayer> {
-        let current = self.current_player?;
-        if let Some(enemy) = world.player_current_enemy(current) {
-            return Some(enemy);
-        }
-        let challenge = world.is_challenge_campaign();
-        (0..world.player_count()).find(|&p| {
-            world.player_is_human(p) && !(challenge && world.player_name(p) == THE_PLAYER)
-        })
+        skirmish_enemy_of(self.current_player?, world)
     }
 
     /// `getTeamNamed`.
@@ -2560,6 +2559,19 @@ fn xfer_sciences(
         }
     }
     Ok(())
+}
+
+/// `getSkirmishEnemyPlayer` for the current player `current`.
+pub(crate) fn skirmish_enemy_of<W: ScriptWorld + ?Sized>(
+    current: ScriptPlayer,
+    world: &W,
+) -> Option<ScriptPlayer> {
+    if let Some(enemy) = world.player_current_enemy(current) {
+        return Some(enemy);
+    }
+    let challenge = world.is_challenge_campaign();
+    (0..world.player_count())
+        .find(|&p| world.player_is_human(p) && !(challenge && world.player_name(p) == THE_PLAYER))
 }
 
 /// A script `Bool` as a `bool`.

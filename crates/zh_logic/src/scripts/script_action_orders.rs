@@ -71,6 +71,17 @@ impl ScriptEngine {
                     });
                 }
             }
+            at::SKIRMISH_FOLLOW_APPROACH_PATH | at::SKIRMISH_MOVE_TO_APPROACH_PATH => {
+                if let Some(team) = self.team_named(world, &first) {
+                    let follow = (kind == at::SKIRMISH_FOLLOW_APPROACH_PATH).then_some(third != 0);
+                    world.move_order(MoveOrder::TeamSkirmishApproach {
+                        team,
+                        label: &second,
+                        current: self.current_player,
+                        follow,
+                    });
+                }
+            }
             at::NAMED_GUARD => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.move_order(MoveOrder::UnitGuard(unit));

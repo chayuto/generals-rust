@@ -10,7 +10,9 @@ use crate::ai::ai_group::{
 };
 use crate::modules::contain::transport_contain::transport_slot_count;
 use crate::modules::module::AttitudeType;
+use crate::ai::ai_player_ops::check_bridges;
 use crate::player::team::estimate_team_position;
+use super::super::script_engine::skirmish_enemy_of;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
@@ -44,6 +46,15 @@ pub enum MoveOrder<'a> {
         exact: bool,
     },
     UnitGuard(ObjectId),
+    /// The approach path to the enemy of the script's current player: the label
+    /// gets that enemy's start position number.
+    TeamSkirmishApproach {
+        team: ScriptTeamId,
+        label: &'a str,
+        current: Option<ScriptPlayer>,
+        /// `Some(as_team)` follows the path; `None` moves to its closest point.
+        follow: Option<bool>,
+    },
     TeamGuard(ScriptTeamId),
     TeamGuardWaypoint(ScriptTeamId, &'a str),
     TeamGuardObject(ScriptTeamId, ObjectId),
@@ -194,6 +205,12 @@ impl LiveWorld<'_> {
                 parms.waypoint = Some(way);
                 self.order_unit(unit, parms, true);
             }
+            MoveOrder::TeamSkirmishApproach {
+                team,
+                label,
+                current,
+                follow,
+            } => self.skirmish_approach(team, label, current, follow),
             MoveOrder::UnitGuard(unit) => {
                 let Some(at) = self.position_of_unit(unit) else {
                     return;
@@ -367,6 +384,60 @@ impl LiveWorld<'_> {
         sum.y /= count as Real;
         sum.z /= count as Real;
         Some(sum)
+    }
+
+    /// `doTeamFollowSkirmishApproachPath` and `doTeamMoveToSkirmishApproachPath`.
+    /// The group is made before anything can return, and the enemy is asked for
+    /// only for a team with members.
+    fn skirmish_approach(
+        &mut self,
+        team: ScriptTeamId,
+        label: &str,
+        current: Option<ScriptPlayer>,
+        follow: Option<bool>,
+    ) {
+        let group = self.team_group(team);
+        let first = self.team_members(team).first().copied();
+        let (Some(center), Some(current)) = (self.team_average_position(team), current) else {
+            return;
+        };
+        let Some(enemy) = skirmish_enemy_of(current, self) else {
+            return;
+        };
+        let label = format!("{label}{}", self.player_start_index(enemy) + 1);
+        let Some((way, location)) = self.sim.terrain.terrain_logic().and_then(|t| {
+            t.closest_waypoint_on_path(&center, &label)
+                .map(|w| ((w.id, w.name.clone()), w.location))
+        }) else {
+            return;
+        };
+        let source = CommandSourceType::FromScript;
+        let Some(as_team) = follow else {
+            group_move_to_position(self.sim, group, &location, false, source);
+            return;
+        };
+        if let Some(slot) = first.and_then(|id| self.sim.find_object(id)) {
+            self.check_bridges_to(current, slot, way.0);
+        }
+        let cmd = if as_team {
+            AiCommandType::FollowWaypointPathAsTeam
+        } else {
+            AiCommandType::FollowWaypointPath
+        };
+        group_follow_waypoint_path(self.sim, group, cmd, way, source);
+    }
+
+    /// `Player::checkBridges` from the waypoint of id `way`.
+    fn check_bridges_to(&mut self, player: ScriptPlayer, unit: ObjectSlot, way: UnsignedInt) {
+        let Some(ai) = self.ai_players.get_mut().get_mut(&player) else {
+            return;
+        };
+        let start = self
+            .sim
+            .terrain
+            .terrain_logic()
+            .and_then(|t| t.waypoints().find(|w| w.id == way));
+        check_bridges(self.sim, ai, unit, start);
     }
 
     /// `getClosestWaypointOnPath`, as the id and name an order carries.
