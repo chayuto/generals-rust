@@ -42,7 +42,8 @@ use super::script_engine::{
     PowerReading, ScriptEngine, ScriptPlayer, ScriptTeamId, ScriptUiCommand, ScriptWorld,
     TeamPrototypeInfo,
 };
-use super::scripts::{Condition, Parameter, ScriptAction, ScriptList};
+use super::scripts::{Condition, Parameter, Script, ScriptAction, ScriptList};
+use crate::player::team::{TeamPrototypeId, MAX_GENERIC_SCRIPTS};
 use crate::economy::score_keeper::ScoreTemplateDesc;
 use crate::ai::ai_player::{build_by_supplies, AiPlayer, SupplyOrder};
 use crate::ai::ai_player_ops::{
@@ -93,6 +94,9 @@ pub struct GameScripts {
     /// `Object::getNextObjectID` at the last update.
     seen_next_id: Int,
     seen_any: bool,
+    /// `TeamPrototype::m_genericScriptsToRun`: each prototype's own copies, made
+    /// when its first team asks.
+    generic: BTreeMap<TeamPrototypeId, Vec<Option<Script>>>,
 }
 
 /// The parts of a game outside the sim that the scripts reach.
@@ -137,6 +141,76 @@ impl GameScripts {
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
         engine.update(&mut world);
+        let destroyed = std::mem::take(&mut world.destroyed_teams);
+        drop(world);
+        for team in destroyed {
+            engine.notify_of_team_destruction(team.0 as ScriptTeamId);
+        }
+    }
+
+    /// `Team::updateGenericScripts` for every team of the player, in the order
+    /// `Player::update` takes them.
+    pub fn update_generic_scripts(&mut self, sim: &mut SimContext, game: ScriptGame<'_>, player: Int) {
+        let Some(prototypes) = sim
+            .world
+            .players
+            .player_mut(player)
+            .map(|p| p.team_prototypes.clone())
+        else {
+            return;
+        };
+        let Self {
+            engine,
+            unported,
+            ui,
+            exit_requested,
+            generic,
+            ..
+        } = self;
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        for prototype in prototypes {
+            for team in world.game.teams.instance_ids(prototype) {
+                for i in 0..MAX_GENERIC_SCRIPTS {
+                    let wanted = world
+                        .game
+                        .teams
+                        .team(team)
+                        .is_some_and(|t| t.should_attempt_generic_script[i]);
+                    if !wanted {
+                        continue;
+                    }
+                    let copies = generic.entry(prototype).or_insert_with(|| {
+                        let names = world.game.teams.prototype(prototype);
+                        names.map_or_else(Vec::new, |p| {
+                            p.template
+                                .generic_scripts
+                                .iter()
+                                .map(|name| {
+                                    let found = (!name.is_empty())
+                                        .then(|| engine.find_script(name))
+                                        .flatten();
+                                    found.and_then(|r| engine.script(r).cloned())
+                                })
+                                .collect()
+                        })
+                    });
+                    let Some(Some(script)) = copies.get_mut(i) else {
+                        // A script that is not there is not looked for again.
+                        if let Some(t) = world.game.teams.team_mut(team) {
+                            t.should_attempt_generic_script[i] = false;
+                        }
+                        continue;
+                    };
+                    let id = team.0 as ScriptTeamId;
+                    if engine.evaluate_script_conditions(&mut world, script, Some(id), None) {
+                        if let Some(t) = world.game.teams.team_mut(team) {
+                            t.should_attempt_generic_script[i] = script.is_one_shot == 0;
+                        }
+                        engine.execute_script_for_team(&mut world, script, id);
+                    }
+                }
+            }
+        }
         let destroyed = std::mem::take(&mut world.destroyed_teams);
         drop(world);
         for team in destroyed {

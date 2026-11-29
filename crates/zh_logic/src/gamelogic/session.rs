@@ -14,7 +14,9 @@ use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, ObjectId, UnsignedInt};
 
 use crate::ai::ai_player;
-use crate::gamelogic::command_target::{dispatch_game_command, CommandGame, CommandState};
+use crate::gamelogic::command_target::{
+    dispatch_game_command, select_at_start, CommandGame, CommandState,
+};
 use crate::gamelogic::frame::{run_frame, FrameSeams};
 use crate::gamelogic::game_crc::{crc_due, game_crc, CrcStrings, GameCrc, GameCrcError};
 use crate::gamelogic::game_engine::{GameDataLoader, StartupStores};
@@ -173,6 +175,16 @@ impl FrameSeams for Seams<'_, '_> {
         ai_player::update(&mut cx, player);
     }
 
+    fn team_generic_scripts(&mut self, sim: &mut SimContext, player: Int) {
+        let game = ScriptGame {
+            teams: self.teams,
+            stores: self.stores,
+            waypoints: self.waypoints,
+            named_objects: self.named_objects,
+        };
+        self.scripts.update_generic_scripts(sim, game, player);
+    }
+
     fn is_time_frozen(&mut self, _sim: &SimContext) -> Bool {
         Bool::from(self.scripts.is_time_frozen())
     }
@@ -210,8 +222,8 @@ impl<'r> GameSession<'r> {
         if replay.is_some() {
             state.watch_as_observer();
         }
-        let mut commands = CommandState::default();
-        commands.select_at_start(&state.selections);
+        let commands = CommandState::default();
+        select_at_start(&mut state.sim.world.player_squads, &state.selections);
         let cadence = replay
             .as_ref()
             .map_or(CrcCadence::Solo, CrcCadence::of_replay);

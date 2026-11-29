@@ -8,8 +8,8 @@
 //! (`crates/zh_logic/tests/golden_pkt423_ai_group.rs`).
 //!
 //! The selections and hotkey squads are `Player` members; they are held in
-//! [`CommandState`] until players are ported. What nothing carries out is listed
-//! in [`CommandState::not_carried_out`].
+//! `SimWorld::player_squads`, which [`deselect_object`] also changes. What
+//! nothing carries out is listed in [`CommandState::not_carried_out`].
 
 use crate::ai::ai_group::{self, GroupId, PowerTarget, NO_MAX_SHOTS_LIMIT};
 use crate::arena::{ObjectSlot, ThingTemplateId};
@@ -80,8 +80,6 @@ const NO_LOGIC_MESSAGES: [Int; 11] = [
 pub struct CommandState {
     /// `isInGame`.
     pub in_game: bool,
-    /// `Player::m_currentSelection` and `m_squads`, by player index.
-    pub squads: BTreeMap<Int, PlayerSquads>,
     /// The types of the commands nothing here carries out, in arrival order.
     pub not_carried_out: Vec<Int>,
     /// `(message type, number)` of every order naming a science or upgrade key,
@@ -97,7 +95,6 @@ impl Default for CommandState {
     fn default() -> Self {
         Self {
             in_game: true,
-            squads: BTreeMap::new(),
             not_carried_out: Vec::new(),
             unknown_names: Vec::new(),
             unported: BTreeMap::new(),
@@ -105,12 +102,43 @@ impl Default for CommandState {
     }
 }
 
-impl CommandState {
-    /// The selections `startNewGame` made (`GameStart::selections`).
-    pub fn select_at_start(&mut self, selections: &[(Int, ObjectId)]) {
-        for &(player, object) in selections {
-            let selection = &mut self.squads.entry(player).or_default().selection;
-            selection.ids.push(object.0 as u32);
+/// The selections `startNewGame` made (`GameStart::selections`), into
+/// `SimWorld::player_squads`.
+pub fn select_at_start(squads: &mut BTreeMap<Int, PlayerSquads>, selections: &[(Int, ObjectId)]) {
+    for &(player, object) in selections {
+        let selection = &mut squads.entry(player).or_default().selection;
+        selection.ids.push(object.0 as u32);
+    }
+}
+
+/// The part of `GameLogic::deselectObject` the simulation sees. For every player
+/// the mask names, in list order, a new group is made of that player's selection
+/// and the object taken out of it; what is left becomes the selection and the
+/// group is destroyed. Every slot of the player list counts, in the game or not,
+/// so `PLAYERMASK_ALL` takes sixteen group ids, and every selected object leaves
+/// the group it was in.
+pub fn deselect_object(sim: &mut SimContext, object: ObjectId, player_mask: UnsignedShort) {
+    for player in 0..UnsignedShort::BITS as Int {
+        if player_mask & (1 << player) == 0 {
+            continue;
+        }
+        let group = ai_group::create_group(sim);
+        let mut selection = sim
+            .world
+            .player_squads
+            .get(&player)
+            .map(|s| s.selection.clone())
+            .unwrap_or_default();
+        squad::ai_group_from_squad(&mut selection, sim, group);
+        if ai_group::remove(sim, group, object) {
+            selection.ids.clear();
+        } else {
+            selection.ids.clear();
+            squad::squad_from_ai_group(&mut selection, sim, group);
+            ai_group::destroy_group(sim, group);
+        }
+        if let Some(squads) = sim.world.player_squads.get_mut(&player) {
+            squads.selection = selection;
         }
     }
 }
@@ -159,8 +187,9 @@ fn dispatch(
         && msg.msg_type != dispatcher::MSG_SET_REPLAY_CAMERA
     {
         let new = ai_group::create_group(sim);
-        let selection = &mut state.squads.entry(player).or_default().selection;
-        squad::ai_group_from_squad(selection, sim, new);
+        let mut squads = sim.world.player_squads.remove(&player).unwrap_or_default();
+        squad::ai_group_from_squad(&mut squads.selection, sim, new);
+        sim.world.player_squads.insert(player, squads);
         if ai_group::member_ids(sim, new).is_empty() {
             ai_group::destroy_group(sim, new);
         } else if !ai_group::remove_any_not_owned_by(sim, new, player) {
@@ -489,7 +518,7 @@ impl CommandTarget for SimCommands<'_> {
     }
 
     fn squads(&mut self, player: i32) -> &mut PlayerSquads {
-        self.state.squads.entry(player).or_default()
+        self.sim.world.player_squads.entry(player).or_default()
     }
 
     fn transient_group(&mut self, members: &[u32]) {

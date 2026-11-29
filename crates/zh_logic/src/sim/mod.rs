@@ -2704,6 +2704,9 @@ pub struct SimWorld {
     pub slow_death_scale: Real,
     pub hulk_max_lifetime_override: Int,
     pub deselected_objects: Vec<(ObjectId, UnsignedShort, Bool)>,
+    /// `Player::m_currentSelection` and `m_squads` as orders keep them, by player
+    /// index.
+    pub player_squads: BTreeMap<Int, crate::player::squad::PlayerSquads>,
     pub stealth_detected_events: Vec<(ObjectId, UnsignedInt)>,
     /// `TheAI->pathfinder()`'s map. `None` in a world without one; footprint
     /// calls then only record membership.
@@ -2843,6 +2846,7 @@ impl SimWorld {
             slow_death_scale: 1.0,
             hulk_max_lifetime_override: -1,
             deselected_objects: Vec::new(),
+            player_squads: BTreeMap::new(),
             stealth_detected_events: Vec::new(),
             pathfinder: None,
             pathfind_walls: BTreeSet::new(),
@@ -11041,6 +11045,7 @@ impl SimApi for SimContext {
             self.world
                 .deselected_objects
                 .push((id, player_mask, affect_drag_selection));
+            crate::gamelogic::command_target::deselect_object(self, id, player_mask);
         }
     }
 

@@ -6,7 +6,7 @@
 use zh_common::ini::IniLoadType;
 use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::{ObjectId, TeamId};
-use zh_logic::gamelogic::command_target::CommandState;
+use zh_logic::gamelogic::command_target::select_at_start;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::gamelogic::game_logic::find_and_select_command_centers;
 use zh_logic::sim::{SimApi, SimContext, SimView};
@@ -74,9 +74,9 @@ fn each_active_player_selects_a_command_center_and_uses_up_a_group_id() {
         assert_eq!(sim.object(slot).expect("center").ai_group, None);
     }
 
-    let mut state = CommandState::default();
-    state.select_at_start(&selections);
-    assert_eq!(state.squads[&1].selection.ids, vec![second.0 as u32]);
-    assert_eq!(state.squads[&5].selection.ids, vec![fifth.0 as u32]);
-    assert_eq!(state.squads.len(), 2);
+    select_at_start(&mut sim.world.player_squads, &selections);
+    let squads = &sim.world.player_squads;
+    assert_eq!(squads[&1].selection.ids, vec![second.0 as u32]);
+    assert_eq!(squads[&5].selection.ids, vec![fifth.0 as u32]);
+    assert_eq!(squads.len(), 2);
 }

@@ -1169,6 +1169,25 @@ impl ScriptEngine {
         true
     }
 
+    /// `friend_executeAction` for a team, of a script the engine does not list
+    /// (the duplicates `TeamPrototype::getGenericScript` makes).
+    pub fn execute_script_for_team(
+        &mut self,
+        world: &mut dyn ScriptWorld,
+        script: &mut Script,
+        team: ScriptTeamId,
+    ) {
+        let saved_team = self.calling_team;
+        let saved_player = self.current_player;
+        self.calling_team = Some(team);
+        self.current_player = world.team_controlling_player(team);
+        for action in &mut script.actions {
+            self.execute_action(world, action);
+        }
+        self.calling_team = saved_team;
+        self.current_player = saved_player;
+    }
+
     /// `friend_executeAction` of a script's actions for a team.
     pub fn execute_actions_for_team(
         &mut self,

@@ -1,20 +1,20 @@
 # Per game, the first CRC checkpoint of the whole replay at which each section
 # differs (`-`: none). See golden_game_crc_long.rs.
 linux_2p_custom_map.rep objects=3700 seed=4000 partition=3800 players=4500 pathfinder=3700 aidata=- aigroups=4800 total=3700 plain_total=3700
-linux_2p_vanilla_map.rep objects=3000 seed=3600 partition=3000 players=- pathfinder=3000 aidata=- aigroups=2900 total=2900 plain_total=2900
+linux_2p_vanilla_map.rep objects=3000 seed=3600 partition=3000 players=- pathfinder=3000 aidata=- aigroups=11600 total=3000 plain_total=3000
 linux_6p_custom_map.rep objects=2400 seed=2600 partition=2400 players=- pathfinder=2400 aidata=- aigroups=25700 total=2400 plain_total=2400
 macos_2p_custom_map.rep objects=2900 seed=3600 partition=3200 players=14700 pathfinder=2900 aidata=- aigroups=12700 total=2900 plain_total=2900
 macos_2p_vanilla_map.rep objects=3300 seed=3400 partition=3400 players=- pathfinder=4800 aidata=- aigroups=- total=3300 plain_total=3300
 macos_6p_custom_map.rep objects=17600 seed=- partition=- players=13800 pathfinder=- aidata=- aigroups=- total=13800 plain_total=13800
-teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=2500 total=2500 plain_total=2500
+teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 observer.rep objects=3200 seed=3200 partition=3200 players=4500 pathfinder=3200 aidata=- aigroups=- total=3200 plain_total=3200
 chosen_spots.rep objects=2100 seed=2200 partition=2200 players=4400 pathfinder=2100 aidata=- aigroups=3400 total=2100 plain_total=2100
-defcon6.rep objects=3200 seed=3200 partition=3200 players=4100 pathfinder=3200 aidata=- aigroups=1500 total=1500 plain_total=1500
+defcon6.rep objects=3200 seed=3200 partition=3200 players=4100 pathfinder=3200 aidata=- aigroups=6400 total=3200 plain_total=3200
 old_factions.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 same_colors.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 alpine_assault.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 bitter_winter.rep objects=4200 seed=4200 partition=4200 players=- pathfinder=4200 aidata=- aigroups=5500 total=4200 plain_total=4200
-dark_night.rep objects=3800 seed=3900 partition=3900 players=8500 pathfinder=4400 aidata=- aigroups=3400 total=3400 plain_total=3400
+dark_night.rep objects=3800 seed=3900 partition=3900 players=8500 pathfinder=4400 aidata=- aigroups=4400 total=3800 plain_total=3800
 eastern_everglades.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 fallen_empire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 flash_fire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
