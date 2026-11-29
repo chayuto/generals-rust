@@ -583,6 +583,13 @@ Tests for the bones are worked from the C++, not recorded; only fire points are 
 replay. `garrison_contain.rs` still assumes no bones; `PassengersInTurret` is not ported.
 Left: `dark_night` 8500, `chosen_spots` 9200, `defcon6` 10900.
 
+## Sciences, shroud actions, new object upgrades (2026-11-30)
+
+Science purchase and availability, eight reveal and shroud actions, and player upgrades for any
+new object are ported against vectors. A `retail-crc` build counts waypoint reveals for human
+players as missing (an uninitialised mask in the reference). `spawn_object` still skips build
+variations. `golden_script_shroud` does not assert the harness's own `reset` lines.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
