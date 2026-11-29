@@ -491,6 +491,13 @@ The base, transport, supply truck, dozer and worker AI modules load, and every m
 the port's own three frame 300 saves saves back byte for byte (the engine's saves were not
 loaded again for this). Other derived AI classes still refuse. Five dozer tails still differ.
 
+## Loaded games do not play on yet (2026-11-29)
+
+`golden_load_game` loads a game at frame 300 and plays 600 frames against the unsaved run. It
+diverges in frame 1 or 2 (partition, AI, objects, seed), even though the test still supplies the
+RNG seed and pathfind queue positions and removes new dozers' mine weapons. Players are restored
+after object creation, unlike the reference; attack-state post-load is not done.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
