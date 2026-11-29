@@ -3212,7 +3212,7 @@ impl SimContext {
 
     /// Delivers `call` to the owner's AI if that is a resident module with a
     /// command entry. `false` for module stand-ins.
-    fn call_ai(&mut self, owner: ObjectSlot, call: &AiCall) -> bool {
+    pub(crate) fn call_ai(&mut self, owner: ObjectSlot, call: &AiCall) -> bool {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
             return false;
         };

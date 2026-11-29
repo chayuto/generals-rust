@@ -5,7 +5,7 @@
 //! Every object is made as a new one on the neutral team and then loaded over.
 //! What was loaded is checked by saving each object again ([`verify_objects`]):
 //! a module whose bytes differ, or that does not read its block to the end, is
-//! listed as failed. Nothing rebuilds the pathfind map yet.
+//! listed as failed. The pathfind map is made again after the objects.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,9 @@ use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
 use crate::arena::ObjectSlot;
 use crate::gamelogic::save_object::{module_list, save_object, ObjectSaveEnv};
+use crate::modules::update::ai_update::AiCall;
 use crate::object::weapon_set::WeaponSetConditionType;
+use crate::rules::kind_of::KindOfType;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::player::team::TeamFactory;
 use crate::rules::combat_types::{WeaponSetFlags, WEAPON_SET_NAMES};
@@ -350,6 +352,16 @@ fn load_object(
     load_tail(sim, slot, &mut x)?;
     require(x.position() == data.len())?;
 
+    // `GameLogic::xfer` lists a loaded wall piece with the pathfinder.
+    let wall = sim
+        .rules
+        .thing_factory
+        .find_by_template_id_final(template_id.0 as u16)
+        .is_some_and(|t| t.is_kind_of(KindOfType::WalkOnTopOfWall) != 0);
+    if let Some(pathfinder) = sim.world.pathfinder.as_mut().filter(|_| wall) {
+        pathfinder.add_wall_piece(id);
+    }
+
     // `Object::xfer` takes the object off the radar, which loads its own block.
     sim.world.radar.remove_radar_object(id.0);
     loaded.objects += 1;
@@ -391,6 +403,13 @@ fn load_tail_of_logic(
             .ok_or(XferError::InvalidData)?
             .xfer(x)?;
     }
+    // Water and map objects: the pathfind map is made again over the objects.
+    let extent = sim
+        .terrain
+        .terrain_logic()
+        .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+    let wall_height = sim.rules.ai_data.wall_height;
+    sim.new_pathfind_map(&extent, wall_height);
 
     // What the port does not hold must be as `save_logic_tail` writes it.
     let mut limit: Int = 0;
@@ -495,6 +514,16 @@ pub fn load_logic(
     sim.world.next_object_id = highest.wrapping_add(1);
     sim.rebuild_sleepy_updates_after_load();
     Ok(loaded)
+}
+
+/// `AIUpdateInterface::loadPostProcess` of every object, in list order: path goals
+/// and queued paths. It changes what the modules save, so it follows
+/// [`verify_objects`].
+pub fn post_process_ai(sim: &mut SimContext) {
+    let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
+    for slot in slots {
+        sim.call_ai(slot, &AiCall::LoadPostProcess);
+    }
 }
 
 /// Saves every loaded object again and lists what differs from the file. Call once

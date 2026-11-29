@@ -18,7 +18,9 @@ use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveFileType, Save
 use zh_common::xfer::game_state_map::GameStateMapLoad;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
-use crate::gamelogic::load_logic::{load_logic, verify_objects, LoadedLogic, ModuleFailure};
+use crate::gamelogic::load_logic::{
+    load_logic, post_process_ai, verify_objects, LoadedLogic, ModuleFailure,
+};
 use crate::gamelogic::save_game::{with_player_world, xfer_sides, SaveParts};
 use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::player::team::{sync_team_to_sim_world, TeamFactory};
@@ -311,7 +313,7 @@ pub fn load_blocks(
                     logic = Some(read);
                     not_loaded.push(NotLoaded {
                         block: token.clone(),
-                        reason: "the pathfind map is not rebuilt",
+                        reason: "a loaded game does not yet play on as the saved one",
                     });
                 })
             }
@@ -399,6 +401,7 @@ fn finish_objects(
         difficulty_bonus: Bool::from(parts.scripts.engine.objects_receive_difficulty_bonus),
     };
     verify_objects(sim, &env, logic);
+    post_process_ai(sim);
     Ok(())
 }
 

@@ -29,6 +29,7 @@ use zh_common::types::{DrawableId, ObjectId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate};
 use zh_common::xfer::game_state_map::MapDirs;
 use zh_common::xfer::{Snapshot, XferSave};
+use zh_logic::gamelogic::game_crc::{game_crc, CrcStrings};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::load_game::{load_blocks, load_game, LoadError};
@@ -54,8 +55,10 @@ const LOADED: [&str; 10] = [
     "CHUNK_Partition",
 ];
 
-/// What still fails to load: the unit AI modules, which refuse to load, and the
-/// weapon part of the tail of the Chinese dozers.
+/// What does not save again as loaded: the tail of the Chinese dozers. A new dozer
+/// is made with its mine clearing weapon (`DozerPrimaryIdleState::onEnter`), and
+/// `WeaponSet::xfer` does not take away a weapon the file lacks, so from reading
+/// the reference's loaded dozers keep it too.
 const NOT_LOADING: [&str; 1] = ["object tail"];
 
 /// The games of the save vectors and the options of those that have a variant.
@@ -371,3 +374,168 @@ fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
     let other = load_blocks(sim, parts, file, &map[1..], true);
     assert!(matches!(other, Err(LoadError::OtherMap)), "{name}");
 }
+
+/// The sections of `GameLogic::getCRC`, in the order it takes them.
+const SECTIONS: [&str; 5] = ["objects", "seed", "partition", "players", "ai"];
+
+/// How many frames past the load are played.
+const PLAYED: u32 = 600;
+
+/// The bytes one `getCRC` takes of each section, by object id or player index.
+type Hashed = BTreeMap<&'static str, Vec<(u32, Vec<u8>)>>;
+
+fn hashed(session: &mut GameSession<'_>) -> Hashed {
+    let mut trace = Vec::new();
+    let (sim, _) = session.save_parts();
+    game_crc(sim, CrcStrings::LengthPrefixed, Some(&mut trace)).expect("crc");
+    let mut out = Hashed::new();
+    for (section, key, bytes) in trace {
+        out.entry(section).or_default().push((key, bytes));
+    }
+    // The pathfinder's ring positions, after its marker (two transfers), extent,
+    // two flags, an unused int, the ignored object and the queue: no block holds
+    // them, so a loaded game starts at zero. The queued ids are compared.
+    if let Some(ai) = out.get_mut("ai") {
+        ai.drain(8..10);
+    }
+    out
+}
+
+/// The first transfer that differs: its key, or the count of transfers.
+fn first_difference(a: &[(u32, Vec<u8>)], b: &[(u32, Vec<u8>)]) -> String {
+    match a.iter().zip(b).position(|(a, b)| a != b) {
+        Some(at) => format!(
+            "transfer {at}: key {} {:02x?}, loaded key {} {:02x?}",
+            a[at].0, a[at].1, b[at].0, b[at].1
+        ),
+        None => format!("{} transfers, {} loaded", a.len(), b.len()),
+    }
+}
+
+/// A game saved at frame 300 and loaded into a new one is played beside the one
+/// that was saved, on the same replay commands. The reference loses state in a
+/// save too, so a difference is not by itself an error; the frames each section
+/// matches must not become fewer.
+#[test]
+fn retail_loaded_games_play_on() {
+    // Only a retail transfer build loads the objects.
+    if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {
+        return;
+    }
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    for (name, options) in games() {
+        let ran = with_started(&fs, name, options.as_deref(), dirs, |original| {
+            while original.session.frame() < FRAME {
+                original.session.step().expect("step");
+            }
+            let path = original.map_path.clone();
+            let file = original.save(
+                &path,
+                DrawableId(4321),
+                SaveDate::default(),
+                &[],
+                &CampaignState::default(),
+            );
+            with_started(&fs, name, options.as_deref(), dirs, |loaded| {
+                let map = loaded.map.clone();
+                {
+                    let (sim, parts) = loaded.session.save_parts();
+                    // `load_game` refuses the file; this is the part that loads.
+                    load_blocks(sim, parts, &file, &map, true).expect("load");
+                }
+                loaded.session.skip_replay_to(FRAME);
+                assert_eq!(loaded.session.frame(), FRAME, "{name}");
+                set_what_the_file_does_not_hold(&mut original.session, &mut loaded.session);
+                play_beside(name, &mut original.session, &mut loaded.session);
+            })
+            .expect("the same game again");
+        });
+        if ran.is_none() {
+            return;
+        }
+    }
+}
+
+/// What differs in the reference's loaded game too is given the original's value:
+/// the logic random seed, which no block holds, and the mine clearing weapon a new
+/// dozer is made with, which the file's weapon set does not take away.
+fn set_what_the_file_does_not_hold(original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {
+    let (from, _) = original.save_parts();
+    let (to, _) = loaded.save_parts();
+    to.world.rng = from.world.rng.clone();
+    let slots: Vec<_> = to.world.objects.world_iter().collect();
+    let mut kept = 0;
+    for slot in slots {
+        let id = to.world.objects.id_of(slot).expect("id");
+        let source = from.world.objects.slot_by_id(id).expect("saved object");
+        let source = from.world.objects.get(source).expect("saved object");
+        let object = to.world.objects.get_mut(slot).expect("object");
+        for (weapon, saved) in object
+            .weapon_set
+            .weapons
+            .iter_mut()
+            .zip(&source.weapon_set.weapons)
+        {
+            if saved.is_none() && weapon.take().is_some() {
+                kept += 1;
+            }
+        }
+    }
+    eprintln!("{kept} weapons the file does not have taken away");
+}
+
+fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {
+    // Frames past the load at which each section first differs.
+    let mut first: BTreeMap<&str, u32> = BTreeMap::new();
+    for played in 0..=PLAYED {
+        if played > 0 {
+            original.step().expect("step");
+            loaded.step().expect("step the loaded game");
+        }
+        let (a, b) = (hashed(original), hashed(loaded));
+        for section in SECTIONS {
+            if !first.contains_key(section) && a.get(section) != b.get(section) {
+                first.insert(section, played);
+                let empty = Vec::new();
+                eprintln!(
+                    "{name}: {section} differs {played} frames after loading: {}",
+                    first_difference(
+                        a.get(section).unwrap_or(&empty),
+                        b.get(section).unwrap_or(&empty)
+                    )
+                );
+            }
+        }
+        if first.len() == SECTIONS.len() {
+            break;
+        }
+    }
+    eprintln!("{name}: first differences {first:?}");
+    for section in SECTIONS {
+        let matched = first.get(section).copied().unwrap_or(PLAYED + 1);
+        let floor = MATCHED
+            .iter()
+            .find(|m| m.0 == name && m.1 == section)
+            .map_or(PLAYED + 1, |m| m.2);
+        assert!(matched >= floor, "{name} {section}: {matched} < {floor}");
+    }
+}
+
+/// The ratchet: frames past the load that a section matches, for those that do not
+/// match all of them.
+const MATCHED: [(&str, &str, u32); 10] = [
+    ("alpine_assault.rep", "partition", 1),
+    ("alpine_assault.rep", "ai", 1),
+    ("defcon6.rep", "objects", 1),
+    ("defcon6.rep", "partition", 1),
+    ("defcon6.rep", "seed", 2),
+    ("defcon6.rep", "ai", 1),
+    ("macos_2p_vanilla_map.rep", "objects", 1),
+    ("macos_2p_vanilla_map.rep", "partition", 1),
+    ("macos_2p_vanilla_map.rep", "seed", 2),
+    ("macos_2p_vanilla_map.rep", "ai", 1),
+];

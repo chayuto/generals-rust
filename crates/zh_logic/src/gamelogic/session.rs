@@ -258,6 +258,16 @@ impl<'r> GameSession<'r> {
         self.replay.as_ref()
     }
 
+    /// Takes the replay's commands of the frames before `frame` without playing
+    /// them, for a game loaded as it stood at that frame.
+    pub fn skip_replay_to(&mut self, frame: UnsignedInt) {
+        if let Some(replay) = self.replay.as_mut() {
+            for earlier in 0..frame {
+                replay.commands_for_frame(earlier);
+            }
+        }
+    }
+
     /// `TheGameLogic->getCRC` of the world as it stands.
     pub fn game_crc(&self, strings: CrcStrings) -> Result<GameCrc, GameCrcError> {
         game_crc(&self.state.sim, strings, None)

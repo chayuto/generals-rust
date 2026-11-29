@@ -249,10 +249,9 @@ worker; the jet, chinook, hacker, missile, flight deck and payload classes still
 
 * The tail above, the AI classes that refuse, and any file whose version of
   `CHUNK_GameLogic` is not 10.
-* `AIUpdateInterface::loadPostProcess` (path goals and queued paths, `AiCall::LoadPostProcess`)
-  and `AIAttackState::loadPostProcess` (victim team, locked weapon) are not run.
-* The pathfind map is not rebuilt (`newMap`, wall pieces, footprints), and partition cells
-  and off-map state were not checked after objects take their saved transforms.
+* `AIAttackState::loadPostProcess` (victim team, locked weapon) is not run.
+* Partition cells and off-map state were not checked after objects take their saved
+  transforms.
 * Single use command buttons, custom indicator colours, a sell list, buildable and control
   bar overrides: a file that uses one is refused.
 * The players are put back as their block left them after the objects are made, but for
@@ -268,8 +267,38 @@ worker; the jet, chinook, hacker, missile, flight deck and payload classes still
   world's target into `Team`; no test game has one), AI build queues and special power
   timers that are not empty.
 
-Next: the dozer weapon set, the order of players and objects, the pathfind map and the AI
-post process; only then continue a loaded game and compare game CRCs.
+##### Playing on (`retail_loaded_games_play_on`)
+
+The port's save of frame 300 is loaded into a new game (past `load_game`'s refusal) and
+both games play the same replay commands for 600 frames, comparing the bytes `getCRC`
+takes of each section every frame. Frames past the load that match:
+
+| Game | objects | seed | partition | players | ai |
+|---|---|---|---|---|---|
+| alpine_assault | all | all | 1 | all | 1 |
+| defcon6 | 1 | 2 | 1 | all | 1 |
+| macos_2p_vanilla_map | 1 | 2 | 1 | all | 1 |
+
+("1" is the first frame that differs; frame 0, right after loading, matches everywhere.)
+Before comparing, the test takes from the original what no block holds, so the
+reference's loaded game would differ too (from reading, not run): the logic random seed,
+the pathfind queue's two ring positions, and, taken away from the loaded game, the mine
+clearing weapon a new dozer is made with.
+
+First differences, not yet explained: partition, a cell's looker count (-2 where the
+original has -1) after one frame; ai, an int of the pathfinder (0 against 55 to 63) after
+one frame; objects, a moving unit's position after one frame.
+
+Done since the list above, from reading: the five dozer tails are what the reference's
+loader leaves (`DozerPrimaryIdleState::onEnter` gives a new dozer the weapon and
+`WeaponSet::xfer` takes none away); loaded wall pieces are listed with the pathfinder and
+the pathfind map is made again after the trigger areas; `AIUpdateInterface::loadPostProcess`
+runs after the check that saves each object again. None of the test games shows a wall
+piece after loading, so that line has no check.
+
+Next: the three differences above, and the players put back after the objects are made
+(the blocks load in the file's order, as in the reference; only that is not the
+reference's).
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
