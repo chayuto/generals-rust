@@ -531,6 +531,13 @@ defeated destination player and module capture effects are not exercised). Left:
 priority for four AI classes with no module (DeployStyle, AssaultTransport, RailedTransport,
 Wander), `TEAM_TRANSFER_TO_PLAYER` (capture takes teams, not players).
 
+## Group movement reads the loaded AI data: 20 of 24 (2026-11-29)
+
+Group movement read a world copy of `AIData` that was never loaded; it now reads the rules data.
+Check for other world copies of loaded data that nothing fills. 20 games match throughout.
+First differences: `defcon6` 8300 (MiG jets 213/215, AI state 17, from frame 8217),
+`dark_night` 8500, `chosen_spots` 9200, `linux_6p` 12800.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
