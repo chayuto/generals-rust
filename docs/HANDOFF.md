@@ -590,6 +590,12 @@ new object are ported against vectors. A `retail-crc` build counts waypoint reve
 players as missing (an uninitialised mask in the reference). `spawn_object` still skips build
 variations. `golden_script_shroud` does not assert the harness's own `reset` lines.
 
+## Rebuild hole attackers (2026-11-30)
+
+A building's attackers switch to the rebuild hole it leaves. `dark_night` now first differs at
+10800 (Ranger 543 appears at 10760 in the reference, 10779 in the port), `defcon6` at 10900,
+`chosen_spots` at 9200 (needs `TEAM_GUARD_IN_TUNNEL_NETWORK` and `AITNGuard`).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
