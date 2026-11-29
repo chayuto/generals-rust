@@ -91,7 +91,9 @@ pub use attack_path::{
     is_attack_view_blocked_by_obstacle, is_view_blocked_by_obstacle, line_of_sight_filter,
 };
 pub use crate::ai::mood::MoodMatrixAction;
-pub(crate) use mood_target::{closest_attackable_enemy, current_team_target, vision_range};
+pub(crate) use mood_target::{
+    attack_info, closest_attackable_enemy, current_team_target, vision_range,
+};
 pub use mood_target::{drop_team_target, next_mood_target, offer_team_target};
 pub(crate) use path_follow::{goal_position, maximum_pathfind_extent, update_goal};
 pub(crate) use path_follow::set_path;

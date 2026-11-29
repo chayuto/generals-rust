@@ -1372,6 +1372,9 @@ pub trait SimView {
     /// Whether `Team::setTeamTargetObject` keeps a target for the team of `owner`:
     /// only a computer player that is not easy does.
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool;
+    /// The attack priority set of the name; `None` for the empty name or one no
+    /// script has set.
+    fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo>;
     /// `Player::getUnitsShouldHunt` of the controlling player.
     fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool;
     /// `Player::getPlayerDifficulty` of the controlling player: 0 easy, 1
@@ -2677,6 +2680,9 @@ pub struct SimWorld {
     pub special_power_uses_delay: Bool,
     /// `ScriptEngine::m_toppleDirections`, keyed by the named object's id (objects
     /// have no name yet).
+    /// The script engine's named attack priority sets, as the searches for
+    /// enemies read them.
+    pub attack_priorities: Vec<crate::ai::ai::AttackPriorityInfo>,
     pub script_topple_directions: BTreeMap<ObjectId, Coord3D>,
     /// `BoneFXUpdate::stopAllBoneFX` calls.
     pub bone_fx_stops: Vec<ObjectId>,
@@ -2831,6 +2837,7 @@ impl SimWorld {
             team_attitudes: BTreeMap::new(),
             ai_players: BTreeMap::new(),
             special_power_uses_delay: TRUE,
+            attack_priorities: Vec::new(),
             script_topple_directions: BTreeMap::new(),
             bone_fx_stops: Vec::new(),
             floating_money_texts: Vec::new(),
@@ -6540,6 +6547,13 @@ impl SimView for SimContext {
     fn team_common_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_common_targets.get(&team).copied()
+    }
+
+    fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
+        self.world
+            .attack_priorities
+            .iter()
+            .find(|set| !name.is_empty() && set.name == name)
     }
 
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
@@ -13374,6 +13388,10 @@ impl SimView for MockSimApi {
 
     fn team_common_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
         self.ctx.team_common_target(owner)
+    }
+
+    fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
+        self.ctx.attack_priority_set(name)
     }
 
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {

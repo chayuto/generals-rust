@@ -40,7 +40,7 @@ use zh_common::xfer::{Xfer, XferError};
 
 use super::script_engine::{
     PowerReading, ScriptEngine, ScriptPlayer, ScriptTeamId, ScriptUiCommand, ScriptWorld,
-    TeamPrototypeInfo,
+    AttackPriorityInfo, TeamPrototypeInfo,
 };
 use super::scripts::{Condition, Parameter, Script, ScriptAction, ScriptList};
 use crate::player::team::{TeamPrototypeId, MAX_GENERIC_SCRIPTS};
@@ -1232,6 +1232,23 @@ impl ScriptWorld for LiveWorld<'_> {
             .thing_factory
             .find_by_template_id(index as UnsignedShort)
             .map_or_else(String::new, |t| t.get_name().to_owned())
+    }
+
+    fn attack_priority_changed(&mut self, info: &AttackPriorityInfo) {
+        let set = crate::ai::ai::AttackPriorityInfo {
+            name: info.name.clone(),
+            default_priority: info.default_priority,
+            priorities: info
+                .priorities
+                .iter()
+                .map(|(&id, &priority)| (self.thing_template_name(id), priority))
+                .collect(),
+        };
+        let sets = &mut self.sim.world.attack_priorities;
+        match sets.iter_mut().find(|s| s.name == set.name) {
+            Some(old) => *old = set,
+            None => sets.push(set),
+        }
     }
 
     fn thing_templates_of_kind(&self, kind: Int) -> Vec<u32> {

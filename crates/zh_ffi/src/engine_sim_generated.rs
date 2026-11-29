@@ -459,6 +459,9 @@ impl SimView for EngineSim<'_> {
     fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
         not_wired("team_keeps_common_target")
     }
+    fn attack_priority_set(&self, name: &str) -> Option<&zh_logic::ai::ai::AttackPriorityInfo> {
+        not_wired("attack_priority_set")
+    }
     fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
         not_wired("player_units_should_hunt")
     }

@@ -439,17 +439,41 @@ fn hunt_scan(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<StateReturnType
     } else {
         None
     };
-    let victim = team_victim.or_else(|| {
-        // With no attack priority set, the second search of a player whose
-        // units should hunt asks the same again.
-        let found = ai_update::closest_attackable_enemy(sim, owner, SEARCH_RANGE, None);
-        if common {
-            let kept = found.filter(|_| sim.team_keeps_common_target(owner) != FALSE);
-            let id = kept.and_then(|slot| sim.object(slot)).map(|o| o.id);
-            sim.set_team_common_target(owner, id.unwrap_or(ObjectId::INVALID));
+    let info = ai_update::attack_info(sim, ctx);
+    let victim = match team_victim {
+        Some(theirs) if info.is_none() => Some(theirs),
+        _ => {
+            let mut found = ai_update::closest_attackable_enemy(
+                sim,
+                owner,
+                SEARCH_RANGE,
+                info.as_ref(),
+                None,
+            );
+            // Without a set the second search would ask the same again.
+            if found.is_none()
+                && info.is_some()
+                && sim.player_units_should_hunt(owner) != FALSE
+            {
+                found =
+                    ai_update::closest_attackable_enemy(sim, owner, SEARCH_RANGE, None, None);
+            }
+            if common {
+                // The team's target wins unless the new one has a higher priority.
+                if let (Some(theirs), Some(info)) = (team_victim, info.as_ref()) {
+                    let view: &dyn SimView = sim;
+                    let ours = found.map_or(0, |slot| info.priority_of(view, slot));
+                    if found.is_none() || info.priority_of(view, theirs) >= ours {
+                        found = Some(theirs);
+                    }
+                }
+                let kept = found.filter(|_| sim.team_keeps_common_target(owner) != FALSE);
+                let id = kept.and_then(|slot| sim.object(slot)).map(|o| o.id);
+                sim.set_team_common_target(owner, id.unwrap_or(ObjectId::INVALID));
+            }
+            found
         }
-        found
-    });
+    };
     let victim = victim.and_then(|slot| sim.object(slot)).map(|o| o.id);
     attack_found(sim, ctx, victim);
     // Everything is killed.
@@ -482,7 +506,14 @@ fn area_scan(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<StateReturnType
             }) != FALSE
         })
     };
-    let victim = ai_update::closest_attackable_enemy(sim, owner, SEARCH_RANGE, Some(&mut inside));
+    let info = ai_update::attack_info(sim, ctx);
+    let victim = ai_update::closest_attackable_enemy(
+        sim,
+        owner,
+        SEARCH_RANGE,
+        info.as_ref(),
+        Some(&mut inside),
+    );
     let victim = victim.and_then(|slot| sim.object(slot)).map(|o| o.id);
     attack_found(sim, ctx, victim);
     victim.is_none().then_some(StateReturnType::Success)

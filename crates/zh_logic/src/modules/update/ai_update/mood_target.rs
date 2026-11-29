@@ -10,7 +10,10 @@
 use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 
 use super::{ai, mood_unit};
-use crate::ai::ai::{adjusted_vision_range, find_closest_enemy, TargetingSeams, CAN_ATTACK, CAN_SEE};
+use crate::ai::ai::{
+    adjusted_vision_range, find_closest_enemy, AttackPriorityInfo, TargetingSeams, CAN_ATTACK,
+    CAN_SEE,
+};
 use crate::ai::mood::{self, MoodState};
 use crate::ai::seams::ai_seams;
 use crate::arena::ModuleContext;
@@ -119,12 +122,19 @@ pub(crate) fn vision_range(sim: &mut dyn SimApi, ctx: ModuleContext, factors: In
     )
 }
 
-/// `AI::findClosestEnemy` with `CAN_ATTACK`, no priority set and an optional
+/// The attack priority set of the unit of `ctx` (`getAttackInfo`).
+pub(crate) fn attack_info(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<AttackPriorityInfo> {
+    let name = ai(sim, ctx).attack_info.clone();
+    sim.attack_priority_set(&name).cloned()
+}
+
+/// `AI::findClosestEnemy` with `CAN_ATTACK`, an attack priority set and an optional
 /// extra filter.
 pub(crate) fn closest_attackable_enemy(
     sim: &mut dyn SimApi,
     me: ObjectSlot,
     range: Real,
+    info: Option<&AttackPriorityInfo>,
     filter: Option<&mut dyn FnMut(&dyn SimView, ObjectSlot) -> bool>,
 ) -> Option<ObjectSlot> {
     let mut seams = SimTargeting::default();
@@ -137,7 +147,7 @@ pub(crate) fn closest_attackable_enemy(
         me,
         range,
         CAN_ATTACK,
-        None,
+        info,
         filter
             .as_mut()
             .map(|f| f as &mut dyn FnMut(ObjectSlot) -> bool),
@@ -185,8 +195,10 @@ pub fn next_mood_target(
         return answer;
     }
     let owner = ctx.owner_slot;
+    let info = attack_info(sim, ctx);
     let state = ai(sim, ctx);
-    let unit = mood_unit(state);
+    let mut unit: mood::MoodUnit<'_> = mood_unit(state);
+    unit.attack_info = info.as_ref();
     let mut timer = MoodState {
         next_mood_check_time: state.next_mood_check_time,
         randomly_offset_mood_check: state.randomly_offset_mood_check,
