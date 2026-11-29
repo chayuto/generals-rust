@@ -808,10 +808,19 @@ impl SimContext {
 
     /// `AcademyStats::recordProduction`.
     pub(super) fn record_production_of(&mut self, factory: ObjectSlot, unit: ObjectSlot) {
-        use academy_kind_bits as bits;
         let Some(team) = self.world.objects.get(factory).map(|o| o.team_id) else {
             return;
         };
+        let frame = self.world.frame;
+        let info = self.academy_object_info(unit);
+        if let Some(academy) = self.academy(team) {
+            academy.record_production(&info, frame);
+        }
+    }
+
+    /// What `AcademyStats::recordProduction` reads of an object.
+    pub(super) fn academy_object_info(&self, unit: ObjectSlot) -> AcademyObjectInfo {
+        use academy_kind_bits as bits;
         let kinds = [
             (KindOfType::Dozer, bits::KINDOF_DOZER),
             (KindOfType::FsSupplyCenter, bits::KINDOF_FS_SUPPLY_CENTER),
@@ -848,13 +857,9 @@ impl SimContext {
             .and_then(|ms| self.world.modules.payload(ms))
             .and_then(|m| m.as_contain())
             .map_or(FALSE, |c| c.is_tunnel_contain());
-        let frame = self.world.frame;
-        let info = AcademyObjectInfo {
+        AcademyObjectInfo {
             kind_mask,
             is_tunnel_contain,
-        };
-        if let Some(academy) = self.academy(team) {
-            academy.record_production(&info, frame);
         }
     }
 }

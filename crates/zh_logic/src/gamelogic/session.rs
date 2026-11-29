@@ -32,13 +32,7 @@ use crate::sim::SimContext;
 
 /// The steps of a frame with no port. A game that depends on one goes wrong without
 /// any tally, so a driver says so before it plays.
-pub const UNPORTED_FRAME_STEPS: [&str; 5] = [
-    "TerrainLogic::update (water tables)",
-    "Team::updateGenericScripts",
-    "Player::update (academy statistics, retaliation mode, income bucket)",
-    "BuildAssistant::update (sell list)",
-    "VictoryConditions::update",
-];
+pub const UNPORTED_FRAME_STEPS: [&str; 1] = ["TerrainLogic::update (water tables)"];
 
 /// `GAME_LAN` and `GAME_INTERNET` (`rts::isMultiplayerGame`).
 const NETWORK_GAME_MODES: [i32; 2] = [1, 5];
@@ -211,13 +205,6 @@ impl FrameSeams for Seams<'_, '_> {
                 dispatch_game_command(sim, game, self.commands, &message);
             }
         }
-    }
-
-    fn power_brown_out_change(&mut self, _sim: &mut SimContext, _player: Int) {
-        *self
-            .unported
-            .entry("Player::onPowerBrownOutChange")
-            .or_insert(0) += 1;
     }
 }
 

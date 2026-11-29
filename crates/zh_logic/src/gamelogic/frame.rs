@@ -37,8 +37,8 @@ pub trait FrameSeams {
     fn team_generic_scripts(&mut self, _sim: &mut SimContext, _player: Int) {}
     /// Told after a power sabotage ran out and the power state was updated.
     fn power_brown_out_change(&mut self, _sim: &mut SimContext, _player: Int) {}
-    /// The rest of `Player::update`: academy statistics, the retaliation mode
-    /// message of the local player and the income bucket.
+    /// Told for each player before the income bucket, the last step of
+    /// `Player::update`; the frame does every part of it itself.
     fn player_upkeep(&mut self, _sim: &mut SimContext, _player: Int) {}
     /// `TheBuildAssistant->UPDATE()`: the sell list.
     fn build_assistant(&mut self, _sim: &mut SimContext) {}
@@ -63,6 +63,7 @@ pub fn run_frame(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
     seams.logic_crc(sim);
     seams.recorder(sim);
     seams.command_list(sim);
+    sim.deliver_local_messages();
     sim.step_sleepy_updates();
     // `AI::update`.
     process_path_queue(sim);
@@ -124,13 +125,15 @@ fn do_pathfind(sim: &mut SimContext, id: ObjectId) {
 }
 
 /// `PlayerList::update`.
-fn update_players(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
+pub fn update_players(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
     for player in 0..MAX_PLAYER_COUNT as Int {
         seams.player_ai(sim, player);
         seams.team_generic_scripts(sim, player);
         if sim.expire_power_sabotage(player) {
             seams.power_brown_out_change(sim, player);
         }
+        sim.update_player_academy(player);
+        sim.post_retaliation_mode(player);
         seams.player_upkeep(sim, player);
         sim.update_player_money(player);
     }

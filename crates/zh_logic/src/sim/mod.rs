@@ -11,6 +11,7 @@ mod kill_scoring;
 mod load_support;
 mod pathfind_map;
 mod player_commands;
+mod player_update;
 mod production;
 mod radar_objects;
 pub mod relations;
@@ -2833,6 +2834,9 @@ pub struct SimWorld {
     pub radar: crate::player::radar::Radar,
     /// `ThePlayerList->getLocalPlayer()` index (only used for apparent-controller visuals).
     pub local_player_index: Int,
+    /// The local player's `MSG_ENABLE_RETALIATION_MODE` on its way to the command
+    /// list: the player and the mode. Not saved.
+    pub pending_retaliation_mode: Option<(Int, bool)>,
     /// `Player::getDefaultTeam()` by player index.
     pub player_default_teams: BTreeMap<Int, TeamId>,
     /// `TheVictoryConditions`: neither saved nor in a CRC.
@@ -2976,6 +2980,7 @@ impl SimWorld {
                 },
             ),
             local_player_index: 0,
+            pending_retaliation_mode: None,
             player_default_teams: BTreeMap::new(),
             victory_conditions: Default::default(),
             team_common_targets: BTreeMap::new(),

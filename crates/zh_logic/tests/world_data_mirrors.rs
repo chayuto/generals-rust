@@ -61,7 +61,7 @@ const STATE: &str = "frame rng ai_groups objects modules sleepy_updates objects_
     skill_points_awarded buildable_overrides scoring_enabled completed_upgrades \
     object_count_changed_frame trigger_areas_changed_frame units_produced \
     pending_team_member_moves teams_entered_exited pending_structures_produced \
-    pending_team_actions team_overrides sell_list";
+    pending_team_actions team_overrides sell_list pending_retaliation_mode";
 // `team_overrides` repeats the relationship overrides the team factory holds and
 // saves. Scripts set them in play, so none exist in the loaded data. Every writer
 // must call `sync_team_overrides` (game start, `sync_team_to_sim_world`, which

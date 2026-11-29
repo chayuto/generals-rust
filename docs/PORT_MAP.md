@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`328` implemented, `7` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `201` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `185` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `202` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `186` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -463,6 +463,7 @@
 | `zh_logic` | `crates/zh_logic/src/sim/load_support.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/player_update.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/radar_objects.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/relations.rs` | `implemented` |
@@ -582,6 +583,7 @@
 | `docs/golden_vectors/PKT399_WeaponEffects.json` | 1500 | no |
 | `docs/golden_vectors/PlayerHoldings.json` | 160 | yes |
 | `docs/golden_vectors/PlayerState.json` | 1000 | yes |
+| `docs/golden_vectors/PlayerUpdate.json` | 80 | yes |
 | `docs/golden_vectors/PlayerXfer.json` | 120 | yes |
 | `docs/golden_vectors/PlayersTeams.json` | - | no |
 | `docs/golden_vectors/PlayersTeamsRetail.json` | - | no |
@@ -787,6 +789,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_pkt444_messagestream.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_player_holdings.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_player_state.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_player_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_player_xfer.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_players_teams.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_rebuild_hole_behavior.rs` | `active` |
