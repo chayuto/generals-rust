@@ -2,7 +2,7 @@
 //! `packets/phase6/PKT-401_ActionManager.md`. Golden test:
 //! `tests/golden_s19_action_manager.rs` (direct vectors over pairs of objects).
 //!
-//! Not ported: the `canDoSpecialPower` family, `canOverrideSpecialPowerDestination`,
+//! Not ported: `canDoSpecialPower` and `canDoSpecialPowerAtLocation`, `canOverrideSpecialPowerDestination`,
 //! `canFireWeapon` and its forms (client questions, and the last needs the attack
 //! check for a named weapon slot). `canPickUpPrisoner` is compiled out of the
 //! reference. `canBribeUnit` and `canCutBuildingPower` always refuse.
@@ -708,5 +708,108 @@ pub fn ai_may_act_on(
             get_can_attack_object(sim, obj, dest, command, ATTACK_NEW_TARGET),
             CanAttackResult::PossibleAfterMoving | CanAttackResult::Possible
         ),
+    }
+}
+
+/// `canDoSpecialPowerAtObject`: whether `obj` may aim the special power with
+/// template id `template_id` and type `power` at `target`.
+pub fn can_do_special_power_at_object(
+    sim: &mut dyn SimApi,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+    template_id: UnsignedInt,
+    power: SpecialPowerType,
+    check_source: bool,
+) -> bool {
+    use SpecialPowerType as P;
+    if check_source && sim.find_special_power_module_of_type(obj, power).is_none() {
+        return false;
+    }
+    if effectively_dead(sim, target) {
+        return false;
+    }
+    let relation = sim.player_relationship(obj, target);
+    let Some(module) = sim.find_special_power_module(obj, template_id) else {
+        return false;
+    };
+    if check_source {
+        let mut percent = 0.0;
+        sim.with_special_power_module(module, &mut |sp, sim, ctx| {
+            percent = sp.get_percent_ready(sim, ctx);
+        });
+        if percent < 1.0 {
+            return false;
+        }
+    }
+    if shrouded_for_action(sim, obj, target, command) {
+        return false;
+    }
+    let structure = kind(sim, target, KindOfType::Structure);
+    let vehicle = kind(sim, target, KindOfType::Vehicle);
+    let aircraft = kind(sim, target, KindOfType::Aircraft);
+    let enemy = relation == Relationship::Enemies;
+    let capturable_building =
+        kind(sim, target, KindOfType::Capturable) && !kind(sim, target, KindOfType::RebuildHole);
+    match power {
+        P::BattleshipBombardment => relation != Relationship::Allies,
+        P::TankHunterTntAttack => structure || (vehicle && !aircraft),
+        P::BoobyTrap => {
+            structure && (relation == Relationship::Neutral || relation == Relationship::Allies)
+        }
+        P::MissileDefenderLaserGuidedMissiles => vehicle && enemy,
+        P::HackerDisableBuilding => structure && enemy && capturable_building,
+        P::InfantryCaptureBuilding | P::BlackLotusCaptureBuilding => {
+            can_capture_building(sim, obj, target, command)
+        }
+        P::BlackLotusDisableVehicleHack => {
+            can_disable_vehicle_via_hacking(sim, obj, target, command, false)
+        }
+        P::BlackLotusStealCashHack => can_steal_cash_via_hacking(sim, obj, target, command),
+        P::CashHack => {
+            structure
+                && enemy
+                && capturable_building
+                && !under_construction(sim, target)
+                && kind(sim, target, KindOfType::CashGenerator)
+        }
+        P::DisguiseAsVehicle => {
+            vehicle
+                && !aircraft
+                && !kind(sim, target, KindOfType::Boat)
+                && !kind(sim, target, KindOfType::CliffJumper)
+                && sim.object(target).is_some_and(|o| o.railroad.is_none())
+        }
+        P::Defector => !structure && enemy && can_make_object_defector(sim, obj, target, command),
+        P::RemoteCharges | P::TimedCharges | P::HelixNapalmBomb => {
+            if kind(sim, target, KindOfType::Bridge)
+                || kind(sim, target, KindOfType::BridgeTower)
+                || !(structure || vehicle)
+            {
+                return false;
+            }
+            let Some(producer) = sim.object(target).map(|o| o.id) else {
+                return false;
+            };
+            let charges = |sim: &dyn SimView, power| {
+                sim.find_special_ability_update(obj, power)
+                    .and_then(|m| sim.special_ability_charges(m, producer))
+            };
+            let Some((count, max, placed)) = charges(sim, power) else {
+                return false;
+            };
+            // One charge of either sort per target.
+            let other = match power {
+                P::RemoteCharges => Some(P::TimedCharges),
+                P::TimedCharges => Some(P::RemoteCharges),
+                _ => None,
+            };
+            let placed_other = match other {
+                Some(other) => charges(sim, other).is_some_and(|c| c.2),
+                None => placed,
+            };
+            count < max && !placed && !placed_other
+        }
+        _ => false,
     }
 }

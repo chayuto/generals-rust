@@ -50,8 +50,17 @@ static std::string a_powers_ini() {
            power("AM_SlowCap", "SPECIAL_INFANTRY_CAPTURE_BUILDING", 600000) +
            power("AM_SlowVHack", "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK", 600000) +
            power("AM_SlowCash", "SPECIAL_BLACKLOTUS_STEAL_CASH_HACK", 600000) +
-           power("AM_SlowBHack", "SPECIAL_HACKER_DISABLE_BUILDING", 600000);
+           power("AM_SlowBHack", "SPECIAL_HACKER_DISABLE_BUILDING", 600000) +
+           power("AM_Tnt", "SPECIAL_TANKHUNTER_TNT_ATTACK", 0) + power("AM_Booby", "SPECIAL_BOOBY_TRAP", 0) +
+           power("AM_Laser", "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES", 0) +
+           power("AM_Bombard", "SPECIAL_BATTLESHIP_BOMBARDMENT", 0) + power("AM_CashHack", "SPECIAL_CASH_HACK", 0) +
+           power("AM_Disguise", "SPECIAL_DISGUISE_AS_VEHICLE", 0) + power("AM_Defect", "SPECIAL_DEFECTOR", 0);
 }
+
+// canDoSpecialPowerAtObject, asked with and then without the source's own requirements.
+static const char* const kAimed[] = {"AM_CapInf", "AM_CapLotus", "AM_VHack",   "AM_Cash",     "AM_BHack",
+                                     "AM_Tnt",    "AM_Booby",    "AM_Laser",   "AM_Bombard",  "AM_CashHack",
+                                     "AM_Disguise", "AM_Defect"};
 
 static std::string a_weapons_ini() {
     return a_weapon("AM_Gun", "SMALL_ARMS", 100, "") + a_weapon("AM_Short", "SMALL_ARMS", 12, "") +
@@ -133,7 +142,10 @@ static void build_defs() {
                  "    AutoChooseSources = SECONDARY NONE\n    AutoChooseSources = TERTIARY NONE\n"));
     def(s, a_man("AM_Unarmed", "SELECTABLE INFANTRY", "", 1, ""));
     def(s, a_man("AM_Capper", "SELECTABLE INFANTRY",
-                 a_power_module("AM_CapInf", 1) + a_power_module("AM_BHack", 2)));
+                 a_power_module("AM_CapInf", 1) + a_power_module("AM_BHack", 2) + a_power_module("AM_Tnt", 3) +
+                     a_power_module("AM_Booby", 4) + a_power_module("AM_Laser", 5) +
+                     a_power_module("AM_Bombard", 6) + a_power_module("AM_CashHack", 7) +
+                     a_power_module("AM_Disguise", 8) + a_power_module("AM_Defect", 9)));
     def(s, a_man("AM_Lotus", "SELECTABLE INFANTRY",
                  a_power_module("AM_CapLotus", 1) + a_power_module("AM_VHack", 2) + a_power_module("AM_Cash", 3)));
     def(s, a_man("AM_Slow", "SELECTABLE INFANTRY",
@@ -430,6 +442,10 @@ static std::string answers(const Object* a, const Object* b, CommandSourceType c
     bit(m.canSnipeVehicle(a, b, c));
     bit(m.canGarrison(a, b, c));
     bit(m.canPlayerGarrison(a->getControllingPlayer(), b, c));
+    for (int requirements = 1; requirements >= 0; --requirements)
+        for (const char* name : kAimed)
+            bit(m.canDoSpecialPowerAtObject(a, b, c, TheSpecialPowerStore->findSpecialPowerTemplate(name), 0,
+                                            requirements != 0));
     return r;
 }
 

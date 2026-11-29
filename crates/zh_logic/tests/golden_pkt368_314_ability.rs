@@ -1096,7 +1096,7 @@ impl Scene<'_> {
 
     /// Fills the action manager's answers from a row's first field.
     fn permit(&mut self, perms: &str, button: Option<usize>) {
-        self.sim.world.action_permissions.clear();
+        self.sim.world.action_permissions = Some(Default::default());
         let Some(button) = button.and_then(|b| self.sim.rules.command_store.button(b)) else {
             return;
         };
@@ -1117,6 +1117,7 @@ impl Scene<'_> {
             self.sim
                 .world
                 .action_permissions
+                .get_or_insert_with(Default::default)
                 .insert((self.user, other, query));
         }
     }

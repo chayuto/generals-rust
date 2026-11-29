@@ -25,6 +25,24 @@ const VECTORS: &str = include_str!("../../../docs/golden_vectors/S19_ActionManag
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
 const CELLS: Int = 32;
 
+/// The powers `canDoSpecialPowerAtObject` is asked about, with the source's own
+/// requirements checked and then without.
+const AIMED: [&str; 12] = [
+    "AM_CapInf",
+    "AM_CapLotus",
+    "AM_VHack",
+    "AM_Cash",
+    "AM_BHack",
+    "AM_Tnt",
+    "AM_Booby",
+    "AM_Laser",
+    "AM_Bombard",
+    "AM_CashHack",
+    "AM_Disguise",
+    "AM_Defect",
+];
+const QUESTIONS: usize = 23 + 2 * AIMED.len();
+
 const NAMES: [&str; 23] = [
     "canGetRepairedAt",
     "canTransferSuppliesAt",
@@ -308,6 +326,25 @@ fn answers(sim: &mut SimContext, a: ObjectSlot, b: ObjectSlot, c: CommandSourceT
     r.push(bit(am::can_garrison(sim, a, b)));
     let team = sim.object(a).expect("source").team_id;
     r.push(bit(am::can_player_garrison(sim, team, b)));
+    for requirements in [true, false] {
+        for name in AIMED {
+            let (id, power) = sim
+                .rules
+                .special_power_store
+                .find_special_power_template(name)
+                .map(|t| (t.id(), t.special_power_type()))
+                .expect("special power");
+            r.push(bit(am::can_do_special_power_at_object(
+                sim,
+                a,
+                b,
+                c,
+                id,
+                power,
+                requirements,
+            )));
+        }
+    }
     r
 }
 
@@ -323,7 +360,7 @@ fn action_manager_matches_the_reference() {
         get_u32(VECTORS, "vector_count").expect("count") as usize
     );
     // Per question: how many rows differ, and the first of them.
-    let mut wrong: [(usize, String); 23] = std::array::from_fn(|_| (0, String::new()));
+    let mut wrong: [(usize, String); QUESTIONS] = std::array::from_fn(|_| (0, String::new()));
     for row in rows {
         let v = get_u32(row, "v").expect("v");
         let ops = get_str(row, "ops").expect("ops");
@@ -358,8 +395,18 @@ fn action_manager_matches_the_reference() {
             }
         }
     }
+    let aimed = AIMED
+        .iter()
+        .map(|n| format!("canDoSpecialPowerAtObject({n})"))
+        .chain(
+            AIMED
+                .iter()
+                .map(|n| format!("canDoSpecialPowerAtObject({n}, no source check)")),
+        );
     let report: Vec<String> = NAMES
         .iter()
+        .map(|n| (*n).to_owned())
+        .chain(aimed)
         .zip(&wrong)
         .filter(|(_, w)| w.0 != 0)
         .map(|(name, w)| format!("{name}: {} differ, first {}", w.0, w.1))

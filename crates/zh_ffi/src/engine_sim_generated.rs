@@ -162,8 +162,11 @@ impl SimView for EngineSim<'_> {
     fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
         not_wired("special_ability_is_active")
     }
-    fn action_manager_allows(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Bool {
-        not_wired("action_manager_allows")
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
+        not_wired("special_ability_charges")
+    }
+    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
+        not_wired("scripted_action_answer")
     }
     fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
         not_wired("is_clear_line_of_sight")

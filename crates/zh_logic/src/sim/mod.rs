@@ -1169,8 +1169,10 @@ pub trait SimView {
     fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot>;
     /// `SpecialPowerUpdateInterface::isActive`.
     fn special_ability_is_active(&self, module: ModuleSlot) -> Bool;
-    /// An `ActionManager::can...` answer. The action manager is unported; the world holds them.
-    fn action_manager_allows(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Bool;
+    /// `(getSpecialObjectCount, getSpecialObjectMax, findSpecialObjectWithProducerID)`.
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)>;
+    /// A test's answer in place of an `ActionManager::can...` call; `None` in a game.
+    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool>;
     /// The terrain half of `PartitionFilterLineOfSight`; the whole filter is
     /// `ai_update::line_of_sight_filter`.
     fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool;
@@ -2617,7 +2619,7 @@ pub enum ObjectShroud {
     Shrouded,
 }
 
-/// A question the unported `ActionManager` answers.
+/// An `ActionManager` question a test may answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ActionQuery {
     /// `canDoSpecialPowerAtObject` with the template of this id.
@@ -2753,8 +2755,9 @@ pub struct SimWorld {
     /// `Team::m_commonAttackTarget` of the teams whose prototype attacks a common
     /// target; other teams have no entry. Filled by `sync_teams`.
     pub team_common_targets: BTreeMap<TeamId, ObjectId>,
-    /// What the unported `ActionManager` would allow: (actor, target, question).
-    pub action_permissions: BTreeSet<(ObjectId, ObjectId, ActionQuery)>,
+    /// A test's `ActionManager` answers: (actor, target, question) it allows.
+    /// `None`, as in every game, asks the ported checks instead.
+    pub action_permissions: Option<BTreeSet<(ObjectId, ObjectId, ActionQuery)>>,
     /// `GameLogic::m_controlBarOverrides`: (command set, slot) to button.
     pub control_bar_overrides: BTreeMap<ControlBarOverrideKey, Option<CommandButtonId>>,
     /// Skill points awarded by modules, by player index.
@@ -2885,7 +2888,7 @@ impl SimWorld {
             player_default_teams: BTreeMap::new(),
             victory_conditions: Default::default(),
             team_common_targets: BTreeMap::new(),
-            action_permissions: BTreeSet::new(),
+            action_permissions: None,
             control_bar_overrides: BTreeMap::new(),
             skill_points_awarded: BTreeMap::new(),
             buildable_overrides: BTreeMap::new(),
@@ -5460,9 +5463,22 @@ impl SimView for SimContext {
         self.world.players.player(player).map(|p| &p.battle_plans)
     }
 
-    fn action_manager_allows(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Bool {
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
+        let data_id = self.world.modules.meta(module).context(module).template_data_id;
+        let max = self
+            .module_data(data_id)?
+            .as_any()
+            .downcast_ref::<SpecialAbilityUpdateModuleData>()?
+            .max_special_objects;
+        let update = self.world.modules.payload(module)?.as_special_power_update()?;
+        let placed = update.find_special_object_with_producer_id(self, producer).is_some();
+        Some((update.special_object_count(), max, placed))
+    }
+
+    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
+        let answers = self.world.action_permissions.as_ref()?;
         let ids = self.world.objects.id_of(actor).zip(self.world.objects.id_of(target));
-        Bool::from(ids.is_some_and(|(a, t)| self.world.action_permissions.contains(&(a, t, query))))
+        Some(Bool::from(ids.is_some_and(|(a, t)| answers.contains(&(a, t, query)))))
     }
 
     fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
@@ -12889,8 +12905,12 @@ impl SimView for MockSimApi {
         self.ctx.special_ability_is_active(module)
     }
 
-    fn action_manager_allows(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Bool {
-        self.ctx.action_manager_allows(actor, target, query)
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
+        self.ctx.special_ability_charges(module, producer)
+    }
+
+    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
+        self.ctx.scripted_action_answer(actor, target, query)
     }
 
     fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {

@@ -6,8 +6,8 @@
 //!
 //! A script hands the module a command button; it then finds targets and gives
 //! the button's order to its owner until someone else commands the unit.
-//! `ActionManager` is unported: its answers come from
-//! [`SimView::action_manager_allows`].
+//! The `ActionManager` checks are in `player::action_manager`; the golden test
+//! answers them itself ([`SimView::scripted_action_answer`]).
 //!
 //! Kept quirks:
 //! - The timed charge / TNT mine check of the scan is unreachable (it is nested
@@ -22,6 +22,10 @@ use crate::modules::module::{BehaviorModule, CommandButtonHuntFacet, ModuleData,
 use crate::modules::module_factory::ModuleParseContext;
 use crate::modules::CommandSourceType;
 use crate::object::weapon_set::WeaponLockType;
+use crate::player::action_manager::{
+    can_convert_object_to_car_bomb, can_do_special_power_at_object, can_hijack_vehicle,
+    can_sabotage_building,
+};
 use crate::rules::command_button::{
     CommandButtonId, GuiCommandType, COMMAND_FIRED_BY_SCRIPT, MAX_COMMANDS_PER_SET,
 };
@@ -320,7 +324,7 @@ impl CommandButtonHuntUpdate {
 
     fn scan_closest_target(
         &self,
-        sim: &dyn SimView,
+        sim: &mut dyn SimApi,
         me: ObjectSlot,
         button: Button,
     ) -> Option<ObjectSlot> {
@@ -350,7 +354,7 @@ impl CommandButtonHuntUpdate {
         let module = button
             .special_power
             .filter(|&(id, _)| sim.find_special_power_module(me, id).is_some());
-        let Some((template_id, _)) = module else {
+        let Some((template_id, power)) = module else {
             if !is_enter {
                 return None;
             }
@@ -359,9 +363,17 @@ impl CommandButtonHuntUpdate {
                 GuiCommandType::SabotageBuilding => ActionQuery::SabotageBuilding,
                 _ => ActionQuery::ConvertToCarBomb,
             };
-            return others
-                .into_iter()
-                .find(|&other| sim.action_manager_allows(me, other, query) != FALSE);
+            let ai = CommandSourceType::FromAi;
+            return others.into_iter().find(|&other| {
+                match sim.scripted_action_answer(me, other, query) {
+                    Some(answer) => answer != FALSE,
+                    None => match query {
+                        ActionQuery::HijackVehicle => can_hijack_vehicle(sim, me, other, ai),
+                        ActionQuery::SabotageBuilding => can_sabotage_building(sim, me, other, ai),
+                        _ => can_convert_object_to_car_bomb(sim, me, other, ai),
+                    },
+                }
+            });
         };
 
         let (my_pos, my_radius, my_team) = sim.object(me).map(|o| {
@@ -396,7 +408,19 @@ impl CommandButtonHuntUpdate {
                 continue;
             }
             let query = ActionQuery::SpecialPowerAtObject(template_id);
-            if sim.action_manager_allows(me, other, query) == FALSE {
+            let allowed = match sim.scripted_action_answer(me, other, query) {
+                Some(answer) => answer != FALSE,
+                None => can_do_special_power_at_object(
+                    sim,
+                    me,
+                    other,
+                    CommandSourceType::FromAi,
+                    template_id,
+                    power,
+                    true,
+                ),
+            };
+            if !allowed {
                 continue;
             }
             let dx = pos.x - my_pos.x;
