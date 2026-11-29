@@ -8,6 +8,7 @@
 
 mod bridges;
 mod pathfind_map;
+mod player_commands;
 mod production;
 mod script_queries;
 
@@ -1756,6 +1757,8 @@ pub trait SimApi: SimView {
     fn dispatch_on_build_complete(&mut self, owner: ObjectSlot);
     /// `Money::deposit` without income tracking.
     fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool);
+    /// The retaliation end of `ActiveBody::attemptDamage`.
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId);
     /// `Player::addUpgrade` with `UPGRADE_STATUS_IN_PRODUCTION`.
     fn player_add_upgrade_in_production(&mut self, team_id: TeamId, upgrade: NameKeyType);
     /// `Player::removeUpgrade`.
@@ -8221,6 +8224,10 @@ impl SimApi for SimContext {
         self.handle_partition_cell_maintenance(owner);
     }
 
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
+        self.retaliate_for(victim, source);
+    }
+
     fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool) {
         if let Some(player) = self.controlling_player(team_id) {
             self.deposit_to_player(player, amount, track_income);
@@ -13956,6 +13963,10 @@ impl SimApi for MockSimApi {
 
     fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool) {
         self.ctx.deposit_player_money(team_id, amount, track_income);
+    }
+
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
+        self.ctx.retaliate_after_damage(victim, source);
     }
 
     fn player_add_upgrade_in_production(&mut self, team_id: TeamId, upgrade: NameKeyType) {

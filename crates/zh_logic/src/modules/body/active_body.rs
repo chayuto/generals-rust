@@ -842,6 +842,8 @@ impl BodyFacet for ActiveBody {
                 sim.set_status(ctx.owner_slot, ObjectStatusType::Repulsor);
             }
         }
+
+        sim.retaliate_after_damage(ctx.owner_slot, dmg.input.source_id);
     }
 
     fn attempt_healing(

@@ -34,6 +34,7 @@ pub const MSG_DO_WEAPON: Int = 1037;
 pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
 pub const MSG_DO_WEAPON_AT_OBJECT: Int = 1039;
 pub const MSG_DOZER_CONSTRUCT: Int = 1049;
+pub const MSG_DOZER_CANCEL_CONSTRUCT: Int = 1051;
 pub const MSG_EXIT: Int = 1053;
 pub const MSG_EVACUATE: Int = 1054;
 pub const MSG_EXECUTE_RAILED_TRANSPORT: Int = 1055;
@@ -64,6 +65,15 @@ pub const MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION: Int = 1086;
 pub const MSG_DO_SALVAGE: Int = 1087;
 pub const MSG_CREATE_FORMATION: Int = 1094;
 pub const MSG_SET_MINE_CLEARING_DETAIL: Int = 1096;
+pub const MSG_ENABLE_RETALIATION_MODE: Int = 1097;
+
+/// Network messages the dispatcher gets and changes nothing in the simulation for:
+/// `SELECTED_GROUP_COMMAND`, `DO_ATTACKSQUAD`, the deprecated area selection, the
+/// ability hints (1080 to 1085), closing a popup and the replay camera. The ones
+/// but the camera still make and destroy the command's group.
+const NO_LOGIC_MESSAGES: [Int; 11] = [
+    1005, 1036, 1058, 1080, 1081, 1082, 1083, 1084, 1085, 1088, 1092,
+];
 
 /// What the dispatcher keeps between commands.
 #[derive(Debug, Clone)]
@@ -254,6 +264,20 @@ impl SimCommands<'_> {
         } else if let Some(group) = self.group {
             ai_group::group_do_special_power(self.sim, group, power, target, options);
         }
+    }
+
+    /// `onEnableRetaliationMode`. Retail takes the player from the message's first
+    /// argument; without retail compatibility a player sets only their own mode.
+    fn enable_retaliation(&mut self, msg: &ReplayCommand) {
+        if !self.is_player(msg.player_index) {
+            return;
+        }
+        let (player, on) = if cfg!(feature = "retail-crc") {
+            (msg.arg(0).as_int(), msg.arg(1).as_bool())
+        } else {
+            (msg.player_index, msg.arg(0).as_bool())
+        };
+        self.sim.set_retaliation_mode(player, on);
     }
 
     /// `onDozerConstruct`: the first object of the selection builds.
@@ -614,6 +638,18 @@ impl CommandTarget for SimCommands<'_> {
     fn unhandled(&mut self, msg: &ReplayCommand, _group: Option<&[u32]>) {
         let source = CommandSourceType::FromPlayer;
         match msg.msg_type {
+            t if NO_LOGIC_MESSAGES.contains(&t) => {}
+            MSG_ENABLE_RETALIATION_MODE => self.enable_retaliation(msg),
+            MSG_DOZER_CANCEL_CONSTRUCT => {
+                // The first object of the selection.
+                let building = self
+                    .group
+                    .and_then(|g| ai_group::member_ids(self.sim, g).first().copied())
+                    .and_then(|id| self.sim.find_object(id));
+                if let Some(building) = building {
+                    self.sim.cancel_construction(msg.player_index, building);
+                }
+            }
             MSG_DOZER_CONSTRUCT => self.dozer_construct(msg),
             MSG_EXIT => {
                 // The selected container puts out the object the command names.

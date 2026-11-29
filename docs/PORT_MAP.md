@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`316` implemented, `15` data only, `0` seeded skeletons, `132` unported)
-- **Golden Vector Oracles:** `168` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `153` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `169` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `154` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -34,7 +34,7 @@
 | `PKT-022` | `Geometry` | 2 | `WP-2.2` | `implemented` | `crates/zh_common/src/math/geometry.rs` | `packets/phase2/PKT-022_Geometry.md` |
 | `PKT-023` | `PartitionSolver` | 2 | `WP-2.2` | `implemented` | `crates/zh_common/src/math/partition_solver.rs` | `packets/phase2/PKT-023_PartitionSolver.md` |
 | `PKT-038` | `Dict` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/core/dict.rs` | `packets/phase2/PKT-038_Dict.md` |
-| `PKT-044` | `GameLogicDispatch` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/runtime/game_logic_dispatch.rs` | `-` |
+| `PKT-044` | `GameLogicDispatch` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/runtime/game_logic_dispatch.rs` | `packets/phase2/PKT-044_GameLogicDispatch.md` |
 | `PKT-064` | `NameKeyGenerator` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/core/name_key_generator.rs` | `packets/phase2/PKT-064_NameKeyGenerator.md` |
 | `PKT-077` | `StateMachine` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/core/state_machine.rs` | `packets/phase2/PKT-077_StateMachine.md` |
 | `PKT-078` | `ThingSort` | 2 | `WP-2.3` | `implemented` | `crates/zh_common/src/runtime/thing_sort.rs` | `packets/phase2/PKT-078_ThingSort.md` |
@@ -441,6 +441,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/bridges.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/script_queries.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/spatial/partition_collide.rs` | `implemented` |
@@ -472,6 +473,7 @@
 | `docs/golden_vectors/GameStart.json` | - | no |
 | `docs/golden_vectors/JOINS2_Modules.json` | - | no |
 | `docs/golden_vectors/JOINS_Modules.json` | - | no |
+| `docs/golden_vectors/L10_Dispatch.json` | - | no |
 | `docs/golden_vectors/LaserRadiusUpdate.json` | 600 | no |
 | `docs/golden_vectors/LogicModuleData.json` | - | no |
 | `docs/golden_vectors/ModelBones.json` | - | no |
@@ -663,6 +665,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_hijacker_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_joins2_modules.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_joins_modules.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_l10_dispatch.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_laser_radius.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_logic_module_data.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_model_bones.rs` | `active` |

@@ -951,6 +951,9 @@ impl SimApi for EngineSim<'_> {
     fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool) {
         not_wired("deposit_player_money")
     }
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
+        not_wired("retaliate_after_damage")
+    }
     fn player_add_upgrade_in_production(&mut self, team_id: TeamId, upgrade: NameKeyType) {
         not_wired("player_add_upgrade_in_production")
     }
