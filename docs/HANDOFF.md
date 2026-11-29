@@ -328,6 +328,12 @@ already parted. At 2388 the port builds a China war factory before the reference
 shifts object ids: start there. `defcon6` 1791 needs `CommandButton::isReady`.
 Countermeasures are ported; the divert call and jet reload are unverified.
 
+## Slice L9, cleanup hazard and fire-after-cooldown (2026-11-29)
+
+`CleanupHazardUpdate` and `FireOCLAfterWeaponCooldownUpdate` are ported. Not covered: the real
+AI's busy query, loading saves, a cleanup shot delay above zero and the arrival radius edge.
+`CheckpointUpdate`, `RiderChangeContain` and `WaveGuideUpdate` are not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
