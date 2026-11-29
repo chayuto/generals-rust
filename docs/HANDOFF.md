@@ -510,6 +510,13 @@ non-`AiUpdate` classes, shroud reveal and undo, team is contained. Apparently un
 reinforcement team, named command button ability, merge team. Retail maps use several hundreds
 of times.
 
+## Gap inventory; script kill and delete (2026-11-29)
+
+`docs/UNPORTED_INVENTORY.md` lists 260 markers (state 107, client 34, not needed 71, unknown 48),
+mostly classified from their text; `scripts/unported_inventory.py --check` fails when a marker is
+not accounted for. Named kill, team kill and team delete (both forms) are ported against vectors;
+containers and beacons are not exercised by them. Take new work from the inventory.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
