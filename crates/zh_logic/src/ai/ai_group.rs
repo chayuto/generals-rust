@@ -56,27 +56,6 @@ const LOGICFRAMES_PER_SECOND: Int = 30;
 const ATTACK_NEW_TARGET: UnsignedInt = 0;
 const ATTACK_NEW_TARGET_FORCED: UnsignedInt = 1;
 
-/// The members of `TAiData` that group movement reads, with the constructor's
-/// defaults.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GroupAiData {
-    pub min_infantry_for_group: Int,
-    pub min_vehicles_for_group: Int,
-    pub min_distance_for_group: Real,
-    pub distance_requires_group: Real,
-}
-
-impl Default for GroupAiData {
-    fn default() -> Self {
-        Self {
-            min_infantry_for_group: 3,
-            min_vehicles_for_group: 4,
-            min_distance_for_group: 100.0,
-            distance_requires_group: 0.0,
-        }
-    }
-}
-
 /// `AIGroup`.
 #[derive(Debug, Clone)]
 pub struct AiGroup {
@@ -137,7 +116,6 @@ pub struct AiGroups {
     pub next_group_id: UnsignedInt,
     /// `m_nextFormationID`.
     pub next_formation_id: UnsignedInt,
-    pub data: GroupAiData,
 }
 
 impl Default for AiGroups {
@@ -146,7 +124,6 @@ impl Default for AiGroups {
             list: Vec::new(),
             next_group_id: 0,
             next_formation_id: NO_FORMATION_ID + 1,
-            data: GroupAiData::default(),
         }
     }
 }
@@ -768,8 +745,10 @@ fn dist_sqr_2d(a: &Coord3D, b: &Coord3D) -> Real {
 fn compute_ground_path(sim: &mut SimContext, group: GroupId, pos: &Coord3D) -> bool {
     recompute_if_dirty(sim, group);
     let (_, min, max, mut center) = min_max_and_center(sim, group);
-    let data = sim.world.ai_groups.data.clone();
-    let required = data.distance_requires_group * data.distance_requires_group;
+    // `TheAI->getAiData()`.
+    let required = sim.rules.ai_data.distance_requires_group;
+    let required = required * required;
+    let minimum = sim.rules.ai_data.min_distance_for_group;
     let mut dist_sqr = 4.0 * required;
     let mut close_enough = false;
     let mut infantry: Int = 0;
@@ -812,7 +791,7 @@ fn compute_ground_path(sim: &mut SimContext, group: GroupId, pos: &Coord3D) -> b
     if dx * dx + dy * dy > required {
         dist_sqr = dx * dx + dy * dy;
     }
-    if dist_sqr < data.min_distance_for_group * data.min_distance_for_group {
+    if dist_sqr < minimum * minimum {
         return false;
     }
     if dist_sqr > required {
@@ -1075,8 +1054,8 @@ fn march(
         }
     }
     let minimum = match kind {
-        March::Infantry => sim.world.ai_groups.data.min_infantry_for_group,
-        March::Vehicles => sim.world.ai_groups.data.min_vehicles_for_group,
+        March::Infantry => sim.rules.ai_data.min_infantry_for_group,
+        March::Vehicles => sim.rules.ai_data.min_vehicles_for_group,
     };
     if units < minimum {
         return false;

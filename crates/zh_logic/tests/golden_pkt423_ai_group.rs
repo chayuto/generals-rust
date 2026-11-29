@@ -14,7 +14,7 @@ use zh_common::io::recorder::{ReplayArg, ReplayCommand};
 use zh_common::math::{Coord3D, Matrix3D, Region3D};
 use zh_common::types::{Bool, ObjectId, Real, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferCrc, XferLoad, XferSave};
-use zh_logic::ai::ai_group::{self, GroupAiData};
+use zh_logic::ai::ai_group;
 use zh_logic::ai::ai_state_machine::{self as machine, state_id};
 use zh_logic::ai::seams::{shared, AiSeams};
 use zh_logic::arena::{ModuleContext, ObjectSlot};
@@ -667,12 +667,11 @@ fn run(line: &str) {
         .init_random_with_seed(get_u32(line, "seed").expect("seed"));
     sim.world.next_object_id = 1000;
     let data: Vec<&str> = get_str(line, "data").expect("data").split(',').collect();
-    sim.world.ai_groups.data = GroupAiData {
-        min_infantry_for_group: number(data[0]) as i32,
-        min_vehicles_for_group: number(data[1]) as i32,
-        min_distance_for_group: real(data[2]),
-        distance_requires_group: real(data[3]),
-    };
+    // Where the game's `AIData.ini` is loaded to.
+    sim.rules.ai_data.min_infantry_for_group = number(data[0]) as i32;
+    sim.rules.ai_data.min_vehicles_for_group = number(data[1]) as i32;
+    sim.rules.ai_data.min_distance_for_group = real(data[2]);
+    sim.rules.ai_data.distance_requires_group = real(data[3]);
     sim.rules.global_data.group_move_click_to_gather_factor = real(data[4]);
     sim.rules.global_data.movement_penalty_damage_state = if number(data[5]) == 2 {
         BodyDamageType::ReallyDamaged
