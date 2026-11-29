@@ -367,6 +367,14 @@ TeamFactory only at frame 0. Differing: Players, ScriptEngine and SidesList (26 
 scripts missing: being investigated). Not written: GameLogic, Radar, TacticalView,
 GameClient, InGameUI. Loading is not started.
 
+## Script lists at game start (2026-11-29)
+
+`MultiplayerScripts.scb` is added to side 0, the late neutral side no longer takes the map's
+list, and a replay's local player is the observer: SidesList and ScriptEngine now match in the
+save comparison. The restored scripts reach conditions 43 to 45 (`VictoryConditions`, being
+ported), so `zh-sim` stops with exit 2 until then. The Players block still differs: the port
+holds a shared special power timer the engine lacks.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
