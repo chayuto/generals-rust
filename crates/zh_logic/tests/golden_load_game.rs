@@ -569,7 +569,11 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 }
 
 /// The ratchet: frames past the load that a section matches, for those that do not
-/// match all of them.
+/// match all of them. The `defcon6` AI difference is pathfinder state: with the
+/// saved game's pathfinder copied into the loaded one it goes away, and the object
+/// difference stays. Which part of the pathfinder, and whether the reference's
+/// rebuild (`Pathfinder::newMap`, `AIPathfind.cpp` 847 to 897) loses it too, is
+/// not known.
 const MATCHED: [(&str, &str, u32); 2] = [
     ("defcon6.rep", "objects", 445),
     ("defcon6.rep", "ai", 124),
