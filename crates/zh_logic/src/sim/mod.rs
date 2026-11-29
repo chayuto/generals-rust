@@ -2678,6 +2678,8 @@ pub struct SimWorld {
     pub team_is_neutral: BTreeMap<TeamId, Bool>,
     /// `TeamTemplateInfo::m_initialTeamAttitude` of every team.
     pub team_attitudes: BTreeMap<TeamId, AttitudeType>,
+    /// The prototype's `m_attackPriorityName` by team instance, once a script gave one.
+    pub team_attack_priorities: BTreeMap<TeamId, String>,
     /// `Player::m_ai` of every computer player, by player index.
     pub ai_players: BTreeMap<Int, crate::ai::ai_player::AiPlayer>,
     pub special_power_uses_delay: Bool,
@@ -2838,6 +2840,7 @@ impl SimWorld {
             triggered_damage_fx: Vec::new(),
             team_is_neutral: BTreeMap::new(),
             team_attitudes: BTreeMap::new(),
+            team_attack_priorities: BTreeMap::new(),
             ai_players: BTreeMap::new(),
             special_power_uses_delay: TRUE,
             attack_priorities: Vec::new(),
@@ -3159,11 +3162,27 @@ impl SimContext {
         SimApi::capture_object(self, owner, new_team);
     }
 
-    /// `ai->setAttitude` with the team's `m_initialTeamAttitude`.
-    fn adopt_team_attitude(&mut self, owner: ObjectSlot) {
+    /// What `Object::setOrRestoreTeam` gives a unit from its new team's prototype:
+    /// `m_initialTeamAttitude`, then the attack priority set if the team has one.
+    fn adopt_team_orders(&mut self, owner: ObjectSlot) {
         let team = self.world.objects.get(owner).map(|o| o.team_id);
         if let Some(&attitude) = team.and_then(|t| self.world.team_attitudes.get(&t)) {
             self.write_ai_attitude(owner, attitude);
+        }
+        let Some(name) = team
+            .and_then(|t| self.world.team_attack_priorities.get(&t))
+            .filter(|&name| SimView::attack_priority_set(self, name).is_some())
+            .cloned()
+        else {
+            return;
+        };
+        let ai = self.world.objects.get(owner).and_then(|o| o.ai_slot);
+        if let Some(ai) = ai
+            .and_then(|ms| self.world.modules.payload_mut(ms))
+            .and_then(|m| m.as_any_mut())
+            .and_then(|a| a.downcast_mut::<crate::modules::update::ai_update::AiUpdate>())
+        {
+            ai.attack_info = name;
         }
     }
 
@@ -3407,6 +3426,9 @@ impl SimContext {
         self.assign_team_player(team_id, player_idx);
         if let Some(&attitude) = self.world.team_attitudes.get(&sibling) {
             self.world.team_attitudes.insert(team_id, attitude);
+        }
+        if let Some(name) = self.world.team_attack_priorities.get(&sibling).cloned() {
+            self.world.team_attack_priorities.insert(team_id, name);
         }
         self.world.player_team_prototypes.insert(player_idx, list);
     }
@@ -5037,7 +5059,7 @@ impl SimContext {
         }
 
         // The end of `Object::Object`'s module loop.
-        self.adopt_team_attitude(slot);
+        self.adopt_team_orders(slot);
 
         let behaviors: Vec<(ModuleSlot, FacetMask)> = self
             .world
@@ -10268,7 +10290,7 @@ impl SimApi for SimContext {
         self.award_capture_bonus(owner);
         battle_plan_update::battle_plan_team_member(self, new_team, owner, TRUE);
         // `setOrRestoreTeam`, before `onCapture`.
-        self.adopt_team_attitude(owner);
+        self.adopt_team_orders(owner);
         if old_team == TeamId::INVALID {
             return;
         }

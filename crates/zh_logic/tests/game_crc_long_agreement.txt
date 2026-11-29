@@ -8,13 +8,13 @@ macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aid
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 observer.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
-chosen_spots.rep objects=3400 seed=4600 partition=3400 players=5100 pathfinder=4600 aidata=- aigroups=4600 total=3400 plain_total=3400
-defcon6.rep objects=5900 seed=7000 partition=5900 players=7300 pathfinder=5900 aidata=- aigroups=7200 total=5900 plain_total=5900
+chosen_spots.rep objects=5400 seed=5400 partition=5500 players=6100 pathfinder=5400 aidata=- aigroups=5600 total=5400 plain_total=5400
+defcon6.rep objects=8300 seed=8800 partition=8300 players=9400 pathfinder=8800 aidata=- aigroups=9100 total=8300 plain_total=8300
 old_factions.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 same_colors.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 alpine_assault.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 bitter_winter.rep objects=7200 seed=7200 partition=7200 players=- pathfinder=7200 aidata=- aigroups=7200 total=7200 plain_total=7200
-dark_night.rep objects=3800 seed=3900 partition=3900 players=8500 pathfinder=4400 aidata=- aigroups=4400 total=3800 plain_total=3800
+dark_night.rep objects=6000 seed=6000 partition=6000 players=- pathfinder=6000 aidata=- aigroups=6000 total=6000 plain_total=6000
 eastern_everglades.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 fallen_empire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 flash_fire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-

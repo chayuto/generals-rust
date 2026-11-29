@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `181` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `165` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `182` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `166` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -473,6 +473,7 @@
 | `docs/golden_vectors/AiNewMap.json` | - | no |
 | `docs/golden_vectors/AiPlayerOps.json` | - | no |
 | `docs/golden_vectors/AiPlayerTeams.json` | - | no |
+| `docs/golden_vectors/AiPriority.json` | - | no |
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
@@ -676,6 +677,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_ai_new_map.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_ai_player_ops.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_ai_player_teams.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_ai_priority.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_bone_fx_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_bridge_behavior.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_checkpoint_update.rs` | `active` |

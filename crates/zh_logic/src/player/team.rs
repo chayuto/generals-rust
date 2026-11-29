@@ -1349,6 +1349,11 @@ pub fn sync_team_to_sim_world(
     world
         .team_attitudes
         .insert(team, proto.template.initial_attitude());
+    if !proto.attack_priority_name.is_empty() {
+        world
+            .team_attack_priorities
+            .insert(team, proto.attack_priority_name.clone());
+    }
     let lists: Vec<Vec<TeamId>> = player
         .team_prototypes
         .iter()
@@ -1364,6 +1369,7 @@ pub fn remove_team_from_sim_world(world: &mut SimWorld, team: TeamId) {
     world.team_members.remove(&team);
     world.team_is_neutral.remove(&team);
     world.team_attitudes.remove(&team);
+    world.team_attack_priorities.remove(&team);
     world.team_common_targets.remove(&team);
     for lists in world.player_team_prototypes.values_mut() {
         for list in lists.iter_mut() {

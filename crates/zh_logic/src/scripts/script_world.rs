@@ -1333,6 +1333,12 @@ impl ScriptWorld for LiveWorld<'_> {
             if let Some(p) = self.game.teams.prototype_mut(prototype) {
                 p.attack_priority_name = name.to_owned();
             }
+            for instance in self.game.teams.instance_ids(prototype) {
+                self.sim
+                    .world
+                    .team_attack_priorities
+                    .insert(instance, name.to_owned());
+            }
         }
         for slot in self.members(team).to_vec() {
             let Some(ai) = self.sim.world.objects.get(slot).and_then(|o| o.ai_slot) else {
