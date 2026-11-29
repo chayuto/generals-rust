@@ -1410,6 +1410,9 @@ impl SimApi for EngineSim<'_> {
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
         not_wired("calculate_countermeasure_to_divert_to")
     }
+    fn reload_countermeasures(&mut self, owner: ObjectSlot) {
+        not_wired("reload_countermeasures")
+    }
     fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
         not_wired("projectile_now_jammed")
     }

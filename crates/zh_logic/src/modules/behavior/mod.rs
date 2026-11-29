@@ -39,6 +39,18 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_behavior_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "CountermeasuresBehavior",
+        ModuleType::Behavior,
+        FacetMask(0x081 | FacetMask::COUNTERMEASURES.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<
+            countermeasures_behavior::CountermeasuresBehaviorModuleData,
+        >,
+        countermeasures_behavior::create_countermeasures_behavior,
+    );
+    reg.register_module(
+        nk,
         "ParkingPlaceBehavior",
         ModuleType::Behavior,
         FacetMask(0x003 | FacetMask::PARKING_PLACE.0 | FacetMask::EXIT_INTERFACE.0),

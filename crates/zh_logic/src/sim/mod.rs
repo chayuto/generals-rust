@@ -2156,6 +2156,8 @@ pub trait SimApi: SimView {
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot);
     /// `Object::calculateCountermeasureToDivertTo`: asked of the victim.
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId;
+    /// `CountermeasuresBehaviorInterface::reloadCountermeasures` of the object, if any.
+    fn reload_countermeasures(&mut self, owner: ObjectSlot);
     /// `ProjectileUpdateInterface::projectileNowJammed`.
     fn projectile_now_jammed(&mut self, projectile: ObjectSlot);
     fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt);
@@ -10744,6 +10746,23 @@ impl SimApi for SimContext {
         }
     }
 
+    fn reload_countermeasures(&mut self, owner: ObjectSlot) {
+        let slot = self
+            .world
+            .objects
+            .get(owner)
+            .and_then(|o| o.countermeasures_slot);
+        if let Some(ms) = slot {
+            if !self.world.modules.is_executing(ms) {
+                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    if let Some(cm) = m.as_countermeasures_mut() {
+                        cm.reload_countermeasures(sim, ctx);
+                    }
+                });
+            }
+        }
+    }
+
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
         let Some(ms) = self
             .world
@@ -14830,6 +14849,10 @@ impl SimApi for MockSimApi {
 
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
         self.ctx.calculate_countermeasure_to_divert_to(victim)
+    }
+
+    fn reload_countermeasures(&mut self, owner: ObjectSlot) {
+        self.ctx.reload_countermeasures(owner);
     }
 
     fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {

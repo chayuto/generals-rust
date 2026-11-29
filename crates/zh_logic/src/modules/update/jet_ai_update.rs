@@ -13,8 +13,7 @@
 //! here, the lock-on cursor and the targeting offset are not),
 //! `RETURN_TO_DEAD_AIRFIELD` and `CIRCLING_DEAD_AIRFIELD` with the search for
 //! another airfield and the out of ammo damage, the helipad takeoff and landing
-//! states, aircraft carriers, the countermeasures reload. The unported states go
-//! to the AI seams.
+//! states, aircraft carriers. The unported states go to the AI seams.
 //!
 //! Drawable only effects (minimum height offset, sounds) are left out.
 
@@ -983,6 +982,10 @@ fn taxi_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> State
     ai(sim, ctx).set_can_path_through_units(TRUE);
     set_progress(sim, ctx, !to_parking, to_parking);
     set_flag(sim, ctx, TAXI_IN_PROGRESS, true);
+    if to_parking {
+        // Instantly reload flares.
+        sim.reload_countermeasures(owner);
+    }
     set_allow_air_loco(sim, ctx, false);
     choose(sim, ctx, LocomotorSetType::Taxiing);
     let producer_id = producer(sim, owner);
