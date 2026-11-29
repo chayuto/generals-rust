@@ -711,6 +711,13 @@ wreck scenes were added. Not covered: helix, overlord addon, `MobNexus`.
 game. No machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`: repair orders dock. Unheld: bridge
 and stealth flags, a radius literal, two `<=` variants, and rappel's `scoreTheKill`.
 
+## Player upkeep (2026-11-30)
+
+Frames now run the academy statistics update and the local player posts its retaliation mode
+(80 reference vectors; next frame delivery rests on reading and a Rust test). Brownout and the
+income bucket were already ported. Left: several academy `record*` calls and the dozer supply cost
+(advice screen only), and two `ScriptWorld` stubs on a path the frame does not call.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
