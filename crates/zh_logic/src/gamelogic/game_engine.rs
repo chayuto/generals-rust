@@ -21,6 +21,11 @@ use crate::combat::locomotor::LocomotorTemplate;
 use crate::modules::module::ModuleType;
 use crate::object::object_creation_list::OclRefs;
 use crate::object::thing_template::{DefaultModuleMaskLookup, ThingTemplateParseContext};
+use crate::object::weapon_set::WeaponSlotType;
+use crate::rules::command_button::{
+    CommandButton as ControlButton, CommandButtonId, GuiCommandType, COMMAND_OPTION_NAMES,
+    GUI_COMMANDS, MAX_COMMANDS_PER_SET,
+};
 use crate::rules::command_set::{CommandButton, CommandButtonType};
 use crate::rules::multiplayer_settings::{
     parse_multiplayer_color_definition, parse_multiplayer_settings_definition,
@@ -755,24 +760,44 @@ impl GameDataLoader {
         Ok(self.note_ignored(kind, ignored))
     }
 
-    /// Reads `Command`, `Object` and `Upgrade` of a button, which is what the sim's
-    /// [`CommandSetStore`](crate::rules::command_set::CommandSetStore) holds.
+    /// Reads what the simulation uses of a button: all of it into
+    /// `rules.command_store` ([`ControlButton`]), and what the build checks use
+    /// into the sets of `rules.command_sets`.
     fn parse_command_button(&mut self, ini: &mut IniReader<'_>) -> Result<BlockStatus, IniError> {
         let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
         let mut button = CommandButton::default();
-        let mut command = String::new();
+        let mut full = ControlButton::new(&name, GuiCommandType::None);
+        let special_powers = &self.rules.special_power_store;
         let ignored = &mut self.report.ignored_fields;
         let name_keys = &mut self.rules.name_keys;
         ini.read_block_fields(|field, ini| {
             match field {
                 "Command" => {
                     let token = ini.next_token(SEPS_DEFAULT)?;
-                    token.clone_into(&mut command);
                     button.command = match token {
                         "UNIT_BUILD" => CommandButtonType::UnitBuild,
                         "DOZER_CONSTRUCT" => CommandButtonType::DozerConstruct,
                         _ => CommandButtonType::Other,
-                    }
+                    };
+                    full.command = GUI_COMMANDS
+                        .iter()
+                        .find(|c| c.0.eq_ignore_ascii_case(token))
+                        .ok_or(IniError::InvalidNameList)?
+                        .1;
+                }
+                "Options" => ini.parse_bit_string32(&mut full.options, &COMMAND_OPTION_NAMES)?,
+                "SpecialPower" => {
+                    full.special_power_id = special_powers
+                        .find_special_power_template(ini.next_token(SEPS_DEFAULT)?)
+                        .map(|t| t.id());
+                }
+                "WeaponSlot" => {
+                    let token = ini.next_token(SEPS_DEFAULT)?;
+                    full.weapon_slot = ["PRIMARY", "SECONDARY", "TERTIARY"]
+                        .iter()
+                        .position(|n| n.eq_ignore_ascii_case(token))
+                        .and_then(|i| WeaponSlotType::from_i32(i as i32))
+                        .ok_or(IniError::InvalidNameList)?;
                 }
                 "Object" => button.object = name_or_none(ini.next_token(SEPS_DEFAULT)?),
                 // `parseUpgradeTemplate` looks every token up, `None` too.
@@ -785,9 +810,9 @@ impl GameDataLoader {
             }
             Ok(())
         })?;
-        self.rules
-            .command_sets
-            .insert_button(&name, &command, button.clone());
+        full.object.clone_from(&button.object);
+        full.upgrade.clone_from(&button.upgrade);
+        self.rules.command_store.add_button(full);
         self.buttons.insert(name, button);
         Ok(BlockStatus::Partial)
     }
@@ -796,13 +821,22 @@ impl GameDataLoader {
         let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
         let mut slots: BTreeMap<u32, CommandButton> = BTreeMap::new();
         let buttons = &self.buttons;
+        let store = &self.rules.command_store;
+        let mut ids: Vec<(usize, CommandButtonId)> = Vec::new();
         ini.read_block_fields(|field, ini| {
             let value = ini.next_token(SEPS_DEFAULT)?;
             let slot: u32 = field.parse().map_err(|_| IniError::UnknownToken)?;
             let button = buttons.get(value).ok_or(IniError::InvalidData)?;
             slots.insert(slot, button.clone());
+            // Buttons "1" to "18" fill the set's slots from 0.
+            let at = (slot as usize).wrapping_sub(1);
+            let id = store.find_command_button(value);
+            if let Some(id) = id.filter(|_| at < MAX_COMMANDS_PER_SET) {
+                ids.push((at, id));
+            }
             Ok(())
         })?;
+        self.rules.command_store.add_set(&name, &ids);
         self.rules
             .command_sets
             .insert(&name, slots.into_values().collect());

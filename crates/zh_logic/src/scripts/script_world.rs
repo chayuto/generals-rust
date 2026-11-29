@@ -23,6 +23,9 @@ use crate::ai::ai_group::{
     group_idle, group_order_on_area, is_ai_dead, is_idle, leave_group, GroupId,
 };
 use crate::combat::locomotor_set::LocomotorSetType;
+use crate::rules::command_button::{
+    CommandButton, GuiCommandType, COMMAND_OPTION_NEED_OBJECT_TARGET, MAX_COMMANDS_PER_SET,
+};
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{AiCommandParms, AiCommandType};
 use crate::object::weapon::NO_MAX_SHOTS_LIMIT;
@@ -402,6 +405,23 @@ impl<'a> LiveWorld<'a> {
     }
 }
 
+/// The commands `doTeamHuntWithCommandButton` accepts: a special power only with
+/// an object to aim at.
+fn can_hunt_with(button: &CommandButton) -> bool {
+    match button.command {
+        GuiCommandType::SpecialPower => {
+            button.special_power_id.is_some()
+                && button.options & COMMAND_OPTION_NEED_OBJECT_TARGET != 0
+        }
+        GuiCommandType::SwitchWeapon
+        | GuiCommandType::FireWeapon
+        | GuiCommandType::HijackVehicle
+        | GuiCommandType::ConvertToCarBomb
+        | GuiCommandType::SabotageBuilding => true,
+        _ => false,
+    }
+}
+
 impl LiveWorld<'_> {
     /// `getTeamAsAIGroup` into a new group. With `RETAIL_COMPATIBLE_AIGROUP`
     /// nobody destroys it.
@@ -412,6 +432,35 @@ impl LiveWorld<'_> {
             add_to_group(self.sim, group, member);
         }
         group
+    }
+
+    /// `doTeamHuntWithCommandButton`: every member whose command set holds the
+    /// button hands it to its `CommandButtonHuntUpdate`.
+    fn team_hunt_with_button(&mut self, team: ScriptTeamId, name: &str) {
+        let store = &self.sim.rules.command_store;
+        let Some(wanted) = store.find_command_button(name) else {
+            return;
+        };
+        if !store.button(wanted).is_some_and(can_hunt_with) {
+            return;
+        }
+        for member in self.team_members(team) {
+            let Some(slot) = self.sim.find_object(member) else {
+                continue;
+            };
+            if self.sim.has_ai(slot) == FALSE {
+                continue;
+            }
+            let set = self.sim.object_command_set_string(slot);
+            if self.sim.rules.command_store.find_command_set(&set).is_none() {
+                continue;
+            }
+            if (0..MAX_COMMANDS_PER_SET)
+                .any(|i| self.sim.command_set_button(&set, i) == Some(wanted))
+            {
+                self.sim.set_command_button_hunt(slot, name);
+            }
+        }
     }
 
     /// A named unit's order: the normal locomotors first, and out of its group
@@ -793,8 +842,10 @@ impl ScriptWorld for LiveWorld<'_> {
         is_idle(self.sim, group)
     }
 
-    fn team_group_is_ai_dead(&mut self, team: ScriptTeamId) -> bool {
-        let group = self.team_group(team);
+    /// Asked of the group `team_group_is_idle` has just made, the newest one: the
+    /// reference makes no other group for this question.
+    fn team_group_is_ai_dead(&mut self, _team: ScriptTeamId) -> bool {
+        let group = self.sim.world.ai_groups.next_group_id;
         is_ai_dead(self.sim, group)
     }
 
@@ -803,6 +854,9 @@ impl ScriptWorld for LiveWorld<'_> {
             AttackOrder::TeamHunt(team) => {
                 let group = self.team_group(team);
                 group_hunt(self.sim, group, CommandSourceType::FromScript);
+            }
+            AttackOrder::TeamHuntWithButton(team, button) => {
+                self.team_hunt_with_button(team, button)
             }
             AttackOrder::UnitHunt(unit) => {
                 let hunt = AiCommandParms::new(AiCommandType::Hunt, CommandSourceType::FromScript);
@@ -912,7 +966,8 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn team_use_command_button(&mut self, team: ScriptTeamId, ability: &str) {
         // The group is formed only for a button that exists.
-        if self.sim.rules.command_sets.button(ability).is_none() {
+        let store = &self.sim.rules.command_store;
+        if store.find_command_button(ability).is_none() {
             return;
         }
         let group = self.team_group(team);

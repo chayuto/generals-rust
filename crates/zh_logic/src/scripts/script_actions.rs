@@ -108,6 +108,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::BUILD_TEAM,
     at::RECRUIT_TEAM,
     at::TEAM_HUNT,
+    at::TEAM_HUNT_WITH_COMMAND_BUTTON,
     at::NAMED_HUNT,
     at::PLAYER_HUNT,
     at::TEAM_ATTACK_AREA,
@@ -173,6 +174,11 @@ impl ScriptEngine {
             at::TEAM_HUNT => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.attack_order(AttackOrder::TeamHunt(team));
+                }
+            }
+            at::TEAM_HUNT_WITH_COMMAND_BUTTON => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.attack_order(AttackOrder::TeamHuntWithButton(team, &second.string_val));
                 }
             }
             at::NAMED_HUNT => {

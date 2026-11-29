@@ -6,7 +6,7 @@ use crate::ai::ai_group::{member_ids, send_order, GroupId};
 use crate::arena::ObjectSlot;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{AiCommandParms, AiCommandType};
-use crate::rules::command_set::CommandButtonType;
+use crate::rules::command_button::GuiCommandType;
 use crate::sim::{SimContext, SimView};
 
 /// `Object::doCommandButton` for the named button. Returns the command word of a
@@ -20,10 +20,10 @@ pub fn object_do_command_button(
     if sim.object(slot).is_none_or(|o| o.is_disabled() != 0) {
         return None;
     }
-    let (word, button) = sim.rules.command_sets.button(name)?;
-    let (word, button) = (word.to_ascii_uppercase(), button.clone());
-    match word.as_str() {
-        "OBJECT_UPGRADE" | "PLAYER_UPGRADE" => {
+    let store = &sim.rules.command_store;
+    let button = store.button(store.find_command_button(name)?)?.clone();
+    match button.command {
+        GuiCommandType::ObjectUpgrade | GuiCommandType::PlayerUpgrade => {
             let rules = &mut sim.rules;
             // `queueUpgrade` makes the object upgrade checks of this case again.
             let key = rules
@@ -37,17 +37,13 @@ pub fn object_do_command_button(
             }
             None
         }
-        "STOP" => {
+        GuiCommandType::Stop => {
             if sim.object(slot).is_some_and(|o| o.ai_slot.is_some()) {
                 send_order(sim, slot, AiCommandParms::new(AiCommandType::Idle, source));
             }
             None
         }
-        _ if matches!(
-            button.command,
-            CommandButtonType::UnitBuild | CommandButtonType::DozerConstruct
-        ) =>
-        {
+        GuiCommandType::UnitBuild | GuiCommandType::DozerConstruct => {
             let template = sim.rules.thing_factory.find_template_id(&button.object);
             if let Some(template) = template {
                 let _ = sim.with_production(slot, |production, sim, ctx| {
@@ -57,11 +53,11 @@ pub fn object_do_command_button(
             }
             None
         }
-        "SPECIAL_POWER" => Some("Object::doCommandButton SPECIAL_POWER"),
-        "SWITCH_WEAPON" => Some("Object::doCommandButton SWITCH_WEAPON"),
-        "FIRE_WEAPON" => Some("Object::doCommandButton FIRE_WEAPON"),
-        "HACK_INTERNET" => Some("Object::doCommandButton HACK_INTERNET"),
-        "SELL" => Some("Object::doCommandButton SELL"),
+        GuiCommandType::SpecialPower => Some("Object::doCommandButton SPECIAL_POWER"),
+        GuiCommandType::SwitchWeapon => Some("Object::doCommandButton SWITCH_WEAPON"),
+        GuiCommandType::FireWeapon => Some("Object::doCommandButton FIRE_WEAPON"),
+        GuiCommandType::HackInternet => Some("Object::doCommandButton HACK_INTERNET"),
+        GuiCommandType::Sell => Some("Object::doCommandButton SELL"),
         // The reference does nothing for the other commands.
         _ => None,
     }

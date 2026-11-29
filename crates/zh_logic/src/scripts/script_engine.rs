@@ -100,6 +100,8 @@ pub enum ScriptUiCommand {
 pub enum AttackOrder<'a> {
     /// `doTeamHunt`.
     TeamHunt(ScriptTeamId),
+    /// `doTeamHuntWithCommandButton`, by the button's name.
+    TeamHuntWithButton(ScriptTeamId, &'a str),
     /// `doNamedHunt`.
     UnitHunt(ObjectId),
     /// `doPlayerHunt`.

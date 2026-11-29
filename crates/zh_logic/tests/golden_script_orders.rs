@@ -332,10 +332,11 @@ impl Game {
             },
             |_, world| {
                 let id = team.0 as ScriptTeamId;
-                got = (
-                    world.team_group_is_idle(id),
-                    world.team_group_is_ai_dead(id),
-                );
+                let idle = world.team_group_is_idle(id);
+                // As the sequential scripts do after an action: a second group,
+                // asked idle again and then, with no third one, whether it is dead.
+                world.team_group_is_idle(id);
+                got = (idle, world.team_group_is_ai_dead(id));
             },
         );
         assert_eq!(got, want, "{}", words[1]);

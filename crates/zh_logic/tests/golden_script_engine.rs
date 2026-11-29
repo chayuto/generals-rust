@@ -1105,8 +1105,10 @@ fn script_engine_matches_the_reference() {
         at::NAMED_ATTACK_TEAM,
         at::TEAM_ATTACK_NAMED,
         at::NAMED_ATTACK_NAMED,
-        // Firing a special power; `golden_game_frames.rs` runs it.
+        // Firing a special power and hunting with a button;
+        // `golden_game_frames.rs` runs them.
         at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST,
+        at::TEAM_HUNT_WITH_COMMAND_BUTTON,
         // Object creation; `golden_script_create.rs`.
         at::CREATE_OBJECT,
         at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
@@ -1309,7 +1311,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 121);
+    assert_eq!(PORTED_ACTIONS.len(), 122);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

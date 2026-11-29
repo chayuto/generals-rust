@@ -1,6 +1,6 @@
 //! `CommandButton` and `CommandSet` (`GameClient/ControlBar.h`): the parts the
-//! simulation reads. The `CommandButton` / `CommandSet` INI parser belongs to
-//! the unported control bar; callers fill the store.
+//! simulation reads. The game data loader (`gamelogic::game_engine`) fills the
+//! store from the INI blocks.
 
 use crate::object::weapon_set::WeaponSlotType;
 use zh_common::types::{Int, UnsignedInt};
@@ -11,6 +11,78 @@ pub const MAX_COMMANDS_PER_SET: usize = 18;
 pub const CONTEXTMODE_COMMAND: UnsignedInt = 0x0000_0200;
 /// `COMMAND_FIRED_BY_SCRIPT` (`CommandOption`).
 pub const COMMAND_FIRED_BY_SCRIPT: UnsignedInt = 0x0004_0000;
+/// `COMMAND_OPTION_NEED_OBJECT_TARGET`: an enemy, neutral or ally object.
+pub const COMMAND_OPTION_NEED_OBJECT_TARGET: UnsignedInt = 0x0000_0007;
+
+/// `TheCommandOptionNames`: bit `i` is the `i`th name.
+pub const COMMAND_OPTION_NAMES: [&str; 24] = [
+    "NEED_TARGET_ENEMY_OBJECT",
+    "NEED_TARGET_NEUTRAL_OBJECT",
+    "NEED_TARGET_ALLY_OBJECT",
+    "unused-reserved",
+    "ALLOW_SHRUBBERY_TARGET",
+    "NEED_TARGET_POS",
+    "NEED_UPGRADE",
+    "NEED_SPECIAL_POWER_SCIENCE",
+    "OK_FOR_MULTI_SELECT",
+    "CONTEXTMODE_COMMAND",
+    "CHECK_LIKE",
+    "ALLOW_MINE_TARGET",
+    "ATTACK_OBJECTS_POSITION",
+    "OPTION_ONE",
+    "OPTION_TWO",
+    "OPTION_THREE",
+    "NOT_QUEUEABLE",
+    "SINGLE_USE_COMMAND",
+    "---DO-NOT-USE---",
+    "SCRIPT_ONLY",
+    "IGNORES_UNDERPOWERED",
+    "USES_MINE_CLEARING_WEAPONSET",
+    "CAN_USE_WAYPOINTS",
+    "MUST_BE_STOPPED",
+];
+
+/// `TheGuiCommandNames`, with each name's value.
+pub const GUI_COMMANDS: [(&str, GuiCommandType); 35] = [
+    ("NONE", GuiCommandType::None),
+    ("DOZER_CONSTRUCT", GuiCommandType::DozerConstruct),
+    ("DOZER_CONSTRUCT_CANCEL", GuiCommandType::DozerConstructCancel),
+    ("UNIT_BUILD", GuiCommandType::UnitBuild),
+    ("CANCEL_UNIT_BUILD", GuiCommandType::CancelUnitBuild),
+    ("PLAYER_UPGRADE", GuiCommandType::PlayerUpgrade),
+    ("OBJECT_UPGRADE", GuiCommandType::ObjectUpgrade),
+    ("CANCEL_UPGRADE", GuiCommandType::CancelUpgrade),
+    ("ATTACK_MOVE", GuiCommandType::AttackMove),
+    ("GUARD", GuiCommandType::Guard),
+    ("GUARD_WITHOUT_PURSUIT", GuiCommandType::GuardWithoutPursuit),
+    ("GUARD_FLYING_UNITS_ONLY", GuiCommandType::GuardFlyingUnitsOnly),
+    ("STOP", GuiCommandType::Stop),
+    ("WAYPOINTS", GuiCommandType::Waypoints),
+    ("EXIT_CONTAINER", GuiCommandType::ExitContainer),
+    ("EVACUATE", GuiCommandType::Evacuate),
+    ("EXECUTE_RAILED_TRANSPORT", GuiCommandType::ExecuteRailedTransport),
+    ("BEACON_DELETE", GuiCommandType::BeaconDelete),
+    ("SET_RALLY_POINT", GuiCommandType::SetRallyPoint),
+    ("SELL", GuiCommandType::Sell),
+    ("FIRE_WEAPON", GuiCommandType::FireWeapon),
+    ("SPECIAL_POWER", GuiCommandType::SpecialPower),
+    ("PURCHASE_SCIENCE", GuiCommandType::PurchaseScience),
+    ("HACK_INTERNET", GuiCommandType::HackInternet),
+    ("TOGGLE_OVERCHARGE", GuiCommandType::ToggleOvercharge),
+    ("COMBATDROP", GuiCommandType::CombatDrop),
+    ("SWITCH_WEAPON", GuiCommandType::SwitchWeapon),
+    ("HIJACK_VEHICLE", GuiCommandType::HijackVehicle),
+    ("CONVERT_TO_CARBOMB", GuiCommandType::ConvertToCarBomb),
+    ("SABOTAGE_BUILDING", GuiCommandType::SabotageBuilding),
+    ("PLACE_BEACON", GuiCommandType::PlaceBeacon),
+    ("SPECIAL_POWER_FROM_SHORTCUT", GuiCommandType::SpecialPowerFromShortcut),
+    ("SPECIAL_POWER_CONSTRUCT", GuiCommandType::SpecialPowerConstruct),
+    (
+        "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT",
+        GuiCommandType::SpecialPowerConstructFromShortcut,
+    ),
+    ("SELECT_ALL_UNITS_OF_TYPE", GuiCommandType::SelectAllUnitsOfType),
+];
 
 /// `GUICommandType`, without the `ALLOW_SURRENDER` entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,6 +134,10 @@ pub struct CommandButton {
     /// `SpecialPowerTemplate::getID`; `None` without a `SpecialPower` entry.
     pub special_power_id: Option<UnsignedInt>,
     pub weapon_slot: WeaponSlotType,
+    /// The `Object` template name; empty if absent.
+    pub object: String,
+    /// The `Upgrade` name; empty if absent.
+    pub upgrade: String,
 }
 
 impl CommandButton {
@@ -72,6 +148,8 @@ impl CommandButton {
             options: 0,
             special_power_id: None,
             weapon_slot: WeaponSlotType::Primary,
+            object: String::new(),
+            upgrade: String::new(),
         }
     }
 }
@@ -98,15 +176,25 @@ impl CommandStore {
         self.buttons.len() - 1
     }
 
+    /// A set defined again is parsed into the one there is: the slots it does not
+    /// name keep their buttons.
     pub fn add_set(&mut self, name: &str, buttons: &[(usize, CommandButtonId)]) {
-        let mut set = CommandSet {
-            name: name.to_owned(),
-            buttons: [None; MAX_COMMANDS_PER_SET],
-        };
+        let at = self.sets.iter().position(|s| s.name == name);
+        let at = at.unwrap_or_else(|| {
+            self.sets.push(CommandSet {
+                name: name.to_owned(),
+                buttons: [None; MAX_COMMANDS_PER_SET],
+            });
+            self.sets.len() - 1
+        });
         for &(slot, id) in buttons {
-            set.buttons[slot] = Some(id);
+            self.sets[at].buttons[slot] = Some(id);
         }
-        self.sets.push(set);
+    }
+
+    /// `ControlBar::findCommandButton`: the latest definition of the name.
+    pub fn find_command_button(&self, name: &str) -> Option<CommandButtonId> {
+        self.buttons.iter().rposition(|b| b.name == name)
     }
 
     pub fn button_count(&self) -> usize {

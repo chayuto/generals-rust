@@ -721,6 +721,52 @@ fn weapon_and_command_blocks_report_what_they_ignore() {
     assert_eq!(set[0].object, "Tank");
 }
 
+/// The button store the modules and scripts read: command, option bits, special
+/// power and weapon slot, with set buttons "1".."18" in slots 0..17.
+#[test]
+fn command_buttons_and_sets_fill_the_control_bar_store() {
+    use zh_logic::object::weapon_set::WeaponSlotType;
+    use zh_logic::rules::command_button::GuiCommandType;
+
+    let loader = load(
+        "SpecialPower Capture\nEnd\n\
+         CommandButton Take\n  Command = SPECIAL_POWER\n  SpecialPower = Capture\n\
+         \x20 Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT NEED_UPGRADE\nEnd\n\
+         CommandButton Gun\n  Command = SWITCH_WEAPON\n  WeaponSlot = SECONDARY\nEnd\n\
+         CommandButton Make\n  Command = UNIT_BUILD\n  Object = Tank\n  Upgrade = Armor\nEnd\n\
+         CommandSet Set\n  1 = Gun\n  18 = Take\nEnd\n",
+        IniLoadType::Overwrite,
+    );
+    assert!(
+        loader.report.failures.is_empty(),
+        "{:?}",
+        loader.report.failures
+    );
+    let store = &loader.rules.command_store;
+    // What a pressed button reads (`command_button_order`).
+    let make = store.button(store.find_command_button("Make").unwrap()).unwrap();
+    assert_eq!(
+        (make.command, make.object.as_str(), make.upgrade.as_str()),
+        (GuiCommandType::UnitBuild, "Tank", "Armor")
+    );
+    let take = store.find_command_button("Take").unwrap();
+    let gun = store.find_command_button("Gun").unwrap();
+    let button = store.button(take).unwrap();
+    assert_eq!(button.command, GuiCommandType::SpecialPower);
+    assert_eq!(button.options, 0x01 | 0x02 | 0x40);
+    let power = loader
+        .rules
+        .special_power_store
+        .find_special_power_template("Capture")
+        .unwrap();
+    assert_eq!(button.special_power_id, Some(power.id()));
+    assert_eq!(store.button(gun).unwrap().command, GuiCommandType::SwitchWeapon);
+    assert_eq!(store.button(gun).unwrap().weapon_slot, WeaponSlotType::Secondary);
+    let set = store.find_command_set("Set").unwrap();
+    assert_eq!((set.buttons[0], set.buttons[17]), (Some(gun), Some(take)));
+    assert_eq!(set.buttons.iter().flatten().count(), 2);
+}
+
 #[test]
 fn unparsed_module_data_with_nested_blocks_keeps_the_object_whole() {
     let loader = load(
