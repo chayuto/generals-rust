@@ -765,12 +765,25 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> V
     done.into_iter().map(|(_, r)| r).collect()
 }
 
+/// One whole comparison needs about 5 GB. Worktrees share a machine, and overlapping runs
+/// were killed for low memory, so the runs take turns on a lock file.
+fn machine_lock() -> std::fs::File {
+    let path = std::env::temp_dir().join("zh_game_frames.lock");
+    let file = std::fs::File::create(&path).expect("lock file");
+    if file.try_lock().is_err() {
+        eprintln!("waiting for another frame comparison ({})", path.display());
+        file.lock().expect("lock");
+    }
+    file
+}
+
 #[test]
 fn retail_game_frames_match_the_ratchet() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
         eprintln!("skipped: the game is not installed");
         return;
     };
+    let _turn = machine_lock();
     let reference = reference();
     let agreement = agreement();
     let only = std::env::var("GAME_FRAMES_ONLY").ok();

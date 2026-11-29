@@ -309,8 +309,8 @@ frame differences: `linux_6p` 1701, `defcon6` 1791 (action 228 and
 Command buttons of type special power, upgrade, build, switch weapon and sell have no
 reference vectors; sell is reported unported.
 
-The frame test peaks at 4.5 to 5.9 GB of memory; fewer threads did not reduce it. Do not
-run several at once on a 16 GB machine.
+The frame test peaks at 4.5 to 5.9 GB with four threads (92 s) or two, and 2.3 GB with one
+(231 s). Its runs take turns on a lock file in the temporary folder, so overlapping runs wait.
 
 ## Particle uplink cannon (2026-11-29)
 
