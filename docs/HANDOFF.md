@@ -693,6 +693,14 @@ pass no waypoint. The reference template of the `ON_NAMED` action declares no un
 harness adds one. Not ported: the `DeployStyle`, `AssaultTransport`, `RailedTransport` and
 `Wander` AI modules.
 
+## Deploy style AI (2026-11-30)
+
+`DeployStyleAIUpdate` matches 20 reference scenes (states, turrets, saved bytes, checksum, attack
+priority). Not ported: loading saved modules, sounds and animation frame. Committed with no test:
+the `retail-crc` branch, the under-construction check, and the branches 13 of 64 mutants survived
+in (guard not idle, still while out of range, three early returns of the range check; others look
+equivalent). `WanderAIUpdate` is not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
