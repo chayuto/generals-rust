@@ -79,6 +79,7 @@ fn command_name(cmd: AiCommandType) -> String {
         C::GuardPosition => "guardpos",
         C::GuardObject => "guardobj",
         C::GuardArea => "guardarea",
+        C::GuardTunnelNetwork => "guardtunnel",
         C::Hunt => "hunt",
         C::AttackArea => "attackarea",
         C::Enter => "enter",

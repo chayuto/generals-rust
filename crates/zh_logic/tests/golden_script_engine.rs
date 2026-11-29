@@ -1140,8 +1140,7 @@ fn script_engine_matches_the_reference() {
         at::TEAM_GUARD_POSITION,
         at::TEAM_GUARD_OBJECT,
         at::TEAM_GUARD_AREA,
-        // No vector: the whole `chosen_spots.rep` replay of
-        // `golden_game_crc_long.rs` runs it.
+        // `golden_script_orders.rs` runs this one.
         at::TEAM_GUARD_IN_TUNNEL_NETWORK,
         at::NAMED_STOP,
         at::TEAM_STOP,

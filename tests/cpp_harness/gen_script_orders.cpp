@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Golden vectors for the movement, guard, stop, hunt, attack-area, load
+// Golden vectors for the movement, guard (tunnel network included), stop, hunt, attack-area, load
 // transports, team command button and move-towards-nearest script actions (PKT-431): the unmodified reference ScriptActions::executeAction over
 // real objects with real AI modules, teams, waypoints and polygon triggers.
 //
@@ -138,6 +138,7 @@ static std::string command_name(AICommandType cmd) {
         case AICMD_GUARD_POSITION: return "guardpos";
         case AICMD_GUARD_OBJECT: return "guardobj";
         case AICMD_GUARD_AREA: return "guardarea";
+        case AICMD_GUARD_TUNNEL_NETWORK: return "guardtunnel";
         case AICMD_HUNT: return "hunt";
         case AICMD_ATTACK_AREA: return "attackarea";
         case AICMD_ENTER: return "enter";
@@ -348,7 +349,7 @@ int main(int argc, char** argv) {
     }
     ThePlayerList->setLocalPlayer(ThePlayerList->getNthPlayer(5));
 
-    static const int kActions[23] = {
+    static const int kActions[24] = {
         ScriptAction::NAMED_ENTER_NAMED,    ScriptAction::TEAM_ENTER_NAMED,
         ScriptAction::NAMED_EXIT_ALL,       ScriptAction::TEAM_EXIT_ALL,
         ScriptAction::TEAM_GARRISON_SPECIFIC_BUILDING,
@@ -361,7 +362,7 @@ int main(int argc, char** argv) {
         ScriptAction::TEAM_GUARD_POSITION,  ScriptAction::TEAM_GUARD_OBJECT,
         ScriptAction::TEAM_GUARD_AREA,      ScriptAction::NAMED_STOP,
         ScriptAction::TEAM_STOP,            ScriptAction::TEAM_ATTACK_AREA,
-        ScriptAction::NAMED_ATTACK_AREA,
+        ScriptAction::NAMED_ATTACK_AREA,    ScriptAction::TEAM_GUARD_IN_TUNNEL_NETWORK,
     };
 
     for (int scene = 0; scene < 90; ++scene) {
@@ -446,7 +447,7 @@ int main(int argc, char** argv) {
                 }
             }
 
-            const int type = kActions[pick(23)];
+            const int type = kActions[pick(24)];
             const std::string team = pick(12) == 0 ? "Nobody" : kTeams[pick(10) == 0 ? 3 : (pick(8) == 0 ? 0 : 1 + pick(2))];
             const std::string unit = pick(12) == 0 || named == 0 ? "Ghost" : "U" + num(pick(named));
             const std::string way = pick(12) == 0 ? "Nowhere" : "WP" + num(1 + pick(12));
