@@ -1,5 +1,5 @@
-//! The movement, guard, stop and attack-area script actions against the
-//! reference (`tests/cpp_harness/gen_script_orders.cpp`): the same actions on
+//! The movement, guard, stop, attack-area, load transports and team command
+//! button script actions against the reference (`tests/cpp_harness/gen_script_orders.cpp`): the same actions on
 //! real teams and units, comparing every order each unit's AI is given, and
 //! each unit's group, locomotor set and waypoint queue afterwards.
 
@@ -19,6 +19,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::locomotor_set::LocomotorSetType;
 use zh_logic::gamelogic::game_engine::{GameDataLoader, StartupStores};
 use zh_logic::modules::module::CommandSourceType;
+use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::modules::update::ai_update::{AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::player::player_list::PlayerList;
 use zh_logic::player::seams::PlayerEnv;
@@ -75,6 +76,8 @@ fn command_name(cmd: AiCommandType) -> String {
         C::Hunt => "hunt",
         C::AttackArea => "attackarea",
         C::Enter => "enter",
+        C::HackInternet => "hack",
+        C::AttackPosition => "attackpos",
         C::Exit => "exit",
         C::Evacuate => "evacuate",
         C::MoveToPositionAndEvacuate => "moveevacuate",
@@ -500,6 +503,11 @@ fn orders_match_the_reference() {
                 let object = g.sim.world.objects.get_mut(slot).expect("object");
                 object.set_effectively_dead(TRUE);
             }
+            "disable" => {
+                let g = current.as_mut().expect("scene");
+                let slot = g.objects[number(words[1])];
+                g.sim.set_disabled(slot, DisabledType::Hacked);
+            }
             "entered" => {
                 let g = current.as_mut().expect("scene");
                 let slot = g.objects[number(words[1])];
@@ -531,7 +539,7 @@ fn orders_match_the_reference() {
             other => panic!("unknown line {other}"),
         }
     }
-    assert_eq!(probes, 90);
+    assert_eq!(probes, 130);
     assert!(actions > 2000, "{actions}");
     assert!(idles > 300, "{idles}");
 }

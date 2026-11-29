@@ -1130,7 +1130,7 @@ fn script_engine_matches_the_reference() {
         at::TEAM_STOP,
         // `golden_script_world.rs` runs the disbanding one.
         at::TEAM_STOP_AND_DISBAND,
-        // `command_button_order.rs`, and the game CRC in `golden_game_frames.rs`.
+        // Loading transports and the team's command button: `golden_script_orders.rs`.
         at::TEAM_USE_COMMANDBUTTON_ABILITY,
         // Entering, leaving, garrisoning and attitudes; `golden_script_orders.rs`.
         at::NAMED_ENTER_NAMED,
@@ -1141,7 +1141,6 @@ fn script_engine_matches_the_reference() {
         at::TEAM_EXIT_ALL_BUILDINGS,
         at::NAMED_SET_ATTITUDE,
         at::TEAM_SET_ATTITUDE,
-        // No vectors yet: only the games of `golden_game_frames.rs` run this one.
         at::TEAM_LOAD_TRANSPORTS,
     ];
     for a in PORTED_ACTIONS {

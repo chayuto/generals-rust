@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Golden vectors for the movement, guard, stop, hunt and attack-area script
-// actions (PKT-431): the unmodified reference ScriptActions::executeAction over
+// Golden vectors for the movement, guard, stop, hunt, attack-area, load
+// transports and team command button script actions (PKT-431): the unmodified reference ScriptActions::executeAction over
 // real objects with real AI modules, teams, waypoints and polygon triggers.
 //
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_script_orders.cpp -o <bin>
@@ -25,6 +25,7 @@
 //   obj <team> <template> <x> <y> <name or ->
 //   wander <obj> | queue <obj> <n> | move <obj> <x> <y>
 //   act <type> <string> <string> <int> = <commands> / <group.set.queue per obj>
+//   disable <obj>                        disabled as hacked
 //   probe <next group id>
 // Coordinates are float bits in hex; objects are named by scene index; group
 // ids count from the scene's start.
@@ -129,6 +130,8 @@ static std::string command_name(AICommandType cmd) {
         case AICMD_HUNT: return "hunt";
         case AICMD_ATTACK_AREA: return "attackarea";
         case AICMD_ENTER: return "enter";
+        case AICMD_HACK_INTERNET: return "hack";
+        case AICMD_ATTACK_POSITION: return "attackpos";
         case AICMD_EXIT: return "exit";
         case AICMD_EVACUATE: return "evacuate";
         case AICMD_MOVE_TO_POSITION_AND_EVACUATE: return "moveevacuate";
@@ -211,6 +214,36 @@ static std::string object_ini(const char* name, const char* kind_of, int radius,
     return s.str();
 }
 
+// Riders of one to three slots, and carriers of four and six.
+static std::string load_ini_text() {
+    std::ostringstream s;
+    for (int n = 1; n <= 3; ++n)
+        s << "Object SoRider" << n << "\n  KindOf = SELECTABLE INFANTRY\n  TransportSlotCount = " << n << "\n"
+          << "  Geometry = CYLINDER\n  GeometryMajorRadius = 5\n  GeometryHeight = 8\n  GeometryIsSmall = No\n"
+          << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n"
+          << "  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n"
+          << "  Locomotor = SET_NORMAL SoFoot\n  Locomotor = SET_WANDER SoSlow\nEnd\n";
+    for (int n = 4; n <= 6; n += 2)
+        s << "Object SoCarrier" << n << "\n  KindOf = SELECTABLE VEHICLE TRANSPORT\n"
+          << "  Geometry = CYLINDER\n  GeometryMajorRadius = 12\n  GeometryHeight = 8\n  GeometryIsSmall = No\n"
+          << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n"
+          << "  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n"
+          << "  Behavior = TransportContain ModuleTag_Contain\n    Slots = " << n << "\n  End\n"
+          << "  Locomotor = SET_NORMAL SoWheel\n  Locomotor = SET_WANDER SoSlow\nEnd\n";
+    return s.str();
+}
+
+static const char* kButtons[6] = {"SoStop", "SoHack", "SoFire", "SoFireThrice", "SoFireAt", "SoGuard"};
+
+static std::string button_ini_text() {
+    return "CommandButton SoStop\n  Command = STOP\nEnd\n"
+           "CommandButton SoHack\n  Command = HACK_INTERNET\nEnd\n"
+           "CommandButton SoFire\n  Command = FIRE_WEAPON\n  WeaponSlot = PRIMARY\nEnd\n"
+           "CommandButton SoFireThrice\n  Command = FIRE_WEAPON\n  WeaponSlot = SECONDARY\n  MaxShotsToFire = 3\nEnd\n"
+           "CommandButton SoFireAt\n  Command = FIRE_WEAPON\n  Options = NEED_TARGET_POS\n  WeaponSlot = PRIMARY\nEnd\n"
+           "CommandButton SoGuard\n  Command = GUARD\nEnd\n";
+}
+
 static const char* kTemplates[7] = {"SoInf", "SoVeh", "SoTank", "SoAir", "SoFixed", "SoHouse", "SoRock"};
 
 static std::string escaped(const std::string& s) {
@@ -241,11 +274,17 @@ int main(int argc, char** argv) {
                                 object_ini("SoRock", "SHRUBBERY", 3, nullptr, false);
     w.load_ini(locomotors);
     w.load_ini(objects);
+    const std::string loading = load_ini_text();
+    w.load_ini(loading);
+    const std::string buttons = button_ini_text();
+    w.mem_ini.parse_blocks(buttons, INI_LOAD_OVERWRITE, [](INI* in, const char* tok) {
+        if (std::strcmp(tok, "CommandButton") == 0) INI::parseCommandButtonDefinition(in);
+    });
 
     FILE* out = std::fopen(argv[1], "w");
     if (!out) return 1;
     std::fprintf(out, "{\"locomotors\":\"%s\",\n\"objects\":\"%s\",\n\"vectors\":[\n",
-                 escaped(locomotors).c_str(), escaped(objects).c_str());
+                 escaped(locomotors).c_str(), escaped(objects + loading + buttons).c_str());
     auto line = [&](const std::string& s) { std::fprintf(out, "\"%s\",\n", s.c_str()); };
 
     static const char* kAreas[2] = {"Square", "Slant"};
@@ -463,6 +502,70 @@ int main(int argc, char** argv) {
                             num(a->*access_member(SoQueueTag())) + "." + num(static_cast<int>(static_cast<AttitudeAccess*>(a)->getAttitude()));
             }
             line("act " + num(type) + " " + first + " " + second + " " + num(third) + " = " +
+                 (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
+        }
+        AIGroupPtr last_probe = TheAI->createGroup();
+        line("probe " + num(last_probe->getID() - base));
+        TheAI->destroyGroup(last_probe);
+    }
+    // Load transports and the team command button, appended so that the rows
+    // above keep their draws.
+    static const char* kLoadTemplates[7] = {"SoRider1", "SoRider2", "SoRider3", "SoCarrier4",
+                                            "SoCarrier6", "SoInf",    "SoHouse"};
+    for (int scene = 0; scene < 40; ++scene) {
+        for (Object* o : g_objects) TheGameLogic->destroyObject(o);
+        g_objects.clear();
+        TheGameLogic->processDestroyList();
+        TheScriptEngine->reset();
+
+        AIGroupPtr first_probe = TheAI->createGroup();
+        const UnsignedInt base = first_probe->getID();
+        TheAI->destroyGroup(first_probe);
+
+        const int count = 4 + pick(9);
+        line("scene " + num(count));
+        for (int i = 0; i < count; ++i) {
+            const int team = pick(6) == 0 ? 2 : 1;
+            const int tmpl = pick(7);
+            const float x = 100.0f + static_cast<float>(pick(700)) + static_cast<float>(pick(8)) * 0.125f;
+            const float y = 100.0f + static_cast<float>(pick(700));
+            const Coord3D at = {x, y, 0.0f};
+            Object* obj = w.spawn_object(kLoadTemplates[tmpl], teams[team], at);
+            if (!obj) return 3;
+            g_objects.push_back(obj);
+            if (obj->getAIUpdateInterface()) hook_orders(obj->getAIUpdateInterface());
+            line("obj " + num(team) + " " + kLoadTemplates[tmpl] + " " + fx(x) + " " + fx(y) + " -");
+        }
+        for (int step = 0; step < 12; ++step) {
+            if (pick(3) == 0) {
+                const int i = pick(count);
+                g_objects[i]->setDisabled(DISABLED_HACKED);
+                line("disable " + num(i));
+            }
+            const bool load = pick(3) == 0;
+            const int type = load ? ScriptAction::TEAM_LOAD_TRANSPORTS : ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY;
+            const std::string first = pick(12) == 0 ? "Nobody" : kTeams[pick(6) == 0 ? 2 : 1];
+            const std::string second = load ? "-" : (pick(10) == 0 ? "SoMissing" : kButtons[pick(6)]);
+            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+            const int params = action->getNumParameters();
+            if (params > 0) action->getParameter(0)->friend_setString(first.c_str());
+            if (params > 1) action->getParameter(1)->friend_setString(second.c_str());
+            g_tape.clear();
+            g_recording = true;
+            TheScriptActions->executeAction(action);
+            g_recording = false;
+            deleteInstance(action);
+
+            std::string seen;
+            for (Object* o : g_objects) {
+                AIGroup* g = o->getGroup();
+                AIUpdateInterface* a = o->getAIUpdateInterface();
+                seen += " " + num(g ? g->getID() - base : 0);
+                if (a)
+                    seen += "." + num(static_cast<int>(a->*access_member(SoSetTag()))) + "." +
+                            num(a->*access_member(SoQueueTag())) + "." + num(static_cast<int>(static_cast<AttitudeAccess*>(a)->getAttitude()));
+            }
+            line("act " + num(type) + " " + first + " " + second + " 0 = " +
                  (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
         }
         AIGroupPtr last_probe = TheAI->createGroup();

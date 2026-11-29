@@ -3,7 +3,8 @@
 //! (`TEAM_USE_COMMANDBUTTON_ABILITY`).
 //! Reference: `GameLogic/Object/Object.cpp`, `GameLogic/AI/AIGroup.cpp`. Packets
 //! `PKT-390` and `PKT-423`.
-//! Tests: `tests/command_button_order.rs`, `tests/golden_game_frames.rs`.
+//! Tests: `tests/golden_script_orders.rs` (stop, hack and fire weapon),
+//! `tests/command_button_order.rs` (upgrade), `tests/golden_game_frames.rs`.
 
 use crate::ai::ai_group::{member_ids, send_order, GroupId};
 use crate::ai::seams::ai_seams;
@@ -81,8 +82,11 @@ fn do_command_button(
             if has_ai && options & (COMMAND_OPTION_NEED_OBJECT_TARGET | NEED_TARGET_POS) == 0 =>
         {
             sim.lock_weapon_slot(slot, weapon, WeaponLockType::LockedTemporarily);
+            let mut parms = AiCommandParms::new(AiCommandType::AttackPosition, source);
             if let Some(at) = sim.object(slot).map(|o| *o.thing.get_position()) {
-                sim.ai_attack_position(slot, &at, shots, source);
+                parms.pos = at;
+                parms.int_value = shots;
+                send_order(sim, slot, parms);
             }
         }
         GuiCommandType::ObjectUpgrade | GuiCommandType::PlayerUpgrade => {
@@ -115,7 +119,9 @@ fn do_command_button(
                 let _ = sim.ai_queue_create_unit(slot, thing);
             }
         }
-        GuiCommandType::HackInternet if has_ai => sim.ai_hack_internet(slot, source),
+        GuiCommandType::HackInternet if has_ai => {
+            send_order(sim, slot, AiCommandParms::new(AiCommandType::HackInternet, source));
+        }
         GuiCommandType::Sell => ai_seams(sim).sell_object(id),
         _ => {}
     }
