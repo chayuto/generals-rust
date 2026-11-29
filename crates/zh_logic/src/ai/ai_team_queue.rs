@@ -2183,6 +2183,10 @@ fn supply_truck_state(sim: &mut SimContext, slot: ObjectSlot) -> Option<(ObjectI
             DerivedAi::SupplyTruck(t) => {
                 Some((t.preferred_dock, t.is_ferrying(), t.force_pending != FALSE))
             }
+            DerivedAi::Chinook(c) => {
+                let s = &c.supply;
+                Some((s.preferred_dock, s.is_ferrying(), s.force_pending != FALSE))
+            }
             _ => None,
         });
     if truck_state.is_some() {
