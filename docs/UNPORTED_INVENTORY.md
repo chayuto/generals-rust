@@ -26,7 +26,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 7 | Partly ported (`golden_script_named_orders.rs`): command buttons pressed by script on a unit or team, alone, on a named object or at a waypoint, and a named unit's special power at a waypoint or object. Left: `doNamedUseCommandButtonAbilityUsingWaypointPath` (19), `doTeamPartialUseCommandButton` (61), the `doTeamUseCommandButtonOn...` searches (121 and others), `doSkirmishCommandButtonOnMostValuable`, a dozer button at a position (reported as missing). Not exercised by the vectors: where a fired power lands (only its recharge is seen), control bar overrides, team override relationships (the lookup itself is held by item 9) | `Object::doCommandButton*`, `ScriptActions` | ported 449, 288, 137, 49, 16, 16, 13 |
 | 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: a skirmish AI selling a captured faction building (item 1; also missing from `set_object_team`), shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Left: the places that read `m_playerRelations` directly (`SimWorld::player_relation`) do not see `Player::setTeamRelationship`, and which `getRelationship` the reference calls was not checked at every `player_relationship` site, nor for the booby trap or a disguise seen by the command button hunt. Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
-| 10 | Script shroud reveals | `PartitionManager::doShroudReveal`, `undoShroudReveal`, whole-map reveals | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
+| 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Player upkeep | `Player::update` (retaliation mode, income bucket, academy), `onPowerBrownOutChange` | every game; mostly saved statistics |
 | 12 | Other module data only behaviours | `WanderAIUpdate`, `WaveGuideUpdate`, `RailedTransport*Update`, `AnimationSteeringUpdate` | particular maps and models |
 | 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
@@ -611,8 +611,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: Object::setCustomIndicatorColor
 - state: call: Object::setReceivingDifficultyBonus
 - state: call: Object::setTeam
-- state: call: PartitionManager::doShroudReveal
-- state: call: PartitionManager::undoShroudReveal
 - state: call: Player::createAi
 - state: call: Player::deleteAi
 - state: call: Player::initFromDict
@@ -622,6 +620,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: TerrainLogic::createCraterInTerrain
 - state: call: aiGuardPosition
 - state: call: evaluateTeamIsContained
+- not-needed: call: getHumanPlayerMask of a retail build
 - state: call: team generic script
 - state: call: team generic script
 - state: call: team generic script

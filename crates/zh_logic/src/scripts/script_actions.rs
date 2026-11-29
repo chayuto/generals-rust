@@ -13,7 +13,7 @@ use crate::sim::relations::OverrideChange;
 use zh_common::types::Int;
 
 use super::script_engine::{
-    parm, NamedReveal, ScriptEngine, ScriptUiCommand, ScriptWorld, SequentialScript,
+    parm, MapChange, NamedReveal, ScriptEngine, ScriptUiCommand, ScriptWorld, SequentialScript,
 };
 use super::script_types::action_type as at;
 use super::scripts::ScriptAction;
@@ -73,6 +73,13 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_SET_MONEY,
     at::PLAYER_GIVE_MONEY,
     at::PLAYER_GRANT_SCIENCE,
+    // `golden_script_shroud.rs`.
+    at::MAP_REVEAL_AT_WAYPOINT,
+    at::MAP_SHROUD_AT_WAYPOINT,
+    at::MAP_REVEAL_ALL,
+    at::MAP_SHROUD_ALL,
+    at::MAP_REVEAL_ALL_PERM,
+    at::MAP_REVEAL_ALL_UNDO_PERM,
     // `golden_script_science.rs`.
     at::PLAYER_PURCHASE_SCIENCE,
     at::PLAYER_SCIENCE_AVAILABILITY,
@@ -494,6 +501,36 @@ impl ScriptEngine {
                         }
                     }
                 }
+            }
+            at::MAP_REVEAL_AT_WAYPOINT | at::MAP_SHROUD_AT_WAYPOINT => {
+                if let Some(at_point) = world.waypoint_location(&first) {
+                    let name = &third.string_val;
+                    let player = self
+                        .player_from_name(world, name)
+                        .filter(|_| !name.is_empty());
+                    let radius = second.real_val;
+                    let change = if a.action_type == at::MAP_REVEAL_AT_WAYPOINT {
+                        MapChange::Look(at_point, radius)
+                    } else {
+                        MapChange::Cover(at_point, radius)
+                    };
+                    world.change_map(change, player);
+                }
+            }
+            at::MAP_REVEAL_ALL
+            | at::MAP_SHROUD_ALL
+            | at::MAP_REVEAL_ALL_PERM
+            | at::MAP_REVEAL_ALL_UNDO_PERM => {
+                let player = self
+                    .player_from_name(world, &first)
+                    .filter(|_| !first.is_empty());
+                let change = match a.action_type {
+                    at::MAP_REVEAL_ALL => MapChange::RevealAll,
+                    at::MAP_SHROUD_ALL => MapChange::ShroudAll,
+                    at::MAP_REVEAL_ALL_PERM => MapChange::RevealAllPermanently,
+                    _ => MapChange::UndoRevealAllPermanently,
+                };
+                world.change_map(change, player);
             }
             at::PLAYER_PURCHASE_SCIENCE => {
                 if let Some(p) = self.player_from_name(world, &first) {

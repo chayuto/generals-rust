@@ -15,7 +15,8 @@
 //!   `updateTeamStates` there; here they are counted as unported.
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
-use super::script_engine::AttackOrder;
+use super::script_engine::{AttackOrder, MapChange};
+use crate::gamelogic::global_data::PlayerType;
 use crate::ai::ai_group::send_order;
 use crate::ai::command_button_order::group_do_command_button;
 use crate::ai::ai_group::{
@@ -1422,12 +1423,71 @@ impl ScriptWorld for LiveWorld<'_> {
             .map(|&(_, p)| p)
     }
 
-    fn do_shroud_reveal(&mut self, _at: Coord3D, _radius: Real, _player: ScriptPlayer) {
-        self.missing("PartitionManager::doShroudReveal");
+    fn change_map(&mut self, change: MapChange, player: Option<ScriptPlayer>) {
+        let count = self.sim.partition_player_count();
+        let players: Vec<ScriptPlayer> = match player {
+            Some(player) => vec![player],
+            None => {
+                // `getHumanPlayerMask` of a retail build ANDs an uninitialised
+                // mask, so which players it names is not known.
+                if cfg!(feature = "retail-crc")
+                    && matches!(change, MapChange::Look(..) | MapChange::Cover(..))
+                {
+                    self.missing("getHumanPlayerMask of a retail build");
+                    return;
+                }
+                (0..count as ScriptPlayer)
+                    .filter(|&i| {
+                        self.sim
+                            .world
+                            .players
+                            .player(i)
+                            .is_some_and(|p| p.player_type == PlayerType::Human)
+                    })
+                    .collect()
+            }
+        };
+        let partition = &mut self.sim.world.partition;
+        for player in players {
+            let Ok(index) = usize::try_from(player) else {
+                continue;
+            };
+            let mask = 1 << index;
+            match change {
+                MapChange::Look(at, radius) => {
+                    partition.do_shroud_reveal(at.x, at.y, radius, mask, count);
+                    partition.undo_shroud_reveal(at.x, at.y, radius, mask, count);
+                }
+                MapChange::Cover(at, radius) => {
+                    partition.do_shroud_cover(at.x, at.y, radius, mask, count);
+                    partition.undo_shroud_cover(at.x, at.y, radius, mask, count);
+                }
+                MapChange::RevealAll => partition.reveal_map_for_player(index),
+                MapChange::ShroudAll => partition.shroud_map_for_player(index, count),
+                MapChange::RevealAllPermanently => {
+                    partition.reveal_map_for_player_permanently(index)
+                }
+                MapChange::UndoRevealAllPermanently => {
+                    partition.undo_reveal_map_for_player_permanently(index, count)
+                }
+            }
+        }
     }
 
-    fn undo_shroud_reveal(&mut self, _at: Coord3D, _radius: Real, _player: ScriptPlayer) {
-        self.missing("PartitionManager::undoShroudReveal");
+    fn do_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer) {
+        let count = self.sim.partition_player_count();
+        self.sim
+            .world
+            .partition
+            .do_shroud_reveal(at.x, at.y, radius, 1 << player, count);
+    }
+
+    fn undo_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer) {
+        let count = self.sim.partition_player_count();
+        self.sim
+            .world
+            .partition
+            .undo_shroud_reveal(at.x, at.y, radius, 1 << player, count);
     }
 
     fn music_track_completed(&self, _track: &str, _times: Int) -> bool {

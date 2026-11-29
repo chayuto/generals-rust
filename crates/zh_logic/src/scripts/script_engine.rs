@@ -127,6 +127,19 @@ pub enum ScriptAim<'a> {
     Waypoint(&'a str),
 }
 
+/// A script's change to what players see (`MAP_REVEAL_*` and `MAP_SHROUD_*`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MapChange {
+    /// A look at a spot that ends at once: what was shrouded is left fogged.
+    Look(Coord3D, Real),
+    /// A shroud on a spot that ends at once.
+    Cover(Coord3D, Real),
+    RevealAll,
+    ShroudAll,
+    RevealAllPermanently,
+    UndoRevealAllPermanently,
+}
+
 /// What the script engine needs from the rest of the game. No method has a
 /// default: a host must say what it does with each.
 pub trait ScriptWorld {
@@ -366,6 +379,9 @@ pub trait ScriptWorld {
     fn science_from_name(&self, name: &str) -> Option<ScienceType>;
     fn science_name(&self, science: ScienceType) -> String;
     fn waypoint_location(&self, name: &str) -> Option<Coord3D>;
+    /// The script reveals and shrouds of a spot or of the whole map, for one
+    /// player or, with `None`, for every human player.
+    fn change_map(&mut self, _change: MapChange, _player: Option<ScriptPlayer>) {}
     fn do_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn undo_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn audio_length_ms(&self, event: &str) -> Real;

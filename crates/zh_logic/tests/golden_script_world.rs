@@ -818,6 +818,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         assert!(!world.team_is_contained(&parameter, true));
     });
     // Killing and deleting are ported (`golden_script_kill.rs`) and are not counted.
+    // So are the shroud reveals (`golden_script_shroud.rs`).
     let new: Vec<&str> = game
         .scripts
         .unported
@@ -831,8 +832,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
             "AudioManager::getAudioLengthMS",
             "Object::setCustomIndicatorColor",
             "Object::setReceivingDifficultyBonus",
-            "PartitionManager::doShroudReveal",
-            "PartitionManager::undoShroudReveal",
             "aiGuardPosition",
             "evaluateTeamIsContained",
         ]
