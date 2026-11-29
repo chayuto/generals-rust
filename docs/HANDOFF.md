@@ -399,6 +399,14 @@ recordings. Fixed: contain exits use the exit bones, a dozer checks the place be
 area guards see the trigger frame. **None of the three has a focused test**: the long
 comparison is their only evidence. `exitObjectInAHurry` is still wrong.
 
+## Whole replays: capture fix (2026-11-29)
+
+Command button hunts now ask `ActionManager`, so computer players capture tech buildings.
+15 of 24 still match throughout. First differences elsewhere: `chosen_spots` 3400,
+`dark_night` 3800, `defcon6` 4100, `observer` 4500, `linux_2p_custom` 4500, `bitter_winter`
+5500, `macos_2p_custom` 12700, `linux_6p` 12800, `macos_6p` 13800. Players differ at 4100 to
+4500 in four games: look there next. Unchecked lead: `can_do_special_power` in `ai/seams.rs`.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
