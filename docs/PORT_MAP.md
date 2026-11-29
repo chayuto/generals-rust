@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `185` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `170` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `186` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `171` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -448,6 +448,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_action_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_area.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_orders.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_reinforce.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_types.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
@@ -618,6 +619,7 @@
 | `docs/golden_vectors/SCRIPT_KILL.json` | - | no |
 | `docs/golden_vectors/SCRIPT_ORDERS.json` | - | no |
 | `docs/golden_vectors/SCRIPT_POWER_TECH.json` | - | no |
+| `docs/golden_vectors/SCRIPT_REINFORCE.json` | - | no |
 | `docs/golden_vectors/SCRIPT_TEAM_MOVE.json` | - | no |
 | `docs/golden_vectors/SHROUD_UPDATES.json` | 300 | no |
 | `docs/golden_vectors/SaveGame.json` | - | no |
@@ -797,6 +799,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_script_kill.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_orders.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_power_tech.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_reinforce.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_team_move.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_world.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_shroud_updates.rs` | `active` |

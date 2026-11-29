@@ -141,6 +141,8 @@ pub trait ScriptWorld {
     }
     /// `Object::setTeam` and the `updateTeamAndPlayerStuff` that follows it.
     fn set_object_team(&mut self, _id: ObjectId, _team: ScriptTeamId) {}
+    /// `ScriptActions::doCreateReinforcements`.
+    fn create_reinforcement_team(&mut self, _team: &str, _waypoint: &str) {}
     /// `Team::setActive`.
     fn set_team_active(&mut self, _team: ScriptTeamId) {}
     /// `ThingFactory::newObject` on a team, for a template that exists.

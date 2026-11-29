@@ -317,6 +317,8 @@ struct LiveWorld<'a> {
 mod actions;
 #[path = "script_orders.rs"]
 mod orders;
+#[path = "script_reinforce.rs"]
+mod reinforce;
 pub use orders::MoveOrder;
 
 impl Drop for LiveWorld<'_> {
@@ -1075,6 +1077,10 @@ impl ScriptWorld for LiveWorld<'_> {
         self.sim.set_object_team_same_player(slot, team);
         self.sim.update_upgrade_modules(slot);
         flush_pending_team_member_moves(self.sim, self.game.teams);
+    }
+
+    fn create_reinforcement_team(&mut self, team: &str, waypoint: &str) {
+        self.create_reinforcements(team, waypoint);
     }
 
     fn set_team_active(&mut self, team: ScriptTeamId) {

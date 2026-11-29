@@ -18,13 +18,13 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | # | Gap | C++ | Reach |
 |---|---|---|---|
 | 1 | Selling | `BuildAssistant::sellObject`, `BuildAssistant::update`, `xferTheSellList` | player and AI sales in any game; `PLAYER_SELL_EVERYTHING` 20 |
-| 2 | Behaviours with module data only | `DeployStyleAIUpdate`, `AssaultTransportAIUpdate`, `DeliverPayloadAIUpdate`, `MobMemberSlavedUpdate` | Nuke Cannon, Troop Crawler, air-dropped special powers, Angry Mob |
+| 2 | Behaviours with module data only | `DeployStyleAIUpdate`, `AssaultTransportAIUpdate`, `MobMemberSlavedUpdate` | Nuke Cannon, Troop Crawler, Angry Mob |
 | 3 | AI states that only reach `AiSeams` (the unit stays in the state) | `AITNGuard` states, get-repaired, rappel, combat drop, guard-retaliate | tunnel guards, repairs, Chinook drops, retaliation |
-| 4 | Reinforcements | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
+| 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, build variations, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `DeployStyle`, `AssaultTransport`, `RailedTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
 | 7 | Command button and special power orders by script | `doNamedUseCommandButtonAbility`, `doNamedFireSpecialPowerAtWaypoint` | 449, 137, 121, 288 |
-| 8 | Giving a team to another player. `Team::setControllingPlayer` runs `onCapture` on members whose team stays the same, and the ported `on_capture` takes old and new teams, not players. (Merging teams and moving a named unit are ported, `golden_script_team_move.rs`; not exercised: a defeated destination player, module effects of the capture) | `doTransferTeamToPlayer`, `Object::onCapture` | 201 |
+| 8 | Giving a team to another player. `Team::setControllingPlayer` runs `onCapture` on members whose team stays the same, and the ported `on_capture` takes old and new teams, not players. (Merging teams and moving a named unit are ported, `golden_script_team_move.rs`; not exercised: a defeated destination player, module effects of the capture). For the port: `SimContext::set_team_controlling_player` already runs the captures with default teams standing for the players, but leaves `TeamFactory` and the player team lists to the caller and, unlike `idle_on_capture`, does not cancel dozer tasks (read, not checked against the reference) | `doTransferTeamToPlayer`, `Object::onCapture` | 201 |
 | 9 | Script relations and sciences | `Player::setTeamRelationship`, `Team::setOverride*`, `doPlayerScienceAvailability` | 179, 116, 66, 65; 253 |
 | 10 | Script shroud reveals | `PartitionManager::doShroudReveal`, `undoShroudReveal`, whole-map reveals | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Player upkeep | `Player::update` (retaliation mode, income bucket, academy), `onPowerBrownOutChange` | every game; mostly saved statistics |
@@ -38,7 +38,7 @@ Conditions with no port that retail maps use (21 types, 866 uses): `NAMED_DISCOV
 `NAMED_ATTACKED_BY_PLAYER` 61, `PLAYER_DESTROYED_N_BUILDINGS_PLAYER` 46. They rank
 beside item 7: campaign progress depends on them.
 
-Actions with no port: 148 types, 12103 uses. Most uses are camera, sound and interface.
+Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and interface.
 
 ## What the check cannot see
 

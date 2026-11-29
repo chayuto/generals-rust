@@ -153,6 +153,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
     at::CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT,
     at::UNIT_SPAWN_NAMED_LOCATION_ORIENTATION,
+    // `golden_script_reinforce.rs`.
+    at::CREATE_REINFORCEMENT_TEAM,
     // `golden_script_team_move.rs`.
     at::TEAM_MERGE_INTO_TEAM,
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
@@ -199,6 +201,9 @@ impl ScriptEngine {
                         world.fire_special_power_at_most_cost(p, &second.string_val, enemy);
                     }
                 }
+            }
+            at::CREATE_REINFORCEMENT_TEAM => {
+                world.create_reinforcement_team(&first, &second.string_val);
             }
             at::TEAM_MERGE_INTO_TEAM => self.merge_team_into(world, &first, &second.string_val),
             at::NAMED_TRANSFER_OWNERSHIP_PLAYER => {
