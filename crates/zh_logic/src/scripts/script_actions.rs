@@ -97,6 +97,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM,
     at::PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM,
     at::PLAYER_KILL,
+    at::PLAYER_SELL_EVERYTHING,
     at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST,
     at::TEAM_SET_STATE,
     at::TEAM_DELETE,
@@ -612,6 +613,11 @@ impl ScriptEngine {
                     let set = a.action_type == at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM;
                     let value = set.then_some(third.int_val);
                     world.change_override(OverrideChange::PlayerToTeam(player, team, value));
+                }
+            }
+            at::PLAYER_SELL_EVERYTHING => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    world.sell_everything(p);
                 }
             }
             at::PLAYER_KILL => {

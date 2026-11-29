@@ -255,6 +255,8 @@ pub trait ScriptWorld {
     }
     /// `Player::killPlayer`.
     fn kill_player(&mut self, player: ScriptPlayer);
+    /// `Player::sellEverythingUnderTheSun`.
+    fn sell_everything(&mut self, _player: ScriptPlayer) {}
 
     // Orders to computer players; a player without an AI ignores them.
     /// `Player::buildSpecificBuilding`.

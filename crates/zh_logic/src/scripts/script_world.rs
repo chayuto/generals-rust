@@ -860,6 +860,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
+    fn sell_everything(&mut self, player: ScriptPlayer) {
+        crate::player::build_assistant::sell_everything(self.sim, player);
+    }
+
     fn kill_player(&mut self, player: ScriptPlayer) {
         crate::scripts::victory_conditions::kill_player(
             self.sim,

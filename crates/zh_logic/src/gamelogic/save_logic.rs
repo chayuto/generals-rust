@@ -111,9 +111,14 @@ pub fn save_logic_tail(
 
     let mut limit = RANK_LEVEL_LIMIT;
     xfer.xfer_int(&mut limit)?;
-    // `BuildAssistant::xferTheSellList`. Selling has no port: the list stays empty.
-    let mut sold: Int = 0;
+    // `BuildAssistant::xferTheSellList`.
+    let mut sold = sim.world.sell_list.len() as Int;
     xfer.xfer_int(&mut sold)?;
+    for info in &sim.world.sell_list {
+        let (mut id, mut frame) = (info.id, info.sell_frame);
+        xfer.xfer_object_id(&mut id)?;
+        xfer.xfer_unsigned_int(&mut frame)?;
+    }
 
     // The reference keeps both override maps in hash maps, whose order for more than
     // one entry is not ported, and the names of control bar overrides are not either.

@@ -4,7 +4,9 @@
 //! `DozerAIInterface::construct`; and placement legality
 //! (`isLocationLegalToBuild`).
 //!
-//! Not ported: building along a line, a constructor that is not a dozer, selling.
+//! Also selling (`sellObject`, `update` and `Player::sellEverythingUnderTheSun`).
+//!
+//! Not ported: building along a line, a constructor that is not a dozer.
 //! A recorded human dozer order is not checked for legality: it passed on the
 //! machine that issued it.
 //!
@@ -18,11 +20,14 @@ use zh_common::math::geometry::{GeometryInfo, GeometryType};
 use zh_common::math::{
     gm_cosf, gm_floorf, gm_sinf, gm_sqrt, gm_sqrtf, Coord3D, Matrix3D, Region3D,
 };
-use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
+use zh_common::types::{
+    Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, FALSE, TRUE,
+};
 
 use crate::arena::{ObjectSlot, ThingTemplateId};
 use crate::gamelogic::game_engine::StartupStores;
 use crate::gamelogic::global_data::PlayerType;
+use crate::ai::ai_player::FACTION_STRUCTURE_KINDS;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::seams::MapTerrain;
 use crate::modules::module::{CanMakeType, CommandSourceType};
@@ -1005,4 +1010,148 @@ pub fn is_location_legal_to_build(sim: &SimContext, query: &PlacementQuery<'_>) 
         }
     }
     LegalBuildCode::Ok
+}
+
+/// `FRAMES_TO_ALLOW_SCAFFOLD` and `TOTAL_FRAMES_TO_SELL_OBJECT`.
+const FRAMES_TO_ALLOW_SCAFFOLD: Real = 30.0 * 1.5;
+const TOTAL_FRAMES_TO_SELL_OBJECT: Real = 30.0 * 3.0;
+
+/// `ObjectSellInfo`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectSellInfo {
+    pub id: ObjectId,
+    pub sell_frame: UnsignedInt,
+}
+
+/// `Player::sellEverythingUnderTheSun`.
+pub fn sell_everything(sim: &mut SimContext, player: PlayerIndex) {
+    for slot in sim.player_object_slots(player) {
+        let wanted = FACTION_STRUCTURE_KINDS
+            .iter()
+            .chain(&[KindOfType::CommandCenter, KindOfType::FsPower])
+            .any(|&kind| sim.object_is_kind_of(slot, kind) != FALSE);
+        if let Some(id) = sim.world.objects.id_of(slot).filter(|_| wanted) {
+            sell_object(sim, id);
+        }
+    }
+}
+
+/// `BuildAssistant::sellObject`.
+pub fn sell_object(sim: &mut SimContext, id: ObjectId) {
+    let Some(slot) = sim.find_object(id) else {
+        return;
+    };
+    if sim.object_is_kind_of(slot, KindOfType::Structure) == FALSE
+        || sim.world.sell_list.iter().any(|info| info.id == id)
+    {
+        return;
+    }
+    sim.set_object_construction_percent(slot, 99.9);
+    // `push_front`.
+    let sell_frame = sim.world.frame;
+    sim.world
+        .sell_list
+        .insert(0, ObjectSellInfo { id, sell_frame });
+    sim.set_model_condition_state(slot, ModelConditionFlagType::PartiallyConstructed);
+    sim.set_model_condition_state(slot, ModelConditionFlagType::ActivelyBeingConstructed);
+    // The reference's two orders of the status and the deselection.
+    if cfg!(feature = "retail-crc") {
+        set_sold_status(sim, slot);
+    }
+    sim.deselect_object(slot, UnsignedShort::MAX, TRUE);
+    if !cfg!(feature = "retail-crc") {
+        set_sold_status(sim, slot);
+    }
+    let _ = sim.with_production(slot, |production, sim, ctx| {
+        production.cancel_and_refund_all_production(sim, ctx)
+    });
+    sim.with_contain(slot, &mut |module, sim, ctx| {
+        if let Some(contain) = module.as_contain_mut() {
+            contain.on_selling(sim, ctx);
+        }
+    });
+    if sim.object_has_ai(slot) != FALSE {
+        sim.ai_idle(slot, CommandSourceType::FromAi);
+    }
+    sim.with_parking_place(slot, &mut |parking, sim, ctx| {
+        parking.kill_all_parked_units(sim, ctx)
+    });
+    // The structure's mines go at once.
+    let objects: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
+    for mine in objects {
+        if sim.object_is_kind_of(mine, KindOfType::Mine) != FALSE
+            && sim.object(mine).is_some_and(|o| o.producer_id == id)
+        {
+            sim.destroy_object(mine);
+        }
+    }
+}
+
+fn set_sold_status(sim: &mut SimContext, slot: ObjectSlot) {
+    sim.set_status(slot, ObjectStatusType::Unselectable);
+    sim.set_status(slot, ObjectStatusType::Sold);
+}
+
+/// `BuildAssistant::update`: the sell list.
+pub fn update_sell_list(sim: &mut SimContext) {
+    let mut at = 0;
+    while let Some(&ObjectSellInfo { id, sell_frame }) = sim.world.sell_list.get(at) {
+        let Some(slot) = sim.find_object(id) else {
+            sim.world.sell_list.remove(at);
+            continue;
+        };
+        let elapsed = sim.world.frame.wrapping_sub(sell_frame);
+        if elapsed as Real >= FRAMES_TO_ALLOW_SCAFFOLD {
+            let previous = construction_percent(sim, slot);
+            sim.set_object_construction_percent(
+                slot,
+                previous - (100.0 / TOTAL_FRAMES_TO_SELL_OBJECT),
+            );
+            if previous > 0.0 && construction_percent(sim, slot) <= 0.0 {
+                let mut clear = ModelConditionFlags::new();
+                clear.set(ModelConditionFlagType::PartiallyConstructed as Int, 1);
+                clear.set(ModelConditionFlagType::ActivelyBeingConstructed as Int, 1);
+                let mut set = ModelConditionFlags::new();
+                set.set(ModelConditionFlagType::Sold as Int, 1);
+                sim.clear_and_set_model_condition_flags(slot, &clear, &set);
+            }
+        }
+        // Kept a while below zero, for the scaffold to sink.
+        if construction_percent(sim, slot) > -50.0 {
+            at += 1;
+            continue;
+        }
+        refund_sold_object(sim, slot);
+        let _ = sim.with_production(slot, |production, sim, ctx| {
+            production.cancel_and_refund_all_production(sim, ctx)
+        });
+        sim.destroy_object(slot);
+        sim.world.sell_list.remove(at);
+    }
+}
+
+fn construction_percent(sim: &SimContext, slot: ObjectSlot) -> Real {
+    sim.object(slot).map_or(0.0, |o| o.construction_percent)
+}
+
+fn refund_sold_object(sim: &mut SimContext, slot: ObjectSlot) {
+    let Some((team, template)) = sim
+        .object(slot)
+        .map(|o| o.team_id)
+        .zip(sim.object_template_id(slot))
+    else {
+        return;
+    };
+    let refund = sim
+        .rules
+        .thing_factory
+        .find_by_template_id_final(template.0 as UnsignedShort)
+        .map_or(0, |t| t.get_refund_value());
+    let value = if refund != 0 {
+        refund as UnsignedInt
+    } else {
+        let cost = sim.unit_cost_for(team, template);
+        (cost as Real * sim.rules.global_data.sell_percentage) as UnsignedInt
+    };
+    sim.deposit_player_money(team, value, FALSE);
 }

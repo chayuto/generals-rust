@@ -128,10 +128,9 @@ pub fn do_command_button(
         GuiCommandType::HackInternet if has_ai => {
             send_order(sim, slot, AiCommandParms::new(AiCommandType::HackInternet, source));
         }
-        // Selling itself is not ported: only the seam hears of it.
         GuiCommandType::Sell => {
             ai_seams(sim).sell_object(id);
-            return Some("Object::doCommandButton SELL");
+            crate::player::build_assistant::sell_object(sim, id);
         }
         _ => {}
     }

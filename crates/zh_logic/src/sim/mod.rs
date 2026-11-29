@@ -2746,6 +2746,8 @@ pub struct SimWorld {
     pub slow_death_scale: Real,
     pub hulk_max_lifetime_override: Int,
     pub deselected_objects: Vec<(ObjectId, UnsignedShort, Bool)>,
+    /// `BuildAssistant::m_sellList`, newest first.
+    pub sell_list: Vec<crate::player::build_assistant::ObjectSellInfo>,
     /// `Player::m_currentSelection` and `m_squads` as orders keep them, by player
     /// index.
     pub player_squads: BTreeMap<Int, crate::player::squad::PlayerSquads>,
@@ -2899,6 +2901,7 @@ impl SimWorld {
             slow_death_scale: 1.0,
             hulk_max_lifetime_override: -1,
             deselected_objects: Vec::new(),
+            sell_list: Vec::new(),
             player_squads: BTreeMap::new(),
             stealth_detected_events: Vec::new(),
             pathfinder: None,

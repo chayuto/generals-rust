@@ -17,6 +17,7 @@ use zh_common::xfer::bit_flags::BitFlags;
 use zh_common::xfer::game_state::CampaignState;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
+use crate::player::build_assistant::ObjectSellInfo;
 use crate::arena::ObjectSlot;
 use crate::gamelogic::save_object::{module_list, save_object, ObjectSaveEnv};
 use crate::modules::update::ai_update::AiCall;
@@ -415,9 +416,19 @@ fn load_tail_of_logic(
     let mut limit: Int = 0;
     x.xfer_int(&mut limit)?;
     require(limit == 1000)?;
+    // `BuildAssistant::xferTheSellList`.
     let mut sold: Int = 0;
     x.xfer_int(&mut sold)?;
-    require(sold == 0)?;
+    sim.world.sell_list.clear();
+    for _ in 0..sold {
+        let mut info = ObjectSellInfo {
+            id: ObjectId::INVALID,
+            sell_frame: 0,
+        };
+        x.xfer_object_id(&mut info.id)?;
+        x.xfer_unsigned_int(&mut info.sell_frame)?;
+        sim.world.sell_list.push(info);
+    }
     // The port writes no buildable override it could not order: none loads.
     let mut name = String::new();
     x.xfer_ascii_string(&mut name)?;

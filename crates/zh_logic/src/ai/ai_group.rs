@@ -1964,6 +1964,7 @@ pub fn group_cheer(sim: &mut SimContext, group: GroupId) {
 pub fn group_sell(sim: &mut SimContext, group: GroupId) {
     for member in member_ids(sim, group) {
         ai_seams(sim).sell_object(member);
+        crate::player::build_assistant::sell_object(sim, member);
     }
 }
 

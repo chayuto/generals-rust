@@ -17,20 +17,20 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 
 | # | Gap | C++ | Reach |
 |---|---|---|---|
-| 1 | Selling | `BuildAssistant::sellObject`, `BuildAssistant::update`, `xferTheSellList` | player and AI sales in any game; `PLAYER_SELL_EVERYTHING` 20 |
+| 1 | Partly ported (`sell_list.rs`, and the replays): selling a structure, the sell list and its save bytes, `PLAYER_SELL_EVERYTHING`. Left: a computer player selling a captured faction building (item 8). Not exercised by `sell_list.rs`: production refunds, containers, parked units, mines, a saved game with a sale under way | `Object::onCapture` | captures by computer players |
 | 2 | Behaviours with module data only | `DeployStyleAIUpdate`, `AssaultTransportAIUpdate`, `MobMemberSlavedUpdate` | Nuke Cannon, Troop Crawler, Angry Mob |
 | 3 | AI states that only reach `AiSeams` (the unit stays in the state) | get-repaired, rappel, combat drop (guard-retaliate is ported, held by `S18_RetaliateStates.json`; its enter and hijack paths still reach the seams) | repairs, Chinook drops |
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `DeployStyle`, `AssaultTransport`, `RailedTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
 | 7 | Partly ported (`golden_script_named_orders.rs`): command buttons pressed by script on a unit or team, alone, on a named object or at a waypoint, and a named unit's special power at a waypoint or object. Left: `doNamedUseCommandButtonAbilityUsingWaypointPath` (19), `doTeamPartialUseCommandButton` (61), the `doTeamUseCommandButtonOn...` searches (121 and others), `doSkirmishCommandButtonOnMostValuable`, a dozer button at a position (reported as missing). Not exercised by the vectors: where a fired power lands (only its recharge is seen), control bar overrides, team override relationships (the lookup itself is held by item 9) | `Object::doCommandButton*`, `ScriptActions` | ported 449, 288, 137, 49, 16, 16, 13 |
-| 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: a skirmish AI selling a captured faction building (item 1; also missing from `set_object_team`), shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
+| 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: a skirmish AI selling a captured faction building (item 1; missing from `set_object_team`), shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Which `getRelationship` is asked by the stealth filter (targeting and the command button hunt, disguise included) and the booby trap is held by `golden_relation_filters.rs`. The other calls found in the packets ask at the same level here, except: `canGarrison` and `canPlayerGarrison` look the target's player's default team up, not the target's team, and `TransportContain::onCapture` reads the player entries only. Left: those, the other places that read `m_playerRelations` directly (`SimWorld::player_relation`), which do not see `Player::setTeamRelationship`, and the calls in reference files that have no packet (not checked). Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Player upkeep | `Player::update` (retaliation mode, income bucket, academy), `onPowerBrownOutChange` | every game; mostly saved statistics |
 | 12 | Other module data only behaviours | `WanderAIUpdate`, `WaveGuideUpdate`, `RailedTransport*Update`, `AnimationSteeringUpdate` | particular maps and models |
 | 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
-| 14 | Saving what the above would hold | indicator colour, original team name, single use buttons, sell list | saved games |
+| 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 
 Conditions with no port that retail maps use (21 types, 866 uses): `NAMED_DISCOVERED` 121,
 `TEAM_ATTACKED_BY_OBJECTTYPE` 102, `BUILDING_ENTERED_BY_PLAYER` 98,
@@ -150,7 +150,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/ai/command_button_order.rs`
 
 - not-needed: comment: Returns one entry for each press that reached an unported call.
-- state: comment: Selling itself is not ported: only the seam hears of it.
 
 ### `crates/zh_logic/src/ai/seams.rs`
 
@@ -224,7 +223,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/gamelogic/save_logic.rs`
 
-- state: comment: Selling has no port: the list stays empty.
 - state: comment: The reference keeps both override maps in hash maps, whose order for more than one entry is not ported, and the names of control bar overrides are not
 
 ### `crates/zh_logic/src/gamelogic/save_object.rs`
@@ -561,7 +559,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: buildObjectNow by a builder that is not a dozer
 - not-needed: comment: A stand-in terrain without a map has no place to judge.
 - not-needed: comment: Calls into code that is not ported, by name.
-- state: comment: Not ported: building along a line, a constructor that is not a dozer, selling.
+- state: comment: Not ported: building along a line, a constructor that is not a dozer.
 - client: comment: The client's faction bibs are left out.
 
 ### `crates/zh_logic/src/player/player.rs`

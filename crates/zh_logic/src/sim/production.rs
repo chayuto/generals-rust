@@ -357,7 +357,7 @@ impl SimContext {
     }
 
     /// `ThingTemplate::calcCostToBuild`.
-    pub(super) fn unit_cost_for(&self, team: TeamId, tmpl: ThingTemplateId) -> Int {
+    pub(crate) fn unit_cost_for(&self, team: TeamId, tmpl: ThingTemplateId) -> Int {
         let view = PlayerView { ctx: self, team };
         self.template_by_id(tmpl)
             .map_or(0, |t| t.calc_cost_to_build(&view))

@@ -189,6 +189,10 @@ impl FrameSeams for Seams<'_, '_> {
         Bool::from(self.scripts.is_time_frozen())
     }
 
+    fn build_assistant(&mut self, sim: &mut SimContext) {
+        crate::player::build_assistant::update_sell_list(sim);
+    }
+
     fn victory_conditions(&mut self, sim: &mut SimContext) {
         let mut victory = std::mem::take(&mut sim.world.victory_conditions);
         victory.update(sim, self.teams, &self.stores.player_templates);

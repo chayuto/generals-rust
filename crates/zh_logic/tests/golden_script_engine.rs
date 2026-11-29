@@ -411,6 +411,9 @@ impl ScriptWorld for World {
     fn grant_science(&mut self, player: ScriptPlayer, science: Int) -> bool {
         science == self.alpha && self.players[player as usize].sciences.insert(science)
     }
+    fn sell_everything(&mut self, player: ScriptPlayer) {
+        self.calls.push(format!("sell_everything {player}"));
+    }
     fn kill_player(&mut self, player: ScriptPlayer) {
         self.calls.push(format!("kill_player {player}"));
     }
@@ -1080,6 +1083,8 @@ fn script_engine_matches_the_reference() {
         at::DEFEAT,
         at::LOCALDEFEAT,
         at::PLAYER_KILL,
+        // `pass_through_commands`; the selling itself: `sell_list.rs`.
+        at::PLAYER_SELL_EVERYTHING,
         at::TEAM_KILL,
         at::TEAM_DELETE,
         at::TEAM_DELETE_LIVING,
@@ -1394,7 +1399,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 156);
+    assert_eq!(PORTED_ACTIONS.len(), 157);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1536,6 +1541,8 @@ fn pass_through_commands() {
         (at::TEAM_DELETE_LIVING, "T"),
         (at::TEAM_KILL, "T"),
         (at::PLAYER_KILL, "PlyrB"),
+        (at::PLAYER_SELL_EVERYTHING, "PlyrB"),
+        (at::PLAYER_SELL_EVERYTHING, "Nobody"),
         (at::NAMED_DELETE, "Nobody"),
         (at::TEAM_KILL, "Nobody"),
         (at::PLAYER_KILL, "Nobody"),
@@ -1550,7 +1557,8 @@ fn pass_through_commands() {
             "delete_team 7 false",
             "delete_team 7 true",
             "kill_team 7",
-            "kill_player 2"
+            "kill_player 2",
+            "sell_everything 2"
         ]
     );
     world.calls.clear();
