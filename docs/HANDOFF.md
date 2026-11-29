@@ -458,6 +458,13 @@ throughout. Still missing: self-destruct (`transferAssetsFromThat`), `setIsRecru
 construct, beacons. Seen in code only: the `hunt.rs` scan clears a team target that C++
 `setTeamTargetObject` leaves for a human or easy owner.
 
+## Loading saved games: blocks without objects (2026-11-29)
+
+`gamelogic/load_game.rs` loads the 10 blocks that hold no objects into a freshly started game on
+the same map, checked by saving again byte for byte (the engine's own files: local only).
+`GameLogic` and the client blocks fail loudly. Team members await objects. From reading only:
+`save_game` omits the world's common attack target.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
