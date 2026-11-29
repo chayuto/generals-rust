@@ -84,7 +84,7 @@ fn a_group_presses_a_button_on_each_member_that_can() {
     }
     let press = |sim: &mut SimContext, name: &str| {
         let button = sim.rules.command_store.find_command_button(name);
-        group_do_command_button(sim, group, button.expect(name));
+        assert!(group_do_command_button(sim, group, button.expect(name)).is_empty());
     };
 
     // A command without a case, and a power button without a power.

@@ -968,7 +968,9 @@ impl ScriptWorld for LiveWorld<'_> {
         // The group is formed only for a button that exists.
         if let Some(button) = self.sim.rules.command_store.find_command_button(ability) {
             let group = self.team_group(team);
-            group_do_command_button(self.sim, group, button);
+            for call in group_do_command_button(self.sim, group, button) {
+                self.missing(call);
+            }
         }
     }
 

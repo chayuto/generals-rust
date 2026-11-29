@@ -23,13 +23,19 @@ use zh_common::types::{ObjectId, FALSE};
 const NEED_TARGET_POS: u32 = 0x0000_0020;
 
 /// `AIGroup::groupDoCommandButton` with `CMD_FROM_SCRIPT`: each member presses
-/// the button.
-pub fn group_do_command_button(sim: &mut SimContext, group: GroupId, button: CommandButtonId) {
+/// the button. Returns one entry for each press that reached an unported call.
+pub fn group_do_command_button(
+    sim: &mut SimContext,
+    group: GroupId,
+    button: CommandButtonId,
+) -> Vec<&'static str> {
+    let mut unported = Vec::new();
     for member in member_ids(sim, group) {
         if let Some(slot) = sim.find_object(member) {
-            do_command_button(sim, member, slot, button);
+            unported.extend(do_command_button(sim, member, slot, button));
         }
     }
+    unported
 }
 
 /// `Object::doCommandButton` with `CMD_FROM_SCRIPT`. A command it has no case
@@ -39,15 +45,13 @@ fn do_command_button(
     id: ObjectId,
     slot: ObjectSlot,
     button: CommandButtonId,
-) {
+) -> Option<&'static str> {
     let source = CommandSourceType::FromScript;
     if sim.object(slot).is_none_or(|o| o.is_disabled() != FALSE) {
-        return;
+        return None;
     }
     let has_ai = sim.object(slot).is_some_and(|o| o.ai_slot.is_some());
-    let Some(b) = sim.rules.command_store.button(button) else {
-        return;
-    };
+    let b = sim.rules.command_store.button(button)?;
     let (command, options, power, weapon, shots) = (
         b.command,
         b.options,
@@ -58,9 +62,7 @@ fn do_command_button(
     let (upgrade, object) = (b.upgrade.clone(), b.object.clone());
     match command {
         GuiCommandType::SpecialPower => {
-            let Some(power) = power else {
-                return;
-            };
+            let power = power?;
             // A script's power skips `canUseSpecialPower`.
             if let Some(module) = sim.find_special_power_module(slot, power) {
                 let options = options | COMMAND_FIRED_BY_SCRIPT;
@@ -102,13 +104,13 @@ fn do_command_button(
                     )
                 })
             else {
-                return;
+                return None;
             };
             if kind == UpgradeType::Object
                 && (sim.object_has_upgrade(slot, &mask) != FALSE
                     || sim.affected_by_upgrade(slot, key) == FALSE)
             {
-                return;
+                return None;
             }
             let _ = sim.with_production(slot, |production, sim, ctx| {
                 production.queue_upgrade(sim, ctx, key);
@@ -122,7 +124,12 @@ fn do_command_button(
         GuiCommandType::HackInternet if has_ai => {
             send_order(sim, slot, AiCommandParms::new(AiCommandType::HackInternet, source));
         }
-        GuiCommandType::Sell => ai_seams(sim).sell_object(id),
+        // Selling itself is not ported: only the seam hears of it.
+        GuiCommandType::Sell => {
+            ai_seams(sim).sell_object(id);
+            return Some("Object::doCommandButton SELL");
+        }
         _ => {}
     }
+    None
 }
