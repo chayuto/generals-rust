@@ -305,6 +305,11 @@ pub fn object_bones<'a>(rules: &'a RulesRegistry, object: &ObjectRecord) -> Opti
         .thing
         .template_override()
         .get_final(&rules.thing_factory)?;
+    DrawableBones::new(rules, template, drawable_conditions(rules, object))
+}
+
+/// The condition flags of an object's drawable.
+fn drawable_conditions(rules: &RulesRegistry, object: &ObjectRecord) -> ModelConditionFlags {
     let global = &rules.global_data;
     let mut conditions = object.model_condition.clone();
     if global.force_models_to_follow_time_of_day != 0 && global.time_of_day == TimeOfDay::Night {
@@ -313,7 +318,51 @@ pub fn object_bones<'a>(rules: &'a RulesRegistry, object: &ObjectRecord) -> Opti
     if global.force_models_to_follow_weather != 0 && global.weather == Weather::Snowy {
         conditions.set(ModelConditionFlagType::Snow.as_i32(), 1);
     }
-    DrawableBones::new(rules, template, conditions)
+    conditions
+}
+
+/// `FIREPOINT01`.. as `GarrisonContain::loadGarrisonPoints` asks for them: the
+/// drawable garrisoned, its damage flags replaced by `damage`. An entry of `forced`
+/// named `FIREPOINT+garrisoned` (`+damaged`, `+reallydamaged`) answers instead.
+pub fn garrison_fire_point_bones(
+    rules: &RulesRegistry,
+    object: &ObjectRecord,
+    forced: &std::collections::BTreeMap<(String, String), Vec<Matrix3D>>,
+    damage: Option<ModelConditionFlagType>,
+    max_bones: usize,
+) -> Vec<Matrix3D> {
+    use ModelConditionFlagType as Mc;
+    let Some(template) = object
+        .thing
+        .template_override()
+        .get_final(&rules.thing_factory)
+    else {
+        return Vec::new();
+    };
+    let mut conditions = drawable_conditions(rules, object);
+    for flag in [Mc::ReallyDamaged, Mc::Rubble, Mc::SpecialDamaged, Mc::Damaged] {
+        conditions.set(flag.as_i32(), 0);
+    }
+    conditions.set(Mc::Garrisoned.as_i32(), 1);
+    if let Some(damage) = damage {
+        conditions.set(damage.as_i32(), 1);
+    }
+    let mut key = "FIREPOINT".to_owned();
+    for (flag, name) in [
+        (Mc::Garrisoned, "+garrisoned"),
+        (Mc::Damaged, "+damaged"),
+        (Mc::ReallyDamaged, "+reallydamaged"),
+    ] {
+        if conditions.test(flag.as_i32()) != 0 {
+            key.push_str(name);
+        }
+    }
+    if let Some(bones) = forced.get(&(template.get_name().to_owned(), key)) {
+        return bones.iter().take(max_bones).copied().collect();
+    }
+    DrawableBones::new(rules, template, conditions).map_or_else(Vec::new, |b| {
+        b.pristine_bone_transforms("FIREPOINT", 1, max_bones)
+    })
 }
 
 fn weapon_bones(state: &ModelConditionBoneSpec, wslot: usize) -> WeaponBones<'_> {

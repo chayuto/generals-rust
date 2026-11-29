@@ -6,7 +6,6 @@ use super::weapon::{
     WEAPON_ANTI_MINE, WEAPON_ANTI_PARACHUTE, WEAPON_ANTI_PROJECTILE, WEAPON_ANTI_SMALL_MISSILE,
 };
 use super::weapon_queries;
-use crate::ai::seams::ai_seams;
 use crate::arena::ObjectSlot;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::turrets;
@@ -644,8 +643,7 @@ pub fn able_to_use_weapon_against_target(
                 && sim.contain_is_enclosing_container_for(c, source) != FALSE
         });
         if let Some(container) = garrisoned {
-            let container = sim.object(container).map_or(ObjectId::INVALID, |o| o.id);
-            if let Some(goal) = ai_seams(sim).garrison_fire_position(container, &pos) {
+            if let Some(goal) = sim.contain_best_garrison_position(container, &pos) {
                 within_attack_range = weapon_queries::is_goal_pos_within_attack_range(
                     weapon, sim, source, &goal, victim, &pos,
                 ) != FALSE;

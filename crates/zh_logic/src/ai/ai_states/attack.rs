@@ -20,6 +20,7 @@ use crate::ai::ai_guard_retaliate;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::seams::ai_seams;
 use crate::arena::{ModuleContext, ObjectSlot};
+use crate::modules::contain::garrison_contain::attempt_best_fire_point_position;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{
     self, ai, turrets, MoodMatrixAction, FAST_AS_POSSIBLE, MAX_TURRETS,
@@ -1389,12 +1390,14 @@ fn aim_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRe
         return StateReturnType::Failure;
     };
     let container = sim.object(owner).and_then(|o| o.contained_by);
-    let enclosed =
-        container.is_some_and(|c| sim.contain_is_enclosing_container_for(c, owner) != FALSE);
-    let in_range = if enclosed {
-        let victim_id = victim.map(|v| id_of(sim, v));
+    let enclosing =
+        container.filter(|&c| sim.contain_is_enclosing_container_for(c, owner) != FALSE);
+    let in_range = if let Some(container) = enclosing {
         let at = victim.map_or(target, |v| position(sim, v));
-        ai_seams(sim).attempt_best_fire_point(ctx.owner_id, victim_id, &at) != FALSE
+        attempt_best_fire_point_position(sim, container, owner, victim, at, |sim| match victim {
+            Some(victim) => reaches_object(sim, &weapon, owner, victim),
+            None => reaches_position(sim, &weapon, owner, &at),
+        })
     } else if let Some(victim) = victim {
         reaches_object(sim, &weapon, owner, victim)
     } else {

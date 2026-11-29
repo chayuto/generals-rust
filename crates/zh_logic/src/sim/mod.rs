@@ -1524,6 +1524,20 @@ pub trait SimView {
         start_index: Int,
         max_bones: usize,
     ) -> Vec<Matrix3D>;
+    /// `GarrisonContain::loadGarrisonPoints`' query: `FIREPOINT01`.. of the owner's
+    /// art garrisoned, with `damage` as its only damage flag.
+    fn garrison_fire_point_bones(
+        &self,
+        owner: ObjectSlot,
+        damage: Option<crate::rules::model_state::ModelConditionFlagType>,
+        max_bones: usize,
+    ) -> Vec<Matrix3D>;
+    /// `ContainModuleInterface::calcBestGarrisonPosition` of `container`.
+    fn contain_best_garrison_position(
+        &self,
+        container: ObjectSlot,
+        target: &Coord3D,
+    ) -> Option<Coord3D>;
     fn get_highest_layer_for_destination(
         &self,
         pos: &Coord3D,
@@ -7281,6 +7295,34 @@ impl SimView for SimContext {
         crate::object::model_bones::object_bones(&self.rules, object).map_or_else(Vec::new, |b| {
             b.pristine_bone_transforms(bone_prefix, start_index, max_bones)
         })
+    }
+
+    fn garrison_fire_point_bones(
+        &self,
+        owner: ObjectSlot,
+        damage: Option<ModelConditionFlagType>,
+        max_bones: usize,
+    ) -> Vec<Matrix3D> {
+        let Some(object) = self.world.objects.get(owner) else {
+            return Vec::new();
+        };
+        crate::object::model_bones::garrison_fire_point_bones(
+            &self.rules,
+            object,
+            &self.world.pristine_bones,
+            damage,
+            max_bones,
+        )
+    }
+
+    fn contain_best_garrison_position(
+        &self,
+        container: ObjectSlot,
+        target: &Coord3D,
+    ) -> Option<Coord3D> {
+        let cs = self.world.objects.get(container)?.contain_slot?;
+        let contain = self.world.modules.payload(cs)?.as_contain()?;
+        contain.best_garrison_position(self, self.world.modules.meta(cs).context(cs), target)
     }
 
     fn get_highest_layer_for_destination(
@@ -13820,6 +13862,23 @@ impl SimView for MockSimApi {
     ) -> Vec<Matrix3D> {
         self.ctx
             .pristine_bone_transforms_indexed(owner, bone_prefix, start_index, max_bones)
+    }
+
+    fn garrison_fire_point_bones(
+        &self,
+        owner: ObjectSlot,
+        damage: Option<ModelConditionFlagType>,
+        max_bones: usize,
+    ) -> Vec<Matrix3D> {
+        self.ctx.garrison_fire_point_bones(owner, damage, max_bones)
+    }
+
+    fn contain_best_garrison_position(
+        &self,
+        container: ObjectSlot,
+        target: &Coord3D,
+    ) -> Option<Coord3D> {
+        self.ctx.contain_best_garrison_position(container, target)
     }
 
     fn get_highest_layer_for_destination(

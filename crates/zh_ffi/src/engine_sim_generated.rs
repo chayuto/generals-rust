@@ -681,6 +681,12 @@ impl SimView for EngineSim<'_> {
     fn pristine_bone_transforms_indexed( &self, owner: ObjectSlot, bone_prefix: &str, start_index: Int, max_bones: usize, ) -> Vec<Matrix3D> {
         not_wired("pristine_bone_transforms_indexed")
     }
+    fn garrison_fire_point_bones( &self, owner: ObjectSlot, damage: Option<zh_logic::rules::model_state::ModelConditionFlagType>, max_bones: usize, ) -> Vec<Matrix3D> {
+        not_wired("garrison_fire_point_bones")
+    }
+    fn contain_best_garrison_position( &self, container: ObjectSlot, target: &Coord3D, ) -> Option<Coord3D> {
+        not_wired("contain_best_garrison_position")
+    }
     fn get_highest_layer_for_destination( &self, pos: &Coord3D, only_healthy_bridges: Bool, ) -> PathfindLayerEnum {
         not_wired("get_highest_layer_for_destination")
     }

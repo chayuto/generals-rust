@@ -382,25 +382,7 @@ pub trait AiSeams: Send {
     fn begin_assault(&mut self, _owner: ObjectId, _victim: Option<ObjectId>) {}
 
 
-    // Garrisons (S11) and teams.
-    /// `ContainModuleInterface::calcBestGarrisonPosition`.
-    fn garrison_fire_position(
-        &mut self,
-        _container: ObjectId,
-        _target_pos: &Coord3D,
-    ) -> Option<Coord3D> {
-        None
-    }
-    /// `ContainModuleInterface::attemptBestFirePointPosition`: moves the rider to
-    /// the fire point nearest the target and says whether it is in range.
-    fn attempt_best_fire_point(
-        &mut self,
-        _owner: ObjectId,
-        _victim: Option<ObjectId>,
-        _target_pos: &Coord3D,
-    ) -> Bool {
-        FALSE
-    }
+    // Teams.
     /// A team that attacks a common target takes `victim` if it has none.
     fn offer_team_target(&mut self, _owner: ObjectId, _victim: ObjectId) {}
     /// The team forgets `victim` if it is its common target.
@@ -482,8 +464,6 @@ forward! {
     is_aircraft_that_adjusts_destination(owner: ObjectId) -> Bool;
     adjust_target_destination(owner: ObjectId, target: Option<ObjectId>, target_pos: &Coord3D, weapon: &str, approach: Coord3D) -> Coord3D;
     begin_assault(owner: ObjectId, victim: Option<ObjectId>);
-    garrison_fire_position(container: ObjectId, target_pos: &Coord3D) -> Option<Coord3D>;
-    attempt_best_fire_point(owner: ObjectId, victim: Option<ObjectId>, target_pos: &Coord3D) -> Bool;
     offer_team_target(owner: ObjectId, victim: ObjectId);
     drop_team_target(owner: ObjectId, victim: ObjectId);
     can_do_special_power(owner: ObjectId, power: UnsignedInt, target: (Option<ObjectId>, Option<Coord3D>), options: UnsignedInt) -> Bool;

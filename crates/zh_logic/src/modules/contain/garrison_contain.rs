@@ -4,7 +4,7 @@
 //! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
 //!
 //! Unported subsystems this module touches:
-//! - Art bones: headless drawables report no `FIREPOINT` / `STATION` bones.
+//! - Art bones: the `STATION` bones of a non-enclosing garrison are not loaded.
 //! - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled,
 //!   so effect drawable ids stay invalid and last-effect frames stay zero.
 //! - Weapon range tests: a garrisoned unit that holds a weapon is treated as in range, and
@@ -305,12 +305,29 @@ impl GarrisonContain {
         }
     }
 
-    /// `loadGarrisonPoints`: with no `FIREPOINT` bones every point is the structure centre.
+    /// `loadGarrisonPoints`: the `FIREPOINT` bones of the art in its pristine,
+    /// damaged and really damaged garrisoned states; a point without a bone is the
+    /// structure centre.
     fn load_garrison_points(&mut self, sim: &dyn SimView, ctx: ModuleContext) {
-        let Some(pos) = sim.object(ctx.owner_slot).map(|o| *o.thing.get_position()) else {
+        let Some(object) = sim.object(ctx.owner_slot) else {
             return;
         };
+        let pos = *object.thing.get_position();
         self.points = [[pos; MAX_GARRISON_POINTS]; MAX_GARRISON_POINT_CONDITIONS];
+        let damage = [
+            None,
+            Some(ModelConditionFlagType::Damaged),
+            Some(ModelConditionFlagType::ReallyDamaged),
+        ];
+        for (points, damage) in self.points.iter_mut().zip(damage) {
+            let bones = sim.garrison_fire_point_bones(ctx.owner_slot, damage, MAX_GARRISON_POINTS);
+            for (point, bone) in points.iter_mut().zip(&bones) {
+                let local = bone.get_translation();
+                object
+                    .thing
+                    .convert_bone_pos_to_world_pos(Some(&local), None, Some(point), None);
+            }
+        }
         self.points_initialized = TRUE;
     }
 
@@ -779,6 +796,29 @@ impl ContainBehavior for GarrisonContain {
     fn is_garrisonable_container(&self) -> Bool {
         TRUE
     }
+    fn best_garrison_position(
+        &self,
+        sim: &dyn SimView,
+        ctx: ModuleContext,
+        target: &Coord3D,
+    ) -> Option<Coord3D> {
+        self.calc_best_garrison_position(sim, ctx, target)
+    }
+    fn take_best_fire_point(
+        &mut self,
+        sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        rider: ObjectSlot,
+        victim: Option<ObjectSlot>,
+        target: Coord3D,
+    ) -> Bool {
+        self.remove_object_from_point(sim, ctx, rider, None);
+        self.put_object_at_best_point(sim, ctx, rider, victim, Some(target));
+        TRUE
+    }
+    fn leave_fire_point(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, rider: ObjectSlot) {
+        self.remove_object_from_point(sim, ctx, rider, None);
+    }
     fn is_bustable_container(&self) -> Bool {
         TRUE
     }
@@ -1043,4 +1083,35 @@ pub fn create_garrison_contain(
         .expect("GarrisonContain data type mismatch")
         .clone();
     Box::new(GarrisonContain::new(typed))
+}
+
+/// `ContainModuleInterface::attemptBestFirePointPosition`: the container moves
+/// `rider` to its free fire point nearest the target, and takes it back off when
+/// `in_range` says the target is out of reach from there.
+pub fn attempt_best_fire_point_position(
+    sim: &mut dyn SimApi,
+    container: ObjectSlot,
+    rider: ObjectSlot,
+    victim: Option<ObjectSlot>,
+    target: Coord3D,
+    in_range: impl FnOnce(&dyn SimApi) -> bool,
+) -> bool {
+    let mut took = FALSE;
+    sim.with_contain(container, &mut |module, sim, ctx| {
+        if let Some(contain) = module.as_contain_mut() {
+            took = contain.take_best_fire_point(sim, ctx, rider, victim, target);
+        }
+    });
+    if took == FALSE {
+        return false;
+    }
+    if in_range(sim) {
+        return true;
+    }
+    sim.with_contain(container, &mut |module, sim, ctx| {
+        if let Some(contain) = module.as_contain_mut() {
+            contain.leave_fire_point(sim, ctx, rider);
+        }
+    });
+    false
 }

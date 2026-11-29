@@ -593,6 +593,30 @@ pub trait ContainBehavior: Any + Send {
     fn is_garrisonable_container(&self) -> Bool {
         FALSE
     }
+    /// `calcBestGarrisonPosition`; only a garrison has fire points.
+    fn best_garrison_position(
+        &self,
+        _sim: &dyn SimView,
+        _ctx: ModuleContext,
+        _target: &Coord3D,
+    ) -> Option<Coord3D> {
+        None
+    }
+    /// `attemptBestFirePointPosition` up to its range check: moves `rider` to the
+    /// free point nearest the victim or position. `FALSE` without fire points.
+    fn take_best_fire_point(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        _ctx: ModuleContext,
+        _rider: ObjectSlot,
+        _victim: Option<ObjectSlot>,
+        _target: Coord3D,
+    ) -> Bool {
+        FALSE
+    }
+    /// What follows when that range check fails.
+    fn leave_fire_point(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, _rider: ObjectSlot) {
+    }
     fn is_bustable_container(&self) -> Bool {
         FALSE
     }
@@ -1785,6 +1809,32 @@ macro_rules! impl_contain_module {
                 }
                 fn is_garrisonable(&self, sim: &dyn SimView, ctx: ModuleContext) -> Bool {
                     self.garrisonable_view(sim, ctx)
+                }
+                fn best_garrison_position(
+                    &self,
+                    sim: &dyn SimView,
+                    ctx: ModuleContext,
+                    target: &Coord3D,
+                ) -> Option<Coord3D> {
+                    ContainBehavior::best_garrison_position(self, sim, ctx, target)
+                }
+                fn take_best_fire_point(
+                    &mut self,
+                    sim: &mut dyn SimApi,
+                    ctx: ModuleContext,
+                    rider: ObjectSlot,
+                    victim: Option<ObjectSlot>,
+                    target: Coord3D,
+                ) -> Bool {
+                    ContainBehavior::take_best_fire_point(self, sim, ctx, rider, victim, target)
+                }
+                fn leave_fire_point(
+                    &mut self,
+                    sim: &mut dyn SimApi,
+                    ctx: ModuleContext,
+                    rider: ObjectSlot,
+                ) {
+                    ContainBehavior::leave_fire_point(self, sim, ctx, rider)
                 }
                 fn is_bustable(&self) -> Bool {
                     self.is_bustable_container()

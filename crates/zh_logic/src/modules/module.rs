@@ -1100,6 +1100,26 @@ pub trait ContainFacet {
     fn is_garrisonable(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
         FALSE
     }
+    fn best_garrison_position(
+        &self,
+        _sim: &dyn SimView,
+        _ctx: ModuleContext,
+        _target: &Coord3D,
+    ) -> Option<Coord3D> {
+        None
+    }
+    fn take_best_fire_point(
+        &mut self,
+        _sim: &mut dyn SimApi,
+        _ctx: ModuleContext,
+        _rider: ObjectSlot,
+        _victim: Option<ObjectSlot>,
+        _target: Coord3D,
+    ) -> Bool {
+        FALSE
+    }
+    fn leave_fire_point(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, _rider: ObjectSlot) {
+    }
     fn is_valid_container_for(
         &self,
         _sim: &dyn SimView,

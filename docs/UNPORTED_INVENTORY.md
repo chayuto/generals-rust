@@ -31,6 +31,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 12 | Other module data only behaviours | `WanderAIUpdate`, `WaveGuideUpdate`, `RailedTransport*Update`, `AnimationSteeringUpdate` | particular maps and models |
 | 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
+| 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 
 Conditions with no port that retail maps use (21 types, 866 uses): `NAMED_DISCOVERED` 121,
 `TEAM_ATTACKED_BY_OBJECTTYPE` 102, `BUILDING_ENTERED_BY_PLAYER` 98,
@@ -111,6 +112,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - state: comment: Not ported: a guard that enters what it finds (`EnterGuard`, `HijackGuard`) never finds anything, because its filters are the action manager's, and it
 
+### `crates/zh_logic/src/ai/ai_guard_retaliate.rs`
+
+- state: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
+
 ### `crates/zh_logic/src/ai/ai_player.rs`
 
 - state: call: ScriptEngine::runObjectScript
@@ -138,10 +143,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/ai/ai_states/waypoint.rs`
 
 - not-needed: comment: The speed of the unit's group and where the unit stands in it.
-
-### `crates/zh_logic/src/ai/ai_guard_retaliate.rs`
-
-- state: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
 
 ### `crates/zh_logic/src/ai/ai_tn_guard.rs`
 
@@ -288,7 +289,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/modules/contain/garrison_contain.rs`
 
 - client: comment: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawable ids stay invalid and last-effect frames
-- unknown: comment: Unported subsystems this module touches: - Art bones: headless drawables report no `FIREPOINT` / `STATION` bones.
+- state: comment: Unported subsystems this module touches: - Art bones: the `STATION` bones of a non-enclosing garrison are not loaded.
 
 ### `crates/zh_logic/src/modules/contain/open_contain.rs`
 
