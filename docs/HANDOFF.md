@@ -676,6 +676,14 @@ sighted (need shroud and range search vectors), `CAMERA_MOVEMENT_FINISHED` and `
 (client state). Mutation left parameter caching in destroyed-buildings and the missing-AI tally
 unheld. `docs/SCRIPT_USAGE_COUNTS.json` ported flags are stale.
 
+## Discovered and sighted conditions (2026-11-30)
+
+`NAMED_DISCOVERED`, `TYPE_SIGHTED`, `TEAM_DISCOVERED` and `ENEMY_SIGHTED` (240 retail uses) match
+90,000 reference evaluations. Per object "ever seen" shroud memory is not kept; vectors miss multi
+instance teams, saves and invalid alliance values. Left among conditions:
+`CAMERA_MOVEMENT_FINISHED` and `NAMED_SELECTED` (client state). Nothing writes the ported flags of
+`docs/SCRIPT_USAGE_COUNTS.json`.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
