@@ -1530,6 +1530,9 @@ impl SimApi for EngineSim<'_> {
     fn with_contain( &mut self, container: ObjectSlot, f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext), ) -> Bool {
         not_wired("with_contain")
     }
+    fn with_behavior_named( &mut self, owner: ObjectSlot, name: &str, f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext), ) -> Bool {
+        not_wired("with_behavior_named")
+    }
     fn contain_object_wants( &mut self, container: ObjectSlot, obj: ObjectId, wants: ObjectEnterExitType, ) {
         not_wired("contain_object_wants")
     }

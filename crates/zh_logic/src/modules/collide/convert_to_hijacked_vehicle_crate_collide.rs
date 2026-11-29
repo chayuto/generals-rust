@@ -8,6 +8,8 @@ use crate::modules::collide::crate_collide::{
 };
 use crate::modules::module::{BehaviorModule, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
+use crate::modules::update::hijacker_update::HijackerUpdate;
+use crate::modules::module::CommandSourceType;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{SimApi, SimView};
@@ -161,15 +163,26 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
             return TRUE;
         }
 
-        let has_hijacker_update = sim
-            .rules()
-            .name_keys
-            .lookup_key("HijackerUpdate")
-            .is_some_and(|k| sim.has_module_by_name_key(ctx.owner_slot, k));
-        if has_hijacker_update {
+        let target_id = sim.object(other).map(|o| o.id);
+        let has_hijacker_update =
+            sim.with_behavior_named(ctx.owner_slot, "HijackerUpdate", &mut |m, _, _| {
+                if let Some(h) = m
+                    .as_any_mut()
+                    .and_then(|a| a.downcast_mut::<HijackerUpdate>())
+                {
+                    h.set_target_object(target_id);
+                    h.is_in_vehicle = TRUE;
+                    h.update_flag = TRUE;
+                }
+            });
+        if has_hijacker_update != FALSE {
             sim.set_status(ctx.owner_slot, ObjectStatusType::NoCollisions);
             sim.set_status(ctx.owner_slot, ObjectStatusType::Masked);
             sim.set_status(ctx.owner_slot, ObjectStatusType::Unselectable);
+        }
+        sim.leave_ai_group(ctx.owner_slot);
+        if sim.object_has_ai(ctx.owner_slot) != FALSE {
+            sim.ai_idle(ctx.owner_slot, CommandSourceType::FromAi);
         }
 
         let vision = sim.object_vision_range(ctx.owner_slot);

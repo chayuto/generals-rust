@@ -2275,6 +2275,14 @@ pub trait SimApi: SimView {
         container: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
     ) -> Bool;
+    /// `findUpdateModule(NAMEKEY(name))`: runs `f` on the owner's first behavior of that
+    /// module name; `FALSE` without one, or while it runs.
+    fn with_behavior_named(
+        &mut self,
+        owner: ObjectSlot,
+        name: &str,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool;
     /// `onObjectWantsToEnterOrExit` of the container's contain module, deferred
     /// while that runs.
     fn contain_object_wants(
@@ -11281,6 +11289,27 @@ impl SimApi for SimContext {
         Bool::from(self.dispatch_module(cs, |m, sim, ctx| f(m, sim, ctx)).is_ok())
     }
 
+    fn with_behavior_named(
+        &mut self,
+        owner: ObjectSlot,
+        name: &str,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        let Some(key) = self.rules.name_keys.lookup_key(name) else {
+            return FALSE;
+        };
+        let found = self.behavior_slots(owner).into_iter().find(|&ms| {
+            self.world
+                .modules
+                .payload(ms)
+                .is_some_and(|p| p.module_name_key() == key)
+        });
+        let Some(ms) = found else {
+            return FALSE;
+        };
+        Bool::from(self.dispatch_module(ms, |m, sim, ctx| f(m, sim, ctx)).is_ok())
+    }
+
     fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
         let Some((pos, layer)) = self.world.objects.get(owner).map(|o| {
             let pos = *o.thing.get_position();
@@ -14888,6 +14917,15 @@ impl SimApi for MockSimApi {
         f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
         self.ctx.with_contain(container, f)
+    }
+
+    fn with_behavior_named(
+        &mut self,
+        owner: ObjectSlot,
+        name: &str,
+        f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
+    ) -> Bool {
+        self.ctx.with_behavior_named(owner, name, f)
     }
 
     fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
