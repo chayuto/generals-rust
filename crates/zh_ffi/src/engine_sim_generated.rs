@@ -1698,6 +1698,9 @@ impl SimApi for EngineSim<'_> {
     fn pathfinder_update_goal( &mut self, owner: ObjectSlot, pos: &Coord3D, layer: PathfindLayerEnum, ) {
         not_wired("pathfinder_update_goal")
     }
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
+        not_wired("pathfinder_update_pos")
+    }
     fn ai_construct(&mut self, owner: ObjectSlot) {
         not_wired("ai_construct")
     }

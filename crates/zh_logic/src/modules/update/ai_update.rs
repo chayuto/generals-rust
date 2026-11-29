@@ -2606,7 +2606,13 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
         let (pos, layer) = (position_of(sim, owner), layer_of(sim, owner));
         update_goal(sim, ctx, &pos, layer);
         ai(sim, ctx).pathfind_cur_cell = ICoord2D { x: -1, y: -1 };
-        ai_seams(sim).update_pos(ctx.owner_id, &pos);
+        // `AIUpdate.cpp` loadPostProcess: the map is not saved, so a unit that
+        // stands is put back on it.
+        if sim.pathfinder().is_some() {
+            sim.pathfinder_update_pos(owner);
+        } else {
+            ai_seams(sim).update_pos(ctx.owner_id, &pos);
+        }
     } else {
         let cell = ai(sim, ctx).pathfind_goal_cell;
         if cell.x >= 0 && cell.y >= 0 {

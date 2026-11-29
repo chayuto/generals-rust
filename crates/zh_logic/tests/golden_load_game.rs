@@ -570,10 +570,7 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 
 /// The ratchet: frames past the load that a section matches, for those that do not
 /// match all of them.
-const MATCHED: [(&str, &str, u32); 5] = [
+const MATCHED: [(&str, &str, u32); 2] = [
     ("defcon6.rep", "objects", 445),
     ("defcon6.rep", "ai", 124),
-    ("macos_2p_vanilla_map.rep", "objects", 488),
-    ("macos_2p_vanilla_map.rep", "partition", 528),
-    ("macos_2p_vanilla_map.rep", "ai", 280),
 ];

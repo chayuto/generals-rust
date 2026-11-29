@@ -2424,6 +2424,8 @@ pub trait SimApi: SimView {
         pos: &Coord3D,
         layer: PathfindLayerEnum,
     );
+    /// `Pathfinder::updatePos` for the unit where it stands.
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot);
     /// PRNG-visible part of the `AIUpdateInterface` constructor: `chooseLocomotorSet(NORMAL)`.
     fn ai_construct(&mut self, owner: ObjectSlot);
     /// `DozerAIInterface::construct` with `isRebuild` set.
@@ -12309,6 +12311,10 @@ impl SimApi for SimContext {
         self.update_goal_on_map(owner, pos, layer);
     }
 
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
+        self.update_pathfind_position(owner);
+    }
+
     fn contain_react_to_turret_change(&mut self, owner: ObjectSlot) {
         let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return;
@@ -15588,6 +15594,10 @@ impl SimApi for MockSimApi {
         layer: PathfindLayerEnum,
     ) {
         self.ctx.pathfinder_update_goal(owner, pos, layer);
+    }
+
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
+        self.ctx.pathfinder_update_pos(owner);
     }
 
     fn ai_construct(&mut self, owner: ObjectSlot) {
