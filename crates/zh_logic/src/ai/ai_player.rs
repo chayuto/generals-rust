@@ -26,7 +26,7 @@ use zh_common::types::{
 use zh_common::xfer::{Xfer, XferError, XferMode};
 
 use crate::ai::ai_skirmish_player::{self, AiSkirmishPlayer};
-use crate::ai::ai_state_machine::state_id;
+use crate::modules::update::supply_truck_ai_update::SupplyTruckAi;
 pub use crate::ai::ai_team_queue::{on_unit_produced_in_sim, TeamInQueue, WorkOrder};
 use crate::ai::ai_team_queue;
 use crate::arena::{FacetMask, ObjectSlot, ThingTemplateId};
@@ -809,6 +809,41 @@ struct DozerState {
     forced_to_gather: bool,
 }
 
+/// `isCurrentlyFerryingSupplies() || isForcedIntoWantingState()`: the supply
+/// sub-machine answers, whatever the unit's AI state is.
+fn kept_for_supplies(supply: &SupplyTruckAi) -> bool {
+    supply.is_ferrying() || supply.force_pending != FALSE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::module_data::DataOnly;
+    use crate::modules::update::supply_truck_ai_update::{
+        SupplyTruckAIUpdateModuleData, ST_BUSY, ST_DOCKING, ST_IDLE, ST_REGROUPING, ST_WANTING,
+    };
+
+    /// The cases of `WorkerAIUpdate::isCurrentlyFerryingSupplies`.
+    #[test]
+    fn a_dozer_is_kept_while_wanting_docking_or_forced() {
+        let data = SupplyTruckAIUpdateModuleData::new(Default::default(), Default::default());
+        let mut supply = SupplyTruckAi::new(std::sync::Arc::new(data));
+        for (state, kept) in [
+            (ST_IDLE, false),
+            (ST_BUSY, false),
+            (ST_REGROUPING, false),
+            (ST_WANTING, true),
+            (ST_DOCKING, true),
+        ] {
+            supply.state = state;
+            supply.force_pending = FALSE;
+            assert_eq!(kept_for_supplies(&supply), kept, "{state}");
+            supply.force_pending = zh_common::types::TRUE;
+            assert!(kept_for_supplies(&supply), "{state} forced");
+        }
+    }
+}
+
 fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
     let module = sim.world.objects.get(slot)?.ai_slot?;
     let ai = sim
@@ -819,10 +854,7 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
         .downcast_ref::<AiUpdate>()?;
     let (brain, forced) = match &ai.derived {
         DerivedAi::Dozer(d) => (&d.brain, false),
-        DerivedAi::Worker(w) => (
-            &w.brain,
-            ai.machine.current_state_id() == state_id::DOCK || w.supply.force_pending != FALSE,
-        ),
+        DerivedAi::Worker(w) => (&w.brain, kept_for_supplies(&w.supply)),
         DerivedAi::Base
         | DerivedAi::Transport
         | DerivedAi::SupplyTruck(_)
