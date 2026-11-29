@@ -1760,8 +1760,8 @@ pub fn start_new_game_observed(
     sim.init_partition(cell, extent);
     let mut named = Vec::new();
     let neutral = sim.world.neutral_team_id;
-    // `AIData::m_wallHeight`; `AIData` is not parsed here.
-    let wall_height = 0.0;
+    // `AIData::m_wallHeight`, as the pathfind map takes it in a new map.
+    let wall_height = sim.rules.ai_data.wall_height;
     sim.world.pathfinder = Some(Box::new(crate::pathfinder::Pathfinder::new(wall_height)));
     load_map_bridges(
         &mut Loader {
