@@ -446,6 +446,18 @@ writes newer versions). Differences are ratcheted by class in `golden_save_game`
 are test inputs; the indicator colour and single-use flag are fixed at 0. The `GameLogic` block's
 tail is not written yet.
 
+## Messages by player index; team priority sets (2026-11-29)
+
+Messages are grouped by player index 0..16 as `PlayerList` does (reference vectors), which closes
+the stray-player difference. A unit joining a team takes the team's attack priority set (stock
+engine state). Script actions 7 and 11 are client only: read from source, no vectors.
+
+First whole-replay differences now: `chosen_spots` 5400, `bitter_winter` 5500, `dark_night` 6000,
+`defcon6` 8300, `linux_2p_custom` 8800, `linux_6p` 12800, `macos_2p_custom` 12700; 17 of 24 match
+throughout. Still missing: self-destruct (`transferAssetsFromThat`), `setIsRecruitable`, line
+construct, beacons. Seen in code only: the `hunt.rs` scan clears a team target that C++
+`setTeamTargetObject` leaves for a human or easy owner.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
