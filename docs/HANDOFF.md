@@ -407,6 +407,14 @@ Command button hunts now ask `ActionManager`, so computer players capture tech b
 5500, `macos_2p_custom` 12700, `linux_6p` 12800, `macos_6p` 13800. Players differ at 4100 to
 4500 in four games: look there next. Unchecked lead: `can_do_special_power` in `ai/seams.rs`.
 
+## Whole replays: 17 of 24 (2026-11-29)
+
+`Object::scoreTheKill` is ported (skill points, ranks, bounty, score, experience); its test is
+hand worked, with no C++ oracle. 17 games match throughout. First differences elsewhere:
+`chosen_spots` 3400, `dark_night` 3800, `bitter_winter` 5500, `defcon6` 5900,
+`linux_2p_custom` 8800, `macos_2p_custom` 12700, `linux_6p` 12800. No mission rank limit;
+scripts are not told of rank sciences.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
