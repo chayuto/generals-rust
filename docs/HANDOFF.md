@@ -465,6 +465,13 @@ the same map, checked by saving again byte for byte (the engine's own files: loc
 `GameLogic` and the client blocks fail loudly. Team members await objects. From reading only:
 `save_game` omits the world's common attack target.
 
+## Hunt targets and death crates (2026-11-29)
+
+A human or easy team keeps its target through a hunt scan, and `CreateCrateDie` makes its crate.
+Untested: crate ground placement, owned-by-maker, killer notify. Next cause found:
+`AIPickUpCrateState` is unported (hunt, movement and guard hand it to no-op seams).
+17 of 24 games match throughout.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
