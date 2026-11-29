@@ -472,6 +472,13 @@ Untested: crate ground placement, owned-by-maker, killer notify. Next cause foun
 `AIPickUpCrateState` is unported (hunt, movement and guard hand it to no-op seams).
 17 of 24 games match throughout.
 
+## Loading saved games: objects (2026-11-29)
+
+In a `retail-xfer-save` build the `GameLogic` header, objects, modules, tail and team members
+load and save back (541 objects, 4442 module blocks). `load_game` still refuses the whole file:
+`AIUpdateInterface`, `DozerAIUpdate`, `WorkerAIUpdate` and five dozer tails differ. Not done:
+pathfinder rebuild, non-version-10 files. The common attack target is now saved.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
