@@ -2023,6 +2023,10 @@ pub trait AiUpdateFacet {
     fn is_idle(&self) -> Bool {
         TRUE
     }
+    /// `AIUpdateInterface::isBusy`: explicitly in the busy state.
+    fn is_busy(&self) -> Bool {
+        FALSE
+    }
     fn is_ai_in_dead_state(&self) -> Bool {
         FALSE
     }

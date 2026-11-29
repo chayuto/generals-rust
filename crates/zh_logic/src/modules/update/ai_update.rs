@@ -2807,6 +2807,10 @@ impl AiUpdateFacet for AiUpdate {
         AiUpdate::is_idle(self)
     }
 
+    fn is_busy(&self) -> Bool {
+        self.machine.is_in_busy_state()
+    }
+
     fn supply_truck(&mut self) -> Option<&mut dyn SupplyTruckAiFacet> {
         match &mut self.derived {
             DerivedAi::SupplyTruck(truck) => Some(&mut **truck),

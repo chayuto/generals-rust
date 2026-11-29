@@ -149,6 +149,8 @@ fn registered_as_data_only() {
             "BoneFXUpdate",
             "BridgeBehavior",
             "ChinookAIUpdate",
+            // `golden_cleanup_hazard_update`.
+            "CleanupHazardUpdate",
             // `golden_countermeasures_behavior`.
             "CountermeasuresBehavior",
             // `golden_s18_deliver_payload`.

@@ -1138,6 +1138,8 @@ pub trait SimView {
     fn horde_member_state(&self, owner: ObjectSlot) -> Option<Bool>;
     /// `AIUpdateInterface::isIdle`; `TRUE` without an AI.
     fn ai_is_idle(&self, owner: ObjectSlot) -> Bool;
+    /// `AIUpdateInterface::isBusy`; `FALSE` without an AI.
+    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool;
     /// `getCurLocomotor()->getPreferredHeight()`.
     fn ai_cur_locomotor_preferred_height(&self, owner: ObjectSlot) -> Option<Real>;
     /// `TerrainLogic::getExtent`.
@@ -2081,7 +2083,8 @@ pub trait SimApi: SimView {
         target: Option<ObjectSlot>,
         loc: Option<&Coord3D>,
     );
-    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D);
+    /// `CleanupAreaPower`: the owner's `CleanupHazardUpdate` cleans around `loc`.
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real);
     fn trigger_baikonur_launch(&mut self, owner: ObjectSlot);
     fn update_sub_objects(&mut self, owner: ObjectSlot, shown: &[String], hidden: &[String]);
     fn dispatch_on_collide(
@@ -5332,6 +5335,16 @@ impl SimView for SimContext {
             .and_then(|ms| self.world.modules.payload(ms))
             .and_then(|m| m.as_ai())
             .map_or(TRUE, |ai| ai.is_idle())
+    }
+
+    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool {
+        self.world
+            .objects
+            .get(owner)
+            .and_then(|o| o.ai_slot)
+            .and_then(|ms| self.world.modules.payload(ms))
+            .and_then(|m| m.as_ai())
+            .map_or(FALSE, |ai| ai.is_busy())
     }
 
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
@@ -10039,9 +10052,26 @@ impl SimApi for SimContext {
             .push((owner_id, target_id, loc.copied()));
     }
 
-    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.cleanup_area_events.push((id, *loc));
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
+        let Some(id) = self.world.objects.id_of(owner) else {
+            return;
+        };
+        self.world.cleanup_area_events.push((id, *loc));
+        let modules: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
+            o.behaviors.iter().map(|&(m, _)| m).collect()
+        });
+        for ms in modules {
+            let done = self.dispatch_module(ms, |m, sim, _| {
+                let hazard = m.as_any_mut().and_then(|a| {
+                    a.downcast_mut::<crate::modules::update::cleanup_hazard_update::CleanupHazardUpdate>()
+                });
+                hazard
+                    .map(|h| h.set_cleanup_area_parameters(sim, owner, loc, range))
+                    .is_some()
+            });
+            if done == Ok(true) {
+                break;
+            }
         }
     }
 
@@ -12718,6 +12748,10 @@ impl SimView for MockSimApi {
         self.ctx.slaved_is_self_tasking(owner)
     }
 
+    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool {
+        self.ctx.ai_is_busy(owner)
+    }
+
     fn ai_is_idle(&self, owner: ObjectSlot) -> Bool {
         self.ctx.ai_is_idle(owner)
     }
@@ -14676,8 +14710,8 @@ impl SimApi for MockSimApi {
         self.ctx.trigger_special_ability(owner, target, loc);
     }
 
-    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D) {
-        self.ctx.trigger_cleanup_area(owner, loc);
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
+        self.ctx.trigger_cleanup_area(owner, loc, range);
     }
 
     fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {

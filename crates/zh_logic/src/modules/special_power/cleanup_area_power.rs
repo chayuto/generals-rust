@@ -101,7 +101,7 @@ impl SpecialPowerBehaviorImpl for CleanupAreaPower {
         if SpecialPowerModule::is_owner_disabled(sim, ctx) {
             return;
         }
-        sim.trigger_cleanup_area(ctx.owner_slot, loc);
+        sim.trigger_cleanup_area(ctx.owner_slot, loc, self.cleanup_move_range);
     }
 }
 

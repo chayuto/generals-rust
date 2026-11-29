@@ -120,6 +120,9 @@ impl SimView for EngineSim<'_> {
     fn ai_is_idle(&self, owner: ObjectSlot) -> Bool {
         not_wired("ai_is_idle")
     }
+    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool {
+        not_wired("ai_is_busy")
+    }
     fn ai_cur_locomotor_preferred_height(&self, owner: ObjectSlot) -> Option<Real> {
         not_wired("ai_cur_locomotor_preferred_height")
     }
@@ -1296,7 +1299,7 @@ impl SimApi for EngineSim<'_> {
     fn trigger_special_ability( &mut self, owner: ObjectSlot, target: Option<ObjectSlot>, loc: Option<&Coord3D>, ) {
         not_wired("trigger_special_ability")
     }
-    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D) {
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
         not_wired("trigger_cleanup_area")
     }
     fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {

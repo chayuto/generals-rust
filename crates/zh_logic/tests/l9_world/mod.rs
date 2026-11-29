@@ -26,7 +26,18 @@ pub const PLAYERS: [i32; 3] = [1, 2, 0];
 
 thread_local! {
     pub static ORDERS: RefCell<String> = const { RefCell::new(String::new()) }; // determinism-ok: test spy, not simulation state
+    pub static IN_BUSY_STATE: RefCell<BTreeSet<i32>> = const { RefCell::new(BTreeSet::new()) }; // determinism-ok: test spy, not simulation state
     pub static BUSY: RefCell<BTreeSet<i32>> = const { RefCell::new(BTreeSet::new()) }; // determinism-ok: test spy, not simulation state
+}
+
+pub fn set_in_busy_state(id: i32, busy: bool) {
+    IN_BUSY_STATE.with(|b| {
+        if busy {
+            b.borrow_mut().insert(id);
+        } else {
+            b.borrow_mut().remove(&id);
+        }
+    });
 }
 
 pub fn order(text: std::fmt::Arguments<'_>) {
@@ -80,6 +91,14 @@ struct Ai {
 impl AiUpdateFacet for Ai {
     fn is_idle(&self) -> Bool {
         Bool::from(!is_busy(self.owner))
+    }
+
+    fn is_busy(&self) -> Bool {
+        Bool::from(IN_BUSY_STATE.with(|b| b.borrow().contains(&self.owner)))
+    }
+
+    fn ai_busy(&mut self, _sim: &mut dyn SimApi, ctx: ModuleContext, cmd_source: CommandSourceType) {
+        order(format_args!(" B {} {}", ctx.owner_id.0, cmd_source as i32));
     }
 
     fn ai_enter(
@@ -322,4 +341,5 @@ pub fn clear(sim: &mut SimContext) {
     sim.process_destroy_list();
     sim.update_partition();
     BUSY.with(|b| b.borrow_mut().clear());
+    IN_BUSY_STATE.with(|b| b.borrow_mut().clear());
 }

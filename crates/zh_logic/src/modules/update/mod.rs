@@ -96,6 +96,16 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "CleanupHazardUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<cleanup_hazard_update::CleanupHazardUpdateModuleData>,
+        cleanup_hazard_update::create_cleanup_hazard_update,
+    );
+    reg.register_module(
+        nk,
         "ParticleUplinkCannonUpdate",
         ModuleType::Behavior,
         FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),
