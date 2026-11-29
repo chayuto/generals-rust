@@ -10075,8 +10075,12 @@ impl SimApi for SimContext {
                 break;
             }
             // `PhysicsBehavior` keeps its members on the object, so it also answers
-            // from inside its own update (the landing collision).
-            if physics_update::physics(self, owner).is_some_and(|p| p.mod_slot == ms) {
+            // from inside its own update (the landing collision). A
+            // `RailroadBehavior` has those members too but overrides `onCollide`
+            // (and ignores the landing collision, which has no other object).
+            if physics_update::physics(self, owner).is_some_and(|p| p.mod_slot == ms)
+                && self.world.objects.get(owner).is_some_and(|o| o.railroad.is_none())
+            {
                 physics_update::on_collide(self, owner, other, loc, normal);
                 continue;
             }

@@ -739,7 +739,9 @@ pub fn on_collide(
             return;
         }
     }
-    if physics(sim, other).is_none() {
+    // `Object::m_physics` is only a module named `PhysicsBehavior`: a train car,
+    // whose physics members are here too, has none.
+    if physics(sim, other).is_none() || sim.object(other).is_some_and(|o| o.railroad.is_some()) {
         return;
     }
     if conductor_state == WAIT_AT_STATION
