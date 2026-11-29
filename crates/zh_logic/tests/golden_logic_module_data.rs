@@ -161,6 +161,8 @@ fn registered_as_data_only() {
             // `golden_enemy_near_update`.
             "EnemyNearUpdate",
             "EMPUpdate",
+            // `golden_fire_ocl_after_weapon_cooldown_update`.
+            "FireOCLAfterWeaponCooldownUpdate",
             // `golden_firestorm_geometry`.
             "FirestormDynamicGeometryInfoUpdate",
             "FlightDeckBehavior",

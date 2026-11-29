@@ -1216,6 +1216,8 @@ pub trait SimView {
     fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool;
     fn player_is_preorder(&self, team_id: TeamId) -> Bool;
     fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool;
+    /// `getControllingPlayer()->getCompletedUpgradeMask()`.
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType;
     /// The condition flags `Weapon::computeBonus` reads: the object's own, plus its
     /// container's when that container passes weapon bonuses to passengers.
     fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt;
@@ -5754,6 +5756,12 @@ impl SimView for SimContext {
                 .flatten()
                 .fold(0, |recent, w| recent.max(w.last_fire_frame))
         })
+    }
+
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
+        self.controlling_player(team_id)
+            .and_then(|p| self.world.players.player(p))
+            .map_or_else(UpgradeMaskType::new, |p| p.upgrades_completed.clone())
     }
 
     fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
@@ -12934,6 +12942,10 @@ impl SimView for MockSimApi {
 
     fn last_shot_fired_frame(&self, owner: ObjectSlot) -> UnsignedInt {
         self.ctx.last_shot_fired_frame(owner)
+    }
+
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
+        self.ctx.player_completed_upgrades(team_id)
     }
 
     fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {

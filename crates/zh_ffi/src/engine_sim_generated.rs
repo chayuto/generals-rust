@@ -255,6 +255,9 @@ impl SimView for EngineSim<'_> {
     fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
         not_wired("player_has_upgrade")
     }
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
+        not_wired("player_completed_upgrades")
+    }
     fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt {
         not_wired("weapon_bonus_condition_flags")
     }

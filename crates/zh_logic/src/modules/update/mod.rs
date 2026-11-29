@@ -96,6 +96,16 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "FireOCLAfterWeaponCooldownUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<fire_ocl_after_weapon_cooldown_update::FireOCLAfterWeaponCooldownUpdateModuleData>,
+        fire_ocl_after_weapon_cooldown_update::create_fire_ocl_after_weapon_cooldown_update,
+    );
+    reg.register_module(
+        nk,
         "CleanupHazardUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),
