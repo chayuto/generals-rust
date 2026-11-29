@@ -22,11 +22,15 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use zh_common::io::file::OsDiskFileHost;
-use zh_common::io::recorder::ReplayReader;
+use zh_common::io::recorder::{ReplayArg, ReplayCommand, ReplayReader};
 use zh_common::math::Coord3D;
+use zh_common::runtime::game_logic_dispatch::MSG_SET_RALLY_POINT;
 use zh_common::types::{Bool, ObjectId, TeamId};
-use zh_logic::ai::ai_player;
-use zh_logic::arena::FacetMask;
+use zh_logic::ai::{ai_group, ai_player};
+use zh_logic::arena::{FacetMask, ObjectSlot};
+use zh_logic::modules::CommandSourceType;
+use zh_logic::rules::kind_of::KindOfType;
+use zh_logic::sim::SimView;
 use zh_logic::gamelogic::command_target::{dispatch_game_command, CommandGame, CommandState};
 use zh_logic::gamelogic::frame::{run_frame, FrameSeams};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader, StartupStores};
@@ -561,6 +565,163 @@ fn compare(
     assert_eq!(LAST, crc_support::LAST_CHECKPOINT);
     run_frame(&mut started.sim, &mut seams);
     Some(first)
+}
+
+// ---- probe orders -----------------------------------------------------------
+
+/// Rows and block digests of `gen_game_orders.py`, which probes the running
+/// reference after `ORDER_FRAMES` frames of `ORDER_GAME`.
+const ORDERS: &str = include_str!("../../../docs/golden_vectors/GameOrders.json");
+const ORDER_GAME: &str = "macos_2p_vanilla_map.rep";
+const ORDER_FRAMES: u32 = 5;
+const PROBES: i32 = 64;
+const ORDER_BLOCK: usize = 8;
+
+/// The probe points of `gen_game_orders.cpp`.
+struct Offsets(u32);
+
+impl Offsets {
+    fn next(&mut self, span: u32) -> f32 {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        ((self.0 >> 16) % (2 * span + 1)) as f32 - span as f32
+    }
+
+    fn probe(&mut self, anchor: Coord3D, span: u32) -> Coord3D {
+        let dx = self.next(span);
+        let dy = self.next(span);
+        Coord3D::new(anchor.x + dx, anchor.y + dy, 0.0)
+    }
+}
+
+fn point_cells(p: Option<Coord3D>) -> String {
+    p.map_or_else(
+        || "-\t-\t-".to_owned(),
+        |p| {
+            format!(
+                "{:08x}\t{:08x}\t{:08x}",
+                p.x.to_bits(),
+                p.y.to_bits(),
+                p.z.to_bits()
+            )
+        },
+    )
+}
+
+/// The object of the lowest id with `kind`, of `player` when one is named.
+fn first_of(sim: &SimContext, kind: KindOfType, player: Option<i32>) -> Option<ObjectSlot> {
+    sim.world
+        .objects
+        .world_iter()
+        .filter(|&slot| sim.object_is_kind_of(slot, kind) != 0)
+        .filter(|&slot| {
+            player.is_none_or(|p| {
+                sim.object(slot)
+                    .is_some_and(|o| sim.world.team_players.get(&o.team_id) == Some(&p))
+            })
+        })
+        .min_by_key(|&slot| sim.world.objects.id_of(slot).map(|id| id.0))
+}
+
+/// Rally point orders and group moves answer as the reference does on a real map:
+/// which points a man on foot reaches, the draws of the locomotor made to ask, and
+/// the destination the map gives a moving group's member.
+#[test]
+fn retail_probe_orders_match_the_reference() {
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let mut loader = GameDataLoader::new();
+    loader.load_startup(&fs);
+    let replay = PathBuf::from(&user_dir).join("Replays").join(ORDER_GAME);
+    let Some(parms) = replay_parms(&fs, &loader, &replay, &game_dir, &user_dir) else {
+        eprintln!("skipped: {ORDER_GAME} is not installed");
+        return;
+    };
+    let bytes = std::fs::read(&replay).expect("replay");
+    let rules = ReplayGameRules::new(&loader);
+    let mut playback = Playback {
+        commands: ReplayReader::open(&bytes, &rules).expect("replay"),
+        state: CommandState::default(),
+    };
+    let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
+    let mut unported = BTreeMap::new();
+    for _ in 0..ORDER_FRAMES {
+        let mut seams = Frame {
+            playback: &mut playback,
+            unported: &mut unported,
+            scripts: &mut started.scripts,
+            teams: &mut started.teams,
+            stores: &started.stores,
+            waypoints: &started.waypoints,
+            named_objects: &mut started.named_objects,
+        };
+        run_frame(&mut started.sim, &mut seams);
+    }
+
+    let sim = &mut started.sim;
+    let center = first_of(sim, KindOfType::CommandCenter, None).expect("command center");
+    let (center_id, team, anchor) = sim
+        .object(center)
+        .map(|o| (o.id, o.team_id, *o.thing.get_position()))
+        .expect("object");
+    let player = sim.world.team_players[&team];
+    let dozer = first_of(sim, KindOfType::Dozer, Some(player)).expect("dozer");
+    let dozer_id = sim.object(dozer).expect("object").id;
+    let probed = vec![format!("probed\t{}\t{}", center_id.0, dozer_id.0)];
+
+    let mut offsets = Offsets(1);
+    let mut rally = Vec::new();
+    for i in 0..PROBES {
+        let to = offsets.probe(anchor, 600);
+        let message = ReplayCommand::new(MSG_SET_RALLY_POINT, player)
+            .with(ReplayArg::object_id(center_id.0 as u32))
+            .with(ReplayArg::location(to.x, to.y, to.z));
+        let game = CommandGame {
+            scripts: &mut started.scripts.engine,
+        };
+        dispatch_game_command(sim, game, &mut playback.state, &message);
+        rally.push(format!(
+            "rally\t{i}\t{}\t{:08x}",
+            point_cells(sim.exit_rally_point(center)),
+            sim.world.rng.get_game_logic_random_seed_crc()
+        ));
+    }
+
+    let mut offsets = Offsets(2);
+    let mut moves = Vec::new();
+    for i in 0..PROBES {
+        let to = offsets.probe(anchor, 150);
+        let group = ai_group::create_group(sim);
+        ai_group::add(sim, group, dozer_id);
+        ai_group::group_move_to_position(sim, group, &to, false, CommandSourceType::FromPlayer);
+        ai_group::destroy_group(sim, group);
+        let module = sim.object(dozer).and_then(|o| o.ai_slot).expect("ai");
+        let ai = sim
+            .world
+            .modules
+            .payload(module)
+            .and_then(|m| m.as_any())
+            .and_then(|a| a.downcast_ref::<AiUpdate>())
+            .expect("AiUpdate");
+        let cell = ai.pathfind_goal_cell;
+        moves.push(format!(
+            "move\t{i}\t{}\t{}\t{}",
+            point_cells(Some(ai.machine.goal_position)),
+            cell.x,
+            cell.y
+        ));
+    }
+
+    for (kind, rows) in [("probed", probed), ("rally", rally), ("move", moves)] {
+        let blocks: Vec<String> = rows
+            .chunks(ORDER_BLOCK)
+            .map(|block| digest32(block.iter().map(String::as_str)))
+            .collect();
+        let found = format!("\"{kind} {} {}\"", rows.len(), blocks.join(" "));
+        assert!(ORDERS.contains(&found), "{found} is not the reference's");
+    }
 }
 
 #[test]
