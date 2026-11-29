@@ -58,6 +58,10 @@
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/PolygonTrigger.h"
 #endif
+#ifdef S14_PRIORITY
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/Scripts.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -325,13 +329,13 @@ static Object* some_enemy(const Object* me) {
     return nullptr;
 }
 
-#ifdef S14_TURRETS
+#if defined(S14_TURRETS) || defined(S14_PRIORITY)
 Object* real_next_mood_target(AIUpdateInterface*, Bool, Bool)
     __asm__("_oracle_real__ZN17AIUpdateInterface17getNextMoodTargetEbb");
 #endif
 
 Object* AIUpdateInterface::getNextMoodTarget(Bool calledByAI, Bool calledDuringIdle) {
-#ifdef S14_TURRETS
+#if defined(S14_TURRETS) || defined(S14_PRIORITY)
     // Idle scanning is the reference's own.
     if (calledDuringIdle) return real_next_mood_target(this, calledByAI, calledDuringIdle);
 #endif
@@ -522,9 +526,13 @@ static std::string objects_ini() {
           << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = " << k.health << "\n    InitialHealth = "
           << k.health << "\n  End\n"
           << "  Behavior = DestroyDie ModuleTag_Die\n  End\n";
-        const std::string ai_data =
+        std::string ai_data =
             k.turrets ? std::string("    AutoAcquireEnemiesWhenIdle = Yes\n    MoodAttackCheckRate = 500\n") + k.turrets
                       : std::string();
+#ifdef S14_PRIORITY
+        // Idle units search for a mood target, under their priority sets.
+        if (!k.turrets) ai_data = "    AutoAcquireEnemiesWhenIdle = Yes\n    MoodAttackCheckRate = 500\n";
+#endif
         if (k.locomotor[0] == '-') {
             o << "  Behavior = AIUpdateInterface ModuleTag_AI\n" << ai_data << "  End\n";
         } else if (k.locomotor[0]) {
@@ -819,6 +827,51 @@ static void op_guard(int u, bool player) {
 }
 #endif
 
+#ifdef S14_PRIORITY
+// Three script-made attack priority sets; "info <unit> <set>" gives a unit
+// none (-1), the engine's default set (0) or one of them (1 to 3).
+static const char* const kSetNames[3] = {"PrioA", "PrioB", "PrioC"};
+
+static std::string make_sets() {
+    TheScriptEngine->reset();
+    std::string text;
+    for (int s = 0; s < 3; ++s) {
+        const auto run = [](ScriptAction::ScriptActionType type, const char* set, const char* thing, int value) {
+            ScriptAction* a = newInstance(ScriptAction)(type);
+            a->getParameter(0)->friend_setString(set);
+            if (thing) {
+                a->getParameter(1)->friend_setString(thing);
+                a->getParameter(2)->friend_setInt(value);
+            } else {
+                a->getParameter(1)->friend_setInt(value);
+            }
+            TheScriptEngine->friend_executeAction(a);
+            deleteInstance(a);
+        };
+        run(ScriptAction::SET_DEFAULT_ATTACK_PRIORITY, kSetNames[s], nullptr, static_cast<int>(pick(5)));
+        for (int k = 0; k < kKindCount; ++k)
+            if (chance(55))
+                run(ScriptAction::SET_ATTACK_PRIORITY_THING, kSetNames[s], kKinds[k].name,
+                    static_cast<int>(pick(7)));
+        const AttackPriorityInfo* info = TheScriptEngine->getAttackInfo(kSetNames[s]);
+        if (s) text += ";";
+        for (int k = 0; k < kKindCount; ++k)
+            text += (k ? "," : "") + num(info->getPriority(TheThingFactory->findTemplate(kKinds[k].name)));
+    }
+    return text;
+}
+
+static void op_info(int u) {
+    Object* o = unit(u);
+    if (!o || !o->getAI()) return;
+    const int set = chance(25) ? -1 : (chance(12) ? 0 : 1 + static_cast<int>(pick(3)));
+    o->getAI()->setAttackInfo(set < 0    ? nullptr
+                              : set == 0 ? TheScriptEngine->getDefaultAttackInfo()
+                                         : TheScriptEngine->getAttackInfo(kSetNames[set - 1]));
+    g_ops.push_back("info " + num(u) + " " + num(set));
+}
+#endif
+
 static void give_order(int u) {
     Object* o = unit(u);
     if (!o || !o->getAI()) return;
@@ -830,6 +883,9 @@ static void give_order(int u) {
     {
         const uint32_t g = pick(100);
         const int other = g_teams[u] == 0 ? 1 : 0;
+#ifdef S14_PRIORITY
+        if (g >= 72 && g < 90) return op_group_order(u, "hunt", player, 0, shots);
+#endif
         if (g < 28) return op_group_order(u, "hunt", player, 0, shots);
         if (g < 46) return op_group_order(u, "area", player, static_cast<int>(pick(2)), shots);
         if (g < 72) return op_group_order(u, "squad", player, chance(85) ? other : 1 - other, shots);
@@ -863,6 +919,9 @@ static void random_op(int units) {
     Object* o = unit(u);
     if (!o) return;
     AIUpdateInterface* ai = o->getAI();
+#ifdef S14_PRIORITY
+    if (chance(6)) return op_info(u);
+#endif
 #ifdef S14_TURRETS
     if (ai && (ai->*access_member(TurretsTag()))[0] && chance(14)) {
         const int t = (ai->*access_member(TurretsTag()))[1] && chance(50) ? 1 : 0;
@@ -1194,7 +1253,12 @@ int main(int argc, char** argv) {
         {
             // Common team targets, units that should hunt and the computer
             // player's difficulty.
+#ifdef S14_PRIORITY
+            // Mostly common team targets, which only a computer player keeps.
+            const int common[2] = {scenario % 3 == 0 ? 1 : 0, scenario % 4 != 0 ? 1 : 0};
+#else
             const int common[2] = {scenario % 3 == 0 ? 1 : 0, scenario % 4 < 2 ? 1 : 0};
+#endif
             for (int side = 0; side < 2; ++side) {
                 const_cast<TeamTemplateInfo*>(g_sides[side]->getPrototype()->getTemplateInfo())->m_attackCommonTarget =
                     common[side] != 0;
@@ -1205,10 +1269,22 @@ int main(int argc, char** argv) {
                 ThePlayerList->getNthPlayer(side + 1)->*access_member(ShouldHuntTag()) = hunt[side] != 0;
             AIPlayer* computer = ThePlayerList->getNthPlayer(2)->*access_member(PlayerAiTag());
             if (!computer) return 5;
+#ifdef S14_PRIORITY
+            const int difficulty = scenario % 5 == 0 ? 0 : 1 + static_cast<int>(pick(2));
+#else
             const int difficulty = static_cast<int>(pick(3));
+#endif
             computer->setAIDifficulty(static_cast<GameDifficulty>(difficulty));
             extra = ",\"x\":\"" + num(common[0]) + "," + num(common[1]) + "," + num(hunt[0]) + "," + num(hunt[1]) +
                     "," + num(difficulty) + "\",\"areas\":\"" + areas_text() + "\"";
+        }
+#endif
+#ifdef S14_PRIORITY
+        {
+            static const int kModifiers[3] = {5, 25, 100};
+            const int modifier = kModifiers[pick(3)];
+            const_cast<TAiData*>(TheAI->getAiData())->m_attackPriorityDistanceModifier = modifier;
+            extra += ",\"sets\":\"" + make_sets() + "\",\"mod\":" + num(modifier);
         }
 #endif
 #ifdef S18_GUARD
@@ -1241,6 +1317,9 @@ int main(int argc, char** argv) {
             }
 #endif
             if (f == 1) {
+#ifdef S14_PRIORITY
+                for (int u = 0; u < units; ++u) op_info(u);
+#endif
                 for (int u = first; u < units; ++u) {
                     const int enemy = some_other(u, true);
                     if (layout == 0 && u == 0)

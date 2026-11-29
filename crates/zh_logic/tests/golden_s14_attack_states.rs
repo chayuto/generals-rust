@@ -19,6 +19,7 @@
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use zh_common::math::ICoord3D;
+use zh_logic::ai::ai::AttackPriorityInfo;
 use zh_logic::ai::ai_player::AiPlayer;
 use zh_logic::player::seams::AiKind;
 use zh_logic::spatial::PolygonTrigger;
@@ -56,6 +57,8 @@ const VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_AttackState
 /// The same with turreted units (`tests/cpp_harness/gen_s14_turrets.cpp`), where
 /// idle units also look for targets as the reference does.
 const HUNT_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_HuntStates.json");
+const PRIORITY_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Priority.json");
+const SET_NAMES: [&str; 3] = ["PrioA", "PrioB", "PrioC"];
 const TURRET_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Turrets.json");
 const GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_GuardStates.json");
 
@@ -392,7 +395,8 @@ fn world(vectors: &str, tape: &SharedTape, cells: Int, cliff: &str) -> SimContex
     sim.rules.ai_data.repulsed_distance = 50.0;
     sim.ai_seams = shared(Seams {
         tape: tape.clone(),
-        real_idle_targets: vectors.len() == TURRET_VECTORS.len(),
+        real_idle_targets: vectors.len() == TURRET_VECTORS.len()
+            || vectors.len() == PRIORITY_VECTORS.len(),
     });
     sim.terrain = Box::new(Terrain {
         cells,
@@ -753,6 +757,13 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
     }
     let id = ids[number(f[1]) as usize];
     let slot = sim.find_object(id).expect("unit");
+    if f[0] == "info" {
+        // None (-1) and the default set (0) have no name in the port.
+        let set = usize::try_from(number(f[2]) - 1).ok();
+        let module = sim.object(slot).and_then(|o| o.ai_slot).expect("AI");
+        state(sim, module).attack_info = set.map_or_else(String::new, |s| SET_NAMES[s].to_owned());
+        return;
+    }
     if matches!(f[0], "hunt" | "area" | "squad") {
         let source = if f[2] == "1" {
             CommandSourceType::FromPlayer
@@ -896,6 +907,25 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             .insert(2, AiPlayer::new(AiKind::Skirmish, 2, 0, x[4], 10));
     }
 
+    // The script-made priority sets, each template at its priority, and the
+    // distance that costs a point of priority.
+    if let Some(sets) = get_str(scene, "sets") {
+        for (set, priorities) in SET_NAMES.iter().zip(sets.split(';')) {
+            let priorities = names
+                .iter()
+                .zip(priorities.split(','))
+                .map(|(name, p)| ((*name).to_owned(), number(p) as Int))
+                .collect();
+            sim.world.attack_priorities.push(AttackPriorityInfo {
+                name: (*set).to_owned(),
+                default_priority: 0,
+                priorities,
+            });
+        }
+        let modifier = get_u32(scene, "mod").expect("modifier");
+        sim.rules.ai_data.attack_priority_distance_modifier = modifier as Real;
+    }
+
     if let Some(values) = get_str(scene, "guard") {
         let v: Vec<&str> = values.split(',').collect();
         let data = &mut sim.rules.ai_data;
@@ -1021,6 +1051,11 @@ fn attack_states_match_the_reference() {
 #[test]
 fn hunt_states_match_the_reference() {
     check_trace(HUNT_VECTORS);
+}
+
+#[test]
+fn priority_searches_match_the_reference() {
+    check_trace(PRIORITY_VECTORS);
 }
 
 #[test]
