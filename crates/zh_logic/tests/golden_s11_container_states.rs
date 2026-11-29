@@ -11,6 +11,10 @@
 //! AI save bytes. The harness's orders (`ops`) are replayed, and the calls the
 //! reference made to the states, searches and `ActionManager` that the trace
 //! replaces (`tape`) are checked in order and answered from it.
+//!
+//! The scenes with a `slope` are the rappel state's, ordered as the combat drop
+//! orders it, with defenders put into the target. Their rows add each unit's
+//! desired speed, health and experience.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
@@ -29,8 +33,10 @@ use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::update::ai_update::{self, AiCall, AiCommandParms, AiCommandType, AiUpdate};
+use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::modules::update::physics_update;
 use zh_logic::modules::CommandSourceType;
+use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::NO_MAX_SHOTS_LIMIT;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
@@ -42,8 +48,15 @@ use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S11_ContainerStates.json");
 
-const TEMPLATES: [&str; 6] = [
-    "S11_Man", "S11_Team", "S11_Apc", "S11_Bus", "S11_Hall", "S11_Hut",
+const TEMPLATES: [&str; 8] = [
+    "S11_Man",
+    "S11_Team",
+    "S11_Apc",
+    "S11_Bus",
+    "S11_Hall",
+    "S11_Hut",
+    "S11_Ranger",
+    "S11_Tower",
 ];
 const MODEL_CONDITIONS: Int = MODELCONDITION_COUNT as Int;
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
@@ -285,9 +298,10 @@ impl AiSeams for Seams {
 // The world
 // -----------------------------------------------------------------------------
 
-/// Flat ground with cliff cells.
+/// Ground rising along x (flat at slope 0) with cliff cells.
 struct Terrain {
     cells: Int,
+    slope: Real,
     cliff: Vec<u8>,
     /// Holds the waypoints.
     map: TerrainLogic,
@@ -297,11 +311,15 @@ impl ThingTerrainAccess for Terrain {
     fn terrain_logic(&self) -> Option<&TerrainLogic> {
         Some(&self.map)
     }
-    fn get_ground_height(&self, _x: Real, _y: Real, normal: Option<&mut Coord3D>) -> Real {
+    fn get_ground_height(&self, x: Real, _y: Real, normal: Option<&mut Coord3D>) -> Real {
         if let Some(normal) = normal {
             *normal = Coord3D::new(0.0, 0.0, 1.0);
         }
-        0.0
+        if self.slope != 0.0 {
+            self.slope * x
+        } else {
+            0.0
+        }
     }
     fn align_on_terrain(
         &self,
@@ -354,7 +372,7 @@ fn empty_map(cells: Int) -> TerrainLogic {
     map
 }
 
-fn world(tape: &SharedTape, cells: Int, cliff: &str) -> SimContext {
+fn world(tape: &SharedTape, cells: Int, cliff: &str, slope: Real) -> SimContext {
     let mut sim = SimContext::new();
     for block in text("locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
@@ -374,6 +392,7 @@ fn world(tape: &SharedTape, cells: Int, cliff: &str) -> SimContext {
     sim.ai_seams = shared(Seams(tape.clone()));
     sim.terrain = Box::new(Terrain {
         cells,
+        slope,
         cliff: cliff.as_bytes().to_vec(),
         map: empty_map(cells),
     });
@@ -579,6 +598,25 @@ fn contain_text(sim: &mut SimContext, id: ObjectId) -> String {
     text
 }
 
+/// "<desired speed>,<health>,<experience>".
+fn rappel_text(sim: &mut SimContext, id: ObjectId) -> String {
+    let Some((slot, ai_slot)) = sim
+        .find_object(id)
+        .map(|s| (s, sim.object(s).expect("object").ai_slot))
+    else {
+        return "gone".to_owned();
+    };
+    let speed = ai_slot.map_or_else(|| "-".to_owned(), |ms| bits(state(sim, ms).desired_speed));
+    format!(
+        "{speed},{},{}",
+        bits(sim.object_health(slot)),
+        sim.object(slot)
+            .expect("object")
+            .experience_tracker
+            .current_experience
+    )
+}
+
 /// Which unit stands in and wants which ground cell.
 fn cells_digest(sim: &SimContext, cells: Int) -> String {
     let pathfinder = sim.world.pathfinder.as_ref().expect("map");
@@ -647,6 +685,36 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
         sim.set_object_orientation(slot, real(f[3]));
         return;
     }
+    if f[0] == "put" {
+        let rider = sim.find_object(id).expect("unit");
+        let holder = sim.find_object(ids[number(f[2]) as usize]).expect("holder");
+        sim.contain_add(holder, rider);
+        return;
+    }
+    if f[0] == "kill" {
+        let slot = sim.find_object(id).expect("unit");
+        kill_object(sim, slot, DamageType::Unresistable, DeathType::Normal);
+        return;
+    }
+    if f[0] == "layer" {
+        let slot = sim.find_object(id).expect("unit");
+        assert_eq!(f[2], "2", "{context_text}: the harness's one layer");
+        sim.set_object_layer(slot, PathfindLayerEnum::from_i32(2).expect("layer"));
+        return;
+    }
+    if f[0] == "push" {
+        let slot = sim.find_object(id).expect("unit");
+        let by: Vec<&str> = f[2].split(',').collect();
+        physics_update::physics_mut(sim, slot)
+            .expect("physics")
+            .add_velocity(&coord(&by));
+        return;
+    }
+    if f[0] == "speed" {
+        let (_, ms) = ai_module(sim, id).expect("an AI");
+        state(sim, ms).desired_speed = real(f[2]);
+        return;
+    }
     if f[0] == "wait" {
         let (_, ms) = ai_module(sim, id).expect("an AI");
         let ctx = context(sim, ms);
@@ -666,6 +734,7 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
         "evacnow" => C::EvacuateInstantly,
         "move" => C::MoveToPosition,
         "idle" => C::Idle,
+        "rappel" => C::RappelInto,
         other => panic!("{context_text}: unknown order {other}"),
     };
     // The reference gives an order to an object with an AI only.
@@ -699,7 +768,13 @@ fn check_tape(tape: &SharedTape, context_text: &str) {
 fn run(scene: &str, frames: &[&str], cells: Int) {
     let index = get_u32(scene, "s").expect("scene");
     let tape: SharedTape = Arc::default();
-    let mut sim = world(&tape, cells, get_str(scene, "cliff").expect("cliff"));
+    let slope = get_str(scene, "slope");
+    let mut sim = world(
+        &tape,
+        cells,
+        get_str(scene, "cliff").expect("cliff"),
+        slope.map_or(0.0, real),
+    );
     sim.world.frame = get_u32(scene, "frame").expect("frame");
     sim.world
         .rng
@@ -761,6 +836,14 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
             get_str(row, "map").expect("map"),
             "{context_text}: unit cells"
         );
+        if slope.is_some() {
+            let got: Vec<String> = ids.iter().map(|&id| rappel_text(&mut sim, id)).collect();
+            assert_eq!(
+                got.join(";"),
+                get_str(row, "rp").expect("rp"),
+                "{context_text}: desired speed, health, experience"
+            );
+        }
     }
 }
 
@@ -776,8 +859,13 @@ fn container_states_match_the_reference() {
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "spawns").is_some())
         .collect();
-    assert!(scenes >= 75);
+    assert!(scenes >= 115);
     assert_eq!(starts.len(), scenes);
+    let rappel_scenes = starts
+        .iter()
+        .filter(|&&i| get_str(rows[i], "slope").is_some())
+        .count();
+    assert!(rappel_scenes >= 40);
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());
         assert!(end - start > 100, "scene {n} is cut short");

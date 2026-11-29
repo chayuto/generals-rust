@@ -18,6 +18,7 @@ use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
 use crate::ai::ai_states::movement::{self, MoveStates};
 use crate::ai::ai_states::pick_up_crate::PickUpCrate;
+use crate::ai::ai_states::rappel::RappelState;
 use crate::ai::ai_states::{self, contain, errand, waypoint, IdleState};
 use crate::ai::seams::SeamsGuard;
 use crate::arena::ModuleContext;
@@ -150,6 +151,8 @@ pub struct AiStateMachine {
     pub then_idle_idle: IdleState,
     /// The pickup state of the same machine.
     pub then_idle_crate: PickUpCrate,
+    /// The `AI_RAPPEL_INTO` state object.
+    pub rappel: RappelState,
     /// `m_framesRemaining` of the three hacker states.
     pub hacker_frames: [UnsignedInt; 3],
     /// Whether this is a `ChinookAIStateMachine`, and its states' members.
@@ -186,6 +189,7 @@ impl Default for AiStateMachine {
             guard: Guard::default(),
             tn_guard: TnGuard::default(),
             guard_retaliate: GuardRetaliate::default(),
+            rappel: RappelState::default(),
             hacker_frames: [0; 3],
             is_chinook: FALSE,
             chinook_states: ChinookStates::default(),
@@ -378,6 +382,9 @@ impl AiStateMachine {
                 }
             }
             state_id::IDLE => self.idle.xfer(xfer),
+            state_id::RAPPEL_INTO if seams.replaces_state(owner, id) == FALSE => {
+                self.rappel.xfer(xfer)
+            }
             state_id::DEAD | state_id::BUSY => {
                 let mut version: XferVersion = 1;
                 xfer.xfer_version(&mut version, 1)

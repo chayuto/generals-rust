@@ -6,7 +6,7 @@
 //! `tests/golden_s8_ai_orders.rs`.
 //!
 //! The dock state is [`crate::ai::ai_dock`] and the guard state
-//! [`crate::ai::ai_guard`].
+//! [`crate::ai::ai_guard`]. The rappel state is [`rappel`].
 //!
 //! Every other state of `AIStateMachine` (the rest of the non-combat states S11,
 //! the attack-follow of a waypoint path, the tunnel network guard and guard
@@ -21,6 +21,7 @@ pub mod errand;
 pub mod hunt;
 pub mod movement;
 pub mod pick_up_crate;
+pub mod rappel;
 pub mod waypoint;
 
 use crate::ai::ai_guard;
@@ -105,6 +106,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_enter(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::on_enter(sim, ctx, id),
         _ if is_ported_errand(sim, ctx, id) => errand::on_enter(sim, ctx, id),
+        _ if is_ported_rappel(sim, ctx, id) => rappel::on_enter(sim, ctx),
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_enter(sim, ctx, attack::Host::Main, id)
         }
@@ -129,6 +131,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::update(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::update(sim, ctx, id),
         _ if is_ported_errand(sim, ctx, id) => errand::update(sim, ctx, id),
+        _ if is_ported_rappel(sim, ctx, id) => rappel::update(sim, ctx),
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
         _ if is_ported_guard(sim, ctx, id) => ai_guard::update(sim, ctx),
         _ if is_ported_tn_guard(sim, ctx, id) => ai_tn_guard::update(sim, ctx),
@@ -152,6 +155,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         _ if is_ported_waypoint(sim, ctx, id) => waypoint::on_exit(sim, ctx, id),
         _ if is_ported_container(sim, ctx, id) => contain::on_exit(sim, ctx, id),
         _ if is_ported_errand(sim, ctx, id) => errand::on_exit(sim, ctx, id),
+        _ if is_ported_rappel(sim, ctx, id) => rappel::on_exit(sim, ctx),
         _ if is_ported_attack(sim, ctx, id) => {
             attack::on_exit(sim, ctx, attack::Host::Main, status)
         }
@@ -198,6 +202,11 @@ fn is_ported_container(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) ->
 /// A face, wait or evacuation state that the seams do not answer in its stead.
 fn is_ported_errand(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
     errand::is_errand_state(id) && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
+/// The rappel state, unless the seams answer in its stead.
+fn is_ported_rappel(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::RAPPEL_INTO && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
 /// The guard state, unless the seams answer in its stead.

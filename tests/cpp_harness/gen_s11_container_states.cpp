@@ -20,8 +20,15 @@
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a ActionManager.cpp.o __ZN13ActionManager14canEnterObjectEPK6ObjectS2_17CommandSourceType12CanEnterType
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a ActionManager.cpp.o __ZN13ActionManager18getCanAttackObjectEPK6ObjectS2_17CommandSourceType16AbleToAttackType
 //
-// Not covered: garrisons, tunnels and caves, the combat drop, a container with an
-// AI that is not free to exit, loading a save.
+// The last scenes are the rappel state (`AIRappelState`), ordered by
+// `AICMD_RAPPEL_INTO` as the combat drop orders it, on sloped ground in some, with
+// defenders put into the target directly.
+//
+// Not covered: garrisons, tunnels and caves, the combat drop itself, rappelling to
+// or from a bridge, a container with an AI that is not free to exit, loading a save.
+// Also left out: killing a transport with passengers. Scenes that did differed in
+// the port, in a passenger's pathfind goal cell and in a unit's AI CRC (neither
+// examined).
 
 #define main s10_main
 #include "gen_s10_movement_states.cpp"
@@ -29,8 +36,25 @@
 
 #include "Common/ActionManager.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/ExperienceTracker.h"
 
 static int g_refuse = 0;
+
+// The ground of the rappel scenes rises along x.
+static float g_slope = 0.0f;
+
+class S11Terrain : public S10Terrain {
+public:
+    Real getGroundHeight(Real x, Real, Coord3D* normal = nullptr) const override {
+        if (normal) {
+            normal->x = 0.0f;
+            normal->y = 0.0f;
+            normal->z = 1.0f;
+        }
+        // Flat ground stays +0.0 for negative x too.
+        return g_slope != 0.0f ? g_slope * x : 0.0f;
+    }
+};
 
 Bool real_can_enter(ActionManager*, const Object*, const Object*, CommandSourceType, CanEnterType) __asm__(
     "_oracle_real__ZN13ActionManager14canEnterObjectEPK6ObjectS2_17CommandSourceType12CanEnterType");
@@ -76,6 +100,7 @@ static void replace_for_containers(AIUpdateInterface* ai) {
         case AI_MOVE_AND_EVACUATE:
         case AI_MOVE_AND_EVACUATE_AND_EXIT:
         case AI_MOVE_AND_DELETE:
+        case AI_RAPPEL_INTO:
             break;
         case AI_ATTACK_MOVE_TO: {
             StateMachine* sub = static_cast<AIAttackMoveToState*>(entry.second)->*access_member(SubMachineTag());
@@ -127,11 +152,21 @@ static std::string container_objects_ini() {
                       "    NumberOfExitPaths = 1\n") +
            holder_ini("S11_Hut", "PRELOAD STRUCTURE IMMOBILE", wide, false,
                       "OpenContain ModuleTag_Hold\n    ContainMax = 2\n    NumberOfExitPaths = 3\n"
-                      "    DoorOpenTime = 200\n");
+                      "    DoorOpenTime = 200\n") +
+           object_ini("S11_Ranger", "PRELOAD SELECTABLE INFANTRY CAN_RAPPEL", "S9_Legs", 3, true,
+                      "  TransportSlotCount = 1\n  IsTrainable = Yes\n  ExperienceValue = 20 30 40 50\n"
+                      "  ExperienceRequired = 0 1000 2000 3000\n") +
+           "Object S11_Tower\n  KindOf = PRELOAD STRUCTURE IMMOBILE\n" + std::string(round) +
+           "  GeometryHeight = 8\n  GeometryIsSmall = No\n  VisionRange = 100\n"
+           "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 400\n    InitialHealth = 400\n  End\n"
+           // A building with one slot, so a full one turns a rappeller away.
+           "  Behavior = TransportContain ModuleTag_Hold\n    Slots = 1\n    AllowInsideKindOf = INFANTRY\n"
+           "    NumberOfExitPaths = 1\n  End\nEnd\n";
 }
 
-static const char* const kHolderTemplates[] = {"S11_Man", "S11_Team", "S11_Apc", "S11_Bus", "S11_Hall", "S11_Hut"};
-enum { H_MAN, H_TEAM, H_APC, H_BUS, H_HALL, H_HUT };
+static const char* const kHolderTemplates[] = {"S11_Man", "S11_Team",  "S11_Apc",    "S11_Bus",
+                                               "S11_Hall", "S11_Hut", "S11_Ranger", "S11_Tower"};
+enum { H_MAN, H_TEAM, H_APC, H_BUS, H_HALL, H_HUT, H_RANGER, H_TOWER };
 
 static BehaviorModule* contain_module(Object* o) {
     for (BehaviorModule** m = o->getBehaviorModules(); *m; ++m)
@@ -233,6 +268,94 @@ static void errand_op(int men, int holders, int total) {
     }
 }
 
+// A rappeller is put in the air over `holder` and told to rappel into it, to the
+// ground, or to the ground with the holder as no target.
+static void drop_op(int u, int holder, bool player) {
+    Object* o = unit(u);
+    Object* h = unit(holder);
+    if (!o || !h || o->getContainedBy() || !o->getAI()) return;
+    const float reach = chance(70) ? 8.0f : 30.0f;
+    Coord3D p = at(inside(h->getPosition()->x + between(-reach, reach)),
+                   inside(h->getPosition()->y + between(-reach, reach)));
+    p.z = chance(8) ? between(-2.0f, 6.0f) : between(14.0f, 70.0f);
+    const float angle = between(-3.14f, 3.14f);
+    g_ops.push_back("pos " + num(u) + " " + c3(p) + " " + fx(angle));
+    o->setPosition(&p);
+    o->setOrientation(angle);
+    if (chance(12)) {
+        g_ops.push_back("layer " + num(u) + " 2");
+        o->setLayer(static_cast<PathfindLayerEnum>(2));
+    }
+    static const float kSpeeds[] = {999999.0f, 75.5f, 15.0f, 8.0f, 3.0f, 1.5f};
+    const float speed = kSpeeds[pick(6)];
+    g_ops.push_back("speed " + num(u) + " " + fx(speed));
+    o->getAI()->setDesiredSpeed(speed);
+    op_order(u, "rappel", AICMD_RAPPEL_INTO, player, chance(85) ? holder : -1, {some_point(h)});
+}
+
+static void put_op(int man, int holder) {
+    Object* o = unit(man);
+    Object* h = unit(holder);
+    // Structures only: see the note on killing a transport at the top.
+    if (!o || !h || h->getAI() || o->getContainedBy() || !h->getContain() || o->isEffectivelyDead() ||
+        h->isEffectivelyDead())
+        return;
+    g_ops.push_back("put " + num(man) + " " + num(holder));
+    h->getContain()->addToContain(o);
+}
+
+static void rappel_op(int droppers, int defenders, int holders) {
+    const int u = static_cast<int>(pick(droppers));
+    const int d = droppers + static_cast<int>(pick(defenders));
+    const int holder = droppers + defenders + static_cast<int>(pick(holders));
+    const bool player = chance(55);
+    const uint32_t r = pick(100);
+    if (r < 40) {
+        drop_op(u, holder, player);
+    } else if (r < 50) {
+        Object* h = unit(holder);
+        // Not the transports (the APC and the tower).
+        if (!h || h->getAI() || h->getTemplate()->getName() == "S11_Tower" || h->isEffectivelyDead()) return;
+        g_ops.push_back("kill " + num(holder));
+        h->kill();
+    } else if (r < 68) {
+        // Moved sideways in the air, over other ground.
+        Object* o = unit(u);
+        if (!o || o->getContainedBy()) return;
+        Coord3D p = at(inside(o->getPosition()->x + between(-40.0f, 40.0f)), o->getPosition()->y);
+        p.z = o->getPosition()->z;
+        const float angle = o->getOrientation();
+        g_ops.push_back("pos " + num(u) + " " + c3(p) + " " + fx(angle));
+        o->setPosition(&p);
+        o->setOrientation(angle);
+        // And shoved sideways, which the rappel takes out again.
+        Coord3D v = at(between(-6.0f, 6.0f), between(-6.0f, 6.0f));
+        if (PhysicsBehavior* phys = o->getPhysics()) {
+            g_ops.push_back("push " + num(u) + " " + c3(v));
+            phys->addVelocityTo(&v);
+        }
+    } else if (r < 74) {
+        s11_order(u, "idle", AICMD_IDLE, player, -1);
+    } else if (r < 80) {
+        Object* o = unit(u);
+        if (o) op_order(u, "move", AICMD_MOVE_TO_POSITION, player, -1, {some_point(o)});
+    } else if (r < 94) {
+        put_op(d, holder);
+    } else {
+        Object* h = unit(holder);
+        if (h && h->getContain()) s11_order(holder, "evac", AICMD_EVACUATE, player, -1);
+    }
+}
+
+// "<desired speed>,<health>,<experience>" per object.
+static std::string rappel_text(int i) {
+    Object* o = unit(i);
+    if (!o) return "gone";
+    const std::string speed = o->getAI() ? fx(o->getAI()->getDesiredSpeed()) : std::string("-");
+    return speed + "," + fx(o->getBodyModule()->getHealth()) + "," +
+           num(o->getExperienceTracker()->getCurrentExperience());
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gen_s11_container_states <out.json>\n");
@@ -245,7 +368,7 @@ int main(int argc, char** argv) {
     TheCommandList->init();
     TheRecorder = new RecorderClass;
     TheRecorder->init();
-    S10Terrain* terrain = new S10Terrain;
+    S10Terrain* terrain = new S11Terrain;
     g_terrain = terrain;
     TheTerrainLogic = terrain;
     TheTerrainLogic->init();
@@ -270,8 +393,9 @@ int main(int argc, char** argv) {
         return escaped;
     };
 
-    const int kScenarios = 75;
+    const int kScenarios = 115;
     const int kErrandFrom = 50;
+    const int kRappelFrom = 75;
     const int kFrames = 140;
     std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kCells, escape(locomotors_ini()).c_str(), escape(container_objects_ini()).c_str());
@@ -287,24 +411,54 @@ int main(int argc, char** argv) {
         if (chance(25))
             blob(cliff, 4 + static_cast<int>(pick(24)), 4 + static_cast<int>(pick(24)), 1 + pick(3), 1 + pick(3));
 
+        const bool rappel = scenario >= kRappelFrom;
+        g_slope = rappel && scenario % 3 != 0 ? between(0.02f, 0.2f) : 0.0f;
+        if (rappel) cliff.assign(kCells * kCells, '0');
+
         // The men first, then the containers around the middle.
         std::vector<Spawn> spawns;
-        const int men = 3 + static_cast<int>(pick(4));
-        const int holders = 1 + static_cast<int>(pick(3));
-        const int home = chance(70) ? 0 : 1;
-        for (int i = 0; i < men; ++i) {
-            const int team = chance(75) ? home : 1 - home;
-            const int kind = chance(75) ? H_MAN : H_TEAM;
-            const float x = 100.0f + between(-55.0f, 55.0f);
-            const float y = 100.0f + between(-55.0f, 55.0f);
-            spawns.push_back({kind, team, x, y, between(-3.14f, 3.14f)});
-        }
-        for (int i = 0; i < holders; ++i) {
-            static const int kKinds[] = {H_APC, H_APC, H_BUS, H_HALL, H_HUT};
-            const int team = chance(85) ? home : 1 - home;
-            const float x = 60.0f + 55.0f * i + between(-8.0f, 8.0f);
-            const float y = 100.0f + between(-40.0f, 40.0f);
-            spawns.push_back({kKinds[(scenario + i * 2) % 5], team, x, y, between(-3.14f, 3.14f)});
+        int men = 0, holders = 0, droppers = 0, defenders = 0;
+        if (!rappel) {
+            men = 3 + static_cast<int>(pick(4));
+            holders = 1 + static_cast<int>(pick(3));
+            const int home = chance(70) ? 0 : 1;
+            for (int i = 0; i < men; ++i) {
+                const int team = chance(75) ? home : 1 - home;
+                const int kind = chance(75) ? H_MAN : H_TEAM;
+                const float x = 100.0f + between(-55.0f, 55.0f);
+                const float y = 100.0f + between(-55.0f, 55.0f);
+                spawns.push_back({kind, team, x, y, between(-3.14f, 3.14f)});
+            }
+            for (int i = 0; i < holders; ++i) {
+                static const int kKinds[] = {H_APC, H_APC, H_BUS, H_HALL, H_HUT};
+                const int team = chance(85) ? home : 1 - home;
+                const float x = 60.0f + 55.0f * i + between(-8.0f, 8.0f);
+                const float y = 100.0f + between(-40.0f, 40.0f);
+                spawns.push_back({kKinds[(scenario + i * 2) % 5], team, x, y, between(-3.14f, 3.14f)});
+            }
+        } else {
+            // The rappellers, then the defenders, then the targets.
+            droppers = 2 + static_cast<int>(pick(3));
+            defenders = 2 + static_cast<int>(pick(4));
+            holders = 2;
+            men = droppers + defenders;
+            for (int i = 0; i < men; ++i) {
+                const bool drops = i < droppers;
+                // Every fourth scene the defenders are friends, who only take room.
+                const int foe = scenario % 4 == 0 ? 0 : 80;
+                const int team = drops ? (chance(90) ? 0 : 1) : (chance(foe) ? 1 : 0);
+                const int kind = chance(drops ? 90 : 40) ? H_RANGER : H_MAN;
+                const float x = 100.0f + between(-55.0f, 55.0f);
+                const float y = (drops ? 60.0f : 150.0f) + between(-20.0f, 20.0f);
+                spawns.push_back({kind, team, x, y, between(-3.14f, 3.14f)});
+            }
+            for (int i = 0; i < holders; ++i) {
+                static const int kKinds[] = {H_HALL, H_HUT, H_HALL, H_APC, H_TOWER};
+                const int team = chance(80) ? 1 : 0;
+                const float x = 70.0f + 80.0f * i + between(-8.0f, 8.0f);
+                const float y = 100.0f + between(-20.0f, 20.0f);
+                spawns.push_back({kKinds[(scenario + i * 2) % 5], team, x, y, between(-3.14f, 3.14f)});
+            }
         }
 
         TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
@@ -333,16 +487,28 @@ int main(int argc, char** argv) {
         }
         const int units = static_cast<int>(g_ids.size());
 
-        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\"}",
+        const std::string slope = rappel ? ",\"slope\":\"" + fx(g_slope) + "\"" : std::string();
+        std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\"%s}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
-                     spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str());
+                     spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str(), slope.c_str());
         first_row = false;
 
         std::vector<std::string> last(units);
         for (int f = 0; f < kFrames; ++f) {
             g_ops.clear();
             g_tape.clear();
-            if (f == 1) {
+            if (rappel) {
+                if (f == 1) {
+                    for (int d = droppers; d < men; ++d)
+                        if (chance(85))
+                            put_op(d, men + static_cast<int>(pick(scenario % 4 == 0 || chance(70) ? 1 : holders)));
+                } else if (f == 2) {
+                    for (int u = 0; u < droppers; ++u)
+                        drop_op(u, men + static_cast<int>(pick(chance(65) ? 1 : holders)), chance(55));
+                } else if (f > 2 && chance(18)) {
+                    rappel_op(droppers, defenders, holders);
+                }
+            } else if (f == 1) {
                 for (int u = 0; u < men; ++u) {
                     if (!chance(85)) continue;
                     const bool player = chance(55);
@@ -367,6 +533,10 @@ int main(int argc, char** argv) {
                 const std::string now = observe(i);
                 row << (i ? "~" : "") << (now == last[i] ? std::string("=") : now);
                 last[i] = now;
+            }
+            if (rappel) {
+                row << "\",\"rp\":\"";
+                for (int i = 0; i < units; ++i) row << (i ? ";" : "") << rappel_text(i);
             }
             row << "\"}";
             std::fprintf(out, ",\n%s", row.str().c_str());
