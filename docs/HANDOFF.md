@@ -524,6 +524,13 @@ from the C++ and a stock engine write watch; no recorded vectors, not run withou
 19 of 24 match throughout. First differing checkpoints: `dark_night` 7300, `defcon6` 8300,
 `chosen_spots` 9100, `linux_2p_custom` 12700, `linux_6p` 12800. Unchecked lead: `chosen_spots` reports command 1072 not carried out once.
 
+## Team merge and unit transfer actions (2026-11-29)
+
+`TEAM_MERGE_INTO_TEAM` and `NAMED_TRANSFER_OWNERSHIP_PLAYER` are ported against vectors (a
+defeated destination player and module capture effects are not exercised). Left: team attack
+priority for four AI classes with no module (DeployStyle, AssaultTransport, RailedTransport,
+Wander), `TEAM_TRANSFER_TO_PLAYER` (capture takes teams, not players).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
