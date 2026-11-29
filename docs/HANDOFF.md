@@ -517,6 +517,14 @@ mostly classified from their text; `scripts/unported_inventory.py --check` fails
 not accounted for. Named kill, team kill and team delete (both forms) are ported against vectors;
 containers and beacons are not exercised by them. Take new work from the inventory.
 
+## Trigger area frame on object create and destroy (2026-11-29)
+
+Counted objects mark the trigger area change frame when made or destroyed. Its test was written
+from the C++ and a stock engine write watch; no recorded vectors, not run without the fix.
+19 of 24 match throughout. First differences: `dark_night` 7200, `defcon6` 8200, `chosen_spots`
+9000, `linux_2p_custom` 12600, `linux_6p` 12700 (frame of the last agreeing checkpoint per the
+worker). Unchecked lead: `chosen_spots` reports command 1072 not carried out once.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
