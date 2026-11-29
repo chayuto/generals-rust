@@ -703,9 +703,9 @@ equivalent). `WanderAIUpdate` is not started.
 
 ## Rappel state; KNOWN DEFECT: a destroyed loaded transport (2026-11-30)
 
-**Defect, open:** in the container state scenes, killing a loaded transport differs from the
-reference (a goal cell and the AI checksum). The cases were left out of the new rappel scenes, so
-no test shows it yet.
+**Fixed:** a rider thrown out of a dead transport or overlord now ignores the wreck as an
+obstacle (it was reachable in normal play). The kill cases are back in the rappel scenes and 30
+wreck scenes were added. Not covered: helix, overlord addon, `MobNexus`.
 
 `AIRappelState` matches 40 reference scenes; only the unported Chinook combat drop orders it in a
 game. No machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`: repair orders dock. Unheld: bridge
