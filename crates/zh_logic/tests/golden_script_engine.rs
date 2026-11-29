@@ -1128,6 +1128,8 @@ fn script_engine_matches_the_reference() {
         at::TEAM_STOP,
         // `golden_script_world.rs` runs the disbanding one.
         at::TEAM_STOP_AND_DISBAND,
+        // `command_button_order.rs`, and the game CRC in `golden_game_frames.rs`.
+        at::TEAM_USE_COMMANDBUTTON_ABILITY,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1298,7 +1300,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 112);
+    assert_eq!(PORTED_ACTIONS.len(), 113);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
