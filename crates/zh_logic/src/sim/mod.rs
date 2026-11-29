@@ -4022,6 +4022,7 @@ impl SimContext {
                 }
                 self.handle_partition_cell_maintenance(slot);
                 self.clear_unsellable(slot);
+                self.sell_captured_building(slot, old_player, new_player);
             }
         }
         #[cfg(not(feature = "retail-crc"))]
@@ -4271,6 +4272,27 @@ impl SimContext {
     fn clear_unsellable(&mut self, owner: ObjectSlot) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.script_status &= !OBJECT_STATUS_SCRIPT_UNSELLABLE;
+        }
+    }
+
+    /// The end of `Object::onCapture`: a skirmish computer player does not know what to
+    /// do with a faction building it takes, except sell it.
+    fn sell_captured_building(&mut self, owner: ObjectSlot, old_player: Int, new_player: Int) {
+        let skirmish = self
+            .world
+            .players
+            .player(new_player)
+            .is_some_and(|p| p.ai == Some(AiKind::Skirmish));
+        if old_player == new_player
+            || !skirmish
+            || !crate::ai::ai_player::FACTION_STRUCTURE_KINDS
+                .iter()
+                .any(|&kind| self.object_is_kind_of(owner, kind) != FALSE)
+        {
+            return;
+        }
+        if let Some(id) = self.world.objects.id_of(owner) {
+            crate::player::build_assistant::sell_object(self, id);
         }
     }
 
@@ -10431,6 +10453,9 @@ impl SimApi for SimContext {
         }
         self.handle_partition_cell_maintenance(owner);
         self.clear_unsellable(owner);
+        let old_player = self.player_index_for_team(old_team);
+        let new_player = self.player_index_for_team(new_team);
+        self.sell_captured_building(owner, old_player, new_player);
     }
 
     fn set_crushed(&mut self, owner: ObjectSlot, front: Option<Bool>, back: Option<Bool>) {

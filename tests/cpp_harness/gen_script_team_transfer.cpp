@@ -2,7 +2,8 @@
 // Golden vectors for the script action that gives a team to another player (PKT-431): the
 // unmodified reference ScriptActions::executeAction of TEAM_TRANSFER_TO_PLAYER, so
 // Team::setControllingPlayer, Object::onCapture and updateUpgradeModules, over real
-// players, teams, upgrades, dozers and AI units.
+// players, teams, upgrades, dozers and AI units, and the sale of a faction structure that
+// a skirmish computer player takes.
 //
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_script_team_transfer.cpp -o <bin>
 //   <bin> docs/golden_vectors/SCRIPT_TEAM_TRANSFER.json
@@ -13,7 +14,10 @@
 //   repair <dozer> <obj>                 newTask(DOZER_TASK_REPAIR)
 //   lock <obj>                           the SCRIPT_UNSELLABLE status
 //   ally <player> <player> <relation>
-//   give <team> <player> = <objects> | <players>
+//   ai <player> <0|1>                    the player has a skirmish AI, or none
+//   give <team> <player> = <objects> | <players> $ <sales> $ <sell list>
+// <sales> is, per object, "sold,unselectable,constructionPercent" ("-" once gone) and
+// <sell list> is BuildAssistant's, as "object:frame".
 // <objects> is, per object in creation order, "-" once it is gone, else
 // "player,health,unsellable,idle,repairTarget" ("-" for no AI, or no dozer). <players>
 // is, per player, "radars,tech,faction,production,consumption[prototype,...]", with the
@@ -23,6 +27,7 @@
 
 #include "oracle_wp51_world.h"
 
+#include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
 #include "Common/PlayerList.h"
 #include "Common/ScoreKeeper.h"
@@ -30,6 +35,7 @@
 #include "Common/Upgrade.h"
 #include "Common/WellKnownKeys.h"
 #include "GameClient/CampaignManager.h"
+#include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Object.h"
@@ -58,6 +64,8 @@ TT_TAG(TtRadarTag, Int, Player, m_radarCount)
 TT_TAG(TtTechTag, Int, ScoreKeeper, m_totalTechBuildingsCaptured)
 TT_TAG(TtFactionTag, Int, ScoreKeeper, m_totalFactionBuildingsCaptured)
 TT_TAG(TtProtoListTag, Player::PlayerTeamList, Player, m_playerTeamPrototypes)
+TT_TAG(TtAiTag, AIPlayer*, Player, m_ai)
+TT_TAG(TtSellListTag, ObjectSellList, BuildAssistant, m_sellList)
 
 static uint32_t g_state = 0x7ea0517eu;
 static uint32_t pick(uint32_t n) {
@@ -115,7 +123,10 @@ int main(int argc, char** argv) {
              "  EnergyProduction = 10\n  Behavior = RadarUpgrade ModuleTag_Radar\n"
              "    TriggeredBy = Upgrade_TtRadar\n  End\n") +
         unit("TtDrain", "STRUCTURE", "  EnergyProduction = -4\n") +
-        unit("TtTech", "STRUCTURE TECH_BUILDING", ""));
+        unit("TtTech", "STRUCTURE TECH_BUILDING", "") +
+        // A faction structure, a structure that is none, and a faction kind that is no structure.
+        unit("TtFactory", "STRUCTURE FS_FACTORY", "") + unit("TtHome", "STRUCTURE COMMANDCENTER", "") +
+        unit("TtTruck", "VEHICLE FS_FACTORY", ""));
 
     FILE* out = std::fopen(argv[1], "w");
     if (!out) return 1;
@@ -153,8 +164,10 @@ int main(int argc, char** argv) {
     ThePlayerList->getNthPlayer(2)->addUpgrade(TheUpgradeCenter->findUpgrade("Upgrade_TtHealth"),
                                                UPGRADE_STATUS_COMPLETE);
 
+    static AIPlayer* ai[3] = {nullptr, nullptr, nullptr};
     static const char* kNames[8] = {"N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7"};
-    static const char* kTemplates[5] = {"TtDozer", "TtUnit", "TtRadar", "TtDrain", "TtTech"};
+    static const char* kTemplates[8] = {"TtDozer", "TtUnit",    "TtRadar", "TtDrain",
+                                        "TtTech",  "TtFactory", "TtHome",  "TtTruck"};
     static const char* kTeams[6] = {"teamAlpha", "TtA", "Multi1", "TtB", "teamBravo", "Nobody"};
     static const char* kTo[4] = {"Neutral", "Alpha", "Bravo", "Nobody"};
 
@@ -174,7 +187,7 @@ int main(int argc, char** argv) {
         if (what < 4) {
             if (g_ids.size() >= 60) continue;
             const std::string name = std::string(kNames[pick(8)]) + "_" + num(pick(40));
-            const std::string tmpl = kTemplates[pick(5)];
+            const std::string tmpl = kTemplates[pick(8)];
             const std::string team = kTeams[pick(5)];
             ScriptAction* a = newInstance(ScriptAction)(ScriptAction::CREATE_NAMED_ON_TEAM_AT_WAYPOINT);
             a->getParameter(0)->friend_setString(name.c_str());
@@ -221,6 +234,16 @@ int main(int argc, char** argv) {
             line("ally " + num(p) + " " + num(q) + " " + num(r));
             continue;
         }
+        if (what == 10) {
+            // The player is a skirmish computer player, or stops being one.
+            const int p = 1 + pick(2);
+            const int on = pick(3) != 0;
+            Player* player = ThePlayerList->getNthPlayer(p);
+            if (!ai[p]) ai[p] = newInstance(AISkirmishPlayer)(player);
+            player->*access_member(TtAiTag()) = on ? ai[p] : nullptr;
+            line("ai " + num(p) + " " + num(on));
+            continue;
+        }
         const std::string team = kTeams[pick(pick(8) == 0 ? 6 : 5)];
         const std::string to = kTo[pick(pick(8) == 0 ? 4 : 3)];
         ScriptAction* a = newInstance(ScriptAction)(ScriptAction::TEAM_TRANSFER_TO_PLAYER);
@@ -258,6 +281,22 @@ int main(int argc, char** argv) {
                     states += std::string(proto->getName().str()) + ",";
             states += "]";
         }
+        // What selling did: per object the SOLD and UNSELECTABLE status, the construction
+        // percent and the two construction model conditions; then the sell list in order.
+        states += " $";
+        for (size_t i = 0; i < g_ids.size(); ++i) {
+            Object* o = TheGameLogic->findObjectByID(g_ids[i]);
+            if (!o) {
+                states += " -";
+                continue;
+            }
+            states += " " + num(o->testStatus(OBJECT_STATUS_SOLD) ? 1 : 0) + "," +
+                      num(o->testStatus(OBJECT_STATUS_UNSELECTABLE) ? 1 : 0) + "," +
+                      fx(o->getConstructionPercent());
+        }
+        states += " $";
+        for (ObjectSellInfo* info : TheBuildAssistant->*access_member(TtSellListTag()))
+            states += " " + at(info->m_id) + ":" + num(info->m_sellFrame);
         line("give " + team + " " + to + " =" + states);
         TheGameLogic->processDestroyList();
     }

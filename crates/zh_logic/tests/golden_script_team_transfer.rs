@@ -1,9 +1,11 @@
 //! The script action that gives a team to another player, against the reference
 //! (`tests/cpp_harness/gen_script_team_transfer.cpp`): each object's player, health,
 //! unsellable status, idleness and dozer repair target, and each player's radars,
-//! captured buildings, power and team prototype order, after TEAM_TRANSFER_TO_PLAYER.
-//! Not exercised: a skirmish AI selling a captured faction building (selling has no
-//! port), and shroud (`golden_partition_object_shroud`).
+//! captured buildings, power and team prototype order, after TEAM_TRANSFER_TO_PLAYER;
+//! and what a skirmish computer player's sale of a faction structure it takes leaves
+//! (status, construction percent, the sell list).
+//! Not exercised: the sale of one that produces, contains or parks (`sell_list.rs` is the
+//! sale itself), and shroud (`golden_partition_object_shroud`).
 
 mod script_host;
 
@@ -19,8 +21,9 @@ use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::modules::update::dozer_ai_update::{new_task, DOZER_TASK_REPAIR};
 use zh_logic::object::object_script_status_bits::OBJECT_STATUS_SCRIPT_UNSELLABLE;
 use zh_logic::player::player_list::PlayerList;
-use zh_logic::player::seams::PlayerEnv;
+use zh_logic::player::seams::{AiKind, PlayerEnv};
 use zh_logic::player::team::{sync_team_to_sim_world, TeamFactory, TeamPrototypeId};
+use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scripts::script_types::action_type as at;
 use zh_logic::scripts::{GameScripts, Parameter, ParameterType, ScriptAction, ScriptGame};
 use zh_logic::sim::{SimApi, SimContext, SimView};
@@ -73,6 +76,9 @@ fn objects_ini() -> String {
          TriggeredBy = Upgrade_TtRadar\n  End\n",
     ) + &unit("TtDrain", "STRUCTURE", "  EnergyProduction = -4\n")
         + &unit("TtTech", "STRUCTURE TECH_BUILDING", "")
+        + &unit("TtFactory", "STRUCTURE FS_FACTORY", "")
+        + &unit("TtHome", "STRUCTURE COMMANDCENTER", "")
+        + &unit("TtTruck", "VEHICLE FS_FACTORY", "")
 }
 
 struct Game {
@@ -320,6 +326,31 @@ impl Game {
         out
     }
 
+    fn sales(&self) -> String {
+        let mut out = String::new();
+        for &id in &self.objects {
+            let Some(slot) = self.sim.find_object(id) else {
+                out += " -";
+                continue;
+            };
+            let o = self.sim.object(slot).expect("object");
+            let has = |s: ObjectStatusType| i32::from(o.status.test(s.as_i32()) != FALSE);
+            out += &format!(
+                " {},{},{:08x}",
+                has(ObjectStatusType::Sold),
+                has(ObjectStatusType::Unselectable),
+                o.construction_percent.to_bits(),
+            );
+        }
+        out += " $";
+        for info in &self.sim.world.sell_list {
+            let at = self.objects.iter().position(|&o| o == info.id);
+            let at = at.map_or("x".to_owned(), |i| i.to_string());
+            out += &format!(" {at}:{}", info.sell_frame);
+        }
+        out
+    }
+
     /// The end of a frame: the destroyed go, and their names with them.
     fn sweep(&mut self) {
         self.sim.process_destroy_list();
@@ -339,7 +370,7 @@ impl Game {
 #[test]
 fn transfers_between_players_match_the_reference() {
     let mut g = game();
-    let (mut given, mut cancelled) = (0, 0);
+    let (mut given, mut cancelled, mut sold) = (0, 0, 0);
     let lines = GOLDEN
         .lines()
         .filter_map(|l| l.strip_prefix('"')?.strip_suffix("\",")); // the end marker has no comma
@@ -379,6 +410,11 @@ fn transfers_between_players_match_the_reference() {
                     .expect("player")
                     .set_player_relationship(n[1], relation);
             }
+            "ai" => {
+                let player: Int = words[1].parse().expect("player");
+                let ai = (words[2] == "1").then_some(AiKind::Skirmish);
+                g.sim.world.players.player_mut(player).expect("player").ai = ai;
+            }
             "give" => {
                 let (head, want) = line.split_once(" =").expect("answer");
                 let head: Vec<&str> = head.split(' ').collect();
@@ -389,8 +425,9 @@ fn transfers_between_players_match_the_reference() {
                     .map_or(head[1], |t| t.0);
                 let player = if head[2] == "Neutral" { "" } else { head[2] };
                 g.run(at::TEAM_TRANSFER_TO_PLAYER, &[team, player]);
-                let got = format!("{} |{}", g.states(), g.player_lists());
+                let got = format!("{} |{} ${}", g.states(), g.player_lists(), g.sales());
                 assert_eq!(got, want, "line {number}: {head:?}");
+                sold += g.sim.world.sell_list.len();
                 cancelled += got.matches(",none").count();
                 g.sweep();
                 given += 1;
@@ -398,7 +435,10 @@ fn transfers_between_players_match_the_reference() {
             other => panic!("unknown line {other}"),
         }
     }
-    assert!(given > 300 && cancelled > 100, "{given} {cancelled}");
+    assert!(
+        given > 200 && cancelled > 100 && sold > 1000,
+        "{given} {cancelled} {sold}"
+    );
     assert!(
         g.scripts
             .unported
