@@ -603,6 +603,13 @@ spawn takes a build variation with the reference's logic random draw. Without ve
 `canGarrison`/`canPlayerGarrison`, `onCapture` and other direct relation-map reads (see
 `UNPORTED_INVENTORY.md`).
 
+## Team conditions hear a same-frame count change: 22 of 24 (2026-11-30)
+
+Computer team conditions kept a cached object count when a structure finished earlier in the same
+frame. 22 games match throughout, all 6 recordings among them. Left: `defcon6` 10900 (Redguards
+184/185 take another route, from frame 11025; pathfinding cause unknown) and `chosen_spots` 9200
+(tunnel guard: ported on a branch, held until it has reference tests).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
