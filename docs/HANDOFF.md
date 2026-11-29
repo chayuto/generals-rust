@@ -352,6 +352,12 @@ is not a checksum comparison). Through 3000 frames 20 of 24 compared games match
 (script action 7), `tournament_city` (`setIsRecruitable`). `defcon6` now differs only in the
 CRC AI groups at 1500. Two script conditions for command button readiness have no vectors.
 
+## Slice L9, checkpoint and rider change (2026-11-29)
+
+`CheckpointUpdate` and `RiderChangeContain` are ported (no mutation run). Unverified: the
+pilot kill of a moving bike, subdued or stealthed bikes, other users of the rider queries.
+`WaveGuideUpdate` is the one module of this group left.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
