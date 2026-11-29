@@ -521,9 +521,8 @@ containers and beacons are not exercised by them. Take new work from the invento
 
 Counted objects mark the trigger area change frame when made or destroyed. Its test was written
 from the C++ and a stock engine write watch; no recorded vectors, not run without the fix.
-19 of 24 match throughout. First differences: `dark_night` 7200, `defcon6` 8200, `chosen_spots`
-9000, `linux_2p_custom` 12600, `linux_6p` 12700 (frame of the last agreeing checkpoint per the
-worker). Unchecked lead: `chosen_spots` reports command 1072 not carried out once.
+19 of 24 match throughout. First differing checkpoints: `dark_night` 7300, `defcon6` 8300,
+`chosen_spots` 9100, `linux_2p_custom` 12700, `linux_6p` 12800. Unchecked lead: `chosen_spots` reports command 1072 not carried out once.
 
 ## What to do next
 
