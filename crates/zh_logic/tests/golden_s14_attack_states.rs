@@ -4,6 +4,8 @@
 //! The tunnel network guard (`tests/cpp_harness/gen_s18_tn_guard_states.cpp`)
 //! also compares, after every frame, each player's tunnel tracker and every
 //! unit's container.
+//! The guard retaliation has its own too
+//! (`tests/cpp_harness/gen_s18_retaliate_states.cpp`).
 //! Slice S14 (first half) of `docs/AI_PORT_PLAN.md`: the attack states (attack,
 //! force attack and attack-position orders, their pursue, approach, aim and fire
 //! states, the weapon choice and the able-to-attack questions, and the attack
@@ -65,6 +67,8 @@ const SET_NAMES: [&str; 3] = ["PrioA", "PrioB", "PrioC"];
 const TURRET_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Turrets.json");
 const GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_GuardStates.json");
 const TN_GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_TnGuardStates.json");
+const RETALIATE_VECTORS: &str =
+    include_str!("../../../docs/golden_vectors/S18_RetaliateStates.json");
 
 const BUNKER: usize = 11;
 const TURRETLESS: usize = 12;
@@ -519,13 +523,6 @@ fn observe(sim: &mut SimContext, id: ObjectId) -> (String, String) {
     let velocity =
         physics_update::physics_mut(sim, slot).map_or_else(|| "-".to_owned(), |p| c3(&p.vel));
     let path = path_text(state(sim, ms).path.as_ref());
-    let mut flags = format!("{},", state(sim, ms).machine.current_state_id());
-    let condition = &sim.object(slot).expect("object").model_condition;
-    for bit in 0..MODEL_CONDITIONS {
-        if condition.test(bit) != FALSE {
-            let _ = write!(flags, "{bit}.");
-        }
-    }
     let (save, crc) = sim
         .dispatch_module(ms, |m, sim, ctx| {
             let module = m
@@ -543,6 +540,15 @@ fn observe(sim: &mut SimContext, id: ObjectId) -> (String, String) {
             (hex(save.as_bytes()), crc.get_crc())
         })
         .expect("dispatch");
+    // Read after the save, as the harness does: saving an AI machine without a
+    // state gives it the default one.
+    let mut flags = format!("{},", state(sim, ms).machine.current_state_id());
+    let condition = &sim.object(slot).expect("object").model_condition;
+    for bit in 0..MODEL_CONDITIONS {
+        if condition.test(bit) != FALSE {
+            let _ = write!(flags, "{bit}.");
+        }
+    }
     let attacking = sim
         .world
         .modules
@@ -728,7 +734,15 @@ fn guard_order(sim: &mut SimContext, ids: &[ObjectId], f: &[&str]) {
     };
     let mode = number(f[3]) as Int;
     let parms = match f[0] {
-        "tn" => AiCommandParms::guard_tunnel_network(mode, source),
+        // "retal <unit> <player> <victim> <shots> <point>"
+        "retal" => {
+            let mut parms = AiCommandParms::new(AiCommandType::GuardRetaliate, source);
+            parms.obj = Some(ids[number(f[3]) as usize]);
+            parms.int_value = number(f[4]) as Int;
+            parms.pos = coord(&f[5].split(',').collect::<Vec<_>>());
+            parms
+        }
+        "tn" =>AiCommandParms::guard_tunnel_network(mode, source),
         "gpos" => {
             let to = coord(&f[4].split(',').collect::<Vec<_>>());
             AiCommandParms::guard_position(to, mode, source)
@@ -751,7 +765,7 @@ fn guard_order(sim: &mut SimContext, ids: &[ObjectId], f: &[&str]) {
 fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
     use AiCommandType as C;
     let f: Vec<&str> = op.split(' ').collect();
-    if matches!(f[0], "gpos" | "gobj" | "garea" | "tn") {
+    if matches!(f[0], "gpos" | "gobj" | "garea" | "tn" | "retal") {
         return guard_order(sim, ids, &f);
     }
     if f[0] == "shouldhunt" {
@@ -1120,6 +1134,11 @@ fn guard_states_match_the_reference() {
 #[test]
 fn tunnel_network_guard_matches_the_reference() {
     check_trace(TN_GUARD_VECTORS);
+}
+
+#[test]
+fn guard_retaliation_matches_the_reference() {
+    check_trace(RETALIATE_VECTORS);
 }
 
 #[test]

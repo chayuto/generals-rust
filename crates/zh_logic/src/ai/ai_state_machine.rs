@@ -12,6 +12,7 @@
 use crate::ai::ai_dock;
 use crate::ai::ai_guard::Guard;
 use crate::ai::ai_tn_guard::TnGuard;
+use crate::ai::ai_guard_retaliate::GuardRetaliate;
 use crate::ai::ai_states::hunt::{self, ThenIdle};
 use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
@@ -133,6 +134,8 @@ pub struct AiStateMachine {
     pub guard: Guard,
     /// The `AI_GUARD_TUNNEL_NETWORK` state object.
     pub tn_guard: TnGuard,
+    /// The `AI_GUARD_RETALIATE` state object.
+    pub guard_retaliate: GuardRetaliate,
     /// The `AI_IDLE` state object.
     pub idle: IdleState,
     /// The idle states of the three attack-move sub machines.
@@ -182,6 +185,7 @@ impl Default for AiStateMachine {
             then_idle_crate: PickUpCrate::default(),
             guard: Guard::default(),
             tn_guard: TnGuard::default(),
+            guard_retaliate: GuardRetaliate::default(),
             hacker_frames: [0; 3],
             is_chinook: FALSE,
             chinook_states: ChinookStates::default(),
@@ -383,6 +387,9 @@ impl AiStateMachine {
             }
             state_id::GUARD_TUNNEL_NETWORK if seams.replaces_state(owner, id) == FALSE => {
                 self.tn_guard.xfer(xfer, owner, seams)
+            }
+            state_id::GUARD_RETALIATE if seams.replaces_state(owner, id) == FALSE => {
+                self.guard_retaliate.xfer(xfer, owner, seams)
             }
             state_id::DOCK if seams.replaces_state(owner, id) == FALSE => {
                 ai_dock::xfer(&mut self.moves.dock, xfer)

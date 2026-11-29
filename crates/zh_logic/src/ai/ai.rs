@@ -663,7 +663,7 @@ pub(crate) fn allow_live_map_enemy(sim: &dyn SimView, me: ObjectSlot, other: Obj
 }
 
 /// `PartitionFilterRejectBuildings`.
-fn allow_reject_buildings(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
+pub(crate) fn allow_reject_buildings(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
     let Some((my_team, other_team)) = sim
         .object(me)
         .zip(sim.object(other))

@@ -7,6 +7,7 @@
 
 use crate::ai::ai_guard;
 use crate::ai::ai_tn_guard;
+use crate::ai::ai_guard_retaliate;
 use crate::ai::ai_states::movement::{self, InternalMove};
 use crate::arena::ModuleContext;
 use crate::modules::update::ai_update::ai;
@@ -40,6 +41,7 @@ pub enum CrateHost {
     ThenIdle,
     Guard,
     TunnelGuard,
+    Retaliate,
 }
 
 /// The movement key of a pickup state, clear of the keys of the other hosts of
@@ -51,11 +53,12 @@ fn move_key(host: CrateHost) -> StateId {
 }
 
 pub(crate) fn split_move_key(key: StateId) -> Option<CrateHost> {
-    (key & MOVE_KEY != 0).then(|| match key & 0x3 {
+    (key & MOVE_KEY != 0).then(|| match key & 0x7 {
         0 => CrateHost::AttackMove,
         1 => CrateHost::ThenIdle,
         2 => CrateHost::Guard,
-        _ => CrateHost::TunnelGuard,
+        3 => CrateHost::TunnelGuard,
+        _ => CrateHost::Retaliate,
     })
 }
 
@@ -66,6 +69,7 @@ pub(crate) fn state(sim: &mut dyn SimApi, ctx: ModuleContext, host: CrateHost) -
         CrateHost::ThenIdle => &mut machine.then_idle_crate,
         CrateHost::Guard => ai_guard::crate_state(&mut machine.guard),
         CrateHost::TunnelGuard => ai_tn_guard::crate_state(&mut machine.tn_guard),
+        CrateHost::Retaliate => ai_guard_retaliate::crate_state(&mut machine.guard_retaliate),
     }
 }
 
@@ -109,7 +113,7 @@ pub(crate) fn on_exit(
     host: CrateHost,
     _status: StateExitType,
 ) {
-    if !matches!(host, CrateHost::Guard | CrateHost::TunnelGuard) {
+    if !matches!(host, CrateHost::Guard | CrateHost::TunnelGuard | CrateHost::Retaliate) {
         movement::internal_on_exit(sim, ctx, move_key(host));
     }
 }

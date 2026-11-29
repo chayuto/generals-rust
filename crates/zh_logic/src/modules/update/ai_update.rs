@@ -790,6 +790,8 @@ impl AiUpdate {
             || self.machine.current_state_id() == state_id::GUARD && self.machine.guard.is_attack()
             || self.machine.current_state_id() == state_id::GUARD_TUNNEL_NETWORK
                 && self.machine.tn_guard.is_attack()
+            || self.machine.current_state_id() == state_id::GUARD_RETALIATE
+                && self.machine.guard_retaliate.is_attack()
     }
 
     /// `setLocomotorGoalPositionExplicit`.

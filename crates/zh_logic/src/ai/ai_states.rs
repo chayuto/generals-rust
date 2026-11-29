@@ -25,6 +25,7 @@ pub mod waypoint;
 
 use crate::ai::ai_guard;
 use crate::ai::ai_tn_guard;
+use crate::ai::ai_guard_retaliate;
 use crate::modules::update::chinook_ai_update as chinook;
 use crate::modules::update::jet_ai_update as jet;
 use crate::modules::update::hack_internet_ai_update as hack;
@@ -109,6 +110,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         }
         _ if is_ported_guard(sim, ctx, id) => ai_guard::on_enter(sim, ctx),
         _ if is_ported_tn_guard(sim, ctx, id) => ai_tn_guard::on_enter(sim, ctx),
+        _ if is_ported_retaliate(sim, ctx, id) => ai_guard_retaliate::on_enter(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_enter(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_enter(sim, ctx, id),
         _ => ai_seams(sim).state_enter(ctx.owner_id, id),
@@ -130,6 +132,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         _ if is_ported_attack(sim, ctx, id) => attack::update(sim, ctx, attack::Host::Main),
         _ if is_ported_guard(sim, ctx, id) => ai_guard::update(sim, ctx),
         _ if is_ported_tn_guard(sim, ctx, id) => ai_tn_guard::update(sim, ctx),
+        _ if is_ported_retaliate(sim, ctx, id) => ai_guard_retaliate::update(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::update(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::state_update(sim, ctx, id),
         _ => ai_seams(sim).state_update(ctx.owner_id, id),
@@ -154,6 +157,7 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: St
         }
         _ if is_ported_guard(sim, ctx, id) => ai_guard::on_exit(sim, ctx),
         _ if is_ported_tn_guard(sim, ctx, id) => ai_tn_guard::on_exit(sim, ctx),
+        _ if is_ported_retaliate(sim, ctx, id) => ai_guard_retaliate::on_exit(sim, ctx),
         _ if is_ported_then_idle(sim, ctx, id) => hunt::on_exit(sim, ctx, id),
         state_id::HACKER_UNPACKING..=state_id::HACKER_PACKING => hack::on_exit(sim, ctx, id),
         _ => ai_seams(sim).state_exit(ctx.owner_id, id, status),
@@ -199,6 +203,11 @@ fn is_ported_errand(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bo
 /// The guard state, unless the seams answer in its stead.
 fn is_ported_guard(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
     id == state_id::GUARD && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
+/// The guard retaliation state, unless the seams answer in its stead.
+fn is_ported_retaliate(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::GUARD_RETALIATE && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
 /// The tunnel network guard state, unless the seams answer in its stead.

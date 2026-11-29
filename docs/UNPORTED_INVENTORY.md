@@ -19,7 +19,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 |---|---|---|---|
 | 1 | Selling | `BuildAssistant::sellObject`, `BuildAssistant::update`, `xferTheSellList` | player and AI sales in any game; `PLAYER_SELL_EVERYTHING` 20 |
 | 2 | Behaviours with module data only | `DeployStyleAIUpdate`, `AssaultTransportAIUpdate`, `MobMemberSlavedUpdate` | Nuke Cannon, Troop Crawler, Angry Mob |
-| 3 | AI states that only reach `AiSeams` (the unit stays in the state) | get-repaired, rappel, combat drop, guard-retaliate (the `AITNGuard` states are ported, held only by the replays) | repairs, Chinook drops, retaliation |
+| 3 | AI states that only reach `AiSeams` (the unit stays in the state) | get-repaired, rappel, combat drop (guard-retaliate is ported, held by `S18_RetaliateStates.json`; its enter and hijack paths still reach the seams) | repairs, Chinook drops |
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `DeployStyle`, `AssaultTransport`, `RailedTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
@@ -138,6 +138,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/ai/ai_states/waypoint.rs`
 
 - not-needed: comment: The speed of the unit's group and where the unit stands in it.
+
+### `crates/zh_logic/src/ai/ai_guard_retaliate.rs`
+
+- state: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
 
 ### `crates/zh_logic/src/ai/ai_tn_guard.rs`
 

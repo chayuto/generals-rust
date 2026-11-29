@@ -16,6 +16,7 @@
 use super::movement::{self, InternalMove};
 use crate::ai::ai_guard;
 use crate::ai::ai_tn_guard;
+use crate::ai::ai_guard_retaliate;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::seams::ai_seams;
 use crate::arena::{ModuleContext, ObjectSlot};
@@ -77,6 +78,9 @@ pub enum Host {
     /// asks. Its attack state objects are the guard machine's: an AI is in one
     /// of the two states.
     TunnelGuard,
+    /// The guard retaliation machine, likewise with its attack state objects in
+    /// the guard machine's.
+    Retaliate,
 }
 
 /// Whether the AI's machine has this attack state.
@@ -101,6 +105,7 @@ fn move_key(host: Host, state: StateId) -> StateId {
         Host::ThenIdle => 2,
         Host::Guard => 3,
         Host::TunnelGuard => 4,
+        Host::Retaliate => 5,
     };
     MOVE_KEY | (host << 4) | state
 }
@@ -113,6 +118,7 @@ pub fn split_move_key(key: StateId) -> Option<(Host, StateId)> {
             0x20 => Host::ThenIdle,
             0x30 => Host::Guard,
             0x40 => Host::TunnelGuard,
+            0x50 => Host::Retaliate,
             _ => Host::Main,
         };
         (host, key & 0x0f)
@@ -358,7 +364,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
-            Host::Guard | Host::TunnelGuard => &mut self.guard,
+            Host::Guard | Host::TunnelGuard | Host::Retaliate => &mut self.guard,
         }
     }
 
@@ -367,7 +373,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
-            Host::Guard | Host::TunnelGuard => &mut self.guard,
+            Host::Guard | Host::TunnelGuard | Host::Retaliate => &mut self.guard,
         };
         match &mut state.machine {
             Some(machine) => machine,
@@ -611,6 +617,12 @@ fn host_goal_id(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> ObjectI
             .machine
             .as_ref()
             .map_or(ObjectId::INVALID, |m| m.goal_object_id),
+        Host::Retaliate => unit
+            .machine
+            .guard_retaliate
+            .machine
+            .as_ref()
+            .map_or(ObjectId::INVALID, |m| m.goal_object_id),
     }
 }
 
@@ -636,6 +648,12 @@ fn host_goal_position(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> C
             .machine
             .as_ref()
             .map_or_else(Coord3D::default, |m| m.goal_position),
+        Host::Retaliate => unit
+            .machine
+            .guard_retaliate
+            .machine
+            .as_ref()
+            .map_or_else(Coord3D::default, |m| m.goal_position),
     }
 }
 
@@ -647,11 +665,14 @@ fn set_host_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host, vi
     if host == Host::TunnelGuard {
         return ai_tn_guard::set_goal_object(sim, ctx, Some(victim));
     }
+    if host == Host::Retaliate {
+        return ai_guard_retaliate::set_goal_object(sim, ctx, Some(victim));
+    }
     let (id, pos) = (id_of(sim, victim), position(sim, victim));
     let unit = ai(sim, ctx);
     match host {
         Host::Main => unit.machine.set_goal_object(Some((id, pos))),
-        Host::Guard | Host::TunnelGuard => {}
+        Host::Guard | Host::TunnelGuard | Host::Retaliate => {}
         Host::AttackMove | Host::ThenIdle => {
             let sub = if host == Host::AttackMove {
                 Some(&mut unit.machine.moves.attack_move.sub)
@@ -671,6 +692,7 @@ fn host_should_exit(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> boo
     match host {
         Host::Guard => ai_guard::should_exit(sim, ctx),
         Host::TunnelGuard => ai_tn_guard::should_exit(sim, ctx),
+        Host::Retaliate => ai_guard_retaliate::should_exit(sim, ctx),
         _ => false,
     }
 }

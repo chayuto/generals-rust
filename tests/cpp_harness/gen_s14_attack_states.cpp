@@ -851,6 +851,19 @@ static void op_guard(int u, bool player) {
     const int mode = m < 66 ? GUARDMODE_NORMAL
                             : (m < 83 ? GUARDMODE_GUARD_WITHOUT_PURSUIT : GUARDMODE_GUARD_FLYING_UNITS_ONLY);
     const std::string head = num(u) + " " + num(player ? 1 : 0) + " " + num(mode) + " ";
+#ifdef S18_RETAL
+    // "retal <unit> <player> <victim> <shots> <point>"
+    if (chance(84)) {
+        const int v = some_other(u, !chance(8));
+        if (v < 0) return;
+        const Coord3D to = chance(70) ? *o->getPosition() : some_point(o);
+        const int shots = chance(85) ? NO_MAX_SHOTS_LIMIT : 1 + static_cast<int>(pick(3));
+        g_ops.push_back("retal " + num(u) + " " + num(player ? 1 : 0) + " " + num(v) + " " + num(shots) + " " +
+                        c3(to));
+        o->getAI()->aiGuardRetaliate(unit(v), &to, shots, source);
+        return;
+    }
+#endif
 #ifdef S18_TUNNEL
     if (chance(85)) {
         g_ops.push_back("tn " + head + "-");
@@ -1266,6 +1279,14 @@ int main(int argc, char** argv) {
                 spawns.push_back({K_LONG, 1, between(240.0f, 280.0f), 100.0f + i * 100.0f, 3.14f});
         }
 #endif
+#ifdef S18_RETAL
+        // Enemy buildings, which only a computer player's guard acquires.
+        if (scenario % 3 == 1) {
+            for (int side = 0; side < 2; ++side)
+                spawns.push_back({K_BUNKER, side, side ? between(180.0f, 230.0f) : between(90.0f, 140.0f),
+                                  between(60.0f, 260.0f), 0.0f});
+        }
+#endif
 #ifdef S14_TURRETS
         if (layout == 0) spawns[0].kind = K_T_TANK + (scenario / 8) % 7;
         for (size_t i = layout == 0 ? 1 : 0; i < spawns.size(); ++i) spawns[i].kind = turreted(spawns[i].kind);
@@ -1398,8 +1419,14 @@ int main(int argc, char** argv) {
             if (f == 1 && ambush) {
                 for (int u = 0; u < 2; ++u) {
                     const Coord3D here = *unit(u)->getPosition();
+#ifdef S18_RETAL
+                    g_ops.push_back("retal " + num(u) + " 0 " + num(u + 2) + " " + num(NO_MAX_SHOTS_LIMIT) + " " +
+                                    c3(here));
+                    unit(u)->getAI()->aiGuardRetaliate(unit(u + 2), &here, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+#else
                     g_ops.push_back("gpos " + num(u) + " 0 0 " + c3(here));
                     unit(u)->getAI()->aiGuardPosition(&here, GUARDMODE_NORMAL, CMD_FROM_AI);
+#endif
                     op_order(u + 2, "attack", AICMD_ATTACK_OBJECT, false, u, nullptr, NO_MAX_SHOTS_LIMIT);
                 }
                 first = units;
@@ -1434,13 +1461,20 @@ int main(int argc, char** argv) {
 #endif
                 }
             } else if (f > 1) {
-#ifdef S18_TUNNEL
+#if defined(S18_TUNNEL) || defined(S18_RETAL)
                 const int rate = layout == 0 ? 3 : 7;
 #else
                 const int rate = layout == 0 ? 3 : 14;
 #endif
                 const int count = chance(rate) ? 1 + static_cast<int>(pick(2)) : 0;
                 for (int n = 0; n < count; ++n) random_op(units);
+#ifdef S18_RETAL
+                // More retaliation orders, while others are under way.
+                if (chance(16)) {
+                    const int u = static_cast<int>(pick(units));
+                    if (unit(u) && g_teams[u] != 2) op_guard(u, false);
+                }
+#endif
 #ifdef S18_TUNNEL
                 // Late attacks, once guards are inside: on a tunnel, or on a unit.
                 if (chance(11)) {
