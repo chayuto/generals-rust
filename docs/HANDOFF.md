@@ -596,6 +596,13 @@ A building's attackers switch to the rebuild hole it leaves. `dark_night` now fi
 10800 (Ranger 543 appears at 10760 in the reference, 10779 in the port), `defcon6` at 10900,
 `chosen_spots` at 9200 (needs `TEAM_GUARD_IN_TUNNEL_NETWORK` and `AITNGuard`).
 
+## Booby trap, stealth filter, build variations (2026-11-30)
+
+The booby trap asks the trap's player and the stealth filter's garrison case asks the team; every
+spawn takes a build variation with the reference's logic random draw. Without vectors yet:
+`canGarrison`/`canPlayerGarrison`, `onCapture` and other direct relation-map reads (see
+`UNPORTED_INVENTORY.md`).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
