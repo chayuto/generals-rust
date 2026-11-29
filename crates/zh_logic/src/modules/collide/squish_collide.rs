@@ -9,6 +9,7 @@ use crate::modules::collide::collide_module::{
 use crate::modules::module::{BehaviorModule, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::combat_types::{DamageType, DeathType};
+use crate::rules::special_power_types::SpecialPowerType;
 use crate::sim::SimApi;
 use crate::spatial::partition_collide::{geom_collides_with_geom, CollideInfo};
 use zh_common::ini::{IniError, IniReader};
@@ -73,6 +74,16 @@ impl CollideBehaviorImpl for SquishCollide {
                 .lookup_key("HijackerUpdate")
                 .is_some_and(|k| sim.has_module_by_name_key(ctx.owner_slot, k));
             if has_hijacker {
+                return;
+            }
+            // A Tank Hunter placing a charge.
+            let placing_charge = sim
+                .find_special_ability_update(
+                    ctx.owner_slot,
+                    SpecialPowerType::TankHunterTntAttack,
+                )
+                .is_some_and(|ability| sim.special_ability_is_active(ability) != FALSE);
+            if placing_charge {
                 return;
             }
         }
