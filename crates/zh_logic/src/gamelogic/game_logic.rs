@@ -36,7 +36,7 @@ use crate::terrain::bridge_load::{
     bridge_ends, bridge_geometry, bridge_point_pairs, BridgeModels, MAX_BRIDGES,
 };
 use crate::gamelogic::game_engine::{GameDataLoader, StartupStores};
-use crate::modules::module::{MaxHealthChangeType, ModuleType};
+use crate::modules::module::{AttitudeType, MaxHealthChangeType, ModuleType};
 use crate::object::model_bones::ModelBoneCatalog;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::object::object_script_status_bits::{
@@ -978,6 +978,11 @@ pub fn sync_teams(sim: &mut SimContext, teams: &TeamFactory) {
                 sim.world
                     .team_is_neutral
                     .insert(team, Bool::from(index == 0));
+                if let Some(p) = teams.prototype(prototype) {
+                    sim.world
+                        .team_attitudes
+                        .insert(team, p.template.initial_attitude());
+                }
             }
             if !instances.is_empty() {
                 lists.push(instances);
@@ -1166,8 +1171,9 @@ impl Loader<'_> {
             }
         }
         let value = d.get_int(attitude_key, Some(&mut exists));
-        if exists != FALSE && value != 0 {
-            self.report.unported("AIUpdateInterface::setAttitude");
+        if exists != FALSE {
+            self.sim
+                .write_ai_attitude(slot, AttitudeType::from_dict_value(value));
         }
         let flag = d.get_bool(recruit_key, Some(&mut exists));
         if exists != FALSE && flag == FALSE {

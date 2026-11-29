@@ -2671,3 +2671,39 @@ fn integration_team_selection_queue_units_and_survivor_branches() {
         with_cx(&mut f, |cx| ai_player_update(cx, 1));
     }
 }
+
+/// `Object::Object` and `Object::setOrRestoreTeam` give a unit's AI the attitude of
+/// its team's template.
+#[test]
+fn a_units_ai_takes_its_teams_initial_attitude() {
+    let mut f = setup_world(true);
+    let calm = create_team(&mut f, "TeamAlpha", false);
+    let own = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+    for (team, value) in [(calm, -1), (own, 2)] {
+        let prototype = f.teams.team(team).unwrap().prototype;
+        f.teams
+            .prototype_mut(prototype)
+            .unwrap()
+            .template
+            .initial_team_attitude = value;
+        let list = std::mem::take(&mut f.sim.world.players);
+        sync_team_to_sim_world(&mut f.sim.world, &list, &f.teams, team);
+        f.sim.world.players = list;
+    }
+    let attitude_of = |f: &mut Fixture, slot: ObjectSlot| {
+        let ai = f.sim.world.objects.get(slot).unwrap().ai_slot.unwrap();
+        f.sim
+            .dispatch_module(ai, |m, _, _| {
+                m.as_any()
+                    .and_then(|a| a.downcast_ref::<AiUpdate>())
+                    .map(|ai| ai.attitude as Int)
+            })
+            .unwrap()
+            .unwrap()
+    };
+
+    let unit = spawn(&mut f, "UnitA", own, Coord3D::new(105.0, 100.0, 0.0));
+    assert_eq!(attitude_of(&mut f, unit), 2);
+    f.sim.set_object_team_same_player(unit, calm);
+    assert_eq!(attitude_of(&mut f, unit), -1);
+}

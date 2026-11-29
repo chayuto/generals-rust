@@ -147,6 +147,20 @@ pub enum AttitudeType {
     Invalid = 3,
 }
 
+impl AttitudeType {
+    /// The cast of a dictionary's integer; a value naming no attitude is `Invalid`.
+    pub fn from_dict_value(value: Int) -> Self {
+        match value {
+            -2 => Self::Sleep,
+            -1 => Self::Passive,
+            0 => Self::Normal,
+            1 => Self::Alert,
+            2 => Self::Aggressive,
+            _ => Self::Invalid,
+        }
+    }
+}
+
 /// Origin of a unit/container command (`GameCommon.h`: `CommandSourceType`).
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

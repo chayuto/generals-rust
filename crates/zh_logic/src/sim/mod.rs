@@ -2609,6 +2609,8 @@ pub struct SimWorld {
     pub scorches: Vec<(Coord3D, Real)>,
     pub triggered_damage_fx: Vec<(String, DamageType, Real, ObjectId, ObjectId)>,
     pub team_is_neutral: BTreeMap<TeamId, Bool>,
+    /// `TeamTemplateInfo::m_initialTeamAttitude` of every team.
+    pub team_attitudes: BTreeMap<TeamId, AttitudeType>,
     /// `Player::m_ai` of every computer player, by player index.
     pub ai_players: BTreeMap<Int, crate::ai::ai_player::AiPlayer>,
     pub special_power_uses_delay: Bool,
@@ -2757,6 +2759,7 @@ impl SimWorld {
             scorches: Vec::new(),
             triggered_damage_fx: Vec::new(),
             team_is_neutral: BTreeMap::new(),
+            team_attitudes: BTreeMap::new(),
             ai_players: BTreeMap::new(),
             special_power_uses_delay: TRUE,
             script_topple_directions: BTreeMap::new(),
@@ -3074,6 +3077,37 @@ impl SimContext {
         SimApi::capture_object(self, owner, new_team);
     }
 
+    /// `ai->setAttitude` with the team's `m_initialTeamAttitude`.
+    fn adopt_team_attitude(&mut self, owner: ObjectSlot) {
+        let team = self.world.objects.get(owner).map(|o| o.team_id);
+        if let Some(&attitude) = team.and_then(|t| self.world.team_attitudes.get(&t)) {
+            self.write_ai_attitude(owner, attitude);
+        }
+    }
+
+    /// `AIUpdateInterface::setAttitude`.
+    pub(crate) fn write_ai_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
+        let Some(obj) = self.world.objects.get_mut(owner) else {
+            return;
+        };
+        obj.ai_attitude = attitude;
+        let Some(ai_ms) = obj.ai_slot else {
+            return;
+        };
+        if let Some(ai) = self
+            .resident_state_mut(ai_ms)
+            .and_then(|state| state.downcast_mut::<AiUpdate>())
+        {
+            ai.attitude = attitude;
+        } else if !self.world.modules.is_executing(ai_ms) {
+            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+                if let Some(ai) = m.as_ai_mut() {
+                    ai.set_attitude(attitude);
+                }
+            });
+        }
+    }
+
     /// Delivers `call` to the owner's AI if that is a resident module with a
     /// command entry. `false` for module stand-ins.
     fn call_ai(&mut self, owner: ObjectSlot, call: &AiCall) -> bool {
@@ -3289,6 +3323,9 @@ impl SimContext {
             None => list.push(vec![team_id, sibling]),
         }
         self.assign_team_player(team_id, player_idx);
+        if let Some(&attitude) = self.world.team_attitudes.get(&sibling) {
+            self.world.team_attitudes.insert(team_id, attitude);
+        }
         self.world.player_team_prototypes.insert(player_idx, list);
     }
 
@@ -4908,6 +4945,9 @@ impl SimContext {
                 m.on_construct(sim, ctx);
             });
         }
+
+        // The end of `Object::Object`'s module loop.
+        self.adopt_team_attitude(slot);
 
         let behaviors: Vec<(ModuleSlot, FacetMask)> = self
             .world
@@ -10018,6 +10058,8 @@ impl SimApi for SimContext {
         self.adjust_team_power(owner, new_team, TRUE);
         self.award_capture_bonus(owner);
         battle_plan_update::battle_plan_team_member(self, new_team, owner, TRUE);
+        // `setOrRestoreTeam`, before `onCapture`.
+        self.adopt_team_attitude(owner);
         if old_team == TeamId::INVALID {
             return;
         }
