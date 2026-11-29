@@ -4,7 +4,7 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `179` JSON suites (`docs/golden_vectors/`)
+- **Golden Vector Oracles:** `180` JSON suites (`docs/golden_vectors/`)
 - **Golden Test Suites:** `165` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
@@ -576,6 +576,7 @@
 | `docs/golden_vectors/S13_WeaponFiring.json` | 3000 | no |
 | `docs/golden_vectors/S14_AttackStates.json` | 80 | no |
 | `docs/golden_vectors/S14_HuntStates.json` | 56 | no |
+| `docs/golden_vectors/S14_Priority.json` | 56 | no |
 | `docs/golden_vectors/S14_Turrets.json` | 64 | no |
 | `docs/golden_vectors/S15_HackInternet.json` | 16 | no |
 | `docs/golden_vectors/S15_SupplyGather.json` | 12 | no |
