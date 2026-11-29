@@ -479,6 +479,12 @@ load and save back (541 objects, 4442 module blocks). `load_game` still refuses 
 `AIUpdateInterface`, `DozerAIUpdate`, `WorkerAIUpdate` and five dozer tails differ. Not done:
 pathfinder rebuild, non-version-10 files. The common attack target is now saved.
 
+## Crate pickup (2026-11-29)
+
+`AIPickUpCrateState` is ported and run from attack move, hunt and guard; attack move is held to
+`S11_CratePickup` vectors, hunt and guard have no focused reference. `chosen_spots` now first
+differs at 6700. 17 of 24 games match throughout.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
