@@ -572,6 +572,17 @@ nearest and most valuable searches, a dozer button at a position. A fired power 
 by its recharge. Mutation left two survivors in the unported-call reporting. Lead:
 `player_relationship` ignores team override relationships.
 
+## Relationship overrides; container art bones: all 6 recordings match (2026-11-30)
+
+Relationship queries read team and player overrides, with their script actions (800 reference
+rows). `team_overrides` repeats factory data: every writer must sync it.
+
+Container riders take the art's fire points, exit bones and parachute bones ("headless art has no
+bones" was wrong). All 6 recorded replays and 15 of 18 variants now match throughout (21 of 24).
+Tests for the bones are worked from the C++, not recorded; only fire points are covered by a
+replay. `garrison_contain.rs` still assumes no bones; `PassengersInTurret` is not ported.
+Left: `dark_night` 8500, `chosen_spots` 9200, `defcon6` 10900.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
