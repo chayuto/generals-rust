@@ -375,6 +375,16 @@ save comparison. The restored scripts reach conditions 43 to 45 (`VictoryConditi
 ported), so `zh-sim` stops with exit 2 until then. The Players block still differs: the port
 holds a shared special power timer the engine lacks.
 
+## Whole replays (2026-11-29)
+
+`ZH_LONG_CRC=1 cargo test --release -p zh_logic --test golden_game_crc_long -- --nocapture`
+(about 2 minutes) compares the game CRC every 100 frames over each game's whole replay. 13 of
+24 match to the last checkpoint (frame 11000 of 11026), but all 13 are map variants that reuse
+one recording. None of the distinct recordings matches throughout: they first differ between
+18% and 62% of their length, mostly in objects. Dying unit deselection and team generic
+scripts, fixed for this, have no focused tests. The TeamFactory save block now matches at
+frame 300 too.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.

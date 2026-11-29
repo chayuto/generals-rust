@@ -32,13 +32,10 @@ const GAME_REPLAY: i32 = 3;
 /// block)`. The test fails when this list is wrong either way.
 const DIFFERENT: &[(&str, u32, &str)] = &[
     ("alpine_assault.rep", 0, "CHUNK_Players"),
-    ("alpine_assault.rep", 300, "CHUNK_TeamFactory"),
     ("alpine_assault.rep", 300, "CHUNK_Players"),
     ("defcon6.rep", 0, "CHUNK_Players"),
-    ("defcon6.rep", 300, "CHUNK_TeamFactory"),
     ("defcon6.rep", 300, "CHUNK_Players"),
     ("macos_2p_vanilla_map.rep", 0, "CHUNK_Players"),
-    ("macos_2p_vanilla_map.rep", 300, "CHUNK_TeamFactory"),
     ("macos_2p_vanilla_map.rep", 300, "CHUNK_Players"),
 ];
 

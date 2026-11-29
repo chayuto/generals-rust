@@ -200,7 +200,7 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 2 | `CHUNK_Campaign` | matches, outside a campaign only |
 | 3 | `CHUNK_GameStateMap` | matches, given the client's drawable id counter; no `SkirmishGameInfo` |
 | 4 | `CHUNK_TerrainLogic` | matches |
-| 5 | `CHUNK_TeamFactory` | matches at frame 0. At 300 the generic-script flags differ: `team_generic_scripts` is an unported frame step |
+| 5 | `CHUNK_TeamFactory` | matches at frames 0 and 300 (team generic scripts run) |
 | 6 | `CHUNK_Players` | differs. The general's name is now the game text. Next difference (`macos_2p_vanilla_map`, frame 0, byte 1689): the port holds a shared special power timer (template id 30, ready at 0) where the reference holds none; the other games' sizes differ too, by 8 or 12 bytes |
 | 7 | `CHUNK_GameLogic` | not written: no `Object::xfer` or `GameLogic::xfer` |
 | 8 | `CHUNK_Radar` | not written: `Radar` is not in the session and its `xfer` is partial |
