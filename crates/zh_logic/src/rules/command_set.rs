@@ -29,11 +29,25 @@ pub struct CommandButton {
 #[derive(Debug, Clone, Default)]
 pub struct CommandSetStore {
     sets: BTreeMap<String, Vec<CommandButton>>,
+    /// The buttons by name (`ControlBar::findCommandButton`, case sensitive),
+    /// each with its `Command` word.
+    buttons: BTreeMap<String, (String, CommandButton)>,
 }
 
 impl CommandSetStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn insert_button(&mut self, name: &str, command: &str, button: CommandButton) {
+        self.buttons
+            .insert(name.to_owned(), (command.to_owned(), button));
+    }
+
+    /// The `Command` word and the rest of the named button.
+    pub fn button(&self, name: &str) -> Option<(&str, &CommandButton)> {
+        let (command, button) = self.buttons.get(name)?;
+        Some((command.as_str(), button))
     }
 
     pub fn insert(&mut self, name: &str, buttons: Vec<CommandButton>) {

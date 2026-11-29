@@ -19,6 +19,11 @@ impl ScriptEngine {
         let third = parm(&a.parms, 2).int_val;
         let kind = a.action_type;
         match kind {
+            at::TEAM_USE_COMMANDBUTTON_ABILITY => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.team_use_command_button(team, &second);
+                }
+            }
             at::MOVE_TEAM_TO => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.move_order(MoveOrder::TeamMoveTo(team, &second));

@@ -126,6 +126,8 @@ pub trait ScriptWorld {
     fn attack_order(&mut self, _order: AttackOrder<'_>) {}
     /// The movement, guard and stop orders.
     fn move_order(&mut self, _order: MoveOrder<'_>) {}
+    /// `doTeamUseCommandButtonAbility`: the team's group presses the named button.
+    fn team_use_command_button(&mut self, _team: ScriptTeamId, _ability: &str) {}
     /// `TeamFactory::createTeam`.
     fn create_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
         None

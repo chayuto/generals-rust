@@ -15,7 +15,7 @@ old_factions.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- ai
 same_colors.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=1652
 alpine_assault.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=2228
 bitter_winter.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=2778
-dark_night.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=0 total=0 plain_total=0 objects_ok=2735
+dark_night.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=2735
 eastern_everglades.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=9001
 fallen_empire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=1231
 flash_fire.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=3442

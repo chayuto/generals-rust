@@ -760,12 +760,15 @@ impl GameDataLoader {
     fn parse_command_button(&mut self, ini: &mut IniReader<'_>) -> Result<BlockStatus, IniError> {
         let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
         let mut button = CommandButton::default();
+        let mut command = String::new();
         let ignored = &mut self.report.ignored_fields;
         let name_keys = &mut self.rules.name_keys;
         ini.read_block_fields(|field, ini| {
             match field {
                 "Command" => {
-                    button.command = match ini.next_token(SEPS_DEFAULT)? {
+                    let token = ini.next_token(SEPS_DEFAULT)?;
+                    token.clone_into(&mut command);
+                    button.command = match token {
                         "UNIT_BUILD" => CommandButtonType::UnitBuild,
                         "DOZER_CONSTRUCT" => CommandButtonType::DozerConstruct,
                         _ => CommandButtonType::Other,
@@ -782,6 +785,9 @@ impl GameDataLoader {
             }
             Ok(())
         })?;
+        self.rules
+            .command_sets
+            .insert_button(&name, &command, button.clone());
         self.buttons.insert(name, button);
         Ok(BlockStatus::Partial)
     }

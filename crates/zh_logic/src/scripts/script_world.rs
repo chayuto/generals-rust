@@ -17,6 +17,7 @@
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_engine::AttackOrder;
 use crate::ai::ai_group::send_order;
+use crate::ai::command_button_order::group_do_command_button;
 use crate::ai::ai_group::{
     add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
     group_idle, group_order_on_area, leave_group, GroupId,
@@ -906,6 +907,18 @@ impl ScriptWorld for LiveWorld<'_> {
         // A blast crater also reshapes the terrain and the pathfind map.
         if angle.is_some() && self.object_is_kind(id, KindOfType::BlastCrater as Int) {
             self.missing("TerrainLogic::createCraterInTerrain");
+        }
+    }
+
+    fn team_use_command_button(&mut self, team: ScriptTeamId, ability: &str) {
+        // The group is formed only for a button that exists.
+        if self.sim.rules.command_sets.button(ability).is_none() {
+            return;
+        }
+        let group = self.team_group(team);
+        let source = CommandSourceType::FromScript;
+        for call in group_do_command_button(self.sim, group, ability, source) {
+            self.missing(call);
         }
     }
 

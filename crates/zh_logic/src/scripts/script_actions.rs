@@ -130,6 +130,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_GUARD_AREA,
     at::NAMED_STOP,
     at::TEAM_STOP,
+    at::TEAM_USE_COMMANDBUTTON_ABILITY,
     // `script_action_create.rs`.
     at::CREATE_OBJECT,
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
