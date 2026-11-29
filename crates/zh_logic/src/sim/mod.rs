@@ -4629,6 +4629,7 @@ impl SimContext {
 
             // `Object::~Object` takes the object off the pathfind map first.
             self.remove_object_from_pathfind_map(slot);
+            self.note_object_count_for_trigger_areas(slot);
 
             // `Object::~Object` leaves its team before it deletes the modules.
             if let Some(team) = self.world.objects.get(slot).map(|o| o.team_id) {
@@ -5134,6 +5135,8 @@ impl SimContext {
 
         // `initObject`: a new object takes its player's active battle plan bonuses.
         battle_plan_update::battle_plan_team_member(self, team, slot, TRUE);
+
+        self.note_object_count_for_trigger_areas(slot);
 
         // C++ builds the weapon set last (`updateWeaponSet` closes `initObject`), so module
         // constructors neither see its weapons nor share a reload with them.
