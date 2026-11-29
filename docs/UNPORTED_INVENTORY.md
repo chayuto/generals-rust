@@ -1,0 +1,699 @@
+# What has no port
+
+Everything the sources say is not ported, so that it is ported on purpose and not when
+a replay or a map first hits it.
+
+`python3 scripts/unported_inventory.py --check` fails when a marker under `crates/*/src`
+is missing from the index at the end, or is listed and gone. After adding, rewording or
+removing a marker run `--write` and give each `unclassified` line a class: `state` (the
+logic CRC or a save holds the effect), `client`, `not-needed` (compiled out, a test
+stand-in, a stale or descriptive remark) or `unknown` (not examined).
+
+## Game-state gaps, ranked
+
+Ranked by likely effect on a skirmish or campaign game. Uses are retail script uses
+(`SCRIPT_USAGE_COUNTS.json`; its ported flags are stale, so ported types were taken from
+`PORTED_ACTIONS` and `PORTED_CONDITIONS`). The ranking is a judgement, not a measurement.
+
+| # | Gap | C++ | Reach |
+|---|---|---|---|
+| 1 | Selling | `BuildAssistant::sellObject`, `BuildAssistant::update`, `xferTheSellList` | player and AI sales in any game; `PLAYER_SELL_EVERYTHING` 20 |
+| 2 | Behaviours with module data only | `DeployStyleAIUpdate`, `AssaultTransportAIUpdate`, `DeliverPayloadAIUpdate`, `MobMemberSlavedUpdate` | Nuke Cannon, Troop Crawler, air-dropped special powers, Angry Mob |
+| 3 | AI states that only reach `AiSeams` (the unit stays in the state) | `AITNGuard` states, get-repaired, rappel, combat drop, guard-retaliate | tunnel guards, repairs, Chinook drops, retaliation |
+| 4 | Reinforcements | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
+| 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo` (some AI classes skipped), `getAttackInfo` | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
+| 6 | Removing and killing by script | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
+| 7 | Command button and special power orders by script | `doNamedUseCommandButtonAbility`, `doNamedFireSpecialPowerAtWaypoint` | 449, 137, 121, 288 |
+| 8 | Moving objects between teams and players | `doMergeTeamIntoTeam`, `doTeamTransferToPlayer`, `Object::setTeam`, `Object::onCapture` | 381, 201 |
+| 9 | Script relations and sciences | `Player::setTeamRelationship`, `Team::setOverride*`, `doPlayerScienceAvailability` | 179, 116, 66, 65; 253 |
+| 10 | Script shroud reveals | `PartitionManager::doShroudReveal`, `undoShroudReveal`, whole-map reveals | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
+| 11 | Player upkeep | `Player::update` (retaliation mode, income bucket, academy), `onPowerBrownOutChange` | every game; mostly saved statistics |
+| 12 | Other module data only behaviours | `WanderAIUpdate`, `WaveGuideUpdate`, `RailedTransport*Update`, `AnimationSteeringUpdate` | particular maps and models |
+| 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
+| 14 | Saving what the above would hold | indicator colour, original team name, single use buttons, sell list | saved games |
+
+Conditions with no port that retail maps use (21 types, 866 uses): `NAMED_DISCOVERED` 121,
+`TEAM_ATTACKED_BY_OBJECTTYPE` 102, `BUILDING_ENTERED_BY_PLAYER` 98,
+`TEAM_ATTACKED_BY_PLAYER` 94, `TYPE_SIGHTED` 81, `TEAM_SOME_HAVE_OBJECT_STATUS` 67,
+`NAMED_ATTACKED_BY_PLAYER` 61, `PLAYER_DESTROYED_N_BUILDINGS_PLAYER` 46. They rank
+beside item 7: campaign progress depends on them.
+
+Actions with no port: 148 types, 12103 uses. Most uses are camera, sound and interface.
+
+## What the check cannot see
+
+- A default method of a seam trait that nothing overrides (`NoAiSeams` is what a game
+  runs with).
+- An empty method body with no remark, as several in `script_world.rs`.
+- A script type missing from `PORTED_ACTIONS` or `PORTED_CONDITIONS`.
+- A function that was never written and that no remark mentions.
+
+## Marker index
+
+<!-- index:begin -->
+
+### `crates/zh_assets/src/model.rs`
+
+- not-needed: comment: Past the end of LOD 0 it reads out of bounds; the sub-object's bone stands in.
+- not-needed: comment: `exists` says whether the asset manager can create a sub-object; missing ones are left out, as in the engine.
+
+### `crates/zh_common/src/io/map_object.rs`
+
+- client: comment: The render objects, the editor colour and the tree id are client data and are left out.
+
+### `crates/zh_common/src/io/recorder.rs`
+
+- unknown: comment: Not ported: archiving, stats logs, the LAN name truncation of `GameInfoToAsciiString`, and the user-interface side of `RecorderClass`.
+
+### `crates/zh_common/src/runtime/game_logic_dispatch.rs`
+
+- client: comment: Not modelled: the statistics collector, and the replay camera.
+
+### `crates/zh_common/src/xfer/game_state.rs`
+
+- unknown: comment: A challenge campaign also stores its `SkirmishGameInfo`, which has no port: that is an error.
+
+### `crates/zh_common/src/xfer/game_state_map.rs`
+
+- unknown: comment: A skirmish game's `SkirmishGameInfo` has no port.
+- unknown: comment: Not ported: what loading then does with them (unpacking the map into the save folder and starting a game on it), and the `SkirmishGameInfo` that follo
+
+### `crates/zh_ffi/src/default_production_exit.rs`
+
+- not-needed: comment: The stand-in producer sits at (100, 200, 10), unrotated, on layer 2.
+
+### `crates/zh_ffi/src/engine_sim.rs`
+
+- not-needed: comment: The stand-in handles for "the one object and module this call is about".
+
+### `crates/zh_ffi/src/radar_update.rs`
+
+- not-needed: comment: The stand-in engine is at frame 100.
+
+### `crates/zh_ffi/src/test_engine.rs`
+
+- not-needed: comment: A recording stand-in for the engine, shared by the module entry-point tests.
+
+### `crates/zh_logic/src/ai/ai.rs`
+
+- not-needed: comment: Part of PKT-421 (`AI`, no packet document yet), slice S12 of `docs/AI_PORT_PLAN.md`; the rest of the class is not here.
+- unknown: comment: The answers targeting needs from code that is not ported.
+- unknown: comment: What these functions ask of code that is not ported goes through [`TargetingSeams`].
+- not-needed: seam: trait TargetingSeams
+
+### `crates/zh_logic/src/ai/ai_group.rs`
+
+- state: comment: Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here), `groupSetEmoticon` (client), `getCommandButtonSourceObject` (command se
+- not-needed: comment: The resident AI module; `None` for a module stand-in.
+- unknown: comment: What the groups ask of code that is not ported is behind [`crate::ai::seams::AiSeams`].
+
+### `crates/zh_logic/src/ai/ai_guard.rs`
+
+- state: comment: Not ported: a guard that enters what it finds (`EnterGuard`, `HijackGuard`) never finds anything, because its filters are the action manager's, and it
+- state: comment: The tunnel network guard state (`AITNGuard`) is not ported.
+
+### `crates/zh_logic/src/ai/ai_player.rs`
+
+- state: call: ScriptEngine::runObjectScript
+- unknown: comment: Not ported and not reached: team building queues (`doTeamBuilding`, `checkReadyTeams`, `checkQueuedTeams`, `queueUnits`, `selectTeamToBuild`, `startTr
+- state: comment: Not ported, each counted in `BuildContext::unported` where it is reached: `queueDozer` and science purchase.
+
+### `crates/zh_logic/src/ai/ai_skirmish_player.rs`
+
+- state: call: aiResumeConstruction without resident AI
+- state: comment: `queueDozer`'s override is counted in `BuildContext::unported`.
+
+### `crates/zh_logic/src/ai/ai_states.rs`
+
+- unknown: comment: `ScriptEngine::notifyOfObjectCreationOrDestruction`: scripts are not ported.
+
+### `crates/zh_logic/src/ai/ai_states/hunt.rs`
+
+- state: comment: No unit has an attack priority set here (`AIUpdateInterface::getAttackInfo` is not ported), so the priority branches of the hunt and area searches are
+- state: comment: `ScriptEngine::getChooseVictimAlwaysUsesNormal` is not wired.
+
+### `crates/zh_logic/src/ai/ai_states/movement.rs`
+
+- unknown: comment: The attack state of the sub machine, unless the seams stand in for it.
+
+### `crates/zh_logic/src/ai/ai_states/waypoint.rs`
+
+- not-needed: comment: The speed of the unit's group and where the unit stands in it.
+
+### `crates/zh_logic/src/ai/command_button_order.rs`
+
+- not-needed: comment: Returns one entry for each press that reached an unported call.
+- state: comment: Selling itself is not ported: only the seam hears of it.
+
+### `crates/zh_logic/src/ai/seams.rs`
+
+- state: comment: What `AIUpdateInterface` and its states ask of code that is not ported yet.
+- state: comment: What the AI asks of code that is not ported yet.
+- state: comment: `onEnter` of a state that is not ported.
+- state: comment: `onExit` of a state that is not ported.
+- state: comment: `update` of a state that is not ported.
+- state: comment: `xfer` of a state that is not ported.
+- state: seam: trait AiSeams
+
+### `crates/zh_logic/src/combat/locomotor.rs`
+
+- unknown: comment: What movement asks of code that is not ported yet.
+- unknown: comment: What they ask of code that is not ported yet goes through [`LocomotorSeams`].
+- unknown: seam: trait LocomotorSeams
+
+### `crates/zh_logic/src/economy/energy.rs`
+
+- not-needed: seam: trait EnergyOwnerCallbacks
+
+### `crates/zh_logic/src/economy/money.rs`
+
+- not-needed: seam: trait MoneyCallbacks
+
+### `crates/zh_logic/src/gamelogic/command_target.rs`
+
+- unknown: comment: Calls a carried out order made into code that is not ported, by name.
+
+### `crates/zh_logic/src/gamelogic/frame.rs`
+
+- not-needed: comment: A frame with every unported part empty.
+- not-needed: comment: Left out because it is not world state: the replay CRC message, the stats collector, the client frame number and profiling, and the empty `LocomotorSt
+- not-needed: comment: The unported parts of the frame, in call order.
+- not-needed: comment: What is not ported is a method of [`FrameSeams`], called where the reference calls it.
+- not-needed: seam: trait FrameSeams
+
+### `crates/zh_logic/src/gamelogic/game_engine.rs`
+
+- not-needed: string: unported
+
+### `crates/zh_logic/src/gamelogic/game_logic.rs`
+
+- state: call: AIUpdateInterface::setIsRecruitable
+- state: call: Locomotor::setCloseEnoughDist
+- state: call: ScriptEngine::runScript
+- unknown: call: bridge model not supplied
+- unknown: call: mobile starting unit without AI
+- state: call: team create actions
+- state: call: team generic script
+- not-needed: comment: Calls into code that is not ported, by name.
+- not-needed: comment: Everything the start left out, by reason.
+- unknown: comment: The reference gives every mobile starting unit an AI; the port has none for a class it has not ported.
+- not-needed: comment: The terrain, whose waypoints stand in for `TheMapCache` too.
+- state: string: module not ported
+
+### `crates/zh_logic/src/gamelogic/load_game.rs`
+
+- unknown: comment: The mission number has no port.
+- client: string: client state, not ported
+
+### `crates/zh_logic/src/gamelogic/load_logic.rs`
+
+- state: comment: Custom indicator colours have no port.
+- state: comment: Single use command buttons have no port.
+- state: string: no port
+
+### `crates/zh_logic/src/gamelogic/save_game.rs`
+
+- state: comment: The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, some module blocks in `GameLogic` differ, and a reference engine would not
+
+### `crates/zh_logic/src/gamelogic/save_logic.rs`
+
+- state: comment: Selling has no port: the list stays empty.
+- state: comment: The reference keeps both override maps in hash maps, whose order for more than one entry is not ported, and the names of control bar overrides are not
+
+### `crates/zh_logic/src/gamelogic/save_object.rs`
+
+- state: comment: A module that has no port, or cannot save, is listed with its error: an object with one is not written at all.
+- state: comment: The class has no port.
+- state: comment: `m_indicatorColor`: custom indicator colours have no port.
+- state: comment: `m_originalTeamName`: temporary teams have no port.
+- state: comment: `m_singleUseCommandUsed`: single use command buttons have no port.
+
+### `crates/zh_logic/src/gamelogic/session.rs`
+
+- state: call: Player::onPowerBrownOutChange
+- state: comment: The steps of a frame with no port.
+- state: comment: The unported parts of a frame the session does carry out.
+- state: comment: What a game reaches and the port cannot do is tallied ([`GameSession::unported`]); the steps no tally can see are named in [`UNPORTED_FRAME_STEPS`].
+
+### `crates/zh_logic/src/modules/behavior/bridge_behavior.rs`
+
+- client: comment: Sounds and the radar refresh are client work and are left out.
+
+### `crates/zh_logic/src/modules/behavior/bunker_buster_behavior.rs`
+
+- not-needed: comment: Not modelled: the seismic simulation (`DO_SEISMIC_SIMULATIONS` is off in the reference build).
+
+### `crates/zh_logic/src/modules/behavior/dumb_projectile_behavior.rs`
+
+- client: comment: Hiding the drawable after detonation is client only and not modelled.
+
+### `crates/zh_logic/src/modules/behavior/flight_deck_behavior.rs`
+
+- state: comment: The healing, parking cleanup, replacement and launches are not ported.
+- state: comment: The healing, parking cleanup, replacement and launches of `update` are not ported.
+
+### `crates/zh_logic/src/modules/behavior/jet_slow_death_behavior.rs`
+
+- client: comment: The looping death sound is client audio and is not modelled.
+
+### `crates/zh_logic/src/modules/behavior/minefield_behavior.rs`
+
+- state: comment: Not ported: firing the detonation weapon and creating the object creation list only record the request (`fire_weapon_template`, `spawn_ocl`).
+
+### `crates/zh_logic/src/modules/behavior/neuton_blast_behavior.rs`
+
+- unknown: comment: Not modelled: the off-map scan filter and the client terrain decal.
+
+### `crates/zh_logic/src/modules/behavior/overcharge_behavior.rs`
+
+- client: comment: Not modelled: the "overcharge exhausted" message and radar event shown to the local player.
+
+### `crates/zh_logic/src/modules/behavior/poisoned_behavior.rs`
+
+- client: comment: Not modelled: the drawable's poisoned tint (client only).
+
+### `crates/zh_logic/src/modules/behavior/rebuild_hole_behavior.rs`
+
+- state: comment: Not ported: the script engine's `transferObjectName` (the simulation holds no object names).
+
+### `crates/zh_logic/src/modules/behavior/supply_warehouse_crippling_behavior.rs`
+
+- unknown: comment: The dock update it cripples is not ported; the call is recorded through `SimApi::set_dock_crippled`.
+
+### `crates/zh_logic/src/modules/contain/garrison_contain.rs`
+
+- client: comment: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawable ids stay invalid and last-effect frames
+- unknown: comment: Unported subsystems this module touches: - Art bones: headless drawables report no `FIREPOINT` / `STATION` bones.
+
+### `crates/zh_logic/src/modules/contain/mob_nexus_contain.rs`
+
+- not-needed: comment: Not modelled: `ExitBone` repositioning (headless art has no bones).
+
+### `crates/zh_logic/src/modules/contain/open_contain.rs`
+
+- unknown: comment: `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is unported).
+
+### `crates/zh_logic/src/modules/contain/overlord_contain.rs`
+
+- client: comment: Not ported: pips, control bar display and the selection flash (client only).
+
+### `crates/zh_logic/src/modules/contain/parachute_contain.rs`
+
+- client: comment: Drawable-only work (hiding the closed chute, the sway instance matrices and the opening sound) is not modelled.
+
+### `crates/zh_logic/src/modules/contain/railed_transport_contain.rs`
+
+- state: comment: The dock update is not ported; its open flag is read and written through `SimView::dock_is_open` / `SimApi::set_dock_open`.
+
+### `crates/zh_logic/src/modules/contain/transport_contain.rs`
+
+- not-needed: comment: Not modelled: `ExitBone` repositioning (headless art has no bones) and the combat-bike weapon reload transfer for salvager heroes.
+
+### `crates/zh_logic/src/modules/contain/tunnel_contain.rs`
+
+- state: comment: Not modelled: `Object::setSafeOcclusionFrame` (client occlusion) and the academy count of units that entered a tunnel network.
+- not-needed: comment: `healObjects` runs once per tunnel per update, as the reference builds it (`PRESERVE_TUNNEL_HEAL_STACKING`), so `updateFullHealTime` is compiled out a
+
+### `crates/zh_logic/src/modules/module.rs`
+
+- not-needed: comment: Placeholder `ModuleData` recorded for unported modules during phased `WP-5.x` bring-up.
+- state: comment: The Worker and Chinook supply halves are unported.
+- state: comment: `AIUpdateInterface::processCollision` (unported).
+
+### `crates/zh_logic/src/modules/module_data.rs`
+
+- not-needed: comment: Gives the built-in stubs of [`DATA_ONLY_MODULES`] their data parsers.
+- state: comment: `ModuleData` of the logic modules whose behaviour is not ported: the field tables, so that the retail object data parses completely.
+
+### `crates/zh_logic/src/modules/module_factory.rs`
+
+- not-needed: comment: Parses module INI data into `store` via its registered parser, or skips the block and stores [`StubModuleData`] when the module is not yet ported.
+- not-needed: comment: Registers the 19 `W3D*Draw` stubs from `W3DModuleFactory::init()` for retail `Object` INI parsing.
+
+### `crates/zh_logic/src/modules/update/ai_update.rs`
+
+- state: comment: Not here: mood targets (S12); the derived AI classes (S15, S17, S18; the dozer and worker are in `dozer_ai_update.rs` and `worker_ai_update.rs`, see [
+- state: comment: `AIUpdateInterface` itself, which also stands in for the unported classes.
+
+### `crates/zh_logic/src/modules/update/ai_update/allies.rs`
+
+- state: comment: The search for the way aside, `getMoveAwayFromPath`, is not ported (S6) and is asked through [`crate::ai::seams::AiSeams`].
+
+### `crates/zh_logic/src/modules/update/animation_steering_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/assault_transport_ai_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/assisted_targeting_update.rs`
+
+- state: comment: The caller is the assistance request weapon firing makes (`Weapon.cpp`, unported); it reaches this module through `SimApi::request_assist_from`.
+
+### `crates/zh_logic/src/modules/update/battle_plan_update.rs`
+
+- unknown: comment: Turret orders go to `AIUpdateInterface` ([`AiUpdateFacet`]), which is unported.
+- not-needed: comment: `createVisionObject` has no caller in the reference (its only call is commented out), so it is not ported.
+
+### `crates/zh_logic/src/modules/update/chinook_ai_update.rs`
+
+- state: comment: Left out: the rotor wash (client random stream and particles); healing at an airfield (no `ParkingPlaceBehavior` facet, so the airfield is always forg
+
+### `crates/zh_logic/src/modules/update/command_button_hunt_update.rs`
+
+- not-needed: comment: Kept quirks: - The timed charge / TNT mine check of the scan is unreachable (it is nested in the capture-building branch), so it is not here.
+
+### `crates/zh_logic/src/modules/update/deletion_update.rs`
+
+- not-needed: comment: The `RTS_DEBUG && CRISS_CROSS_GEOMETRY` developer branch is not ported.
+
+### `crates/zh_logic/src/modules/update/deliver_payload_ai_update.rs`
+
+- state: comment: Not ported: `projectileFireAtObjectOrPosition` of a visible payload that is a projectile and has a `VisiblePayloadWeaponTemplate` (it is created and l
+
+### `crates/zh_logic/src/modules/update/deploy_style_ai_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/dock_update.rs`
+
+- not-needed: comment: Past ten it reads beyond the array; zero stands in for that.
+
+### `crates/zh_logic/src/modules/update/dozer_ai_update.rs`
+
+- state: comment: Not here: the repair of bridges (`canRepairObject` refuses a bridge and its towers), loading a save, building sounds, the idle worker list, messages,
+- unknown: comment: The order to start building (`DozerAIInterface::construct`) is not here: its caller creates the building and hands it to [`new_task`].
+
+### `crates/zh_logic/src/modules/update/emp_update.rs`
+
+- client: comment: Left out because nothing in the simulation reads them: the tints, the drawable's scale and the particle systems.
+
+### `crates/zh_logic/src/modules/update/enemy_near_update.rs`
+
+- client: comment: The `ENEMYNEAR` model condition is set on the drawable only, so it is client state and is not here.
+
+### `crates/zh_logic/src/modules/update/float_update.rs`
+
+- client: comment: Not modelled: the client-only drawable bobbing (instance matrix).
+
+### `crates/zh_logic/src/modules/update/hack_internet_ai_update.rs`
+
+- client: comment: Left out: the sounds, the animation durations and the floating cash text.
+
+### `crates/zh_logic/src/modules/update/helicopter_slow_death_update.rs`
+
+- client: comment: Client only and not modelled: the ambient and death sounds, the ejected pilot's voice lines and the attached particle system (`AttachParticle*` is par
+
+### `crates/zh_logic/src/modules/update/hijacker_update.rs`
+
+- client: comment: Hiding and showing the drawable is client state and is not here.
+
+### `crates/zh_logic/src/modules/update/horde_update.rs`
+
+- not-needed: comment: `joinOrLeaveHorde` has no caller in the reference and is not ported.
+
+### `crates/zh_logic/src/modules/update/jet_ai_update.rs`
+
+- client: comment: Drawable only effects (minimum height offset, sounds) are left out.
+- client: comment: The lock-on drawable is not ported: no name.
+- not-needed: comment: The rewrite for a build without either retail switch has no reference to be checked against and is not ported.
+- unknown: comment: The unported states go to the AI seams.
+
+### `crates/zh_logic/src/modules/update/missile_ai_update.rs`
+
+- client: comment: Not here: the exhaust particle system, whose id is client state and stays 0, and hiding the drawable on detonation.
+
+### `crates/zh_logic/src/modules/update/mob_member_slaved_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/mod.rs`
+
+- not-needed: comment: Replaces the built-in stubs of the ported update modules.
+
+### `crates/zh_logic/src/modules/update/neutron_missile_slow_death_update.rs`
+
+- client: comment: Left out because nothing in the simulation reads them: the scrub of a shrub's shadow and the debug circles of the radii.
+
+### `crates/zh_logic/src/modules/update/neutron_missile_update.rs`
+
+- client: comment: Left out because nothing in the simulation reads them: the delivery decal (its `xfer` writes nothing), the drawable's hiding and jitter matrix (the ji
+
+### `crates/zh_logic/src/modules/update/particle_uplink_cannon_update.rs`
+
+- state: comment: Not ported: a launch along a waypoint path (the facet passes no waypoint), and so the waypoint advance of the beam; the client bone positions of the c
+
+### `crates/zh_logic/src/modules/update/physics_update.rs`
+
+- client: comment: Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only), `TheScriptEngine->transferObjectName` and the AI's side of `proce
+
+### `crates/zh_logic/src/modules/update/production_update.rs`
+
+- client: comment: Not modelled, none of which reaches saved state or the logic PRNG: the voice and research sounds, the Eva message, the "upgrade complete" text and rad
+
+### `crates/zh_logic/src/modules/update/projectile_stream_update.rs`
+
+- unknown: comment: `add_projectile` is called by weapon code that is not ported yet, so nothing in the simulation calls it.
+
+### `crates/zh_logic/src/modules/update/prone_update.rs`
+
+- state: comment: `go_prone` is the target of `AIUpdateInterface::privateGoProne`, which is not ported.
+
+### `crates/zh_logic/src/modules/update/radius_decal_update.rs`
+
+- unknown: comment: Decal templates are not ported; `create_radius_decal` takes the template name and radius that decide whether the reference decal is empty.
+- unknown: comment: Its callers, and the callers of `set_kill_when_no_longer_attacking`, are not ported yet.
+
+### `crates/zh_logic/src/modules/update/railed_transport_ai_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/railed_transport_dock_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/smart_bomb_target_homing_update.rs`
+
+- state: comment: `set_target_position` is called by `DeliverPayloadAIUpdate`, which is not ported.
+
+### `crates/zh_logic/src/modules/update/special_ability_update.rs`
+
+- unknown: comment: `AIUpdateInterface` is unported: the module orders it through [`crate::modules::module::AiUpdateFacet`] and reads `isIdle`/`isMoving` back.
+
+### `crates/zh_logic/src/modules/update/stealth_detector_update.rs`
+
+- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: the radar events, messages, EVA and sounds on a discovery, the
+
+### `crates/zh_logic/src/modules/update/stealth_update.rs`
+
+- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: drawable opacity and stealth look, the second material pass hi
+
+### `crates/zh_logic/src/modules/update/sticky_bomb_update.rs`
+
+- client: comment: The creation and ping sounds are client audio and are not modelled.
+
+### `crates/zh_logic/src/modules/update/structure_topple_update.rs`
+
+- not-needed: comment: The reference never fills `m_fxbones` (no INI field), so its particle-system loop is dead and not ported.
+
+### `crates/zh_logic/src/modules/update/supply_truck_ai_update.rs`
+
+- client: comment: Left out: the supplies-depleted voice and the drawable's supply status.
+
+### `crates/zh_logic/src/modules/update/supply_warehouse_dock_update.rs`
+
+- client: comment: `Drawable::updateDrawableSupplyStatus` (`onObjectCreated`, `loadPostProcess`, `setCashValue`, `action`) only changes how the model looks, so it is lef
+
+### `crates/zh_logic/src/modules/update/tensile_formation_update.rs`
+
+- client: comment: The crack sound is client audio and is not modelled.
+
+### `crates/zh_logic/src/modules/update/topple_update.rs`
+
+- client: comment: Client-only calls of the reference are not modelled: `SwayClientUpdate::stopSway` and `Drawable::setShadowsEnabled`.
+
+### `crates/zh_logic/src/modules/update/wander_ai_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/modules/update/wave_guide_update.rs`
+
+- state: comment: The behaviour is not ported.
+
+### `crates/zh_logic/src/object/model_draw.rs`
+
+- not-needed: comment: The reference also rejects ill-formed module data (a second default state, repeated or ignored condition bits, a state without a model); retail data h
+
+### `crates/zh_logic/src/object/ocl_runtime.rs`
+
+- state: comment: `DeliverPayloadAIUpdate` behavior is not ported yet (`DATA_ONLY_MODULES`), so read the normal locomotor template directly from the transport's templat
+
+### `crates/zh_logic/src/object/weapon_queries.rs`
+
+- unknown: comment: Questions only unported code can answer go through [`crate::ai::seams::AiSeams`]: bridge records and the destination adjustment of aircraft.
+
+### `crates/zh_logic/src/pathfinder/ai_pathfind/goals.rs`
+
+- not-needed: comment: The cell a unit with this footprint stands in at `pos`.
+- not-needed: comment: The walk never stops early, so the cells can be listed first; who stands in each is read when its turn comes.
+- state: comment: `Pathfinder::checkPathCost`, a search of its own that is not ported (S5): the cost of a path from a group's destination to a candidate cell.
+- not-needed: comment: `adjustToPossibleDestination`: moves `dest` to a free cell in the zone the unit stands in.
+
+### `crates/zh_logic/src/pathfinder/ai_pathfind/queries.rs`
+
+- not-needed: comment: `checkForMovement`: fills in `info` and answers false when the footprint leaves the map or an ally without an AI stands in it.
+- not-needed: comment: `getRadiusAndCenter`: the footprint radius in cells and whether the object stands in the middle of a cell.
+
+### `crates/zh_logic/src/player/action_manager.rs`
+
+- state: comment: Not ported: `canDoSpecialPower` and `canDoSpecialPowerAtLocation`, `canOverrideSpecialPowerDestination`, `canFireWeapon` and its forms (client questio
+
+### `crates/zh_logic/src/player/build_assistant.rs`
+
+- state: call: Player::onUnitCreated in buildObjectNow
+- state: call: aiIdle without resident AI
+- state: call: aiMoveToPositionEvenIfSleeping without resident AI
+- state: call: buildObjectNow by a builder that is not a dozer
+- not-needed: comment: A stand-in terrain without a map has no place to judge.
+- not-needed: comment: Calls into code that is not ported, by name.
+- state: comment: Not ported: building along a line, a constructor that is not a dozer, selling.
+- client: comment: The client's faction bibs are left out.
+
+### `crates/zh_logic/src/player/player.rs`
+
+- state: comment: Pruning of dead ones is `findBestSupplyWarehouse`, which is not ported.
+
+### `crates/zh_logic/src/player/player_snapshots.rs`
+
+- state: comment: `TunnelTracker::loadPostProcess` puts the objects back into the tunnel: not ported.
+- state: comment: `onUpgradeRemoved` is not ported.
+
+### `crates/zh_logic/src/player/seams.rs`
+
+- unknown: comment: A sub-snapshot of `Player::xfer` owned by an unported system.
+
+### `crates/zh_logic/src/scripts/script_action_create.rs`
+
+- state: comment: Reinforcement teams are not here: they need the transport partition solver and payload delivery, which are not ported.
+
+### `crates/zh_logic/src/scripts/script_actions.rs`
+
+- not-needed: comment: [`PORTED_ACTIONS`] lists both; any other type goes to the host as unported.
+- not-needed: comment: `ScriptActions::executeAction`; `false` if the type is not ported.
+
+### `crates/zh_logic/src/scripts/script_conditions.rs`
+
+- not-needed: comment: [`PORTED_CONDITIONS`] lists what is evaluated here or by the engine; any other type returns `None` and goes to the host as unported.
+- not-needed: comment: `ScriptConditions::evaluateCondition`; `None` if the type is not ported.
+
+### `crates/zh_logic/src/scripts/script_engine.rs`
+
+- not-needed: comment: A condition or action that is not ported is not answered here: it goes to [`ScriptWorld::unported_condition`] or [`ScriptWorld::unported_action`] and
+- not-needed: comment: Action type to the times it went to the host as unported.
+- not-needed: comment: Condition type to the times it went to the host as unported.
+- client: comment: Left out because it is not game state: the debug window and particle editor hooks, debug messages, profiling, and `ScriptActions::update` and `ScriptC
+- unknown: comment: Not ported.
+- not-needed: macro: unimplemented!
+
+### `crates/zh_logic/src/scripts/script_orders.rs`
+
+- not-needed: comment: A transport without a container is left out of both lists.
+
+### `crates/zh_logic/src/scripts/script_world.rs`
+
+- state: call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player
+- state: call: AIPlayer::newMap
+- state: call: AIPlayer::setAIDifficulty
+- state: call: AIPlayer::update
+- state: call: AIUpdateInterface::setAttackInfo
+- state: call: AIUpdateInterface::setAttackInfo
+- state: call: AcademyStats::recordIncome
+- unknown: call: AudioManager::getAudioLengthMS
+- state: call: BodyModule::getInitialHealth
+- state: call: Object::kill
+- state: call: Object::onCapture
+- state: call: Object::setCustomIndicatorColor
+- state: call: Object::setReceivingDifficultyBonus
+- state: call: Object::setTeam
+- state: call: PartitionManager::doShroudReveal
+- state: call: PartitionManager::undoShroudReveal
+- state: call: Player::createAi
+- state: call: Player::deleteAi
+- state: call: Player::initFromDict
+- state: call: Player::onPowerBrownOutChange
+- state: call: ScriptEngine::runScript
+- state: call: Team::deleteTeam
+- state: call: Team::killTeam
+- state: call: Team::updateState enemy sighting
+- state: call: TerrainLogic::createCraterInTerrain
+- state: call: aiGuardPosition
+- state: call: evaluateTeamIsContained
+- state: call: team generic script
+- state: call: team generic script
+- state: call: team generic script
+- not-needed: comment: Anything the adapter cannot do is counted by name in [`GameScripts::unported`].
+- unknown: comment: Campaigns are not ported; the games here are skirmish and multiplayer.
+- not-needed: comment: Conditions and actions the engine does not port are counted by the engine (`ScriptEngine::unported_conditions` and `unported_actions`); an unported co
+- not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
+- not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
+
+### `crates/zh_logic/src/sim/kill_scoring.rs`
+
+- state: comment: The rank level limit of a mission (`getRankLevelLimit`) is not modelled.
+
+### `crates/zh_logic/src/sim/mod.rs`
+
+- state: comment: A player without a computer player plays at the script engine's global difficulty, which is not wired: `DIFFICULTY_NORMAL`.
+- unknown: comment: An `aiFollowExitProductionPath` order; the AI state it drives is unported.
+- unknown: comment: An entry in `attack_abilities` answers for weapons that are not ported; without one the object is asked.
+- not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
+- unknown: comment: In the reference an AI unit's height was already read, from the old layer, when it was positioned (`Pathfinder::updatePos`, unported).
+- unknown: comment: The answers of `Object`'s attack queries (`WeaponSet`, unported).
+- client: comment: The level gain animation is left out.
+- unknown: comment: Unported detonation damage: source, weapon, position, extra bonus flags.
+- unknown: comment: What each object's weapons answer; stands in for the unported `WeaponSet` queries.
+- unknown: comment: What the unit AI asks of code that is not ported yet.
+- unknown: comment: `AIPlayer::onUnitProduced` calls (factory, unit); the AI player is unported.
+- unknown: comment: `AIUpdateInterface::m_lastCommandSource`; the AI update is unported.
+- unknown: comment: `chooseBestLocomotorForPosition` is unported: the first entry stays current.
+- unknown: comment: `false`, and nothing done, for a module stand-in.
+- unknown: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
+
+### `crates/zh_logic/src/sim/radar_objects.rs`
+
+- state: comment: Not ported: the re-adds of a car bomb conversion, a disguise and a map boundary change, a script's own indicator color, and the events the simulation
+
+### `crates/zh_logic/src/sim/script_queries.rs`
+
+- not-needed: comment: A power button is ready once the power has recharged; members without the power are left out, and all of none are ready.
+- not-needed: comment: The first trigger area of the name, and where it stands in the list.
+
+### `crates/zh_logic/src/spatial/partition_grid.rs`
+
+- state: comment: Not ported: threat and value maps, ghost objects, cached terrain heights.
+
+### `crates/zh_logic/src/spatial/partition_query.rs`
+
+- not-needed: comment: The predicate cannot start a search on the same grid in the C++ (the routine is not reentrant); that case is not modelled.
+
+### `crates/zh_logic/src/spatial/partition_shroud.rs`
+
+- unknown: comment: Not ported: the display and radar updates, and invalidating the per-object shroud status when a cell changes (stage 4c).
+- not-needed: comment: Who is in a mask is the caller's business (`Object::look` and friends, not ported).
+
+### `crates/zh_logic/src/terrain/terrain_logic.rs`
+
+- unknown: comment: Seams, each a callee that is not ported: - [`ElevatedLayers`]: the pathfinder's wall and the bridges.
+
+### `crates/zh_sim/src/main.rs`
+
+- not-needed: comment: A checkpoint of the frame that first reached unported code is already suspect, and without `--keep-going` it is not printed.
+- not-needed: comment: Reports each kind of unported code the first time the game reaches it.
+- not-needed: comment: The exit status of a game that reached unported code.
+- not-needed: comment: `Ok(true)` when it reached unported code.
+- not-needed: string: zh-sim: UNPORTED at {at}: {what}
+- not-needed: string: zh-sim: frame steps with no port: {}
+- not-needed: string: zh-sim: unported code reached (kind: times):
+
+<!-- index:end -->

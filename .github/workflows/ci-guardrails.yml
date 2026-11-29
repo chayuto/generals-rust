@@ -80,6 +80,8 @@ jobs:
           "$PY_BIN" scripts/test_lint_determinism.py
           "$PY_BIN" scripts/test_port_map.py
           "$PY_BIN" scripts/test_build_oracle.py
+          "$PY_BIN" scripts/test_unported_inventory.py
+          "$PY_BIN" scripts/unported_inventory.py --check
           "$PY_BIN" scripts/lint_determinism.py
           cargo test --workspace
 
