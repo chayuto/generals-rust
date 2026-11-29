@@ -1445,6 +1445,9 @@ pub trait SimView {
     /// `Team::getRelationship` toward the default team of `player_index`, which
     /// the team's overrides take part in.
     fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship;
+    /// `Player::getRelationship(const Team*)` of the player `from_player` toward
+    /// that very team, whose player need not have it as the default team.
+    fn player_to_team_relationship(&self, from_player: Int, that: TeamId) -> Relationship;
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool;
     /// `ContainModuleInterface::isBustable`.
     fn contain_is_bustable(&self, owner: ObjectSlot) -> Bool;
@@ -6852,6 +6855,11 @@ impl SimView for SimContext {
             Some(&that) => self.world.relation_of_team(this, that),
             None => self.team_relationship_to_player(this, player_index),
         }
+    }
+
+    fn player_to_team_relationship(&self, from_player: Int, that: TeamId) -> Relationship {
+        self.world
+            .relation_of_player(from_player, Some(that), self.player_index_for_team(that))
     }
 
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {
@@ -13627,6 +13635,10 @@ impl SimView for MockSimApi {
 
     fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
         self.ctx.team_to_player_relationship(this, player_index)
+    }
+
+    fn player_to_team_relationship(&self, from_player: Int, that: TeamId) -> Relationship {
+        self.ctx.player_to_team_relationship(from_player, that)
     }
 
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {

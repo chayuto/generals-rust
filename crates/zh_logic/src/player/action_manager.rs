@@ -673,7 +673,7 @@ pub fn can_player_garrison(sim: &dyn SimView, player_team: TeamId, target: Objec
 
 /// `getControllingPlayer()->getRelationship(team)` for the player of `mine`.
 fn player_relation_to_team(sim: &dyn SimView, mine: TeamId, team: TeamId) -> Relationship {
-    sim.team_relationship_to_player(sim.player_default_team(mine), sim.player_index(team))
+    sim.player_to_team_relationship(sim.player_index(mine), team)
 }
 
 /// The question an AI asks before it takes an order. A test tape answers first;
