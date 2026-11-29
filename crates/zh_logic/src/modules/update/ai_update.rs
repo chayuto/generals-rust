@@ -92,7 +92,7 @@ pub use attack_path::{
 };
 pub use crate::ai::mood::MoodMatrixAction;
 pub(crate) use mood_target::{
-    attack_info, closest_attackable_enemy, current_team_target, vision_range,
+    attack_info, closest_attackable_enemy, current_team_target, set_team_target, vision_range,
 };
 pub use mood_target::{drop_team_target, next_mood_target, offer_team_target};
 pub(crate) use path_follow::{goal_position, maximum_pathfind_extent, update_goal};

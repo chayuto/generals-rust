@@ -64,11 +64,19 @@ pub fn offer_team_target(sim: &mut dyn SimApi, me: ObjectSlot, victim: ObjectSlo
     if sim.team_common_target(me).is_none() || current_team_target(sim, me).is_some() {
         return;
     }
-    if sim.team_keeps_common_target(me) == FALSE {
-        return;
-    }
-    if let Some(id) = sim.object(victim).map(|o| o.id) {
-        sim.set_team_common_target(me, id);
+    set_team_target(sim, me, Some(victim));
+}
+
+/// `Team::setTeamTargetObject` of the team of `me`. No target forgets the stored
+/// one. A target is stored only for a computer player that is not easy; for any
+/// other owner the stored one stays as it is.
+pub(crate) fn set_team_target(sim: &mut dyn SimApi, me: ObjectSlot, target: Option<ObjectSlot>) {
+    match target.and_then(|slot| sim.object(slot)).map(|o| o.id) {
+        None => sim.set_team_common_target(me, ObjectId::INVALID),
+        Some(id) if sim.team_keeps_common_target(me) != FALSE => {
+            sim.set_team_common_target(me, id)
+        }
+        Some(_) => {}
     }
 }
 

@@ -6,6 +6,7 @@
 use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::{Bool, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
+use zh_logic::ai::ai::AttackPriorityInfo;
 use zh_logic::ai::ai_player::AiPlayer;
 use zh_logic::ai::ai_state_machine::state_id;
 use zh_logic::arena::{ModuleSlot, ObjectSlot};
@@ -455,6 +456,51 @@ fn the_mood_search_heeds_walls_fog_and_the_teams_target() {
     sim.object_mut(far).expect("far").set_effectively_dead(TRUE);
     assert_ne!(ask(&mut sim, TRUE), Some(far_id));
     assert_eq!(sim.team_common_target(gunner), Some(ObjectId::INVALID));
+}
+
+/// A hunting unit with a priority set offers what it found to its team. A human
+/// or easy owner stores nothing, and keeps whatever the team already had.
+#[test]
+fn a_hunt_leaves_the_team_target_of_a_human_or_easy_owner() {
+    for easy_computer in [false, true] {
+        let mut sim = world();
+        let gunner = spawn(&mut sim, "Gunner", ATTACKERS, 105.0, 205.0);
+        let far = spawn(&mut sim, "Dummy", DEFENDERS, 385.0, 25.0);
+        settle(&mut sim);
+        let far_id = sim.object(far).expect("far").id;
+        if easy_computer {
+            sim.world.set_team_human(ATTACKERS, FALSE);
+            sim.world
+                .ai_players
+                .insert(1, AiPlayer::new(AiKind::Skirmish, 1, 0, 0, 10));
+        } else {
+            sim.world.set_team_human(ATTACKERS, TRUE);
+        }
+        assert_eq!(sim.team_keeps_common_target(gunner), FALSE);
+        sim.world.attack_priorities.push(AttackPriorityInfo {
+            name: "Set".to_string(),
+            default_priority: 1,
+            priorities: Default::default(),
+        });
+        ai(&mut sim, gunner).attack_info = "Set".to_string();
+        sim.world.team_common_targets.insert(ATTACKERS, far_id);
+        order(
+            &mut sim,
+            gunner,
+            AiCommandType::Hunt,
+            None,
+            Coord3D::default(),
+        );
+        // Long enough for the first scan, too short to reach the target.
+        for _ in 0..40 {
+            run_frame(&mut sim, &mut NoFrameSeams);
+        }
+        assert_eq!(
+            sim.team_common_target(gunner),
+            Some(far_id),
+            "easy computer: {easy_computer}"
+        );
+    }
 }
 
 fn add_turret_tank(sim: &mut SimContext) {

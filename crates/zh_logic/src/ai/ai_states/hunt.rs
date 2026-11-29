@@ -467,9 +467,7 @@ fn hunt_scan(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<StateReturnType
                         found = Some(theirs);
                     }
                 }
-                let kept = found.filter(|_| sim.team_keeps_common_target(owner) != FALSE);
-                let id = kept.and_then(|slot| sim.object(slot)).map(|o| o.id);
-                sim.set_team_common_target(owner, id.unwrap_or(ObjectId::INVALID));
+                ai_update::set_team_target(sim, owner, found);
             }
             found
         }
