@@ -422,6 +422,13 @@ the 14 headless blocks), after removing the default build's newer `Money` and `T
 fields. `Radar` and `GameLogic` are not written, nor the client blocks `TacticalView`,
 `GameClient` and `InGameUI`. Loading is not started.
 
+## Saved games: Radar block and GameLogic header (2026-11-29)
+
+`Radar` now matches the engine byte for byte (3 games, frames 0 and 300). Not ported: radar
+events, a script's indicator colour, and re-adding objects for car bombs, disguises and boundary
+changes. Only the `GameLogic` header matches, with the version byte patched in the test; the
+block is not in the file yet, because `Object::xfer` is not ported.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
