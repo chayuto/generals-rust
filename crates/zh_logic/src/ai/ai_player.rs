@@ -42,7 +42,7 @@ use crate::modules::update::dozer_ai_update::{is_task_pending, DOZER_TASK_BUILD}
 use crate::object::object_script_status_bits::OBJECT_STATUS_SCRIPT_UNSELLABLE;
 use crate::player::build_assistant::{
     build_object_now, build_object_with_dozer, is_location_legal_to_build, legal_options,
-    quick_path_available, BuildContext, LegalBuildCode, PlacementQuery,
+    quick_path_from_unit, BuildContext, LegalBuildCode, PlacementQuery,
 };
 use crate::player::seams::{AiKind, PlayerIndex};
 use crate::rules::kind_of::KindOfType;
@@ -1023,7 +1023,8 @@ pub(super) fn build_structure_with_dozer(
     let pos = find_place(cx, player, what, dozer, pos, angle, skirmish)?;
 
     // A dozer that cannot reach the site is put there.
-    if !quick_path_available(cx.sim, dozer, &pos) {
+    // Not the looser check `find_place` made (`CLEAR_PATH`).
+    if !quick_path_from_unit(cx.sim, dozer, &pos) {
         cx.sim.set_object_position(dozer, &pos);
     }
     let built = build_object_with_dozer(cx.sim, &mut *cx.unported, dozer, what, &pos, angle)?;

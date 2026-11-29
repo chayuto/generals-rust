@@ -876,8 +876,21 @@ fn sample_footprint(
     }
 }
 
-/// `AIUpdateInterface::isQuickPathAvailable`; no without an AI.
+/// `AIUpdateInterface::isQuickPathAvailable`, which asks
+/// `clientSafeQuickDoesPathExistForUI` in Zero Hour; no without an AI.
 pub(crate) fn quick_path_available(sim: &SimContext, slot: ObjectSlot, to: &Coord3D) -> bool {
+    let (Some(ai), Some(object)) = (resident_ai(sim, slot), sim.world.objects.get(slot)) else {
+        return false;
+    };
+    let surfaces = ai.locomotor_set.get_valid_surfaces();
+    sim.world.pathfinder.as_deref().is_some_and(|p| {
+        p.quick_path_exists_for_ui(sim.terrain(), surfaces, object.thing.get_position(), to)
+    })
+}
+
+/// `clientSafeQuickDoesPathExist` from where the unit stands; no without an AI. It
+/// is stricter than [`quick_path_available`].
+pub(crate) fn quick_path_from_unit(sim: &SimContext, slot: ObjectSlot, to: &Coord3D) -> bool {
     let (Some(ai), Some(object)) = (resident_ai(sim, slot), sim.world.objects.get(slot)) else {
         return false;
     };

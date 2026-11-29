@@ -2937,6 +2937,11 @@ impl AiUpdateFacet for AiUpdate {
         self.ignore_obstacle_id = obstacle;
     }
 
+    fn attack_priority(&self, sim: &dyn SimView, victim: ObjectSlot) -> Option<Int> {
+        sim.attack_priority_set(&self.attack_info)
+            .map(|set| set.priority_of(sim, victim))
+    }
+
     fn destroy_path(&mut self) {
         AiUpdate::destroy_path(self);
     }

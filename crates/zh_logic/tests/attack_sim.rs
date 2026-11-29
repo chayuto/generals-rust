@@ -17,6 +17,9 @@ use zh_logic::modules::update::ai_update::{
 };
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::weapon::{WeaponTemplate, NO_MAX_SHOTS_LIMIT};
+use zh_logic::player::build_assistant::{
+    is_location_legal_to_build, legal_options, LegalBuildCode, PlacementQuery,
+};
 use zh_logic::player::seams::AiKind;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::sim::{SimApi, SimContext, SimView};
@@ -501,6 +504,60 @@ fn a_hunt_leaves_the_team_target_of_a_human_or_easy_owner() {
             "easy computer: {easy_computer}"
         );
     }
+}
+
+/// `CommandButtonHuntUpdate` ranks targets by the hunter's `getAttackInfo`; without
+/// a set it asks nothing.
+#[test]
+fn a_unit_rates_a_victim_by_its_attack_priority_set() {
+    let mut sim = world();
+    let gunner = spawn(&mut sim, "Gunner", ATTACKERS, 105.0, 205.0);
+    let victim = spawn(&mut sim, "Dummy", DEFENDERS, 305.0, 25.0);
+    settle(&mut sim);
+    assert_eq!(sim.ai_attack_priority(gunner, victim), None);
+    sim.world.attack_priorities.push(AttackPriorityInfo {
+        name: "Set".to_string(),
+        default_priority: 7,
+        priorities: [("Dummy".to_string(), 42)].into_iter().collect(),
+    });
+    ai(&mut sim, gunner).attack_info = "Set".to_string();
+    assert_eq!(sim.ai_attack_priority(gunner, victim), Some(42));
+    assert_eq!(sim.ai_attack_priority(gunner, gunner), Some(7));
+}
+
+/// Zero Hour's `isQuickPathAvailable` (`CLEAR_PATH`) is the `ForUI` check, which
+/// accepts a spot on an obstacle that the movement check refuses.
+#[test]
+fn a_clear_path_check_accepts_a_spot_the_movement_check_refuses() {
+    let mut sim = world();
+    let builder = spawn(&mut sim, "Gunner", ATTACKERS, 105.0, 205.0);
+    let spot = Coord3D::new(305.0, 205.0, 0.0);
+    let wall = spawn(&mut sim, "Bunker", DEFENDERS, spot.x, spot.y);
+    sim.add_object_to_pathfind_map(wall);
+    settle(&mut sim);
+    let surfaces = ai(&mut sim, builder).locomotor_set.get_valid_surfaces();
+    let from = position(&sim, builder);
+    let map = sim.world.pathfinder.as_deref().expect("map");
+    assert!(!map.quick_path_exists(sim.terrain(), surfaces, &from, &spot));
+    assert!(map.quick_path_exists_for_ui(sim.terrain(), surfaces, &from, &spot));
+    let what = sim
+        .rules
+        .thing_factory
+        .find_template_id("Dummy")
+        .expect("template");
+    let code = is_location_legal_to_build(
+        &sim,
+        &PlacementQuery {
+            pos: &spot,
+            what,
+            angle: 0.0,
+            options: legal_options::CLEAR_PATH,
+            builder: Some(builder),
+            skirmish_ai: false,
+            pathfind_extent: &extent(),
+        },
+    );
+    assert_eq!(code, LegalBuildCode::Ok);
 }
 
 fn add_turret_tank(sim: &mut SimContext) {
