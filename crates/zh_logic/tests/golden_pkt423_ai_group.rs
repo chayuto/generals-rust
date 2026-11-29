@@ -870,7 +870,9 @@ fn a_recorded_command_stream_reaches_the_units() {
         .with(ReplayArg::location(100.0, 100.0, 0.0));
     dispatch_command(&mut sim, &mut commands, &other);
     assert_eq!(ai_state(&mut sim, units[0]), state_id::IDLE);
-    assert!(commands.not_carried_out.contains(&other.msg_type));
+    // A move order without a selection does nothing in the reference too, so it
+    // is not listed as missing.
+    assert!(commands.not_carried_out.is_empty());
 }
 
 #[test]

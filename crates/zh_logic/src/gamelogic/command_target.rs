@@ -182,6 +182,14 @@ fn dispatch(
     }
 }
 
+/// The messages `onDoMoveto`, `onDoForcemoveto` and `onAddWaypoint` handle.
+fn is_move_order(msg_type: Int) -> bool {
+    matches!(
+        msg_type,
+        MSG_DO_MOVETO | MSG_DO_SALVAGE | MSG_DO_FORCEMOVETO | MSG_ADD_WAYPOINT
+    )
+}
+
 fn object_id(raw: u32) -> ObjectId {
     ObjectId(raw as Int)
 }
@@ -700,6 +708,9 @@ impl CommandTarget for SimCommands<'_> {
             }
             _ => match self.group {
                 Some(group) => self.group_order(msg, group),
+                // `onDoMoveto`, `onDoForcemoveto` and `onAddWaypoint` do nothing
+                // without a selection.
+                None if is_move_order(msg.msg_type) => {}
                 None => self.skip(msg),
             },
         }
