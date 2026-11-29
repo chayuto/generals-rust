@@ -415,6 +415,13 @@ hand worked, with no C++ oracle. 17 games match throughout. First differences el
 `linux_2p_custom` 8800, `macos_2p_custom` 12700, `linux_6p` 12800. No mission rank limit;
 scripts are not told of rank sciences.
 
+## Saved games: Players block (2026-11-29)
+
+Every block the port writes now matches the engine at frames 0 and 300 in three games (9 of
+the 14 headless blocks), after removing the default build's newer `Money` and `TunnelTracker`
+fields. `Radar` and `GameLogic` are not written, nor the client blocks `TacticalView`,
+`GameClient` and `InGameUI`. Loading is not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
