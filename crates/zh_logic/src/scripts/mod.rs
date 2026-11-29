@@ -10,6 +10,7 @@ pub mod script_engine;
 pub mod script_types;
 pub mod script_world;
 pub mod scripts;
+pub mod victory_conditions;
 
 pub use script_actions::PORTED_ACTIONS;
 pub use script_conditions::PORTED_CONDITIONS;

@@ -55,6 +55,7 @@ use crate::rules::kind_of::KindOfType;
 use crate::rules::science::ScienceType;
 use crate::rules::upgrade::UpgradeMaskType;
 use crate::scripts::scripts::{ScriptList, ScriptTemplateRegistry};
+use crate::scripts::victory_conditions::VICTORY_NOBUILDINGS;
 use crate::scripts::{script_template_registry, GameScripts, ScriptGame};
 use crate::sim::{FindPositionOptions, SimApi, SimContext, SimView};
 use crate::spatial::sides_list::{
@@ -2016,7 +2017,15 @@ pub fn start_new_game_observed(
     });
     sync_teams(&mut sim, &teams);
     sync_members(&sim, &mut teams);
-    // `TheRecorder->isMultiplayer()`: a game with slots, played or replayed.
+    // `TheRecorder->isMultiplayer()`: a game with slots, played or replayed. The
+    // victory conditions cache the players while the recording one is still local.
+    let multiplayer = game
+        .as_ref()
+        .is_some_and(|g| g.slots.iter().any(is_occupied));
+    let mut victory = std::mem::take(&mut sim.world.victory_conditions);
+    victory.cache_player_ptrs(&mut sim, multiplayer);
+    victory.conditions = VICTORY_NOBUILDINGS;
+    sim.world.victory_conditions = victory;
     let selections = match game {
         Some(_) => find_and_select_command_centers(&mut sim),
         None => Vec::new(),

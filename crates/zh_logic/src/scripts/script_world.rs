@@ -806,8 +806,19 @@ impl ScriptWorld for LiveWorld<'_> {
         added
     }
 
-    fn kill_player(&mut self, _player: ScriptPlayer) {
-        self.missing("Player::killPlayer");
+    fn kill_player(&mut self, player: ScriptPlayer) {
+        crate::scripts::victory_conditions::kill_player(
+            self.sim,
+            self.game.teams,
+            &self.game.stores.player_templates,
+            player,
+        );
+    }
+
+    fn victory_conditions(
+        &self,
+    ) -> Option<&crate::scripts::victory_conditions::VictoryConditions> {
+        Some(&self.sim.world.victory_conditions)
     }
 
     fn team_prototype(&self, name: &str) -> Option<TeamPrototypeInfo> {

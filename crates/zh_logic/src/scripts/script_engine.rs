@@ -163,6 +163,12 @@ pub trait ScriptWorld {
     fn player_side(&self, player: ScriptPlayer) -> String;
     fn player_money(&self, player: ScriptPlayer) -> UnsignedInt;
     fn player_power(&self, player: ScriptPlayer) -> PowerReading;
+    /// `TheVictoryConditions`, if the world has one.
+    fn victory_conditions(
+        &self,
+    ) -> Option<&crate::scripts::victory_conditions::VictoryConditions> {
+        None
+    }
     fn player_has_any_objects(&self, player: ScriptPlayer) -> bool;
     fn player_has_any_build_facility(&self, player: ScriptPlayer) -> bool;
     fn player_count_buildings(&self, player: ScriptPlayer) -> Int;

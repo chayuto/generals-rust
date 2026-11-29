@@ -2746,6 +2746,8 @@ pub struct SimWorld {
     pub local_player_index: Int,
     /// `Player::getDefaultTeam()` by player index.
     pub player_default_teams: BTreeMap<Int, TeamId>,
+    /// `TheVictoryConditions`: neither saved nor in a CRC.
+    pub victory_conditions: crate::scripts::victory_conditions::VictoryConditions,
     /// `Team::m_commonAttackTarget` of the teams whose prototype attacks a common
     /// target; other teams have no entry. Filled by `sync_teams`.
     pub team_common_targets: BTreeMap<TeamId, ObjectId>,
@@ -2877,6 +2879,7 @@ impl SimWorld {
             ),
             local_player_index: 0,
             player_default_teams: BTreeMap::new(),
+            victory_conditions: Default::default(),
             team_common_targets: BTreeMap::new(),
             action_permissions: BTreeSet::new(),
             control_bar_overrides: BTreeMap::new(),
@@ -4889,6 +4892,12 @@ impl SimContext {
         angle: Real,
         initial_status: ObjectStatusMaskType,
     ) -> ObjectSlot {
+        // `Object::setTeam`: a dead player or an observer gets nothing new.
+        let team = if team != TeamId::INVALID && self.player_is_active(team) == FALSE {
+            self.player_default_team(self.world.neutral_team_id)
+        } else {
+            team
+        };
         let id = self.world.allocate_object_id();
         let tmpl_data = self
             .rules
@@ -6313,7 +6322,8 @@ impl SimView for SimContext {
     }
 
     fn player_is_active(&self, team_id: TeamId) -> Bool {
-        Bool::from(!self.world.player_inactive.contains(&team_id))
+        let out = self.player_of_member(team_id).is_some_and(|p| p.observer || p.is_dead);
+        Bool::from(!out && !self.world.player_inactive.contains(&team_id))
     }
 
     fn player_bounty_percent(&self, team_id: TeamId) -> Real {

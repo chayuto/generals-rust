@@ -834,7 +834,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
             "Object::setReceivingDifficultyBonus",
             "PartitionManager::doShroudReveal",
             "PartitionManager::undoShroudReveal",
-            "Player::killPlayer",
             "Team::deleteTeam",
             "Team::killTeam",
             "aiGuardPosition",

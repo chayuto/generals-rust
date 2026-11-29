@@ -189,6 +189,12 @@ impl FrameSeams for Seams<'_, '_> {
         Bool::from(self.scripts.is_time_frozen())
     }
 
+    fn victory_conditions(&mut self, sim: &mut SimContext) {
+        let mut victory = std::mem::take(&mut sim.world.victory_conditions);
+        victory.update(sim, self.teams, &self.stores.player_templates);
+        sim.world.victory_conditions = victory;
+    }
+
     fn command_list(&mut self, sim: &mut SimContext) {
         let Some(replay) = self.replay.as_mut() else {
             return;

@@ -1039,6 +1039,11 @@ fn script_engine_matches_the_reference() {
                         | ct::MUSIC_TRACK_HAS_COMPLETED
                         | ct::SUPPLY_SOURCE_SAFE
                         | ct::SUPPLY_SOURCE_ATTACKED
+                        // They ask `VictoryConditions`, whose answers are compared
+                        // in `golden_victory_conditions.rs`.
+                        | ct::MULTIPLAYER_ALLIED_VICTORY
+                        | ct::MULTIPLAYER_ALLIED_DEFEAT
+                        | ct::MULTIPLAYER_PLAYER_DEFEAT
                         // No oracle vectors: `sim/script_queries.rs` tests them.
                         | ct::SKIRMISH_COMMAND_BUTTON_READY_ALL
                         | ct::SKIRMISH_COMMAND_BUTTON_READY_PARTIAL
@@ -1322,7 +1327,7 @@ fn every_type_is_ported_or_reaches_the_host() {
             assert_eq!(world.unported - before, 1, "action {kind}");
         }
     }
-    assert_eq!(PORTED_CONDITIONS.len(), 72);
+    assert_eq!(PORTED_CONDITIONS.len(), 75);
     assert_eq!(PORTED_ACTIONS.len(), 124);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());

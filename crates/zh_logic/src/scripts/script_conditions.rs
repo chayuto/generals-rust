@@ -23,6 +23,9 @@ pub const PORTED_CONDITIONS: &[Int] = &[
     ct::FLAG,
     ct::CONDITION_TRUE,
     ct::TIMER_EXPIRED,
+    ct::MULTIPLAYER_ALLIED_VICTORY,
+    ct::MULTIPLAYER_ALLIED_DEFEAT,
+    ct::MULTIPLAYER_PLAYER_DEFEAT,
     ct::PLAYER_ALL_DESTROYED,
     ct::PLAYER_ALL_BUILDFACILITIES_DESTROYED,
     ct::TEAM_DESTROYED,
@@ -488,6 +491,15 @@ impl ScriptEngine {
             ct::SUPPLY_SOURCE_ATTACKED => self
                 .player_from_parm(world, &mut c.parms, 0)
                 .is_some_and(|p| world.ai_is_supply_source_attacked(p)),
+            ct::MULTIPLAYER_ALLIED_VICTORY => world
+                .victory_conditions()
+                .is_some_and(|v| v.is_local_allied_victory()),
+            ct::MULTIPLAYER_ALLIED_DEFEAT => world
+                .victory_conditions()
+                .is_some_and(|v| v.is_local_allied_defeat()),
+            ct::MULTIPLAYER_PLAYER_DEFEAT => world
+                .victory_conditions()
+                .is_some_and(|v| v.is_local_defeat() && !v.is_local_allied_defeat()),
             ct::MISSION_ATTEMPTS
             | ct::DEFUNCT_PLAYER_SELECTED_GENERAL
             | ct::DEFUNCT_PLAYER_SELECTED_GENERAL_FROM_NAMED => false,
