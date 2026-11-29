@@ -22,7 +22,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 3 | AI states that only reach `AiSeams` (the unit stays in the state) | `AITNGuard` states, get-repaired, rappel, combat drop, guard-retaliate | tunnel guards, repairs, Chinook drops, retaliation |
 | 4 | Reinforcements | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo` (some AI classes skipped), `getAttackInfo` | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
-| 6 | Removing and killing by script | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
+| 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
 | 7 | Command button and special power orders by script | `doNamedUseCommandButtonAbility`, `doNamedFireSpecialPowerAtWaypoint` | 449, 137, 121, 288 |
 | 8 | Moving objects between teams and players | `doMergeTeamIntoTeam`, `doTeamTransferToPlayer`, `Object::setTeam`, `Object::onCapture` | 381, 201 |
 | 9 | Script relations and sciences | `Player::setTeamRelationship`, `Team::setOverride*`, `doPlayerScienceAvailability` | 179, 116, 66, 65; 253 |
@@ -611,7 +611,6 @@ Actions with no port: 148 types, 12103 uses. Most uses are camera, sound and int
 - state: call: AcademyStats::recordIncome
 - unknown: call: AudioManager::getAudioLengthMS
 - state: call: BodyModule::getInitialHealth
-- state: call: Object::kill
 - state: call: Object::onCapture
 - state: call: Object::setCustomIndicatorColor
 - state: call: Object::setReceivingDifficultyBonus
@@ -623,8 +622,6 @@ Actions with no port: 148 types, 12103 uses. Most uses are camera, sound and int
 - state: call: Player::initFromDict
 - state: call: Player::onPowerBrownOutChange
 - state: call: ScriptEngine::runScript
-- state: call: Team::deleteTeam
-- state: call: Team::killTeam
 - state: call: Team::updateState enemy sighting
 - state: call: TerrainLogic::createCraterInTerrain
 - state: call: aiGuardPosition

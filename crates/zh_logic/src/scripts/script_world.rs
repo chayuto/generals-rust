@@ -1139,12 +1139,26 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn delete_team(&mut self, _team: ScriptTeamId, _ignore_dead: bool) {
-        self.missing("Team::deleteTeam");
+    fn delete_team(&mut self, team: ScriptTeamId, ignore_dead: bool) {
+        let team = team_id(team);
+        let player = self.sim.world.team_players.get(&team).copied();
+        crate::scripts::victory_conditions::delete_team(
+            self.sim,
+            team,
+            player.unwrap_or(team.0),
+            if ignore_dead { TRUE } else { FALSE },
+        );
     }
 
-    fn kill_team(&mut self, _team: ScriptTeamId) {
-        self.missing("Team::killTeam");
+    fn kill_team(&mut self, team: ScriptTeamId) {
+        let team = team_id(team);
+        let player = self.sim.world.team_players.get(&team).copied();
+        crate::scripts::victory_conditions::kill_team(
+            self.sim,
+            team,
+            player.unwrap_or(team.0),
+            &self.game.stores.player_templates,
+        );
     }
 
     fn named_objects(&self) -> Vec<(String, ObjectId)> {
@@ -1231,8 +1245,15 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn kill_object(&mut self, _id: ObjectId) {
-        self.missing("Object::kill");
+    fn kill_object(&mut self, id: ObjectId) {
+        if let Some(slot) = self.sim.world.objects.slot_by_id(id) {
+            crate::modules::contain::open_contain::kill_object(
+                self.sim,
+                slot,
+                crate::rules::combat_types::DamageType::Unresistable,
+                crate::rules::combat_types::DeathType::Normal,
+            );
+        }
     }
 
     fn set_all_difficulty_bonuses(&mut self, _enable: bool) {

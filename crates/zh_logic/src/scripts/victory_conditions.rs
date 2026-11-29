@@ -109,8 +109,34 @@ fn evacuate_team(sim: &mut SimContext, team: TeamId) {
     }
 }
 
+/// `Team::deleteTeam`: the members are destroyed, and the update removes the team it
+/// finds empty. A default team empties its containers first.
+pub(crate) fn delete_team(
+    sim: &mut SimContext,
+    team: TeamId,
+    player: PlayerIndex,
+    ignore_dead: Bool,
+) {
+    if sim.world.players.player(player).and_then(|p| p.default_team) == Some(team) {
+        evacuate_team(sim, team);
+    }
+    let doomed: Vec<ObjectSlot> = members(sim, team)
+        .iter()
+        .copied()
+        .filter(|&slot| {
+            sim.world
+                .objects
+                .get(slot)
+                .is_some_and(|o| ignore_dead == FALSE || o.is_effectively_dead() == FALSE)
+        })
+        .collect();
+    for slot in doomed {
+        SimApi::destroy_object(sim, slot);
+    }
+}
+
 /// `Team::killTeam`.
-fn kill_team(
+pub(crate) fn kill_team(
     sim: &mut SimContext,
     team: TeamId,
     player: PlayerIndex,

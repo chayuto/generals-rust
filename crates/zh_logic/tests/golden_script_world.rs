@@ -817,7 +817,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         assert!(!world.command_button_ready(&parameter, None, &parameter, true));
         assert!(!world.team_is_contained(&parameter, true));
     });
-    assert_eq!(game.scripts.unported["Object::kill"], 1);
+    // Killing and deleting are ported (`golden_script_kill.rs`) and are not counted.
     let new: Vec<&str> = game
         .scripts
         .unported
@@ -829,13 +829,10 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         new,
         [
             "AudioManager::getAudioLengthMS",
-            "Object::kill",
             "Object::setCustomIndicatorColor",
             "Object::setReceivingDifficultyBonus",
             "PartitionManager::doShroudReveal",
             "PartitionManager::undoShroudReveal",
-            "Team::deleteTeam",
-            "Team::killTeam",
             "aiGuardPosition",
             "evaluateTeamIsContained",
         ]
