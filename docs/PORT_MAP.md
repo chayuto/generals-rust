@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `186` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `171` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `187` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `172` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -621,6 +621,7 @@
 | `docs/golden_vectors/SCRIPT_POWER_TECH.json` | - | no |
 | `docs/golden_vectors/SCRIPT_REINFORCE.json` | - | no |
 | `docs/golden_vectors/SCRIPT_TEAM_MOVE.json` | - | no |
+| `docs/golden_vectors/SCRIPT_TEAM_TRANSFER.json` | - | no |
 | `docs/golden_vectors/SHROUD_UPDATES.json` | 300 | no |
 | `docs/golden_vectors/SaveGame.json` | - | no |
 | `docs/golden_vectors/SaveGameObjects.json` | - | no |
@@ -801,6 +802,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_script_power_tech.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_reinforce.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_team_move.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_team_transfer.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_world.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_shroud_updates.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_sleepy_heap.rs` | `active` |

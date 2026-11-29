@@ -158,6 +158,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     // `golden_script_team_move.rs`.
     at::TEAM_MERGE_INTO_TEAM,
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
+    // `golden_script_team_transfer.rs`.
+    at::TEAM_TRANSFER_TO_PLAYER,
 ];
 
 impl ScriptEngine {
@@ -213,6 +215,13 @@ impl ScriptEngine {
                     .and_then(|p| world.player_default_team(p));
                 if let (Some(unit), Some(team)) = (unit, team) {
                     world.set_object_team(unit, team);
+                }
+            }
+            at::TEAM_TRANSFER_TO_PLAYER => {
+                let team = self.team_named(world, &first);
+                let player = self.player_from_name(world, &second.string_val);
+                if let (Some(team), Some(player)) = (team, player) {
+                    world.transfer_team_to_player(team, player);
                 }
             }
             at::TEAM_HUNT => {

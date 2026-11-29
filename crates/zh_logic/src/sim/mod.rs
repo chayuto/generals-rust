@@ -3936,19 +3936,27 @@ impl SimContext {
             .collect();
         #[cfg(feature = "retail-crc")]
         let _ = old_player;
+        // The modules and the score keeper name players by a team they own. A player
+        // whose default team is the one that moved gets a stand-in for the call.
         #[cfg(not(feature = "retail-crc"))]
-        let (old_owner_team, new_owner_team) = (
-            self.world
-                .player_default_teams
-                .get(&old_player)
-                .copied()
-                .unwrap_or(team_id),
-            self.world
-                .player_default_teams
-                .get(&new_player)
-                .copied()
-                .unwrap_or(team_id),
-        );
+        let stand_in = TeamId(-1 - old_player);
+        #[cfg(not(feature = "retail-crc"))]
+        let (old_owner_team, new_owner_team, ally_key) = {
+            let default = |p: &Int| self.world.player_default_teams.get(p).copied();
+            let owned_by = |p: Int| default(&p).filter(|&t| self.player_index_for_team(t) == p);
+            // `oldOwner->getRelationship(newOwner->getDefaultTeam())`: whoever owns it.
+            let ally_key =
+                default(&new_player).map_or(new_player, |t| self.player_index_for_team(t));
+            (
+                owned_by(old_player).unwrap_or(stand_in),
+                owned_by(new_player).unwrap_or(team_id),
+                ally_key,
+            )
+        };
+        #[cfg(not(feature = "retail-crc"))]
+        if old_owner_team == stand_in {
+            self.world.team_players.insert(stand_in, old_player);
+        }
         for slot in slots {
             #[cfg(feature = "retail-crc")]
             self.handle_partition_cell_maintenance(slot);
@@ -3960,10 +3968,11 @@ impl SimContext {
                     .get(slot)
                     .map_or_else(Vec::new, |o| o.behaviors.iter().map(|&(ms, _)| ms).collect());
                 if old_player != new_player
-                    && self.world.player_relation(old_player, new_player)
+                    && self.world.player_relation(old_player, ally_key)
                         != Some(Relationship::Allies)
                 {
                     self.ai_idle(slot, CommandSourceType::FromAi);
+                    self.call_ai(slot, &AiCall::CancelAllDozerTasks);
                 }
                 self.record_object_captured(slot, new_owner_team);
                 for ms in beh_slots {
@@ -3977,6 +3986,8 @@ impl SimContext {
                 self.clear_unsellable(slot);
             }
         }
+        #[cfg(not(feature = "retail-crc"))]
+        self.world.team_players.remove(&stand_in);
     }
 
     pub(crate) fn search_partition(

@@ -1083,6 +1083,23 @@ impl ScriptWorld for LiveWorld<'_> {
         self.create_reinforcements(team, waypoint);
     }
 
+    fn transfer_team_to_player(&mut self, team: ScriptTeamId, player: ScriptPlayer) {
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+        let team = team_id(team);
+        if self.player(player).is_none() {
+            return;
+        }
+        self.with_players(|players, teams, env| {
+            teams.set_controlling_player(team, player, players, env);
+        });
+        self.sim.set_team_controlling_player(team, player);
+        let members = self.members(team).to_vec();
+        for slot in members {
+            self.sim.update_upgrade_modules(slot);
+        }
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+    }
+
     fn set_team_active(&mut self, team: ScriptTeamId) {
         if let Some(t) = self.game.teams.team_mut(team_id(team)) {
             t.set_active();
@@ -1094,6 +1111,8 @@ impl ScriptWorld for LiveWorld<'_> {
         let slot = self
             .sim
             .spawn_object(template, team_id(team), Coord3D::default(), 0.0);
+        // `Object::initObject`: the player's completed upgrades apply at once.
+        self.sim.update_upgrade_modules(slot);
         self.sim.object(slot).map(|o| o.id)
     }
 
@@ -2064,7 +2083,8 @@ impl PlayerWorld for FramePlayers<'_> {
         self.missing("Object::setTeam");
     }
     fn member_changed_player(&mut self, _object: ObjectId, _old: PlayerIndex, _new: PlayerIndex) {
-        self.missing("Object::onCapture");
+        // `SimContext::set_team_controlling_player` runs the captures once the
+        // player lists have moved.
     }
     fn execute_team_create_actions(
         &mut self,
