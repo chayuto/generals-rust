@@ -610,6 +610,13 @@ frame. 22 games match throughout, all 6 recordings among them. Left: `defcon6` 1
 184/185 take another route, from frame 11025; pathfinding cause unknown) and `chosen_spots` 9200
 (tunnel guard: ported on a branch, held until it has reference tests).
 
+## Tunnel network guard (2026-11-30)
+
+`AITNGuard` and `TEAM_GUARD_IN_TUNNEL_NETWORK` are ported against reference vectors, with the
+hurried exit from a tunnel fixed. `team_guard_targets` save placement is checked by reading
+`Team::xfer` only. Unverified: crate pickup, loading a save, caves. `AIGuardRetaliate` is not
+ported. `chosen_spots` now first differs at 9300; 22 of 24 match throughout.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
