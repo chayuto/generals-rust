@@ -709,7 +709,7 @@ fn allow_insignificant_buildings(sim: &dyn SimView, other: ObjectSlot) -> bool {
 }
 
 /// `PartitionFilterStealthedAndUndetected(me, false)`: `true` keeps `other`.
-pub(crate) fn allow_not_stealthed(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
+pub fn allow_not_stealthed(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
     let stealthed = has_status(sim, other, ObjectStatusType::Stealthed);
     let detected = has_status(sim, other, ObjectStatusType::Detected);
     if stealthed && !detected {
@@ -733,7 +733,14 @@ pub(crate) fn allow_not_stealthed(sim: &dyn SimView, me: ObjectSlot, other: Obje
                 let undetected = sim
                     .find_object(first)
                     .is_some_and(|m| !has_status(sim, m, ObjectStatusType::Detected));
-                if undetected && apparent.is_some_and(|p| player_is_enemy_of_player(sim, me, p)) {
+                // Our team is asked here, so its overrides count; the disguise
+                // above asks our player.
+                let enemy = |p| {
+                    sim.object(me).is_some_and(|o| {
+                        sim.team_to_player_relationship(o.team_id, p) == Relationship::Enemies
+                    })
+                };
+                if undetected && apparent.is_some_and(enemy) {
                     return false;
                 }
             }

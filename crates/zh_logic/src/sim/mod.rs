@@ -4501,8 +4501,15 @@ impl SimContext {
             .get(trap)
             .zip(victim.and_then(|v| self.world.objects.get(v)))
             .map(|(t, v)| (t.team_id, v.team_id));
+        // The trap's player is asked, not the trap or its team: overrides on the
+        // trap's team and undetected defectors do not count.
         if let Some((trap_team, victim_team)) = teams {
-            if self.team_relationship(trap_team, victim_team) == Relationship::Allies {
+            let relation = self.world.relation_of_player(
+                self.player_index_for_team(trap_team),
+                Some(victim_team),
+                self.player_index_for_team(victim_team),
+            );
+            if relation == Relationship::Allies {
                 return FALSE;
             }
         }

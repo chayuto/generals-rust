@@ -16,6 +16,7 @@
 //!   buildings by hand.
 //! - A priority from attack info replaces the distance based one; zero skips the target.
 
+use crate::ai::ai::allow_not_stealthed;
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};
 use crate::modules::module::{BehaviorModule, CommandButtonHuntFacet, ModuleData, UpdateFacet};
@@ -29,8 +30,6 @@ use crate::player::action_manager::{
 use crate::rules::command_button::{
     CommandButtonId, GuiCommandType, COMMAND_FIRED_BY_SCRIPT, MAX_COMMANDS_PER_SET,
 };
-use crate::rules::kind_of::KindOfType;
-use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::special_power_types::SpecialPowerType;
 use crate::sim::{ActionQuery, SimApi, SimView, PRIVATE_STATUS_OFF_MAP};
 use crate::spatial::partition_query::shrink;
@@ -316,7 +315,7 @@ impl CommandButtonHuntUpdate {
                 sim.object(other).is_some_and(|o| {
                     o.is_effectively_dead() == FALSE
                         && o.private_status & PRIVATE_STATUS_OFF_MAP == off_map
-                }) && !is_stealthed_and_undetected(sim, me, other)
+                }) && allow_not_stealthed(sim, me, other)
                     && relationship.map_or(true, |r| sim.player_relationship(me, other) == r)
             })
             .collect()
@@ -452,55 +451,6 @@ impl CommandButtonHuntUpdate {
         }
         best
     }
-}
-
-/// `PartitionFilterStealthedAndUndetected(me, FALSE)`, as "reject this object".
-fn is_stealthed_and_undetected(sim: &dyn SimView, me: ObjectSlot, other: ObjectSlot) -> bool {
-    let Some(o) = sim.object(other) else {
-        return false;
-    };
-    let test = |s: ObjectStatusType| o.status.test(s.as_i32()) != FALSE;
-    if test(ObjectStatusType::Stealthed) && !test(ObjectStatusType::Detected) {
-        if sim.object_is_kind_of(other, KindOfType::Disguiser) == FALSE {
-            return true;
-        }
-        if test(ObjectStatusType::Disguised) {
-            if let Some(params) = sim
-                .stealth_params(other)
-                .filter(|p| p.disguised_template.is_some())
-            {
-                // A bomb truck disguised as a friend of ours counts as hidden.
-                let my_team = sim.object(me).map(|m| m.team_id);
-                if let Some(team) = my_team {
-                    return sim.team_relationship_to_player(team, params.disguised_player_index)
-                        != Relationship::Enemies;
-                }
-            }
-            return false;
-        }
-        return false;
-    }
-    // A building garrisoned by enemies we cannot see.
-    let items = sim.contain_items(other);
-    let Some(&first) = items.first() else {
-        return false;
-    };
-    if sim.contain_stealth_units_contained(other) != sim.contain_count(other) {
-        return false;
-    }
-    let hidden = sim
-        .find_object(first)
-        .and_then(|s| sim.object(s))
-        .is_some_and(|m| m.status.test(ObjectStatusType::Detected.as_i32()) == FALSE);
-    if !hidden {
-        return false;
-    }
-    let Some(team) = sim.object(me).map(|m| m.team_id) else {
-        return false;
-    };
-    // Only a garrison has an apparent controller.
-    sim.contain_apparent_controlling_player(other, sim.player_index(team))
-        .is_some_and(|p| sim.team_to_player_relationship(team, p) == Relationship::Enemies)
 }
 
 impl UpdateFacet for CommandButtonHuntUpdate {

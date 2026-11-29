@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `192` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `178` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `193` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `179` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -576,6 +576,7 @@
 | `docs/golden_vectors/PlayerXfer.json` | 120 | yes |
 | `docs/golden_vectors/PlayersTeams.json` | - | no |
 | `docs/golden_vectors/PlayersTeamsRetail.json` | - | no |
+| `docs/golden_vectors/RELATION_FILTERS.json` | - | no |
 | `docs/golden_vectors/S0_FrameDriver.json` | 3200 | no |
 | `docs/golden_vectors/S10_MovementStates.json` | 60 | no |
 | `docs/golden_vectors/S11_ContainerStates.json` | 75 | no |
@@ -772,6 +773,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_player_xfer.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_players_teams.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_rebuild_hole_behavior.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_relation_filters.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_rider_change_contain.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s0_frame_driver.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s10_movement_states.rs` | `active` |
