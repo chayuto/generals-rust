@@ -1238,6 +1238,8 @@ pub trait SimView {
 
     fn player_money(&self, team_id: TeamId) -> UnsignedInt;
     fn player_is_human(&self, team_id: TeamId) -> Bool;
+    /// `Player::getAiBaseCenter`.
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D>;
     fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool;
     fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool;
     fn object_is_kind_of_multi(
@@ -5802,6 +5804,14 @@ impl SimView for SimContext {
     fn player_money(&self, team_id: TeamId) -> UnsignedInt {
         self.controlling_player(team_id)
             .map_or(0, |p| self.money_of(p))
+    }
+
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
+        self.world
+            .ai_players
+            .get(&self.player_index_for_team(team_id))
+            .filter(|ai| ai.base_center_set != FALSE)
+            .map(|ai| ai.base_center)
     }
 
     fn player_is_human(&self, team_id: TeamId) -> Bool {
@@ -12850,6 +12860,10 @@ impl SimView for MockSimApi {
 
     fn player_is_human(&self, team_id: TeamId) -> Bool {
         self.ctx.player_is_human(team_id)
+    }
+
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
+        self.ctx.player_ai_base_center(team_id)
     }
 
     fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool {

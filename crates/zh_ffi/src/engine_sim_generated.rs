@@ -282,6 +282,9 @@ impl SimView for EngineSim<'_> {
     fn player_is_human(&self, team_id: TeamId) -> Bool {
         not_wired("player_is_human")
     }
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
+        not_wired("player_ai_base_center")
+    }
     fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool {
         not_wired("is_neutral_controlled")
     }

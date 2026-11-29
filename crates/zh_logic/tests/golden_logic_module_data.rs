@@ -170,6 +170,8 @@ fn registered_as_data_only() {
             "NeutronMissileUpdate",
             // `golden_overlord_contain`.
             "OverlordContain",
+            // `golden_pilot_find_vehicle_update`.
+            "PilotFindVehicleUpdate",
             // `golden_pkt362_railroad`.
             "RailroadBehavior",
             // `golden_rebuild_hole_behavior`.
