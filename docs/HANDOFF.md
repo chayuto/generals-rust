@@ -344,6 +344,14 @@ plays a replay headless (exit 0 clean, 1 cannot run, 2 reached unported code).
 `AudioManager::hasMusicTrackCompleted`. The CRC cadence for LAN and Internet game modes is
 **unverified** (written from memory).
 
+## zh-sim runs clean; 3000 frames (2026-11-29)
+
+All six local replays play 3000 frames in `zh-sim` with exit 0 (no unported code reached; that
+is not a checksum comparison). Through 3000 frames 20 of 24 compared games match on frames and
+18 on the game CRC. Still reaching unported code in the frame test: `eastern_everglades`
+(script action 7), `tournament_city` (`setIsRecruitable`). `defcon6` now differs only in the
+CRC AI groups at 1500. Two script conditions for command button readiness have no vectors.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
