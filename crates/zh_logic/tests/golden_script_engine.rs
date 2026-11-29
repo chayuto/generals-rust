@@ -1158,6 +1158,9 @@ fn script_engine_matches_the_reference() {
         at::NAMED_SET_ATTITUDE,
         at::TEAM_SET_ATTITUDE,
         at::TEAM_LOAD_TRANSPORTS,
+        // No reference vectors yet: only the whole-replay game CRC covers these.
+        at::SKIRMISH_FOLLOW_APPROACH_PATH,
+        at::SKIRMISH_MOVE_TO_APPROACH_PATH,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1328,7 +1331,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 124);
+    assert_eq!(PORTED_ACTIONS.len(), 126);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
