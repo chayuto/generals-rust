@@ -266,8 +266,17 @@ fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
     let map = target.map.clone();
     let loaded = {
         let (sim, parts) = target.session.save_parts();
+        // The reference's loader has a reset pathfinder: nothing of the started
+        // game's may be left.
+        let pathfinder = sim.world.pathfinder.as_mut().expect("pathfinder");
+        pathfinder.cumulative_cells_allocated = 1234;
         load_blocks(sim, parts, file, &map, true).expect("load")
     };
+    if loaded.logic.is_some() {
+        let (sim, _) = target.session.save_parts();
+        let pathfinder = sim.world.pathfinder.as_ref().expect("pathfinder");
+        assert_eq!(pathfinder.cumulative_cells_allocated, 0, "{name}");
+    }
     // A retail transfer build loads the objects too.
     let mut expected = LOADED.to_vec();
     if cfg!(feature = "retail-xfer-save") {
@@ -569,11 +578,13 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 }
 
 /// The ratchet: frames past the load that a section matches, for those that do not
-/// match all of them. The `defcon6` AI difference is pathfinder state: with the
-/// saved game's pathfinder copied into the loaded one it goes away, and the object
-/// difference stays. Which part of the pathfinder, and whether the reference's
-/// rebuild (`Pathfinder::newMap`, `AIPathfind.cpp` 847 to 897) loses it too, is
-/// not known.
+/// match all of them. The `defcon6` AI difference is the history of the pathfind
+/// map: which of two overlapping obstacles holds a cell, and the pinched and
+/// impassable cells depend on the order footprints came and went. The loader
+/// resets the pathfinder and `Pathfinder::newMap` (`AIPathfind.cpp` 847 to 897)
+/// classifies the objects in list order, so from reading the reference loses it
+/// too (not run). The object difference stays when the saved game's pathfinder is
+/// copied into the loaded one.
 const MATCHED: [(&str, &str, u32); 2] = [
     ("defcon6.rep", "objects", 445),
     ("defcon6.rep", "ai", 124),

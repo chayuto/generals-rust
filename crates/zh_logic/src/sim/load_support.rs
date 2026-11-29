@@ -1,15 +1,48 @@
 //! What loading a saved game changes in the world (`PKT-440`, see
 //! `gamelogic::load_logic`).
 
-use zh_common::types::{TeamId, FALSE, TRUE};
+use zh_common::math::Coord3D;
+use zh_common::types::{ObjectId, TeamId, FALSE, TRUE};
 
 use crate::arena::{FacetMask, ModuleSlot, ObjectSlot};
+use crate::pathfinder::ai_pathfind::{Footprint, PathWorld};
 use crate::sim::SimContext;
+
+/// The wall pieces of the started map, which are on it for the pathfinder's first
+/// `newMap` and are destroyed before the saved objects load.
+struct MapWalls(Vec<Footprint>);
+
+impl PathWorld for MapWalls {
+    fn find_object(&self, id: ObjectId) -> Option<Footprint> {
+        self.0.iter().find(|wall| wall.id == id).cloned()
+    }
+
+    fn objects_on_wall_layer(&self) -> Vec<(ObjectId, Coord3D)> {
+        Vec::new()
+    }
+}
 
 impl SimContext {
     /// `GameLogic::prepareLogicForObjectLoad`: the started game is emptied of its
-    /// objects. (The reference starts the saved map without them.)
+    /// objects, and the pathfinder is made as the reference's loader has it. (The
+    /// reference resets the engine and starts the saved map without its objects.)
     pub fn remove_all_objects_for_load(&mut self) {
+        let listed: Vec<ObjectId> = self
+            .world
+            .pathfinder
+            .as_ref()
+            .map_or_else(Vec::new, |p| p.wall_pieces().to_vec());
+        // In object list order, which is the order they are destroyed in.
+        let walls = self
+            .world
+            .objects
+            .world_iter()
+            .filter(|&slot| {
+                let id = self.world.objects.id_of(slot);
+                id.is_some_and(|id| listed.contains(&id))
+            })
+            .filter_map(|slot| self.footprint(slot))
+            .collect();
         for _ in 0..8 {
             let slots: Vec<ObjectSlot> = self.world.objects.world_iter().collect();
             if slots.is_empty() {
@@ -21,6 +54,50 @@ impl SimContext {
             self.process_destroy_list();
         }
         self.world.pending_team_member_moves.clear();
+        self.new_pathfinder_for_load(&listed, &MapWalls(walls));
+    }
+
+    /// `Pathfinder::reset`, the bridges `TerrainLogic::newMap` adds, and the first
+    /// of the two `Pathfinder::newMap` calls of a load (`AIPathfind.cpp` 865 to
+    /// 866), which allocates the cells. Nothing the started game left in the
+    /// pathfinder survives.
+    fn new_pathfinder_for_load(&mut self, listed: &[ObjectId], walls: &MapWalls) {
+        let Some(extent) = self
+            .terrain
+            .terrain_logic()
+            .map(|t| t.maximum_pathfind_extent())
+        else {
+            return;
+        };
+        let Some(mut pathfinder) = self.world.pathfinder.take() else {
+            return;
+        };
+        let wall_height = self.rules.ai_data.wall_height;
+        pathfinder.reset(wall_height);
+        if let Some(terrain) = self.terrain.terrain_logic_mut() {
+            // The list's head is the bridge added last.
+            let mut bridges: Vec<_> = terrain.bridges_mut().iter_mut().collect();
+            bridges.reverse();
+            for bridge in bridges {
+                bridge.layer = pathfinder.add_bridge(bridge.geometry, bridge.object_id);
+            }
+        }
+        for &wall in listed {
+            pathfinder.add_wall_piece(wall);
+        }
+        let frame = self.world.frame;
+        pathfinder.new_map(
+            self.terrain.as_ref(),
+            &extent,
+            wall_height,
+            &[],
+            walls,
+            frame,
+        );
+        for wall in &walls.0 {
+            pathfinder.remove_wall_piece(wall.id);
+        }
+        self.world.pathfinder = Some(pathfinder);
     }
 
     /// `Object::setOrRestoreTeam` with `restoring`: the member lists and the power
