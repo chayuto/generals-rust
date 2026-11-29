@@ -144,6 +144,17 @@ impl DieBehaviorImpl for RebuildHoleExposeDie {
             MaxHealthChangeType::SameCurrentHealth,
         );
         sim.notify_rebuild_hole_exposed(ctx.owner_slot, hole_slot, self.hole_max_health);
+
+        if self.transfer_attackers != FALSE {
+            let Some(hole_id) = sim.object(hole_slot).map(|o| o.id) else {
+                return;
+            };
+            for slot in sim.world_object_slots() {
+                if sim.object_has_ai(slot) != FALSE {
+                    sim.ai_transfer_attack(slot, ctx.owner_id, hole_id);
+                }
+            }
+        }
     }
 }
 
