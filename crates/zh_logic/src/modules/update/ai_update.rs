@@ -782,7 +782,8 @@ impl AiUpdate {
                 | state_id::ATTACK_OBJECT
                 | state_id::FORCE_ATTACK_OBJECT
                 | state_id::ATTACK_AND_FOLLOW_OBJECT
-        ) || self.machine.current_state_id() == state_id::ATTACK_MOVE_TO
+        ) || (self.machine.current_state_id() == state_id::ATTACK_MOVE_TO
+            || crate::ai::ai_states::waypoint::is_attack_follow(self.machine.current_state_id()))
             && self.machine.moves.attack_move.sub.is_in_attack_state()
             || hunt::is_then_idle_state(self.machine.current_state_id())
                 && self.machine.then_idle.is_attack()
@@ -828,8 +829,10 @@ impl AiUpdate {
         self.cur_locomotor_set = set_type;
     }
 
-    /// `chooseGoodLocomotorFromCurrentSet` with the pathfinder's answer.
-    fn adopt_locomotor(&mut self, chosen: Option<usize>) {
+    /// `chooseGoodLocomotorFromCurrentSet` with the pathfinder's answer. `true`
+    /// when the locomotor changed, so the group's speed must be found again.
+    #[must_use]
+    fn adopt_locomotor(&mut self, chosen: Option<usize>) -> bool {
         let previous = self.cur_locomotor;
         let next = chosen
             .filter(|&i| i < self.locomotor_set.locomotors().len())
@@ -848,6 +851,7 @@ impl AiUpdate {
                 locomotor.set_ultra_accurate(FALSE);
             }
         }
+        previous != next
     }
 
     /// `AIUpdateInterface::xfer`, writing `version` 4 (retail layout) or 5.
@@ -1359,7 +1363,9 @@ fn choose_locomotor_set_on(
         position_of(sim, ctx.owner_slot),
     );
     let chosen = best_locomotor(sim, ctx, &state.locomotor_set, layer, &pos);
-    state.adopt_locomotor(chosen);
+    if state.adopt_locomotor(chosen) {
+        sim.ai_group_recompute_speed(ctx.owner_slot);
+    }
     mirror_locomotor(sim, ctx.owner_slot, wanted, state.cur_locomotor.is_some());
 }
 
@@ -1437,7 +1443,9 @@ pub fn choose_good_locomotor(sim: &mut dyn SimApi, ctx: ModuleContext) {
     );
     let set = ai(sim, ctx).locomotor_set.clone();
     let chosen = best_locomotor(sim, ctx, &set, layer, &pos);
-    ai(sim, ctx).adopt_locomotor(chosen);
+    if ai(sim, ctx).adopt_locomotor(chosen) {
+        sim.ai_group_recompute_speed(ctx.owner_slot);
+    }
 }
 
 /// `setLocomotorUpgrade`.

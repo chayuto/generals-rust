@@ -2438,6 +2438,8 @@ pub trait SimApi: SimView {
     fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real>;
     /// `AIGroup::getSpeed` and `getCenter` of the unit's group.
     fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)>;
+    /// `AIGroup::recomputeGroupSpeed` of the unit's group, if it is in one.
+    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot);
     /// `Team::getCurrentWaypoint` of the unit's team.
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt>;
     /// `Team::setCurrentWaypoint`.
@@ -12459,6 +12461,12 @@ impl SimApi for SimContext {
         Some((speed, crate::ai::ai_group::center(self, group).1))
     }
 
+    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
+        if let Some(group) = self.world.objects.get(owner).and_then(|o| o.ai_group) {
+            crate::ai::ai_group::recompute_speed(self, group);
+        }
+    }
+
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt> {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_waypoints.get(&team).copied()
@@ -13855,6 +13863,10 @@ impl SimApi for MockSimApi {
 
     fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
         self.ctx.ai_group_speed_and_center(owner)
+    }
+
+    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
+        self.ctx.ai_group_recompute_speed(owner)
     }
 
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt> {

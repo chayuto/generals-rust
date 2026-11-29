@@ -1716,6 +1716,9 @@ impl SimApi for EngineSim<'_> {
     fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
         not_wired("ai_group_speed_and_center")
     }
+    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
+        not_wired("ai_group_recompute_speed")
+    }
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt> {
         not_wired("ai_team_waypoint")
     }

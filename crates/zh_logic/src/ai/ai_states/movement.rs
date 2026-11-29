@@ -213,6 +213,53 @@ impl Default for AttackMoveData {
     }
 }
 
+impl AttackMoveData {
+    /// `AIAttackMoveStateMachine::xfer`. The attack-follow states have the same
+    /// machine; only the current state of an `AIStateMachine` uses it.
+    pub(crate) fn xfer_sub_machine(
+        &mut self,
+        idle: &mut IdleState,
+        attack: &mut AttackState,
+        xfer: &mut dyn Xfer,
+        owner: ObjectId,
+        seams: &mut SeamsGuard,
+    ) -> Result<(), XferError> {
+        let sub = &mut self.sub;
+        let mut machine_version: XferVersion = 1;
+        xfer.xfer_version(&mut machine_version, 1)?;
+        let mut base_version: XferVersion = 1;
+        xfer.xfer_version(&mut base_version, 1)?;
+        xfer.xfer_unsigned_int(&mut sub.sleep_till)?;
+        let mut default_state = state_id::IDLE;
+        xfer.xfer_unsigned_int(&mut default_state)?;
+        let mut current = sub.current;
+        xfer.xfer_unsigned_int(&mut current)?;
+        sub.current = current;
+        let mut snapshot_all = FALSE;
+        xfer.xfer_bool(&mut snapshot_all)?;
+        if sub.current == INVALID_STATE_ID {
+            sub.current = state_id::IDLE;
+        }
+        if sub.current == state_id::IDLE {
+            idle.xfer(xfer)?;
+        } else if sub.current == state_id::ATTACK_OBJECT
+            && seams.replaces_state(owner, sub.current) == FALSE
+        {
+            attack.xfer(xfer)?;
+        } else if sub.current == state_id::PICK_UP_CRATE
+            && seams.replaces_state(owner, sub.current) == FALSE
+        {
+            self.crate_state.xfer(xfer)?;
+        } else {
+            seams.state_xfer(owner, sub.current, xfer)?;
+        }
+        xfer.xfer_object_id(&mut sub.goal_object_id)?;
+        xfer.xfer_coord3d(&mut sub.goal_position)?;
+        xfer.xfer_bool(&mut sub.locked)?;
+        xfer.xfer_bool(&mut sub.default_state_inited)
+    }
+}
+
 /// The movement state objects of an `AIStateMachine`.
 #[derive(Debug, Clone, Default)]
 pub struct MoveStates {
@@ -335,40 +382,7 @@ impl MoveStates {
                 data.base.xfer(xfer)?;
                 xfer.xfer_unsigned_int(&mut data.frame_to_sleep_until)?;
                 xfer.xfer_int(&mut data.retry_count)?;
-
-                let sub = &mut data.sub;
-                let mut machine_version: XferVersion = 1;
-                xfer.xfer_version(&mut machine_version, 1)?;
-                let mut base_version: XferVersion = 1;
-                xfer.xfer_version(&mut base_version, 1)?;
-                xfer.xfer_unsigned_int(&mut sub.sleep_till)?;
-                let mut default_state = state_id::IDLE;
-                xfer.xfer_unsigned_int(&mut default_state)?;
-                let mut current = sub.current;
-                xfer.xfer_unsigned_int(&mut current)?;
-                sub.current = current;
-                let mut snapshot_all = FALSE;
-                xfer.xfer_bool(&mut snapshot_all)?;
-                if sub.current == INVALID_STATE_ID {
-                    sub.current = state_id::IDLE;
-                }
-                if sub.current == state_id::IDLE {
-                    idle.xfer(xfer)?;
-                } else if sub.current == state_id::ATTACK_OBJECT
-                    && seams.replaces_state(owner, sub.current) == FALSE
-                {
-                    attack.xfer(xfer)?;
-                } else if sub.current == state_id::PICK_UP_CRATE
-                    && seams.replaces_state(owner, sub.current) == FALSE
-                {
-                    data.crate_state.xfer(xfer)?;
-                } else {
-                    seams.state_xfer(owner, sub.current, xfer)?;
-                }
-                xfer.xfer_object_id(&mut sub.goal_object_id)?;
-                xfer.xfer_coord3d(&mut sub.goal_position)?;
-                xfer.xfer_bool(&mut sub.locked)?;
-                xfer.xfer_bool(&mut sub.default_state_inited)
+                data.xfer_sub_machine(idle, attack, xfer, owner, seams)
             }
             _ => self.internal(id).xfer(xfer),
         }
@@ -1166,9 +1180,48 @@ fn sub_update_machine(sim: &mut dyn SimApi, ctx: ModuleContext) {
 // `AIAttackMoveToState`
 // -----------------------------------------------------------------------------
 
-fn attack_move_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+/// How a state that attacks on its way enters its sub machine.
+pub(super) fn sub_start(sim: &mut dyn SimApi, ctx: ModuleContext) {
     sub_clear(sim, ctx);
     sub_set_state(sim, ctx, state_id::IDLE);
+}
+
+/// How it leaves.
+pub(super) fn sub_stop(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    sub_set_state(sim, ctx, state_id::IDLE);
+}
+
+/// The sub machine's part of `AIAttackFollowWaypointPathState::update`. `None`: it
+/// has the unit. `Some(true)`: the fight is over, so path again before moving.
+pub(super) fn attack_follow_scan(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<bool> {
+    let mut finished = false;
+    if !sub(sim, ctx).is_in_idle_state() {
+        ai_update::set_locomotor_goal_none(sim, ctx);
+        clear_flag(sim, ctx.owner_slot, ModelConditionFlagType::Moving);
+        sub_update_machine(sim, ctx);
+        if !sub(sim, ctx).is_in_idle_state() {
+            return None;
+        }
+        finished = true;
+    }
+    if sub(sim, ctx).is_in_idle_state() {
+        if let Some(crate_id) = ai_update::check_for_crate_to_pickup(sim, ctx) {
+            sub_set_goal_object(sim, ctx, crate_id);
+            sub_set_state(sim, ctx, state_id::PICK_UP_CRATE);
+            return None;
+        }
+        let target = ai_update::next_mood_target(sim, ctx, Bool::from(!finished), FALSE);
+        if let Some(target) = target {
+            sub_set_goal_object(sim, ctx, target);
+            sub_set_state(sim, ctx, state_id::ATTACK_OBJECT);
+            return None;
+        }
+    }
+    Some(finished)
+}
+
+fn attack_move_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+    sub_start(sim, ctx);
     let source = ai(sim, ctx).last_command_source;
     let state = &mut moves(sim, ctx).attack_move;
     state.command_source = source;
@@ -1178,7 +1231,7 @@ fn attack_move_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturn
 }
 
 fn attack_move_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext) {
-    sub_set_state(sim, ctx, state_id::IDLE);
+    sub_stop(sim, ctx);
     internal_on_exit(sim, ctx, state_id::ATTACK_MOVE_TO);
 }
 

@@ -8,8 +8,8 @@
 //
 // The fixture, observation, searches and tape are those of
 // gen_s10_movement_states.cpp, included here with its main renamed. Replaced by a
-// state that records its calls: every state of another slice, and the attack-follow
-// states of a waypoint path. AI::findClosestRepulsor answers a random enemy.
+// state that records its calls: every state of another slice, among them what the
+// sub machine of the attack-move and attack-follow states does besides idling. AI::findClosestRepulsor answers a random enemy.
 // Player::isSkirmishAIPlayer answers true for the computer player in some scenes.
 //
 // oracle-wrap: GeneralsMD/Code/GameEngine/libz_gameengine.a AIUpdate.cpp.o __ZN17AIUpdateInterface10doPathfindEP25PathfindServicesInterface
@@ -26,6 +26,7 @@
 #undef main
 
 S10_TAG(NextGroupTag, UnsignedInt, AI, m_nextGroupID)
+S10_TAG(FollowSubTag, StateMachine*, AIAttackFollowWaypointPathState, m_attackFollowMachine)
 
 static bool g_skirmish = false;
 
@@ -78,6 +79,14 @@ static void replace_for_s11(AIUpdateInterface* ai) {
         case AI_WANDER_IN_PLACE:
         case AI_MOVE_AWAY_FROM_REPULSORS:
             break;
+        case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:
+        case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: {
+            StateMachine* sub =
+                static_cast<AIAttackFollowWaypointPathState*>(entry.second)->*access_member(FollowSubTag());
+            for (auto& inner : sub->*access_member(StateMapTag()))
+                if (inner.first != AI_IDLE) replace_state(sub, inner, true);
+            break;
+        }
         case AI_ATTACK_MOVE_TO: {
             StateMachine* sub = static_cast<AIAttackMoveToState*>(entry.second)->*access_member(SubMachineTag());
             for (auto& inner : sub->*access_member(StateMapTag()))

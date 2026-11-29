@@ -5,13 +5,14 @@
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s11_waypoint_states.rs`.
 //!
-//! `AIAttackFollowWaypointPathState` is not here: it is answered by
-//! [`crate::ai::seams::AiSeams`]. Waypoints are those of the map's
+//! `AIAttackFollowWaypointPathState` (both) follows the path as the base state
+//! does, over the attack-move sub machine of
+//! [`crate::ai::ai_states::movement`]. Waypoints are those of the map's
 //! `TerrainLogic`, kept by id.
 
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::movement::{
-    adjust_destination, adjusts_destination, compute_path, internal_on_enter, internal_on_exit,
+    self, adjust_destination, adjusts_destination, compute_path, internal_on_enter, internal_on_exit,
     internal_update, last_node, position, remove_goal, set_adjusts_destination,
     set_use_precise_z_pos, InternalMove, TightenData, MAA_ACTION_TO_ATTACK_MOVE,
 };
@@ -50,7 +51,13 @@ pub fn is_waypoint_state(id: StateId) -> bool {
             | state_id::PANIC
             | state_id::WANDER_IN_PLACE
             | state_id::MOVE_AWAY_FROM_REPULSORS
-    )
+    ) || is_attack_follow(id)
+}
+
+/// A state of `AIAttackFollowWaypointPathState`.
+pub(crate) fn is_attack_follow(id: StateId) -> bool {
+    id == state_id::ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
+        || id == state_id::ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS
 }
 
 /// The members of an `AIFollowWaypointPathState`, with those `AIWanderState` and
@@ -91,6 +98,8 @@ pub struct WanderInPlace {
 pub struct WaypointStates {
     pub follow_team: WaypointFollow,
     pub follow_individuals: WaypointFollow,
+    pub attack_follow_team: WaypointFollow,
+    pub attack_follow_individuals: WaypointFollow,
     pub wander: WaypointFollow,
     pub panic: WaypointFollow,
     pub exact_team: ExactFollow,
@@ -121,6 +130,10 @@ impl WaypointStates {
     fn follow(&mut self, id: StateId) -> &mut WaypointFollow {
         match id {
             state_id::FOLLOW_WAYPOINT_PATH_AS_TEAM => &mut self.follow_team,
+            state_id::ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => &mut self.attack_follow_team,
+            state_id::ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                &mut self.attack_follow_individuals
+            }
             state_id::WANDER => &mut self.wander,
             state_id::PANIC => &mut self.panic,
             _ => &mut self.follow_individuals,
@@ -163,7 +176,7 @@ impl WaypointStates {
             }
             _ => {
                 let timed = id == state_id::WANDER || id == state_id::PANIC;
-                if timed {
+                if timed || is_attack_follow(id) {
                     // The version of the derived class.
                     xfer.xfer_version(&mut version, 1)?;
                     version = 1;
@@ -395,6 +408,7 @@ fn follow_sees_repulsor(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -
 fn as_team(id: StateId) -> bool {
     id == state_id::FOLLOW_WAYPOINT_PATH_AS_TEAM
         || id == state_id::FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT
+        || id == state_id::ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
 }
 
 /// The speed of the unit's group and where the unit stands in it.
@@ -500,6 +514,22 @@ fn follow_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
     }
 }
 
+/// `AIAttackFollowWaypointPathState::update`: the fight, if any, then the path.
+fn attack_follow_update(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    id: StateId,
+) -> StateReturnType {
+    let Some(repath) = movement::attack_follow_scan(sim, ctx) else {
+        return StateReturnType::Continue;
+    };
+    if repath {
+        compute_goal(sim, ctx, id);
+        let _ = compute_path(sim, ctx, id);
+    }
+    follow_update(sim, ctx, id)
+}
+
 fn follow_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let state = follow(sim, ctx, id);
     if state.frames_sleeping > 0 {
@@ -513,7 +543,7 @@ fn follow_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> State
     set_machine_goal(sim, ctx, &way.location);
 
     let adjustment = ai_update::mood_matrix_action_adjustment(sim, ctx, MoodMatrixAction::Move);
-    if adjustment & MAA_ACTION_TO_ATTACK_MOVE != 0 {
+    if !is_attack_follow(id) && adjustment & MAA_ACTION_TO_ATTACK_MOVE != 0 {
         // The order leaves this state, which still runs to its end.
         let command = if as_team(id) {
             AiCommandType::AttackFollowWaypointPathAsTeam
@@ -853,6 +883,10 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         state_id::PANIC => panic_on_enter(sim, ctx),
         state_id::WANDER_IN_PLACE => wander_in_place_on_enter(sim, ctx),
         state_id::MOVE_AWAY_FROM_REPULSORS => repulsors_on_enter(sim, ctx),
+        _ if is_attack_follow(id) => {
+            movement::sub_start(sim, ctx);
+            follow_on_enter(sim, ctx, id)
+        }
         _ => follow_on_enter(sim, ctx, id),
     }
 }
@@ -868,6 +902,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
         state_id::PANIC => panic_update(sim, ctx),
         state_id::WANDER_IN_PLACE => wander_in_place_update(sim, ctx),
         state_id::MOVE_AWAY_FROM_REPULSORS => repulsors_update(sim, ctx),
+        _ if is_attack_follow(id) => attack_follow_update(sim, ctx, id),
         _ => follow_update(sim, ctx, id),
     }
 }
@@ -885,6 +920,11 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
             internal_on_exit(sim, ctx, id);
             sim.clear_model_condition_state(ctx.owner_slot, ModelConditionFlagType::Panicking);
         }
-        _ => follow_on_exit(sim, ctx, id),
+        _ => {
+            if is_attack_follow(id) {
+                movement::sub_stop(sim, ctx);
+            }
+            follow_on_exit(sim, ctx, id);
+        }
     }
 }

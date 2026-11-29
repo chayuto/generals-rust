@@ -604,6 +604,13 @@ fn recompute_if_dirty(sim: &mut SimContext, group: GroupId) {
     }
 }
 
+/// `recomputeGroupSpeed`: the next question finds the speed again.
+pub fn recompute_speed(sim: &mut SimContext, group: GroupId) {
+    if let Some(entry) = sim.world.ai_groups.find_mut(group) {
+        entry.dirty = TRUE;
+    }
+}
+
 /// `getSpeed`.
 pub fn speed(sim: &mut SimContext, group: GroupId) -> Real {
     recompute_if_dirty(sim, group);

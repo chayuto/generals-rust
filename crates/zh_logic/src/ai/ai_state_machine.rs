@@ -391,7 +391,17 @@ impl AiStateMachine {
                 )
             }
             _ if waypoint::is_waypoint_state(id) && seams.replaces_state(owner, id) == FALSE => {
-                self.moves.waypoint.xfer(id, xfer)
+                self.moves.waypoint.xfer(id, xfer)?;
+                if !waypoint::is_attack_follow(id) {
+                    return Ok(());
+                }
+                self.moves.attack_move.xfer_sub_machine(
+                    &mut self.attack_move_idle[0],
+                    &mut self.attacks.attack_move,
+                    xfer,
+                    owner,
+                    seams,
+                )
             }
             _ if contain::is_container_state(id) && seams.replaces_state(owner, id) == FALSE => {
                 self.moves.container.xfer(id, xfer)
