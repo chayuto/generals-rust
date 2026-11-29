@@ -49,6 +49,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_APPLY_ATTACK_PRIORITY_SET,
     at::TEAM_APPLY_ATTACK_PRIORITY_SET,
     at::MUSIC_SET_TRACK,
+    at::PLAY_SOUND_EFFECT,
+    at::PLAY_SOUND_EFFECT_AT,
     at::SHOW_MILITARY_CAPTION,
     at::WAREHOUSE_SET_VALUE,
     at::AUDIO_OVERRIDE_VOLUME_TYPE,
@@ -394,7 +396,13 @@ impl ScriptEngine {
                 self.current_track_name = first.clone();
                 world.ui(ScriptUiCommand::Client(a.action_type));
             }
-            at::SHOW_MILITARY_CAPTION | at::AUDIO_OVERRIDE_VOLUME_TYPE | at::SHOW_WEATHER => {
+            // The sound effects queue audio and nothing else: the file name comes
+            // from `GameLogicRandomValueUnchanged`.
+            at::PLAY_SOUND_EFFECT
+            | at::PLAY_SOUND_EFFECT_AT
+            | at::SHOW_MILITARY_CAPTION
+            | at::AUDIO_OVERRIDE_VOLUME_TYPE
+            | at::SHOW_WEATHER => {
                 world.ui(ScriptUiCommand::Client(a.action_type));
             }
             at::PLAYER_SET_MONEY => {

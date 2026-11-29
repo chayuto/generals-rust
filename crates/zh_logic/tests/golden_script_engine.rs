@@ -1162,6 +1162,9 @@ fn script_engine_matches_the_reference() {
         at::NAMED_APPLY_ATTACK_PRIORITY_SET,
         at::SKIRMISH_FOLLOW_APPROACH_PATH,
         at::SKIRMISH_MOVE_TO_APPROACH_PATH,
+        // Audio only; `sound_effects_leave_the_simulation_alone`.
+        at::PLAY_SOUND_EFFECT,
+        at::PLAY_SOUND_EFFECT_AT,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1207,6 +1210,31 @@ fn same(ours: &str, want: &str, at_line: &str, what: &str) {
 
 // What follows is read from the reference source, not recorded from it: the
 // paths its library cannot run headless, and the routing of what is not ported.
+
+/// `doPlaySoundEffect` and `doPlaySoundEffectAt` only queue audio. The file is
+/// picked with `GameLogicRandomValueUnchanged`, which leaves the logic generator.
+#[test]
+fn sound_effects_leave_the_simulation_alone() {
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    let seed = world.rng.get_game_logic_random_seed_crc();
+    for mut sound in [
+        action(at::PLAY_SOUND_EFFECT, vec![text("Sound")]),
+        action(
+            at::PLAY_SOUND_EFFECT_AT,
+            vec![text("Sound"), text("Nowhere")],
+        ),
+    ] {
+        engine.execute_action(&mut world, &mut sound);
+    }
+    assert_eq!(world.unported, 0);
+    assert!(engine.unported_actions.is_empty());
+    assert_eq!(world.rng.get_game_logic_random_seed_crc(), seed);
+    assert_eq!(
+        world.ui,
+        [at::PLAY_SOUND_EFFECT, at::PLAY_SOUND_EFFECT_AT].map(ScriptUiCommand::Client)
+    );
+}
 
 fn text(value: &str) -> Parameter {
     let mut p = Parameter::new(ParameterType::TextString, 0);
@@ -1332,7 +1360,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 127);
+    assert_eq!(PORTED_ACTIONS.len(), 129);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
