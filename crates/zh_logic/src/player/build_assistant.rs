@@ -360,18 +360,21 @@ pub(crate) fn dozer_construct(
             return None;
         }
         let options = construct_options(human);
-        let pathfind_extent = sim.terrain.terrain_logic()?.maximum_pathfind_extent();
-        let query = PlacementQuery {
-            pos,
-            what,
-            angle,
-            options,
-            builder: Some(dozer),
-            skirmish_ai: false,
-            pathfind_extent: &pathfind_extent,
-        };
-        if is_location_legal_to_build(sim, &query) != LegalBuildCode::Ok {
-            return None;
+        // A stand-in terrain without a map has no place to judge.
+        let extent = sim.terrain.terrain_logic().map(|t| t.maximum_pathfind_extent());
+        if let Some(pathfind_extent) = extent {
+            let query = PlacementQuery {
+                pos,
+                what,
+                angle,
+                options,
+                builder: Some(dozer),
+                skirmish_ai: false,
+                pathfind_extent: &pathfind_extent,
+            };
+            if is_location_legal_to_build(sim, &query) != LegalBuildCode::Ok {
+                return None;
+            }
         }
     }
     let ctx = sim.world.modules.meta(module).context(module);
