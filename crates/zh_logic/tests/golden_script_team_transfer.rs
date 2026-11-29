@@ -436,7 +436,7 @@ fn transfers_between_players_match_the_reference() {
         }
     }
     assert!(
-        given > 200 && cancelled > 100 && sold > 1000,
+        given > 300 && cancelled > 100 && sold > 1000,
         "{given} {cancelled} {sold}"
     );
     assert!(

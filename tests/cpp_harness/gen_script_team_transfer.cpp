@@ -182,7 +182,7 @@ int main(int argc, char** argv) {
         return "x";
     };
 
-    for (int step = 0; step < 900; ++step) {
+    for (int step = 0; step < 1200; ++step) {
         const uint32_t what = pick(16);
         if (what < 4) {
             if (g_ids.size() >= 60) continue;
