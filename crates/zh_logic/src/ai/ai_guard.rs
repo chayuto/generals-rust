@@ -10,11 +10,7 @@
 //!
 //! Not ported: a guard that enters what it finds (`EnterGuard`, `HijackGuard`)
 //! never finds anything, because its filters are the action manager's, and its
-//! enter state is the state seam. Crate pickup is the state seam. The frame at
-//! which objects last changed trigger areas, which an area guard asks for, is
-//! [`AiSeams::frame_objects_changed_trigger_areas`].
-//!
-//! [`AiSeams::frame_objects_changed_trigger_areas`]: crate::ai::seams::AiSeams::frame_objects_changed_trigger_areas
+//! enter state is the state seam. Crate pickup is the state seam.
 
 use super::ai_states::attack::{self, AttackState, Host};
 use super::ai_states::movement::{self, InternalMove};
@@ -360,7 +356,7 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     }
     let mut range = std_guard_range(sim, ctx);
     if let Some((_, radius, center)) = &area {
-        let changed = ai_seams(sim).frame_objects_changed_trigger_areas();
+        let changed = sim.frame_objects_changed_trigger_areas();
         let check = changed.wrapping_add(sim.rules().ai_data.guard_enemy_scan_rate);
         if sim.frame() > check {
             return false;

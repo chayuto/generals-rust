@@ -4,7 +4,7 @@
 linux_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7272
 linux_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=4996
 linux_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7079
-macos_2p_custom_map.rep objects=2900 seed=- partition=- players=- pathfinder=2900 aidata=- aigroups=- total=2900 plain_total=2900 objects_ok=7133
+macos_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7136
 macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=4990
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7081
 teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=5475

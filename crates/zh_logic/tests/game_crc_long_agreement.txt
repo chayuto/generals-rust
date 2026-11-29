@@ -1,9 +1,9 @@
 # Per game, the first CRC checkpoint of the whole replay at which each section
 # differs (`-`: none). See golden_game_crc_long.rs.
-linux_2p_custom_map.rep objects=3700 seed=4000 partition=3800 players=4500 pathfinder=3700 aidata=- aigroups=4800 total=3700 plain_total=3700
-linux_2p_vanilla_map.rep objects=5200 seed=5500 partition=5200 players=- pathfinder=5200 aidata=- aigroups=11600 total=5200 plain_total=5200
+linux_2p_custom_map.rep objects=8800 seed=8900 partition=8900 players=4500 pathfinder=8800 aidata=- aigroups=9300 total=4500 plain_total=4500
+linux_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 linux_6p_custom_map.rep objects=12800 seed=12900 partition=13000 players=- pathfinder=12900 aidata=- aigroups=- total=12800 plain_total=12800
-macos_2p_custom_map.rep objects=2900 seed=3600 partition=3200 players=14700 pathfinder=2900 aidata=- aigroups=12700 total=2900 plain_total=2900
+macos_2p_custom_map.rep objects=12700 seed=12700 partition=12700 players=14700 pathfinder=12700 aidata=- aigroups=12700 total=12700 plain_total=12700
 macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 macos_6p_custom_map.rep objects=17600 seed=- partition=- players=13800 pathfinder=- aidata=- aigroups=- total=13800 plain_total=13800
 teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-

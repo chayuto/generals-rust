@@ -159,6 +159,7 @@ impl SimContext {
         let pos = *object.thing.get_position();
         if object.trigger_state.move_to(&pos, triggers, now) {
             let team = object.team_id;
+            self.world.trigger_areas_changed_frame = now;
             // `Team::setEnteredExited`; the team records live outside the sim.
             if !self.world.teams_entered_exited.contains(&team) {
                 self.world.teams_entered_exited.push(team);

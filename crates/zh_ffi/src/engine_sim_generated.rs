@@ -210,6 +210,9 @@ impl SimView for EngineSim<'_> {
     fn frame(&self) -> UnsignedInt {
         self.engine_frame()
     }
+    fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt {
+        not_wired("frame_objects_changed_trigger_areas")
+    }
     fn rules(&self) -> &RulesRegistry {
         not_wired("rules")
     }

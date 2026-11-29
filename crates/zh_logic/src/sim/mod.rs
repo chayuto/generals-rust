@@ -1204,6 +1204,8 @@ pub trait SimView {
     /// `Object::getCommandSetString`.
     fn object_command_set_string(&self, owner: ObjectSlot) -> String;
     fn frame(&self) -> UnsignedInt;
+    /// `GameLogic::getFrameObjectsChangedTriggerAreas`, which an area guard asks.
+    fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt;
     fn rules(&self) -> &RulesRegistry;
     fn module_data(&self, id: ModuleDataId) -> Option<&dyn ModuleData>;
     fn find_object(&self, id: ObjectId) -> Option<ObjectSlot>;
@@ -2767,6 +2769,8 @@ pub struct SimWorld {
     pub completed_upgrades: Vec<(Int, String, ObjectId)>,
     /// `ScriptEngine::m_frameObjectCountChanged`, as far as production sets it.
     pub object_count_changed_frame: UnsignedInt,
+    /// `GameLogic::m_frameObjectsChangedTriggerAreas`.
+    pub trigger_areas_changed_frame: UnsignedInt,
     /// `AIPlayer::onUnitProduced` calls (factory, unit); the AI player is unported.
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
@@ -2889,6 +2893,7 @@ impl SimWorld {
             scoring_enabled: TRUE,
             completed_upgrades: Vec::new(),
             object_count_changed_frame: 0,
+            trigger_areas_changed_frame: 0,
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
             teams_entered_exited: Vec::new(),
@@ -5614,6 +5619,10 @@ impl SimView for SimContext {
 
     fn frame(&self) -> UnsignedInt {
         self.world.frame
+    }
+
+    fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt {
+        self.world.trigger_areas_changed_frame
     }
 
     fn rules(&self) -> &RulesRegistry {
@@ -12950,6 +12959,10 @@ impl SimView for MockSimApi {
 
     fn frame(&self) -> UnsignedInt {
         self.ctx.frame()
+    }
+
+    fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt {
+        self.ctx.frame_objects_changed_trigger_areas()
     }
 
     fn rules(&self) -> &RulesRegistry {
