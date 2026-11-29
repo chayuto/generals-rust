@@ -78,7 +78,7 @@ pub fn drop_team_target(sim: &mut dyn SimApi, me: ObjectSlot, victim: ObjectSlot
 
 /// The targeting questions answered by the sim.
 #[derive(Default)]
-struct SimTargeting {
+pub(crate) struct SimTargeting {
     /// The team target was asked and is to be forgotten; the question is
     /// read-only, so the caller does it.
     stale_team_target: bool,
