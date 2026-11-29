@@ -373,6 +373,7 @@
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
+| `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/math/gamemath.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/types.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/armor_upgrade.rs` | `implemented` |
