@@ -203,7 +203,7 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 5 | `CHUNK_TeamFactory` | matches at frames 0 and 300 (team generic scripts run) |
 | 6 | `CHUNK_Players` | matches at frames 0 and 300 (a default build after taking out the newer `Money` and `TunnelTracker` fields) |
 | 7 | `CHUNK_GameLogic` | not written: no `Object::xfer` or `GameLogic::xfer` |
-| 8 | `CHUNK_Radar` | not written: `Radar` is not in the session and its `xfer` is partial |
+| 8 | `CHUNK_Radar` | matches at frames 0 and 300 (`sim/radar_objects.rs`). Not ported: the events, and the re-adds of car bombs, disguises and map boundary changes |
 | 9 | `CHUNK_ScriptEngine` | matches (in a default build after removing version 6's letter box flag) |
 | 10 | `CHUNK_SidesList` | matches |
 | 11-13 | `CHUNK_TacticalView`, `CHUNK_GameClient`, `CHUNK_InGameUI` | not written: client state |

@@ -629,14 +629,36 @@ impl Radar {
         self.m_queue_terrain_refresh_frame
     }
 
+    /// `Radar::linkRadarObject`: before the first entry that is not of a lower
+    /// priority, where the one ahead of it is lower (or there is none).
     pub fn link_radar_object(&mut self, object: RadarObject, local: bool) {
         let list = if local {
             &mut self.m_local_object_list
         } else {
             &mut self.m_object_list
         };
-        list.push(object);
-        list.sort_by_key(|v| v.priority);
+        let mut previous = RadarPriorityType::Invalid;
+        let mut at = list.len();
+        for (index, current) in list.iter().enumerate() {
+            if (index == 0 || previous < object.priority) && current.priority >= object.priority {
+                at = index;
+                break;
+            }
+            previous = current.priority;
+        }
+        list.insert(at, object);
+    }
+    /// Keeps the entries `priority` knows, with the priorities it gives.
+    pub fn refresh_objects(&mut self, mut priority: impl FnMut(i32) -> Option<RadarPriorityType>) {
+        for list in [&mut self.m_local_object_list, &mut self.m_object_list] {
+            list.retain_mut(|object| match priority(object.object_id) {
+                Some(now) => {
+                    object.priority = now;
+                    true
+                }
+                None => false,
+            });
+        }
     }
     pub fn remove_radar_object(&mut self, object_id: i32) -> Bool {
         let before = self.m_local_object_list.len() + self.m_object_list.len();

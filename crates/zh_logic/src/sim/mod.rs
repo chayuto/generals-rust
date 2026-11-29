@@ -11,6 +11,7 @@ mod kill_scoring;
 mod pathfind_map;
 mod player_commands;
 mod production;
+mod radar_objects;
 mod script_queries;
 
 use crate::combat::WhichTurretType;
@@ -2751,6 +2752,8 @@ pub struct SimWorld {
     pub map_extent_hi: Coord3D,
     /// `ThePartitionManager`'s cell grid. Sized by [`SimContext::init_partition`].
     pub partition: PartitionGrid,
+    /// `TheRadar`.
+    pub radar: crate::player::radar::Radar,
     /// `ThePlayerList->getLocalPlayer()` index (only used for apparent-controller visuals).
     pub local_player_index: Int,
     /// `Player::getDefaultTeam()` by player index.
@@ -2882,6 +2885,7 @@ impl SimWorld {
             blocked_pathfind_cells: BTreeMap::new(),
             valid_movement_terrain_override: None,
             map_extent_hi: Coord3D::new(1000.0, 1000.0, 100.0),
+            radar: crate::player::radar::Radar::new(),
             partition: PartitionGrid::new(
                 DEFAULT_PARTITION_CELL_SIZE,
                 Region3D {
@@ -5111,6 +5115,7 @@ impl SimContext {
         }
 
         self.client.on_object_created(id, tmpl);
+        self.radar_add(slot);
         slot
     }
 
@@ -10237,6 +10242,8 @@ impl SimApi for SimContext {
             return;
         }
         self.world.team_member_prepend(new_team, owner);
+        // `setOrRestoreTeam` takes the object off the radar and puts it back.
+        self.radar_readd(owner);
         // `Player::becomingTeamMember(obj, true)`, before `onCapture`.
         self.adjust_team_power(owner, new_team, TRUE);
         self.award_capture_bonus(owner);

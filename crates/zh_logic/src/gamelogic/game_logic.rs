@@ -1090,6 +1090,9 @@ impl GameStart {
         if let Some(observer) = players.find_player_with_name("ReplayObserver") {
             players.change_local_player(observer);
             sync_players(&mut self.sim);
+            self.sim.radar_local_player_changed();
+            let local = self.sim.world.local_player_index;
+            self.sim.world.radar.force_on(local, zh_common::types::TRUE);
         }
     }
 }

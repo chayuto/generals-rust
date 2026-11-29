@@ -23,10 +23,9 @@ use crate::sim::SimContext;
 use crate::spatial::sides_list::SidesList;
 
 /// The blocks a headless reference save has and this one lacks. `GameLogic` needs
-/// `Object::xfer`, `Radar` the object lists and terrain samples, the rest the client.
-pub const UNWRITTEN_BLOCKS: [&str; 5] = [
+/// `Object::xfer`, the rest the client.
+pub const UNWRITTEN_BLOCKS: [&str; 4] = [
     "CHUNK_GameLogic",
-    "CHUNK_Radar",
     "CHUNK_TacticalView",
     "CHUNK_GameClient",
     "CHUNK_InGameUI",
@@ -219,6 +218,12 @@ pub fn save_game(
         file.block("CHUNK_Players", |x| players.xfer(x, teams, env))
     })
     .map_err(within("CHUNK_Players"))?;
+
+    sim.radar_refresh();
+    let local = sim.world.local_player_index;
+    sim.world.radar.set_local_player_index(local);
+    file.block("CHUNK_Radar", |x| sim.world.radar.xfer(x))
+        .map_err(within("CHUNK_Radar"))?;
 
     let game = ScriptGame {
         teams,
