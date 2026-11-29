@@ -166,6 +166,22 @@ flowchart TD
 | **L11** | Complete retail-used `ScriptEngine` (`PKT-431`–`433`, driven by `SCRIPT_USAGE_COUNTS.json`: remaining 44 used conditions + top ~150 retail sim actions + `ClientSink` events for audio/camera/UI triggers), `VictoryConditions` (`PKT-435`), `GhostObject` (`PKT-158`), `BorderColors` (`PKT-402`) | `scripts/{script_engine,script_conditions,script_actions,script_world,victory_conditions}.rs`, `spatial/ghost_object.rs`, `player/border_colors.rs` | 5–6 | `gen_scripts` differential vectors + full skirmish/campaign `.scb`/map script regression tests |
 | **L12** | Build `GameSession` (`gamelogic/session.rs`, removing `FrameSeams`), full 5-section `GameLogic::getCRC()`, `GameState`/`GameStateMap` save/load (`WP-2.1`), `crates/zh_sim` CLI (`zh-sim`), clean self-recorded local replay corpus (closing **Gate 0**), full-corpus CRC bisection sweep & `PORT_MAP.md` disposition cleanup | `crates/zh_sim/`, `gamelogic/{session,game_logic,replay_simulation}.rs`, `zh_common/src/xfer/`, `scripts/port_map.py` | 3 | **Gate 0 + Gate V4:** `zh-sim` matches stock `GeneralsXZH` `getCRC()` at 100% of checkpoints on all local replays; `cargo test --workspace` + `x86_64` pass |
 
+### L12 state: `GameLogic::getCRC`
+
+Done: `gamelogic/game_crc.rs` (five sections, running values, solo and network cadence,
+hooked at `FrameSeams::logic_crc`), `gen_game_crc.py` (stock engine, 24 games, frames
+0 to 900), and the ratchet `game_crc_support` run by `golden_game_frames`
+(`game_crc_agreement.txt`, `GAME_CRC_RATCHET=write`). The rest of L12 is not started.
+
+* The reference build has `DEEP_CRC_TO_MEMORY=1`: its `getCRC` length-prefixes every
+  ascii string. `CrcStrings` selects that form or the retail `XferCRC` one.
+* Section 3.1 above is wrong in one point: `Object::crc` hashes no behavior module.
+* `Pathfinder` differs at frame 0 in all 24 games: `game_logic.rs` passes `0.0` as the
+  wall height where `Pathfinder::newMap` takes `AIData::m_wallHeight`. Not fixed. A
+  temporary run with that value matched the total at every checkpoint in 17 games and
+  at frame 0 in 23 (`dark_night`: an AI group the port does not have).
+* Omitted: a `TAiData` override chain (the port keeps one `AiData`).
+
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
 ---

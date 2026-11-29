@@ -4,7 +4,7 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`311` implemented, `19` data only, `0` seeded skeletons, `133` unported)
-- **Golden Vector Oracles:** `161` JSON suites (`docs/golden_vectors/`)
+- **Golden Vector Oracles:** `162` JSON suites (`docs/golden_vectors/`)
 - **Golden Test Suites:** `148` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
@@ -397,6 +397,7 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/client_name_keys.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/command_target.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/frame.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/module_data.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/allies.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/attack_path.rs` | `implemented` |
@@ -460,6 +461,7 @@
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
+| `docs/golden_vectors/GameCrc.json` | - | no |
 | `docs/golden_vectors/GameDataLoad.json` | - | no |
 | `docs/golden_vectors/GameFrames.json` | - | no |
 | `docs/golden_vectors/GameFramesLong.json` | - | no |
