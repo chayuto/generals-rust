@@ -438,6 +438,14 @@ ported, all against reference vectors. The priority fix moved `bitter_winter` to
 choice, the challenge campaign. From reading only: loading a save does not refill
 `world.attack_priorities`. 17 of 24 games match throughout.
 
+## Saved games: objects (2026-11-29)
+
+Every object of three games at frames 0 and 300 matches the engine outside its module blocks.
+Module blocks: 8633 of 8758 match in a `retail-xfer-save` build, 8255 in a default build (which
+writes newer versions). Differences are ratcheted by class in `golden_save_game`. Drawable ids
+are test inputs; the indicator colour and single-use flag are fixed at 0. The `GameLogic` block's
+tail is not written yet.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
