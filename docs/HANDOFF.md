@@ -701,6 +701,16 @@ the `retail-crc` branch, the under-construction check, and the branches 13 of 64
 in (guard not idle, still while out of range, three early returns of the range check; others look
 equivalent). `WanderAIUpdate` is not started.
 
+## Rappel state; KNOWN DEFECT: a destroyed loaded transport (2026-11-30)
+
+**Defect, open:** in the container state scenes, killing a loaded transport differs from the
+reference (a goal cell and the AI checksum). The cases were left out of the new rappel scenes, so
+no test shows it yet.
+
+`AIRappelState` matches 40 reference scenes; only the unported Chinook combat drop orders it in a
+game. No machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`: repair orders dock. Unheld: bridge
+and stealth flags, a radius literal, two `<=` variants, and rappel's `scoreTheKill`.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
