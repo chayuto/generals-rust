@@ -222,6 +222,12 @@ pub fn save_game(
         .ok_or_else(|| within("CHUNK_TerrainLogic")(XferError::InvalidData))?;
     file.block("CHUNK_TerrainLogic", |x| terrain.xfer(x))
         .map_err(within("CHUNK_TerrainLogic"))?;
+    // The common attack target is a `Team` member that the world keeps current.
+    for (&id, &target) in &sim.world.team_common_targets {
+        if let Some(team) = teams.team_mut(id) {
+            team.common_attack_target = target;
+        }
+    }
     with_player_world(sim, waypoints, stores, None, |_, env| {
         file.block("CHUNK_TeamFactory", |x| teams.xfer(x, env.world))
     })

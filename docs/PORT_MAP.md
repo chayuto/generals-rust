@@ -405,6 +405,7 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/frame.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/load_game.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/load_logic.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_game.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_logic.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_object.rs` | `implemented` |
@@ -451,6 +452,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/bridges.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/kill_scoring.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/load_support.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |

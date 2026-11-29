@@ -1,0 +1,546 @@
+//! `CHUNK_GameLogic` loading (`GameLogic::xfer`, `Object::xfer` and
+//! `GameLogic::loadPostProcess`, packet `PKT-440`; golden test
+//! `crates/zh_logic/tests/golden_load_game.rs`).
+//!
+//! Every object is made as a new one on the neutral team and then loaded over.
+//! What was loaded is checked by saving each object again ([`verify_objects`]):
+//! a module whose bytes differ, or that does not read its block to the end, is
+//! listed as failed. Nothing rebuilds the pathfind map yet.
+
+use std::collections::BTreeMap;
+
+use zh_common::math::Coord3D;
+use zh_common::types::{
+    Bool, DrawableId, Int, ObjectId, TeamId, UnsignedInt, UnsignedShort, XferVersion,
+};
+use zh_common::xfer::bit_flags::BitFlags;
+use zh_common::xfer::game_state::CampaignState;
+use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
+
+use crate::arena::ObjectSlot;
+use crate::gamelogic::save_object::{module_list, save_object, ObjectSaveEnv};
+use crate::object::weapon_set::WeaponSetConditionType;
+use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
+use crate::player::team::TeamFactory;
+use crate::rules::combat_types::{WeaponSetFlags, WEAPON_SET_NAMES};
+use crate::rules::disabled_types::DISABLED_TYPE_NAMES;
+use crate::rules::object_status_types::OBJECT_STATUS_NAMES;
+use crate::rules::special_power_types::{SPECIALPOWER_COUNT, SPECIAL_POWER_NAMES};
+use crate::sim::{SimApi, SimContext, SimView};
+
+/// An object's bytes as the file has them, to check the loaded one against.
+#[derive(Debug, Clone)]
+struct FileObject {
+    id: ObjectId,
+    template: String,
+    head: Vec<u8>,
+    /// Tag and block of each module.
+    modules: Vec<(String, Vec<u8>)>,
+    tail: Vec<u8>,
+}
+
+/// Why modules of one class did not load.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModuleFailure {
+    pub count: usize,
+    /// The first failure.
+    pub first: String,
+}
+
+/// What loading the objects left behind.
+#[derive(Debug, Clone, Default)]
+pub struct LoadedLogic {
+    pub objects: usize,
+    pub modules: usize,
+    pub drawable_ids: BTreeMap<ObjectId, DrawableId>,
+    /// Module classes (also `object head` and `object tail`) that failed.
+    pub failed: BTreeMap<String, ModuleFailure>,
+    file: Vec<FileObject>,
+}
+
+impl LoadedLogic {
+    fn fail(&mut self, class: &str, why: impl FnOnce() -> String) {
+        let failure = self.failed.entry(class.to_owned()).or_default();
+        if failure.count == 0 {
+            failure.first = why();
+        }
+        failure.count += 1;
+    }
+}
+
+fn require(ok: bool) -> Result<(), XferError> {
+    if ok {
+        Ok(())
+    } else {
+        Err(XferError::InvalidData)
+    }
+}
+
+fn read_block(x: &mut XferLoad<'_>) -> Result<Vec<u8>, XferError> {
+    let size = x.begin_block()?;
+    let size = usize::try_from(size).map_err(|_| XferError::InvalidData)?;
+    let mut bytes = vec![0; size];
+    x.xfer_user(&mut bytes)?;
+    x.end_block()?;
+    Ok(bytes)
+}
+
+fn reader(bytes: &[u8], wide_chars_32: bool) -> XferLoad<'_> {
+    if wide_chars_32 {
+        XferLoad::with_wide_chars_32(bytes)
+    } else {
+        XferLoad::new(bytes)
+    }
+}
+
+/// What `Object::xfer` applies after the fields.
+struct Head {
+    team: TeamId,
+    contained_by: ObjectId,
+    drawable: DrawableId,
+    module_count: UnsignedShort,
+}
+
+/// Everything of `Object::xfer` before the module list, past the id.
+fn load_head(
+    sim: &mut SimContext,
+    slot: ObjectSlot,
+    teams: &TeamFactory,
+    x: &mut XferLoad<'_>,
+) -> Result<Head, XferError> {
+    let upgrades: Vec<_> = sim
+        .rules
+        .upgrade_center
+        .templates()
+        .iter()
+        .map(|u| (u.upgrade_name().to_owned(), u.upgrade_mask().clone()))
+        .collect();
+    let mut object = sim
+        .world
+        .objects
+        .get(slot)
+        .ok_or(XferError::InvalidData)?
+        .clone();
+
+    let mut transform = *object.thing.get_transform_matrix();
+    x.xfer_matrix3d(&mut transform)?;
+    let mut reactor = crate::object::thing::NoopTransformReactor;
+    object.thing.set_transform_matrix(&transform, &mut reactor);
+    let mut team = object.team_id.0.to_le_bytes();
+    x.xfer_user(&mut team)?;
+    let team = TeamId(UnsignedInt::from_le_bytes(team) as _);
+    x.xfer_object_id(&mut object.producer_id)?;
+    x.xfer_object_id(&mut object.builder_id)?;
+    let mut drawable = DrawableId(0);
+    x.xfer_drawable_id(&mut drawable)?;
+    // The script engine's block holds the named objects too.
+    let mut name = String::new();
+    x.xfer_ascii_string(&mut name)?;
+    object.status = Default::default();
+    object.status.xfer_named(x, &OBJECT_STATUS_NAMES)?;
+    x.xfer_unsigned_byte(&mut object.script_status)?;
+    x.xfer_unsigned_byte(&mut object.private_status)?;
+    object.geometry.xfer(x)?;
+    object.partition_last_look.xfer(x)?;
+    object.partition_reveal_all_last_look.xfer(x)?;
+    object.partition_last_shroud.xfer(x)?;
+    for count in &mut object.vision_spied_by {
+        x.xfer_int(count)?;
+    }
+    let mut spied = object.vision_spied_mask.to_le_bytes();
+    x.xfer_user(&mut spied)?;
+    object.vision_spied_mask = crate::combat::damage::PlayerMaskType::from_le_bytes(spied);
+    x.xfer_real(&mut object.vision_range)?;
+    x.xfer_real(&mut object.shroud_clearing_range)?;
+    x.xfer_real(&mut object.shroud_range)?;
+    object.disabled_mask = Default::default();
+    object.disabled_mask.xfer_named(x, &DISABLED_TYPE_NAMES)?;
+    // Single use command buttons have no port.
+    let mut single_use: Bool = 0;
+    x.xfer_bool(&mut single_use)?;
+    require(single_use == 0)?;
+    for frame in &mut object.disabled_till_frame {
+        x.xfer_unsigned_int(frame)?;
+    }
+    x.xfer_unsigned_int(&mut object.special_model_condition_until)?;
+    object.experience_tracker.xfer(x)?;
+    let mut contained_by = ObjectId::INVALID;
+    x.xfer_object_id(&mut contained_by)?;
+    object.contained_by = None;
+    x.xfer_unsigned_int(&mut object.contained_by_frame)?;
+    x.xfer_real(&mut object.construction_percent)?;
+    object.upgrades_completed = Default::default();
+    crate::player::player::xfer_upgrade_mask(x, &upgrades, &mut object.upgrades_completed)?;
+    let mut team_name = String::new();
+    x.xfer_ascii_string(&mut team_name)?;
+    let expected = teams.prototype_of(team).map(|p| p.name.clone());
+    require(team_name == expected.unwrap_or_default())?;
+    // Custom indicator colours have no port.
+    let mut color = 0;
+    x.xfer_color(&mut color)?;
+    require(color == 0)?;
+    x.xfer_coord3d(&mut object.health_box_offset)?;
+    let triggers = sim
+        .terrain
+        .terrain_logic()
+        .map(|logic| logic.triggers().triggers())
+        .unwrap_or_default();
+    object.trigger_state.xfer_load(triggers, x)?;
+    for layer in [&mut object.layer, &mut object.destination_layer] {
+        let mut raw = [0; 4];
+        x.xfer_user(&mut raw)?;
+        *layer =
+            PathfindLayerEnum::from_i32(Int::from_le_bytes(raw)).ok_or(XferError::InvalidData)?;
+    }
+    let mut selectable: Bool = 0;
+    x.xfer_bool(&mut selectable)?;
+    object.selectable = Some(selectable);
+    x.xfer_unsigned_int(&mut object.safe_occlusion_frame)?;
+    let mut formation = object.formation_id.to_le_bytes();
+    x.xfer_user(&mut formation)?;
+    object.formation_id = UnsignedInt::from_le_bytes(formation);
+    if object.formation_id != crate::ai::ai_group::NO_FORMATION_ID {
+        x.xfer_coord2d(&mut object.formation_offset)?;
+    }
+    let mut module_count: UnsignedShort = 0;
+    x.xfer_unsigned_short(&mut module_count)?;
+
+    *sim.world
+        .objects
+        .get_mut(slot)
+        .ok_or(XferError::InvalidData)? = object;
+    Ok(Head {
+        team,
+        contained_by,
+        drawable,
+        module_count,
+    })
+}
+
+/// Everything of `Object::xfer` after the module list.
+fn load_tail(
+    sim: &mut SimContext,
+    slot: ObjectSlot,
+    x: &mut XferLoad<'_>,
+) -> Result<(), XferError> {
+    let template = sim.object_template_id(slot);
+    let mut object = sim
+        .world
+        .objects
+        .get(slot)
+        .ok_or(XferError::InvalidData)?
+        .clone();
+    x.xfer_object_id(&mut object.sole_healing_benefactor_id)?;
+    x.xfer_unsigned_int(&mut object.sole_healing_benefactor_expiration_frame)?;
+    object.weapon_set_flags = WeaponSetFlags::new();
+    object.weapon_set_flags.xfer_named(x, &WEAPON_SET_NAMES)?;
+    x.xfer_unsigned_int(&mut object.weapon_bonus_condition)?;
+    for condition in &mut object.last_weapon_condition {
+        let mut raw = [0];
+        x.xfer_user(&mut raw)?;
+        *condition = WeaponSetConditionType::from_i32(Int::from(raw[0] as i8))
+            .ok_or(XferError::InvalidData)?;
+    }
+    // `WeaponSet::xfer` takes the template set of the saved flags, which follow its
+    // version and template name.
+    let mut peek = x.clone();
+    let mut version: XferVersion = 0;
+    peek.xfer_version(&mut version, 1)?;
+    let mut name = String::new();
+    peek.xfer_ascii_string(&mut name)?;
+    let mut flags = WeaponSetFlags::new();
+    flags.xfer_named(&mut peek, &WEAPON_SET_NAMES)?;
+    let set = template
+        .and_then(|id| {
+            sim.rules
+                .thing_factory
+                .find_by_template_id_final(id.0 as u16)
+        })
+        .and_then(|t| t.find_weapon_template_set(&flags));
+    object.weapon_set.cur_weapon_template_set = set.cloned();
+    object.weapon_set.xfer(x)?;
+    // The power bits follow from the modules; saving again checks them.
+    let mut powers = BitFlags::<SPECIALPOWER_COUNT>::new();
+    powers.xfer_named(x, &SPECIAL_POWER_NAMES)?;
+    x.xfer_ascii_string(&mut object.command_set_override)?;
+    let mut ready: Bool = 0;
+    x.xfer_bool(&mut ready)?;
+    require(ready != 0)?;
+    // Every object follows the script engine's flag, which its block holds.
+    let mut bonus: Bool = 0;
+    x.xfer_bool(&mut bonus)?;
+    *sim.world
+        .objects
+        .get_mut(slot)
+        .ok_or(XferError::InvalidData)? = object;
+    Ok(())
+}
+
+/// One object block: `TheThingFactory->newObject` and `Object::xfer`.
+fn load_object(
+    sim: &mut SimContext,
+    teams: &TeamFactory,
+    template: &str,
+    data: &[u8],
+    wide_chars_32: bool,
+    loaded: &mut LoadedLogic,
+    contained: &mut Vec<(ObjectSlot, ObjectId)>,
+) -> Result<(), XferError> {
+    let mut x = reader(data, wide_chars_32);
+    let mut version: XferVersion = 9;
+    x.xfer_version(&mut version, 9)?;
+    require(version == 9)?;
+    let mut id = ObjectId::INVALID;
+    x.xfer_object_id(&mut id)?;
+    require(id != ObjectId::INVALID && sim.world.objects.slot_by_id(id).is_none())?;
+
+    // The reference skips an object without a template; here it is an error.
+    let template_id = sim
+        .rules
+        .thing_factory
+        .find_template_id(template)
+        .ok_or(XferError::InvalidData)?;
+    sim.world.next_object_id = id.0;
+    let neutral = sim.player_default_team(sim.world.neutral_team_id);
+    let slot = sim.spawn_object_with_status(
+        template_id,
+        neutral,
+        Coord3D::default(),
+        0.0,
+        Default::default(),
+    );
+    // A constructor that makes further objects would take saved ids.
+    require(sim.world.next_object_id == id.0.wrapping_add(1))?;
+
+    let head = load_head(sim, slot, teams, &mut x)?;
+    require(teams.team(head.team).is_some())?;
+    sim.restore_object_team(slot, head.team);
+    contained.push((slot, head.contained_by));
+    loaded.drawable_ids.insert(id, head.drawable);
+    let head_end = x.position();
+
+    let list = module_list(sim, slot);
+    let mut modules = Vec::new();
+    for _ in 0..head.module_count {
+        let mut tag = String::new();
+        x.xfer_ascii_string(&mut tag)?;
+        let block = read_block(&mut x)?;
+        loaded.modules += 1;
+        // A module the template no longer has is skipped.
+        if let Some((_, class, module)) = list.iter().find(|m| m.0.eq_ignore_ascii_case(&tag)) {
+            match module {
+                None => loaded.fail(class, || "no port".to_owned()),
+                Some(ms) => {
+                    let mut sub = reader(&block, wide_chars_32);
+                    let read = sim
+                        .dispatch_module(*ms, |module, sim, _| module.xfer(&mut sub, &*sim))
+                        .unwrap_or(Err(XferError::InvalidData));
+                    let left = block.len() - sub.position();
+                    match read {
+                        Err(error) => loaded.fail(class, || format!("{error:?}")),
+                        Ok(()) if left != 0 => loaded.fail(class, || format!("{left} bytes left")),
+                        Ok(()) => {}
+                    }
+                }
+            }
+        }
+        modules.push((tag, block));
+    }
+    let tail_start = x.position();
+    load_tail(sim, slot, &mut x)?;
+    require(x.position() == data.len())?;
+
+    // `Object::xfer` takes the object off the radar, which loads its own block.
+    sim.world.radar.remove_radar_object(id.0);
+    loaded.objects += 1;
+    loaded.file.push(FileObject {
+        id,
+        template: template.to_owned(),
+        head: data[..head_end].to_vec(),
+        modules,
+        tail: data[tail_start..].to_vec(),
+    });
+    Ok(())
+}
+
+/// What follows the last object.
+fn load_tail_of_logic(
+    sim: &mut SimContext,
+    campaign: &mut CampaignState,
+    x: &mut XferLoad<'_>,
+) -> Result<(), XferError> {
+    campaign.xfer(x)?;
+    sim.world.cave_system.xfer(x)?;
+    x.xfer_bool(&mut sim.world.scoring_enabled)?;
+
+    let triggers = sim
+        .terrain
+        .terrain_logic_mut()
+        .ok_or(XferError::InvalidData)?
+        .triggers_mut()
+        .triggers_mut();
+    let mut count = triggers.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    require(count as usize == triggers.len())?;
+    for _ in 0..count {
+        let mut id = 0;
+        x.xfer_int(&mut id)?;
+        triggers
+            .iter_mut()
+            .find(|t| t.trigger_id == id)
+            .ok_or(XferError::InvalidData)?
+            .xfer(x)?;
+    }
+
+    // What the port does not hold must be as `save_logic_tail` writes it.
+    let mut limit: Int = 0;
+    x.xfer_int(&mut limit)?;
+    require(limit == 1000)?;
+    let mut sold: Int = 0;
+    x.xfer_int(&mut sold)?;
+    require(sold == 0)?;
+    // The port writes no buildable override it could not order: none loads.
+    let mut name = String::new();
+    x.xfer_ascii_string(&mut name)?;
+    require(name.is_empty())?;
+    sim.world.buildable_overrides.clear();
+    let mut behind_markers: Bool = 0;
+    x.xfer_bool(&mut behind_markers)?;
+    require(behind_markers != 0)?;
+    x.xfer_bool(&mut sim.world.draw_icon_ui)?;
+    let mut dynamic_lod: Bool = 0;
+    x.xfer_bool(&mut dynamic_lod)?;
+    require(dynamic_lod != 0)?;
+    x.xfer_int(&mut sim.world.hulk_max_lifetime_override)?;
+    sim.world.control_bar_overrides.clear();
+    let mut control_bar = String::new();
+    x.xfer_ascii_string(&mut control_bar)?;
+    require(control_bar.is_empty())?;
+    let mut points: Int = 0;
+    x.xfer_int(&mut points)?;
+    require(points == 0)?;
+    x.xfer_unsigned_short(&mut sim.world.superweapon_restriction)
+}
+
+/// `GameLogic::xfer` in `XFER_LOAD`, into a world without objects. Version 10 only:
+/// what a retail transfer build writes.
+pub fn load_logic(
+    sim: &mut SimContext,
+    teams: &TeamFactory,
+    campaign: &mut CampaignState,
+    x: &mut XferLoad<'_>,
+    wide_chars_32: bool,
+) -> Result<LoadedLogic, XferError> {
+    require(sim.world.objects.world_iter().next().is_none())?;
+    let mut version: XferVersion = 10;
+    x.xfer_version(&mut version, 10)?;
+    require(version == 10)?;
+    x.xfer_unsigned_int(&mut sim.world.frame)?;
+
+    let mut toc_version: XferVersion = 1;
+    x.xfer_version(&mut toc_version, 1)?;
+    let mut count: UnsignedInt = 0;
+    x.xfer_unsigned_int(&mut count)?;
+    let mut contents = BTreeMap::new();
+    for _ in 0..count {
+        let mut name = String::new();
+        x.xfer_ascii_string(&mut name)?;
+        let mut id: UnsignedShort = 0;
+        x.xfer_unsigned_short(&mut id)?;
+        contents.insert(id, name);
+    }
+
+    let mut objects: UnsignedInt = 0;
+    x.xfer_unsigned_int(&mut objects)?;
+    let mut loaded = LoadedLogic::default();
+    let mut contained = Vec::new();
+    for _ in 0..objects {
+        let mut toc: UnsignedShort = 0;
+        x.xfer_unsigned_short(&mut toc)?;
+        let name = contents.get(&toc).ok_or(XferError::InvalidData)?;
+        let data = read_block(x)?;
+        load_object(
+            sim,
+            teams,
+            name,
+            &data,
+            wide_chars_32,
+            &mut loaded,
+            &mut contained,
+        )?;
+    }
+    // Each object went to the head of the list; version 10 turns it around.
+    sim.world.objects.reverse_world_list();
+    load_tail_of_logic(sim, campaign, x)?;
+
+    // `Object::loadPostProcess`.
+    for (slot, container) in contained {
+        let container = sim.world.objects.slot_by_id(container);
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            object.contained_by = container;
+        }
+    }
+    let modules: Vec<_> = sim
+        .world
+        .objects
+        .world_iter()
+        .filter_map(|slot| sim.world.objects.get(slot))
+        .flat_map(|o| o.behaviors.iter().map(|&(ms, _)| ms))
+        .collect();
+    for ms in modules {
+        let _ = sim.dispatch_module(ms, |module, sim, ctx| module.load_post_process(sim, ctx));
+    }
+    // `GameLogic::loadPostProcess`.
+    let highest = loaded.file.iter().map(|o| o.id.0).max().unwrap_or(0);
+    sim.world.next_object_id = highest.wrapping_add(1);
+    sim.rebuild_sleepy_updates_after_load();
+    Ok(loaded)
+}
+
+/// Saves every loaded object again and lists what differs from the file. Call once
+/// all blocks are loaded.
+pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mut LoadedLogic) {
+    let file = std::mem::take(&mut loaded.file);
+    for expected in &file {
+        let Some(slot) = sim.world.objects.slot_by_id(expected.id) else {
+            loaded.fail("object", || format!("{} is gone", expected.template));
+            continue;
+        };
+        let classes = module_list(sim, slot);
+        let saved = match save_object(sim, env, slot) {
+            Ok(saved) => saved,
+            Err(error) => {
+                loaded.fail("object", || format!("{}: {error:?}", expected.template));
+                continue;
+            }
+        };
+        let differ = |a: &[u8], b: &[u8]| {
+            let at = a.iter().zip(b).position(|(a, b)| a != b);
+            format!(
+                "{}: {} bytes, {} again, first difference {at:?}",
+                expected.template,
+                a.len(),
+                b.len()
+            )
+        };
+        if saved.head != expected.head {
+            loaded.fail("object head", || differ(&expected.head, &saved.head));
+        }
+        if saved.tail != expected.tail {
+            loaded.fail("object tail", || differ(&expected.tail, &saved.tail));
+        }
+        for (tag, block) in &expected.modules {
+            let Some(index) = classes.iter().position(|c| c.0.eq_ignore_ascii_case(tag)) else {
+                continue;
+            };
+            let class = &classes[index].1;
+            match saved.modules.get(index).map(|m| &m.data) {
+                Some(Ok(data)) if data == block => {}
+                Some(Ok(data)) => loaded.fail(class, || differ(block, data)),
+                Some(Err(error)) => loaded.fail(class, || format!("saving: {error:?}")),
+                None => loaded.fail(class, || "not saved".to_owned()),
+            }
+        }
+    }
+    loaded.file = file;
+}

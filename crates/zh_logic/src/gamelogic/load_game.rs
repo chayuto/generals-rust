@@ -2,23 +2,25 @@
 //! `xferSaveData` in `XFER_LOAD`, packet `PKT-007`; golden test
 //! `crates/zh_logic/tests/golden_load_game.rs`).
 //!
-//! Only the blocks that carry no objects are loaded. `CHUNK_GameLogic` and the
-//! client blocks are not: [`load_blocks`] lists them in
-//! [`LoadedGame::not_loaded`], and [`load_game`] fails while that list or the
-//! team memberships are not empty. A game loaded this far must not be continued.
+//! The client blocks are not loaded, and `CHUNK_GameLogic` only in the version a
+//! retail transfer build writes (`load_logic`), where some module classes still
+//! fail. [`load_blocks`] lists what is missing, and [`load_game`] fails while
+//! anything is. A game loaded this far must not be continued.
 //!
 //! The reference resets the engine and starts the saved map without its objects.
-//! Here the caller starts a game on the same map, and what the blocks append to is
-//! emptied first.
+//! Here the caller starts a game on the same map; its objects are removed, and what
+//! the blocks append to is emptied first.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use zh_common::types::{ObjectId, TeamId};
+use zh_common::types::{Bool, ObjectId, TeamId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveFileType, SaveGameInfo};
 use zh_common::xfer::game_state_map::GameStateMapLoad;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
+use crate::gamelogic::load_logic::{load_logic, verify_objects, LoadedLogic, ModuleFailure};
 use crate::gamelogic::save_game::{with_player_world, xfer_sides, SaveParts};
+use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::player::team::{sync_team_to_sim_world, TeamFactory};
 use crate::scripts::ScriptGame;
 use crate::sim::SimContext;
@@ -37,6 +39,8 @@ pub enum LoadError {
         not_loaded: Vec<NotLoaded>,
         /// Teams whose members only the objects restore.
         teams_without_members: usize,
+        /// Module classes that did not load, by class.
+        failed_modules: BTreeMap<String, ModuleFailure>,
     },
 }
 
@@ -58,6 +62,8 @@ pub struct LoadedGame {
     /// `Team::m_xferMemberIDList` of every team that had members: the objects join
     /// their teams as they load, and `Team::loadPostProcess` checks the result.
     pub team_members: Vec<(TeamId, Vec<ObjectId>)>,
+    /// What `CHUNK_GameLogic` left, when its objects were loaded.
+    pub logic: Option<LoadedLogic>,
 }
 
 /// The ids of the objects of a `CHUNK_GameLogic` payload: past the version, the
@@ -192,8 +198,17 @@ pub fn load_blocks(
             return Err(LoadError::OtherMap);
         }
     }
+    // Objects load from the version a retail transfer build writes.
+    let load_objects = blocks
+        .iter()
+        .any(|b| b.0 == "CHUNK_GameLogic" && b.1.first() == Some(&10));
+    if load_objects {
+        sim.remove_all_objects_for_load();
+    }
     clear_for_load(sim, &mut parts);
 
+    let mut logic = None;
+    let mut logic_campaign = CampaignState::default();
     let mut info = SaveGameInfo::default();
     let mut campaign = CampaignState::default();
     let mut loaded_map = None;
@@ -275,9 +290,34 @@ pub fn load_blocks(
                 &mut parts.scripts.engine.sides,
             ),
             "CHUNK_Partition" => sim.world.partition.xfer(&mut x),
+            "CHUNK_GameLogic" if load_objects => {
+                // Making the objects runs their create code, which writes to the
+                // players the file already gave: warehouses and centres are listed
+                // again, and the neutral player is granted upgrades. The players
+                // are put back as loaded, but for the power the objects bring.
+                // The reference, from reading, keeps such additions (its list
+                // entries name the ids the new objects first have).
+                let players = sim.world.players.clone();
+                let read = load_logic(sim, parts.teams, &mut logic_campaign, &mut x, wide_chars_32);
+                let mut made = std::mem::replace(&mut sim.world.players, players);
+                for i in 0..made.player_count() {
+                    if let (Some(from), Some(to)) =
+                        (made.player_mut(i), sim.world.players.player_mut(i))
+                    {
+                        std::mem::swap(&mut from.energy, &mut to.energy);
+                    }
+                }
+                read.map(|read| {
+                    logic = Some(read);
+                    not_loaded.push(NotLoaded {
+                        block: token.clone(),
+                        reason: "the pathfind map is not rebuilt",
+                    });
+                })
+            }
             _ => {
                 let reason = match token.as_str() {
-                    "CHUNK_GameLogic" => "objects and their modules have no loader",
+                    "CHUNK_GameLogic" => "only version 10 objects load",
                     _ => "client state, not ported",
                 };
                 not_loaded.push(NotLoaded {
@@ -301,13 +341,16 @@ pub fn load_blocks(
     }
     refill_mirrors(sim, &mut parts);
 
-    let team_members = team_ids(parts.teams)
+    let team_members: Vec<(TeamId, Vec<ObjectId>)> = team_ids(parts.teams)
         .into_iter()
         .filter_map(|id| {
             let team = parts.teams.team(id)?;
             (!team.xfer_member_ids.is_empty()).then(|| (id, team.xfer_member_ids.clone()))
         })
         .collect();
+    if let Some(logic) = &mut logic {
+        finish_objects(sim, &mut parts, logic)?;
+    }
     let map = loaded_map.ok_or_else(|| LoadError::Block {
         block: "CHUNK_GameStateMap".to_owned(),
         error: XferError::InvalidData,
@@ -319,7 +362,44 @@ pub fn load_blocks(
         loaded,
         not_loaded,
         team_members,
+        logic,
     })
+}
+
+/// What waits for every block: `Team::loadPostProcess`, and the check of each
+/// object by saving it again.
+fn finish_objects(
+    sim: &mut SimContext,
+    parts: &mut SaveParts<'_>,
+    logic: &mut LoadedLogic,
+) -> Result<(), LoadError> {
+    // The objects joined their teams in the world as they loaded.
+    for id in team_ids(parts.teams) {
+        let members = sim.world.team_members.get(&id).map_or_else(Vec::new, |m| {
+            m.iter()
+                .filter_map(|&s| sim.world.objects.id_of(s))
+                .collect()
+        });
+        if let Some(team) = parts.teams.team_mut(id) {
+            team.members = members;
+        }
+    }
+    parts
+        .teams
+        .load_post_process_teams()
+        .map_err(|error| LoadError::Block {
+            block: "CHUNK_TeamFactory".to_owned(),
+            error,
+        })?;
+    let drawable_ids = logic.drawable_ids.clone();
+    let env = ObjectSaveEnv {
+        teams: parts.teams,
+        named_objects: &parts.named_objects[..],
+        drawable_ids: &drawable_ids,
+        difficulty_bonus: Bool::from(parts.scripts.engine.objects_receive_difficulty_bonus),
+    };
+    verify_objects(sim, &env, logic);
+    Ok(())
 }
 
 /// Loads a whole saved game, or says what it could not.
@@ -331,12 +411,21 @@ pub fn load_game(
     wide_chars_32: bool,
 ) -> Result<LoadedGame, LoadError> {
     let loaded = load_blocks(sim, parts, data, map, wide_chars_32)?;
-    if loaded.not_loaded.is_empty() && loaded.team_members.is_empty() {
-        Ok(loaded)
+    let teams_without_members = match loaded.logic {
+        Some(_) => 0,
+        None => loaded.team_members.len(),
+    };
+    let failed_modules = loaded.logic.map(|logic| logic.failed).unwrap_or_default();
+    if loaded.not_loaded.is_empty() && teams_without_members == 0 && failed_modules.is_empty() {
+        Ok(LoadedGame {
+            logic: None,
+            ..loaded
+        })
     } else {
         Err(LoadError::Incomplete {
-            teams_without_members: loaded.team_members.len(),
+            teams_without_members,
             not_loaded: loaded.not_loaded,
+            failed_modules,
         })
     }
 }

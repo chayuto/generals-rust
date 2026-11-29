@@ -75,7 +75,7 @@ impl SavedObject {
 }
 
 /// The module list in `m_behaviors` order: the helpers, then the template's modules.
-fn module_list(sim: &SimContext, slot: ObjectSlot) -> Vec<(String, String, Option<ModuleSlot>)> {
+pub(crate) fn module_list(sim: &SimContext, slot: ObjectSlot) -> Vec<(String, String, Option<ModuleSlot>)> {
     let Some(object) = sim.world.objects.get(slot) else {
         return Vec::new();
     };

@@ -3,6 +3,9 @@
 //! the file they came from. `golden_save_game` holds the port's blocks to the
 //! reference engine's.
 //!
+//! A `retail-xfer-save` build also loads `CHUNK_GameLogic`; the loader compares
+//! each object and module it loaded, and lists the classes that differ.
+//!
 //! `LOAD_GAME_REF=<dir>` loads the reference engine's own files instead,
 //! `<dir>/<game>/f0300.sav` as `gen_save_game.py` leaves them in its scratch folder.
 //! They hold game data and are not committed. Only a `retail-xfer-save` build writes
@@ -16,13 +19,13 @@
 #[allow(dead_code)]
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use support::{options_parms, percent_decode, replay_parms, retail_dirs};
 use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::ReplayReader;
-use zh_common::types::DrawableId;
+use zh_common::types::{DrawableId, ObjectId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate};
 use zh_common::xfer::game_state_map::MapDirs;
 use zh_common::xfer::{Snapshot, XferSave};
@@ -49,6 +52,15 @@ const LOADED: [&str; 10] = [
     "CHUNK_ScriptEngine",
     "CHUNK_SidesList",
     "CHUNK_Partition",
+];
+
+/// What still fails to load: the unit AI modules, which refuse to load, and the
+/// weapon part of the tail of the Chinese dozers.
+const NOT_LOADING: [&str; 4] = [
+    "AIUpdateInterface",
+    "DozerAIUpdate",
+    "WorkerAIUpdate",
+    "object tail",
 ];
 
 /// The games of the save vectors and the options of those that have a variant.
@@ -254,14 +266,44 @@ fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
         let (sim, parts) = target.session.save_parts();
         load_blocks(sim, parts, file, &map, true).expect("load")
     };
-    assert_eq!(loaded.loaded, LOADED, "{name}");
+    // A retail transfer build loads the objects too.
+    let mut expected = LOADED.to_vec();
+    if cfg!(feature = "retail-xfer-save") {
+        expected.insert(6, "CHUNK_GameLogic");
+    }
+    assert_eq!(loaded.loaded, expected, "{name}");
     let missing: Vec<&str> = loaded.not_loaded.iter().map(|n| n.block.as_str()).collect();
     assert_eq!(missing[0], "CHUNK_GameLogic", "{name}");
     assert!(!loaded.team_members.is_empty(), "{name}");
-    // Stands in for the objects, which join their teams as they load.
+    assert_eq!(
+        loaded.logic.is_some(),
+        cfg!(feature = "retail-xfer-save"),
+        "{name}"
+    );
+    if let Some(logic) = &loaded.logic {
+        eprintln!(
+            "{name}: {} objects, {} module blocks",
+            logic.objects, logic.modules
+        );
+        for (class, failure) in &logic.failed {
+            eprintln!("  {class}: {} ({})", failure.count, failure.first);
+        }
+        // Every other class saves again with the bytes it loaded.
+        for class in logic.failed.keys() {
+            assert!(NOT_LOADING.contains(&class.as_str()), "{name}: {class}");
+        }
+        assert!(logic.objects > 100 && logic.modules > 1000, "{name}");
+    }
+    // The objects join their teams in the order they load, which the reference
+    // leaves as it is: put the saved order back to compare.
     for (team, members) in &loaded.team_members {
         let (_, parts) = target.session.save_parts();
-        parts.teams.team_mut(*team).expect("loaded team").members = members.clone();
+        let team = parts.teams.team_mut(*team).expect("loaded team");
+        if loaded.logic.is_some() {
+            let sorted = |ids: &[ObjectId]| ids.iter().copied().collect::<BTreeSet<_>>();
+            assert_eq!(sorted(&team.members), sorted(members), "{name}");
+        }
+        team.members = members.clone();
     }
     // `save_game` first brings the radar up to date with the objects, which here are
     // those of the game just started: the radar is written before that.
@@ -281,12 +323,26 @@ fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
     let saved_blocks = read_blocks(file).expect("framing");
     let again_blocks = read_blocks(&again).expect("framing");
     let mut report = Vec::new();
-    for token in LOADED {
+    for token in expected {
+        // The objects have their own check: `LoadedLogic::failed`.
+        if token == "CHUNK_GameLogic" {
+            continue;
+        }
         let saved = payload(&saved_blocks, token);
         let mut again = payload(&again_blocks, token).to_vec();
         let context = format!("{name} {token}");
-        if token == "CHUNK_Radar" {
+        if token == "CHUNK_Radar" && loaded.logic.is_none() {
             again = radar.clone();
+        }
+        if token == "CHUNK_GameStateMap" && loaded.logic.is_some() && saved.len() == again.len() {
+            // `GameLogic::loadPostProcess` puts the object id counter after the
+            // highest id in use, so only that may differ, and only downwards.
+            let differing: Vec<usize> =
+                (0..saved.len()).filter(|&i| saved[i] != again[i]).collect();
+            if let (Some(&first), Some(&last)) = (differing.first(), differing.last()) {
+                assert!(last - first < 4, "{context}: {first}..={last}");
+                again.copy_from_slice(saved);
+            }
         }
         if token == "CHUNK_TeamFactory" {
             // `m_uniqueTeamID` follows the version. `TeamFactory::loadPostProcess`

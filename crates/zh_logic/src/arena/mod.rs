@@ -793,6 +793,17 @@ impl<T> ObjectArena<T> {
         self.world_head = Some(slot);
     }
 
+    /// Turns the world list around, as `GameLogic::xfer` does after loading.
+    pub fn reverse_world_list(&mut self) {
+        let mut next = self.world_head;
+        while let Some(slot) = next {
+            let node = &mut self.nodes[slot.0 as usize];
+            next = node.next_in_world;
+            std::mem::swap(&mut node.prev_in_world, &mut node.next_in_world);
+        }
+        std::mem::swap(&mut self.world_head, &mut self.world_tail);
+    }
+
     pub fn unlink_from_world(&mut self, slot: ObjectSlot) {
         let idx = slot.0 as usize;
         if idx >= self.nodes.len() || !self.nodes[idx].alive || !self.nodes[idx].in_world_list {

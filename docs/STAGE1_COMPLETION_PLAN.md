@@ -226,24 +226,46 @@ expected differences, both what the reference's loader does: a fade starts where
 `load_game` fails, and lists what is missing, for every file: `load_blocks` is the partial
 load, and its game must not be continued.
 
-Not loaded:
+#### Loading, second stage (`gamelogic/load_logic.rs`, `retail-xfer-save` only)
 
-* `CHUNK_GameLogic`: neither its header (frame, counters) nor its tail nor any object or
-  module. Most module snapshots have no load path.
-* Team members: read, but only loading objects restores them (`LoadedGame::team_members`).
-  `Team::loadPostProcess` is not run. The test puts the members back by hand.
-* The radar and the script engine's named objects are loaded with ids of objects that do
-  not exist yet. `save_game` on such a game drops those radar entries.
+`CHUNK_GameLogic` (version 10) loads: header, objects with their modules, tail and team
+members. The started game's objects are removed, each saved object is made new on the
+neutral team and loaded over, and then saved again and compared with the file. Over the
+three frame 300 games (the port's own saves and the reference's): 541 objects and 4442
+module blocks. Every object head saves again as loaded. What does not:
+
+| Class | alpine / defcon6 / macos | How it fails |
+|---|---|---|
+| `AIUpdateInterface` | 18 / 4 / 8 | the module refuses to load (`InvalidParameters`) |
+| `DozerAIUpdate` | 2 / 8 / 2 | same |
+| `WorkerAIUpdate` | 2 / 0 / 4 | same |
+| object tail (Chinese dozers) | 0 / 3 / 2 | saves 165 bytes where 83 were loaded: the weapons made with the new object stay where the file has none |
+
+The other module blocks and objects save again with the loaded bytes. That check cannot
+see a field a module drops when the new object already holds the saved value.
+
+`load_game` still fails for every file. Not loaded or not ported:
+
+* The classes above, and any file whose version of `CHUNK_GameLogic` is not 10.
+* The pathfind map is not rebuilt (`newMap`, wall pieces, footprints), and partition cells
+  and off-map state were not checked after objects take their saved transforms.
+* Single use command buttons, custom indicator colours, a sell list, buildable and control
+  bar overrides: a file that uses one is refused.
+* The players are put back as their block left them after the objects are made, but for
+  energy. The reference, from reading, keeps what the new objects' create code adds
+  (neutral player upgrades, supply lists under ids that then name nothing). Unverified.
+* Team member order: the objects join their teams as they load, which reverses the saved
+  order, as in the reference (from reading). The test puts the saved order back.
 * The client blocks, mission and campaign saves, skirmish games (`SkirmishGameInfo`), a
   tunnel with units in it, and unpacking the embedded map: the caller starts a game on
   the same map, and another map is refused.
 * Unverified: extra team instances in the started game, script attack priorities in a real
-  game (the test gives the engine one), common attack targets (`save_game` does not copy
-  the world's target into `Team` before saving, from reading), AI build queues and special
-  power timers that are not empty (no check that these games have any).
+  game (the test gives the engine one), common attack targets (`save_game` now copies the
+  world's target into `Team`; no test game has one), AI build queues and special power
+  timers that are not empty.
 
-Next: the `GameLogic` header and tail, then `Object::xfer` loading and the module loads,
-checked by saving again; only then continue a loaded game and compare game CRCs.
+Next: the three AI classes, the dozer weapon set, the pathfind map; only then continue a
+loaded game and compare game CRCs.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

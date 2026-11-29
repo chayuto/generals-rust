@@ -8,6 +8,7 @@
 
 mod bridges;
 mod kill_scoring;
+mod load_support;
 mod pathfind_map;
 mod player_commands;
 mod production;

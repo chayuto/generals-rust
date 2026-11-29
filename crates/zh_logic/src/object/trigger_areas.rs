@@ -116,6 +116,41 @@ impl TriggerState {
     }
 
     /// The trigger members of `Object::xfer`, saving; `triggers` names the areas.
+    /// The loading half of `Object::xfer`: areas are found again by name.
+    pub(crate) fn xfer_load(
+        &mut self,
+        triggers: &[PolygonTrigger],
+        xfer: &mut dyn Xfer,
+    ) -> Result<(), XferError> {
+        *self = Self::default();
+        let mut active = 0;
+        xfer.xfer_byte(&mut active)?;
+        xfer.xfer_unsigned_int(&mut self.entered_or_exited_frame)?;
+        let mut position = ICoord3D { x: 0, y: 0, z: 0 };
+        xfer.xfer_icoord3d(&mut position)?;
+        self.i_pos = (position.x, position.y);
+        self.active = usize::try_from(active).map_err(|_| XferError::InvalidData)?;
+        let info = self
+            .info
+            .get_mut(..self.active)
+            .ok_or(XferError::InvalidData)?;
+        for info in info {
+            let mut name = String::new();
+            xfer.xfer_ascii_string(&mut name)?;
+            // `getTriggerAreaByName`.
+            info.trigger = triggers
+                .iter()
+                .position(|t| t.trigger_name == name)
+                .ok_or(XferError::InvalidData)?;
+            for flag in [&mut info.entered, &mut info.exited, &mut info.inside] {
+                let mut raw = 0;
+                xfer.xfer_byte(&mut raw)?;
+                *flag = raw != 0;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn xfer_save(
         &self,
         triggers: &[PolygonTrigger],
