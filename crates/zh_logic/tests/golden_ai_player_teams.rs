@@ -2718,3 +2718,40 @@ fn a_units_ai_takes_its_teams_initial_attitude() {
     f.sim.set_object_team_same_player(unit, calm);
     assert_eq!(attitude_of(&mut f, unit), -1);
 }
+
+/// A structure finished earlier in the frame (the sim keeps that frame in
+/// `object_count_changed_frame`) invalidates a cached count when the computer
+/// player asks, before any script update: the reference is told at once.
+#[test]
+fn production_condition_sees_a_count_changed_earlier_in_the_frame() {
+    let mut f = setup_world(true);
+    let reg = script_template_registry(&mut f.sim.rules.name_keys);
+    let kind = ct::PLAYER_HAS_OBJECT_COMPARISON;
+    let mut script = make_cond_script(&reg, "ScrOneUnit", kind, true, true, true, 0);
+    let parms = &mut script.or_conditions[0].conditions[0].parms;
+    parms[0].string_val = "AiPlayer1".to_owned();
+    parms[1].int_val = 2; // equal
+    parms[2].int_val = 1;
+    parms[3].string_val = "UnitA".to_owned();
+    f.scripts.engine.sides[1]
+        .as_mut()
+        .unwrap()
+        .add_script(script, 4);
+    let proto = f
+        .teams
+        .find_team_prototype("EC_True", &mut f.sim.rules.name_keys)
+        .unwrap();
+    f.teams
+        .prototype_mut(proto)
+        .unwrap()
+        .template
+        .production_condition = "ScrOneUnit".to_owned();
+    let ask = |f: &mut Fixture| with_cx(f, |cx| evaluate_production_condition(cx, proto));
+    assert!(!ask(&mut f), "no unit yet");
+
+    let team = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+    spawn(&mut f, "UnitA", team, Coord3D::new(100.0, 100.0, 0.0));
+    assert!(!ask(&mut f), "the count is cached until a change is notified");
+    f.sim.world.object_count_changed_frame = f.sim.world.frame;
+    assert!(ask(&mut f), "the change of this frame is heard");
+}

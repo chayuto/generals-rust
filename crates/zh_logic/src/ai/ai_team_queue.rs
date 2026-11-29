@@ -737,6 +737,8 @@ pub fn evaluate_production_condition(
             &default_stores
         }
     };
+    // A structure finished earlier in this frame changes what is counted.
+    scripts.notify_counted_changes(cx.sim);
     let result = scripts.with_world(
         cx.sim,
         ScriptGame {

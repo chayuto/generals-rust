@@ -286,12 +286,19 @@ impl GameScripts {
         }
         self.seen = now;
         self.seen_next_id = sim.world.next_object_id;
+        self.notify_counted_changes(sim);
+        self.seen_any = true;
+    }
+
+    /// The notifications the sim kept a frame for. The reference hears them as
+    /// they happen, so a caller that evaluates counts outside `update` asks for
+    /// them first.
+    pub fn notify_counted_changes(&mut self, sim: &SimContext) {
         // The later of the two changes is the one the engine holds.
         let counted = sim.world.object_count_changed_frame;
         if counted > self.engine.frame_object_count_changed {
             self.engine.notify_of_object_creation_or_destruction(counted);
         }
-        self.seen_any = true;
     }
 }
 
