@@ -1080,6 +1080,10 @@ pub fn sync_teams(sim: &mut SimContext, teams: &TeamFactory) {
             sim.world.player_default_teams.insert(index, team);
         }
     }
+    let ids: Vec<TeamId> = sim.world.team_players.keys().copied().collect();
+    for team in ids {
+        sim.world.sync_team_overrides(teams, team);
+    }
 }
 
 impl GameStart {

@@ -13,6 +13,7 @@ mod pathfind_map;
 mod player_commands;
 mod production;
 mod radar_objects;
+pub mod relations;
 mod script_queries;
 
 use crate::combat::WhichTurretType;
@@ -1431,8 +1432,14 @@ pub trait SimView {
     /// Whether `Object::getObjectExitInterface` finds one.
     fn object_has_exit_interface(&self, owner: ObjectSlot) -> Bool;
     fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool;
-    /// `Player::getRelationship` from the controller of `team_id` toward `player_index`.
+    /// `Player::getRelationship` from the controller of `team_id` toward the default
+    /// team of `player_index`.
     fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship;
+    /// `Team::getRelationship`.
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship;
+    /// `Team::getRelationship` toward the default team of `player_index`, which
+    /// the team's overrides take part in.
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship;
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool;
     /// `ContainModuleInterface::isBustable`.
     fn contain_is_bustable(&self, owner: ObjectSlot) -> Bool;
@@ -2661,6 +2668,8 @@ pub struct SimWorld {
     /// `ThePlayerList`.
     pub players: PlayerList,
     pub team_players: BTreeMap<TeamId, Int>,
+    /// The teams' relationship overrides.
+    pub team_overrides: BTreeMap<TeamId, relations::TeamOverrides>,
     pub team_members: BTreeMap<TeamId, Vec<ObjectSlot>>,
     /// `Team::m_currentWaypoint` of the teams on a waypoint path. The sim's
     /// copy: the one the `TeamFactory` saves does not follow it.
@@ -2830,6 +2839,7 @@ impl SimWorld {
             ai_groups: Default::default(),
             players: PlayerList::default(),
             team_players: BTreeMap::new(),
+            team_overrides: BTreeMap::new(),
             team_members: BTreeMap::new(),
             team_waypoints: BTreeMap::new(),
             player_team_prototypes: BTreeMap::new(),
@@ -4492,8 +4502,7 @@ impl SimContext {
             .zip(victim.and_then(|v| self.world.objects.get(v)))
             .map(|(t, v)| (t.team_id, v.team_id));
         if let Some((trap_team, victim_team)) = teams {
-            let victim_player = self.player_index_for_team(victim_team);
-            if self.team_relationship_to_player(trap_team, victim_player) == Relationship::Allies {
+            if self.team_relationship(trap_team, victim_team) == Relationship::Allies {
                 return FALSE;
             }
         }
@@ -5809,14 +5818,7 @@ impl SimView for SimContext {
         if ob.is_undetected_defector() != FALSE {
             return Relationship::Allies;
         }
-        let pa = self.player_index_for_team(oa.team_id);
-        let pb = self.player_index_for_team(ob.team_id);
-        if pa == pb {
-            return Relationship::Allies;
-        }
-        self.world
-            .player_relation(pa, pb)
-            .unwrap_or(Relationship::Neutral)
+        self.world.relation_of_team(oa.team_id, ob.team_id)
     }
 
     fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool {
@@ -6791,13 +6793,23 @@ impl SimView for SimContext {
     }
 
     fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship {
-        let pa = self.player_index_for_team(team_id);
-        if pa == player_index {
-            return Relationship::Allies;
+        let that = self.world.player_default_teams.get(&player_index).copied();
+        self.world.relation_of_player(
+            self.player_index_for_team(team_id),
+            that,
+            player_index,
+        )
+    }
+
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship {
+        self.world.relation_of_team(this, that)
+    }
+
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
+        match self.world.player_default_teams.get(&player_index) {
+            Some(&that) => self.world.relation_of_team(this, that),
+            None => self.team_relationship_to_player(this, player_index),
         }
-        self.world
-            .player_relation(pa, player_index)
-            .unwrap_or(Relationship::Neutral)
     }
 
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {
@@ -13551,6 +13563,14 @@ impl SimView for MockSimApi {
 
     fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship {
         self.ctx.team_relationship_to_player(team_id, player_index)
+    }
+
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship {
+        self.ctx.team_relationship(this, that)
+    }
+
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
+        self.ctx.team_to_player_relationship(this, player_index)
     }
 
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {

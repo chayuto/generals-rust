@@ -543,6 +543,12 @@ impl SimView for EngineSim<'_> {
     fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship {
         not_wired("team_relationship_to_player")
     }
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship {
+        not_wired("team_relationship")
+    }
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
+        not_wired("team_to_player_relationship")
+    }
     fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {
         not_wired("contain_is_special_zero_slot")
     }

@@ -586,7 +586,7 @@ pub fn able_to_attack_specific_object(
     if !forced && sim.object_has_contain(victim) != FALSE {
         let observer = sim.player_index(me.team_id);
         if let Some(controller) = sim.contain_apparent_controlling_player(victim, observer) {
-            if sim.team_relationship_to_player(me.team_id, controller) != Relationship::Enemies
+            if sim.team_to_player_relationship(me.team_id, controller) != Relationship::Enemies
                 && refused_for_player()
             {
                 return NotPossible;

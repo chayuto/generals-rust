@@ -1176,6 +1176,14 @@ fn script_engine_matches_the_reference() {
         at::TEAM_MERGE_INTO_TEAM,
         at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
         at::TEAM_TRANSFER_TO_PLAYER,
+        // Relationship overrides: `golden_script_relations.rs`.
+        at::TEAM_SET_OVERRIDE_RELATION_TO_TEAM,
+        at::TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM,
+        at::TEAM_REMOVE_ALL_OVERRIDE_RELATIONS,
+        at::TEAM_SET_OVERRIDE_RELATION_TO_PLAYER,
+        at::TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER,
+        at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM,
+        at::PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM,
         // Audio only; `sound_effects_leave_the_simulation_alone`.
         at::PLAY_SOUND_EFFECT,
         at::PLAY_SOUND_EFFECT_AT,
@@ -1374,7 +1382,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 140);
+    assert_eq!(PORTED_ACTIONS.len(), 147);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

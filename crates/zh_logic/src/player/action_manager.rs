@@ -107,7 +107,7 @@ fn appears_to_contain_friendlies(sim: &dyn SimView, obj: ObjectSlot, other: Obje
         return false;
     };
     sim.contain_apparent_controlling_player(other, sim.player_index(team))
-        .is_some_and(|p| sim.team_relationship_to_player(team, p) != Relationship::Enemies)
+        .is_some_and(|p| sim.team_to_player_relationship(team, p) != Relationship::Enemies)
 }
 
 /// `findSpecialPowerModuleInterface(type)->getPercentReady() >= 1`.

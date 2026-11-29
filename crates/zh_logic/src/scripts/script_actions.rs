@@ -9,6 +9,7 @@
 //! does so through the host.
 
 use super::script_engine::AttackOrder;
+use crate::sim::relations::OverrideChange;
 use zh_common::types::Int;
 
 use super::script_engine::{
@@ -77,6 +78,14 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_ENABLE_BASE_CONSTRUCTION,
     at::PLAYER_DISABLE_BASE_CONSTRUCTION,
     at::PLAYER_RELATES_PLAYER,
+    // `golden_script_relations.rs`.
+    at::TEAM_SET_OVERRIDE_RELATION_TO_TEAM,
+    at::TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM,
+    at::TEAM_REMOVE_ALL_OVERRIDE_RELATIONS,
+    at::TEAM_SET_OVERRIDE_RELATION_TO_PLAYER,
+    at::TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER,
+    at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM,
+    at::PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM,
     at::PLAYER_KILL,
     at::SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST,
     at::TEAM_SET_STATE,
@@ -505,6 +514,41 @@ impl ScriptEngine {
                 let from = self.player_from_name(world, &first);
                 if let (Some(from), Some(to)) = (from, to) {
                     world.set_player_relationship(from, to, third.int_val);
+                }
+            }
+            at::TEAM_SET_OVERRIDE_RELATION_TO_TEAM | at::TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM => {
+                let team = self.team_named(world, &first);
+                let other = self.team_named(world, &second.string_val);
+                if let (Some(team), Some(other)) = (team, other) {
+                    let set = a.action_type == at::TEAM_SET_OVERRIDE_RELATION_TO_TEAM;
+                    let value = set.then_some(third.int_val);
+                    world.change_override(OverrideChange::TeamToTeam(team, other, value));
+                }
+            }
+            at::TEAM_SET_OVERRIDE_RELATION_TO_PLAYER
+            | at::TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER => {
+                let team = self.team_named(world, &first);
+                let other = world.find_player(&second.string_val);
+                if let (Some(team), Some(other)) = (team, other) {
+                    let set = a.action_type == at::TEAM_SET_OVERRIDE_RELATION_TO_PLAYER;
+                    let value = set.then_some(third.int_val);
+                    world.change_override(OverrideChange::TeamToPlayer(team, other, value));
+                }
+            }
+            at::TEAM_REMOVE_ALL_OVERRIDE_RELATIONS => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.change_override(OverrideChange::TeamRemoveAll(team));
+                }
+            }
+            at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM
+            | at::PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM => {
+                // `findPlayerWithNameKey`: none of the special player names.
+                let player = world.find_player(&first);
+                let team = self.team_named(world, &second.string_val);
+                if let (Some(player), Some(team)) = (player, team) {
+                    let set = a.action_type == at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM;
+                    let value = set.then_some(third.int_val);
+                    world.change_override(OverrideChange::PlayerToTeam(player, team, value));
                 }
             }
             at::PLAYER_KILL => {

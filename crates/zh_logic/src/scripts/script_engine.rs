@@ -222,6 +222,8 @@ pub trait ScriptWorld {
     fn set_can_build_units(&mut self, player: ScriptPlayer, can: bool);
     fn set_can_build_base(&mut self, player: ScriptPlayer, can: bool);
     fn set_player_relationship(&mut self, from: ScriptPlayer, to: ScriptPlayer, relationship: Int);
+    /// The relationship override actions. A host without teams has none.
+    fn change_override(&mut self, _change: crate::sim::relations::OverrideChange) {}
     /// `Player::grantScience`; true if the player did not have it. The host
     /// must not report it back: the engine records it itself.
     fn grant_science(&mut self, player: ScriptPlayer, science: ScienceType) -> bool;

@@ -500,7 +500,7 @@ fn is_stealthed_and_undetected(sim: &dyn SimView, me: ObjectSlot, other: ObjectS
     };
     // Only a garrison has an apparent controller.
     sim.contain_apparent_controlling_player(other, sim.player_index(team))
-        .is_some_and(|p| sim.team_relationship_to_player(team, p) == Relationship::Enemies)
+        .is_some_and(|p| sim.team_to_player_relationship(team, p) == Relationship::Enemies)
 }
 
 impl UpdateFacet for CommandButtonHuntUpdate {

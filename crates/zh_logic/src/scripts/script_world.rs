@@ -806,6 +806,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
+    fn change_override(&mut self, change: crate::sim::relations::OverrideChange) {
+        self.sim.world.change_override(self.game.teams, change);
+    }
+
     fn set_player_relationship(&mut self, from: ScriptPlayer, to: ScriptPlayer, relationship: Int) {
         let relationship = match relationship {
             0 => Relationship::Enemies,

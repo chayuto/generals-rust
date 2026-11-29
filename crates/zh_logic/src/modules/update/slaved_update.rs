@@ -543,9 +543,7 @@ impl UpdateFacet for SlavedUpdate {
             return next;
         };
         // `Team::getRelationship`, which knows nothing of undetected defectors.
-        if sim.team_relationship_to_player(master_team, sim.player_index(my_team))
-            != Relationship::Allies
-        {
+        if sim.team_relationship(master_team, my_team) != Relationship::Allies {
             sim.defect_object(owner, master_team, 0, TRUE);
         }
 
