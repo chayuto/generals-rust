@@ -282,6 +282,18 @@ a hijacker with an AI, including the collide's idle and leave-group calls, and f
 `PilotFindVehicleUpdate` is ported (`golden_pilot_find_vehicle_update`); off-map objects,
 objects without a body and loading are not covered.
 
+## Slice L10, player commands (2026-11-29)
+
+Counted over six distinct local replays, almost every message they send was already ported;
+retaliation mode (with the body's retaliation), dozer cancel construct and the messages with
+no simulation effect are now done too. Line construct, beacons and self-destruct are not.
+
+**Known difference, left out of the vectors:** for a message from a player that does not
+exist, the reference still makes an AI group and the port does not, so group ids (and the
+game CRC) would diverge. Fix it and put the case back in `gen_l10_dispatch.cpp`.
+Unverified: the `retail-crc` message layout, retaliation among allies, the exact maximum
+distance.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
