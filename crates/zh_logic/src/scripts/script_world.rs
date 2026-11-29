@@ -38,7 +38,7 @@ use zh_common::types::{
 };
 use zh_common::xfer::{Xfer, XferError};
 
-use super::script_engine::{
+use super::script_engine::{ScriptAim, 
     PowerReading, ScriptEngine, ScriptPlayer, ScriptTeamId, ScriptUiCommand, ScriptWorld,
     AttackPriorityInfo, TeamPrototypeInfo,
 };
@@ -1138,6 +1138,18 @@ impl ScriptWorld for LiveWorld<'_> {
                 self.missing(call);
             }
         }
+    }
+
+    fn team_use_command_button_at(&mut self, team: ScriptTeamId, ability: &str, aim: ScriptAim) {
+        self.team_press_at(team, ability, aim);
+    }
+
+    fn named_use_command_button(&mut self, unit: ObjectId, ability: &str, aim: Option<ScriptAim>) {
+        self.named_press(unit, ability, aim);
+    }
+
+    fn named_fire_special_power(&mut self, unit: ObjectId, power: &str, aim: ScriptAim) {
+        self.named_power(unit, power, aim);
     }
 
     fn team_group_idle(&mut self, team: ScriptTeamId) {

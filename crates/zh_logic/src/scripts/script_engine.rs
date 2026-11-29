@@ -120,6 +120,13 @@ pub enum AttackOrder<'a> {
     UnitUnit(ObjectId, ObjectId),
 }
 
+/// What a script's command button or special power is aimed at, by name still.
+#[derive(Clone, Copy, Debug)]
+pub enum ScriptAim<'a> {
+    Unit(ObjectId),
+    Waypoint(&'a str),
+}
+
 /// What the script engine needs from the rest of the game. No method has a
 /// default: a host must say what it does with each.
 pub trait ScriptWorld {
@@ -130,6 +137,12 @@ pub trait ScriptWorld {
     fn move_order(&mut self, _order: MoveOrder<'_>) {}
     /// `doTeamUseCommandButtonAbility`: the team's group presses the named button.
     fn team_use_command_button(&mut self, _team: ScriptTeamId, _ability: &str) {}
+    /// `doTeamUseCommandButtonAbilityOnNamed` and `...AtWaypoint`.
+    fn team_use_command_button_at(&mut self, _team: ScriptTeamId, _ability: &str, _aim: ScriptAim) {}
+    /// `doNamedUseCommandButtonAbility` and its `...OnNamed` and `...AtWaypoint`.
+    fn named_use_command_button(&mut self, _unit: ObjectId, _ability: &str, _aim: Option<ScriptAim>) {}
+    /// `doNamedFireSpecialPowerAtWaypoint` and `...AtNamed`.
+    fn named_fire_special_power(&mut self, _unit: ObjectId, _power: &str, _aim: ScriptAim) {}
     /// `TeamFactory::createTeam`.
     fn create_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
         None

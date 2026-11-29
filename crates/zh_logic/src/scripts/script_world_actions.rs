@@ -7,6 +7,11 @@
 //! run against the reference.
 
 use super::*;
+use crate::ai::command_button_order::{
+    do_command_button, do_command_button_at, group_do_command_button_at, ButtonAim,
+};
+use crate::modules::module::SpecialPowerFacet;
+use crate::scripts::script_engine::ScriptAim;
 use crate::ai::ai_player_ops::{
     calc_closest_construction_zone_location, compute_superweapon_target,
     compute_superweapon_target_skirmish,
@@ -119,5 +124,99 @@ impl LiveWorld<'_> {
             }
         }
         Some(location)
+    }
+}
+
+impl LiveWorld<'_> {
+    /// Where a script's button or power is aimed. `None` if the name is not found.
+    fn button_aim(&self, aim: ScriptAim<'_>) -> Option<ButtonAim> {
+        match aim {
+            ScriptAim::Unit(id) => self.sim.find_object(id).map(|_| ButtonAim::Object(id)),
+            ScriptAim::Waypoint(name) => self.waypoint_location(name).map(ButtonAim::Position),
+        }
+    }
+
+    /// `doNamedUseCommandButtonAbility`, `...OnNamed` and `...AtWaypoint`: the
+    /// unit presses every button of that name in its command set.
+    pub(super) fn named_press(&mut self, unit: ObjectId, name: &str, aim: Option<ScriptAim<'_>>) {
+        let Some(slot) = self.sim.find_object(unit) else {
+            return;
+        };
+        let aim = match aim.map(|a| self.button_aim(a)) {
+            Some(None) => return,
+            found => found.flatten(),
+        };
+        // One lookup: pressing a button does not change the set that is read.
+        let set = self.sim.object_command_set_string(slot);
+        let Some(wanted) = self.sim.rules.command_store.find_command_button(name) else {
+            return;
+        };
+        for index in 0..MAX_COMMANDS_PER_SET {
+            if self.sim.rules.command_store.find_command_set(&set).is_none()
+                || self.sim.command_set_button(&set, index) != Some(wanted)
+            {
+                continue;
+            }
+            let unported = match aim {
+                Some(aim) => do_command_button_at(self.sim, slot, wanted, aim),
+                None => do_command_button(self.sim, unit, slot, wanted),
+            };
+            if let Some(call) = unported {
+                self.missing(call);
+            }
+        }
+    }
+
+    /// `doTeamUseCommandButtonAbilityOnNamed` and `...AtWaypoint`.
+    pub(super) fn team_press_at(&mut self, team: ScriptTeamId, name: &str, aim: ScriptAim<'_>) {
+        let Some(aim) = self.button_aim(aim) else {
+            return;
+        };
+        let Some(button) = self.sim.rules.command_store.find_command_button(name) else {
+            return;
+        };
+        let group = self.team_group(team);
+        for call in group_do_command_button_at(self.sim, group, button, aim) {
+            self.missing(call);
+        }
+    }
+
+    /// `doNamedFireSpecialPowerAtWaypoint` and `...AtNamed`: the module is called
+    /// directly, so a disabled unit is asked too.
+    pub(super) fn named_power(&mut self, unit: ObjectId, name: &str, aim: ScriptAim<'_>) {
+        let Some(slot) = self.sim.find_object(unit) else {
+            return;
+        };
+        let store = &self.sim.rules.special_power_store;
+        let Some(power) = store.find_special_power_template(name).map(SpecialPowerTemplate::id)
+        else {
+            return;
+        };
+        let Some(module) = self.sim.find_special_power_module(slot, power) else {
+            return;
+        };
+        let Some(aim) = self.button_aim(aim) else {
+            return;
+        };
+        let target = match aim {
+            ButtonAim::Object(id) => self.sim.find_object(id),
+            ButtonAim::Position(_) => None,
+        };
+        self.sim.with_special_power_module(
+            module,
+            &mut |sp: &mut dyn SpecialPowerFacet, sim, ctx| match (aim, target) {
+                (ButtonAim::Position(at), _) => sp.do_special_power_at_location(
+                    sim,
+                    ctx,
+                    &at,
+                    INVALID_ANGLE,
+                    COMMAND_FIRED_BY_SCRIPT,
+                ),
+                (_, Some(target)) => {
+                    sp.do_special_power_at_object(sim, ctx, target, COMMAND_FIRED_BY_SCRIPT);
+                }
+                _ => {}
+            },
+        );
     }
 }

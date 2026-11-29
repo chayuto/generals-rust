@@ -2,7 +2,7 @@
 //! are resolved here, in the order of the reference's `do...` functions.
 //! Golden test: `tests/golden_script_orders.rs`.
 
-use super::script_engine::{parm, ScriptEngine, ScriptWorld};
+use super::script_engine::{parm, ScriptAim, ScriptEngine, ScriptWorld};
 use super::script_types::action_type as at;
 use super::script_world::MoveOrder;
 use super::scripts::ScriptAction;
@@ -22,6 +22,53 @@ impl ScriptEngine {
             at::TEAM_USE_COMMANDBUTTON_ABILITY => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.team_use_command_button(team, &second);
+                }
+            }
+            at::NAMED_USE_COMMANDBUTTON_ABILITY => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.named_use_command_button(unit, &second, None);
+                }
+            }
+            at::NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED => {
+                let target = parm(&a.parms, 2).string_val;
+                if let (Some(unit), Some(target)) =
+                    (self.unit_named(&first), self.unit_named(&target))
+                {
+                    world.named_use_command_button(unit, &second, Some(ScriptAim::Unit(target)));
+                }
+            }
+            at::NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT => {
+                let way = parm(&a.parms, 2).string_val;
+                if let Some(unit) = self.unit_named(&first) {
+                    world.named_use_command_button(unit, &second, Some(ScriptAim::Waypoint(&way)));
+                }
+            }
+            at::TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED => {
+                let target = parm(&a.parms, 2).string_val;
+                if let Some(team) = self.team_named(world, &first) {
+                    if let Some(target) = self.unit_named(&target) {
+                        world.team_use_command_button_at(team, &second, ScriptAim::Unit(target));
+                    }
+                }
+            }
+            at::TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT => {
+                let way = parm(&a.parms, 2).string_val;
+                if let Some(team) = self.team_named(world, &first) {
+                    world.team_use_command_button_at(team, &second, ScriptAim::Waypoint(&way));
+                }
+            }
+            at::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT => {
+                let way = parm(&a.parms, 2).string_val;
+                if let Some(unit) = self.unit_named(&first) {
+                    world.named_fire_special_power(unit, &second, ScriptAim::Waypoint(&way));
+                }
+            }
+            at::NAMED_FIRE_SPECIAL_POWER_AT_NAMED => {
+                let target = parm(&a.parms, 2).string_val;
+                if let (Some(unit), Some(target)) =
+                    (self.unit_named(&first), self.unit_named(&target))
+                {
+                    world.named_fire_special_power(unit, &second, ScriptAim::Unit(target));
                 }
             }
             at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE => {
