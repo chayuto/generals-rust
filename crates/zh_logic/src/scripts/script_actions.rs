@@ -19,6 +19,8 @@ use super::scripts::ScriptAction;
 
 /// Every action type carried out by the engine or this module.
 pub const PORTED_ACTIONS: &[Int] = &[
+    // Run by the games of `golden_game_frames.rs` only.
+    at::TEAM_LOAD_TRANSPORTS,
     // `ScriptEngine::executeActions`.
     at::SET_COUNTER,
     at::SET_TREE_SWAY,
