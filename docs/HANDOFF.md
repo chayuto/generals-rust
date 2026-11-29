@@ -277,6 +277,11 @@ part is. Firestorm scorch and particle systems are unverified. `WaveGuideUpdate`
 `HijackerUpdate` (the hijack collide now arms it) and `EnemyNearUpdate` are ported. Unverified:
 a hijacker with an AI, including the collide's idle and leave-group calls, and fog of war.
 
+## Slice L9, pilot find vehicle (2026-11-29)
+
+`PilotFindVehicleUpdate` is ported (`golden_pilot_find_vehicle_update`); off-map objects,
+objects without a body and loading are not covered.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
