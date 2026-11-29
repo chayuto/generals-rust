@@ -300,6 +300,18 @@ The frame and game CRC comparisons now run to 3000 frames. `SpectreGunshipUpdate
 11 of 30 tried mutants survived (howitzer counter reset, active and override-active, two
 distance boundaries), the override setter has no caller and version 1 loads are refused.
 
+## Where the comparison stands (to 3000 frames, 2026-11-29)
+
+19 of 24 games agree on the frame comparison through 3000, 18 of 24 on the game CRC. First
+frame differences: `linux_6p` 1701, `defcon6` 1791 (action 228 and
+`evaluateSkirmishCommandButtonIsReady` unported), `chosen_spots` 2091, `macos_2p_custom`
+2811, `linux_2p_vanilla` 2911; `teams_random` differs in the CRC AI group section at 2500.
+Command buttons of type special power, upgrade, build, switch weapon and sell have no
+reference vectors; sell is reported unported.
+
+The frame test peaks at 4.5 to 5.9 GB of memory; fewer threads did not reduce it. Do not
+run several at once on a 16 GB machine.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
