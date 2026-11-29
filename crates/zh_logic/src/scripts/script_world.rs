@@ -966,14 +966,9 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn team_use_command_button(&mut self, team: ScriptTeamId, ability: &str) {
         // The group is formed only for a button that exists.
-        let store = &self.sim.rules.command_store;
-        if store.find_command_button(ability).is_none() {
-            return;
-        }
-        let group = self.team_group(team);
-        let source = CommandSourceType::FromScript;
-        for call in group_do_command_button(self.sim, group, ability, source) {
-            self.missing(call);
+        if let Some(button) = self.sim.rules.command_store.find_command_button(ability) {
+            let group = self.team_group(team);
+            group_do_command_button(self.sim, group, button);
         }
     }
 

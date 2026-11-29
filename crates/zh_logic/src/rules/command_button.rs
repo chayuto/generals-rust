@@ -138,6 +138,8 @@ pub struct CommandButton {
     pub object: String,
     /// The `Upgrade` name; empty if absent.
     pub upgrade: String,
+    /// `m_maxShotsToFire`.
+    pub max_shots_to_fire: Int,
 }
 
 impl CommandButton {
@@ -150,6 +152,7 @@ impl CommandButton {
             weapon_slot: WeaponSlotType::Primary,
             object: String::new(),
             upgrade: String::new(),
+            max_shots_to_fire: 0x7fff_ffff,
         }
     }
 }

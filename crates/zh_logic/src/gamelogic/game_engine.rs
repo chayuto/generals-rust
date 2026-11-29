@@ -800,6 +800,7 @@ impl GameDataLoader {
                         .ok_or(IniError::InvalidNameList)?;
                 }
                 "Object" => button.object = name_or_none(ini.next_token(SEPS_DEFAULT)?),
+                "MaxShotsToFire" => ini.parse_int(&mut full.max_shots_to_fire)?,
                 // `parseUpgradeTemplate` looks every token up, `None` too.
                 "Upgrade" => {
                     let token = ini.next_token(SEPS_DEFAULT)?;

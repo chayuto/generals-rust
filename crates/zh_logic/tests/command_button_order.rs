@@ -9,7 +9,6 @@ use zh_common::types::TeamId;
 use zh_logic::ai::ai_group::{add, create_group};
 use zh_logic::ai::command_button_order::group_do_command_button;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
-use zh_logic::modules::module::CommandSourceType;
 use zh_logic::sim::{SimApi, SimContext, SimView};
 
 const INI: &str = "\
@@ -84,19 +83,17 @@ fn a_group_presses_a_button_on_each_member_that_can() {
         add(&mut sim, group, id);
     }
     let press = |sim: &mut SimContext, name: &str| {
-        group_do_command_button(sim, group, name, CommandSourceType::FromScript)
+        let button = sim.rules.command_store.find_command_button(name);
+        group_do_command_button(sim, group, button.expect(name));
     };
 
-    assert!(press(&mut sim, "Guard").is_empty());
-    assert!(press(&mut sim, "NoSuchButton").is_empty());
+    // A command without a case, and a power button without a power.
+    press(&mut sim, "Guard");
+    press(&mut sim, "Special");
     assert_eq!(sim.money_of(PLAYER), 1000);
-    assert_eq!(
-        press(&mut sim, "Special"),
-        vec!["Object::doCommandButton SPECIAL_POWER"; 2]
-    );
     // Only the factory's command set has the upgrade, and it is queued once.
-    assert!(press(&mut sim, "Research").is_empty());
+    press(&mut sim, "Research");
     assert_eq!(sim.money_of(PLAYER), 700);
-    assert!(press(&mut sim, "Research").is_empty());
+    press(&mut sim, "Research");
     assert_eq!(sim.money_of(PLAYER), 700);
 }
