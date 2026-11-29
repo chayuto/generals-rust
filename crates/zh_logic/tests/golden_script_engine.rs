@@ -596,7 +596,13 @@ impl ScriptWorld for World {
     fn exit_game(&mut self) {
         self.calls.push("exit".to_string());
     }
-    fn command_button_ready(&mut self, team: &Parameter, button: &Parameter, all: bool) -> bool {
+    fn command_button_ready(
+        &mut self,
+        team: &Parameter,
+        _found: Option<ScriptTeamId>,
+        button: &Parameter,
+        all: bool,
+    ) -> bool {
         self.calls.push(format!(
             "button {} {} {all}",
             team.string_val, button.string_val
@@ -1033,6 +1039,9 @@ fn script_engine_matches_the_reference() {
                         | ct::MUSIC_TRACK_HAS_COMPLETED
                         | ct::SUPPLY_SOURCE_SAFE
                         | ct::SUPPLY_SOURCE_ATTACKED
+                        // No oracle vectors: `sim/script_queries.rs` tests them.
+                        | ct::SKIRMISH_COMMAND_BUTTON_READY_ALL
+                        | ct::SKIRMISH_COMMAND_BUTTON_READY_PARTIAL
                         // `golden_script_areas.rs`.
                         | ct::TEAM_INSIDE_AREA_PARTIALLY
                         | ct::TEAM_INSIDE_AREA_ENTIRELY
@@ -1313,7 +1322,7 @@ fn every_type_is_ported_or_reaches_the_host() {
             assert_eq!(world.unported - before, 1, "action {kind}");
         }
     }
-    assert_eq!(PORTED_CONDITIONS.len(), 70);
+    assert_eq!(PORTED_CONDITIONS.len(), 72);
     assert_eq!(PORTED_ACTIONS.len(), 124);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());

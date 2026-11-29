@@ -376,11 +376,18 @@ pub trait ScriptWorld {
         false
     }
 
+    /// `ScriptConditions::evaluateSkirmishCommandButtonIsReady`; `found` is the
+    /// team `team` names to the engine.
+    fn command_button_ready(
+        &mut self,
+        team: &Parameter,
+        found: Option<ScriptTeamId>,
+        button: &Parameter,
+        all: bool,
+    ) -> bool;
+
     // Not ported.
 
-    /// `ScriptConditions::evaluateSkirmishCommandButtonIsReady` for a team's
-    /// sequential script.
-    fn command_button_ready(&mut self, team: &Parameter, button: &Parameter, all: bool) -> bool;
     /// `ScriptConditions::evaluateTeamIsContained`.
     fn team_is_contained(&mut self, team: &Parameter, all: bool) -> bool;
     /// A condition this port does not evaluate. The result is the host's.
@@ -2097,7 +2104,8 @@ impl ScriptEngine {
             | at::SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL => {
                 let all = action_type == at::SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL;
                 let (team_parm, button) = (parm(&parms, 1), parm(&parms, 2));
-                Some(!world.command_button_ready(&team_parm, &button, all))
+                let found = self.team_named(world, &team_parm.string_val);
+                Some(!world.command_button_ready(&team_parm, found, &button, all))
             }
             at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL | at::TEAM_WAIT_FOR_NOT_CONTAINED_PARTIAL => {
                 let all = action_type == at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL;

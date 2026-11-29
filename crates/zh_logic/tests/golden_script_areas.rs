@@ -395,7 +395,13 @@ impl ScriptWorld for Scene {
     fn exit_game(&mut self) {
         unimplemented!()
     }
-    fn command_button_ready(&mut self, _: &Parameter, _: &Parameter, _: bool) -> bool {
+    fn command_button_ready(
+        &mut self,
+        _: &Parameter,
+        _: Option<ScriptTeamId>,
+        _: &Parameter,
+        _: bool,
+    ) -> bool {
         unimplemented!()
     }
     fn team_is_contained(&mut self, _: &Parameter, _: bool) -> bool {

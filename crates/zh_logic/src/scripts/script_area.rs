@@ -187,6 +187,12 @@ impl ScriptEngine {
                 }
             }
             ct::SKIRMISH_SPECIAL_POWER_READY => self.special_power_ready(world, c),
+            ct::SKIRMISH_COMMAND_BUTTON_READY_ALL | ct::SKIRMISH_COMMAND_BUTTON_READY_PARTIAL => {
+                let all = c.condition_type == ct::SKIRMISH_COMMAND_BUTTON_READY_ALL;
+                let (team, button) = (parm(&c.parms, 1), parm(&c.parms, 2));
+                let found = self.team_named(world, &team.string_val);
+                world.command_button_ready(&team, found, &button, all)
+            }
             ct::SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE => self.tech_building_near(world, c),
             ct::SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS => {
                 let count = world.neutral_player().map_or(None, |neutral| {

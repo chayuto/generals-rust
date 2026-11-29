@@ -814,7 +814,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         assert_eq!(world.audio_length_ms("x").to_bits(), 0);
         assert!(!world.music_track_completed("x", 1));
         let parameter = number(0);
-        assert!(!world.command_button_ready(&parameter, &parameter, true));
+        assert!(!world.command_button_ready(&parameter, None, &parameter, true));
         assert!(!world.team_is_contained(&parameter, true));
     });
     assert_eq!(game.scripts.unported["Object::kill"], 1);
@@ -829,7 +829,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         new,
         [
             "AudioManager::getAudioLengthMS",
-            "AudioManager::hasMusicTrackCompleted",
             "Object::kill",
             "Object::setCustomIndicatorColor",
             "Object::setReceivingDifficultyBonus",
@@ -839,7 +838,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
             "Team::deleteTeam",
             "Team::killTeam",
             "aiGuardPosition",
-            "evaluateSkirmishCommandButtonIsReady",
             "evaluateTeamIsContained",
         ]
     );

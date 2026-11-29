@@ -470,6 +470,8 @@ fn compare(
             session.state.scripts.unported
         );
     }
+    // What `zh-sim` would stop on; nothing listed means the game runs clean.
+    eprintln!("{game}: reached unported code {:?}", session.unported());
     // The last checkpoint is taken inside the frame after the last one compared.
     assert_eq!(LAST, crc_support::LAST_CHECKPOINT);
     session.step_observed(|sim| crc.observe(sim));

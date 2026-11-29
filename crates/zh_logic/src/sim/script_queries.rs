@@ -135,6 +135,66 @@ impl SimContext {
         found
     }
 
+    /// `evaluateSkirmishCommandButtonIsReady` over a team's members: whether all,
+    /// or any, of those that have the button's power or upgrade are ready by
+    /// `CommandButton::isReady`. All of none are ready.
+    pub(crate) fn script_command_button_ready(
+        &mut self,
+        members: &[ObjectId],
+        name: &str,
+        all: bool,
+    ) -> bool {
+        let store = &self.rules.command_store;
+        let Some(button) = store
+            .find_command_button(name)
+            .and_then(|id| store.button(id))
+        else {
+            return false;
+        };
+        let power = button.special_power_id.and_then(|id| {
+            let template = self.rules.special_power_store.find_special_power_template_by_id(id)?;
+            Some((id, template.special_power_type()))
+        });
+        let wanted = button.upgrade.clone();
+        let upgrade = self
+            .rules
+            .upgrade_center
+            .find_upgrade(&wanted, &mut self.rules.name_keys)
+            .map(|u| (u.upgrade_name_key(), u.upgrade_mask().clone()));
+        for &id in members {
+            let Some(slot) = self.world.objects.slot_by_id(id) else {
+                continue;
+            };
+            let counts = match power {
+                Some((_, kind)) => self.find_special_power_module_of_type(slot, kind).is_some(),
+                None => upgrade.is_some(),
+            };
+            if !counts {
+                continue;
+            }
+            let charged = power
+                .and_then(|(id, _)| self.find_special_power_module(slot, id))
+                .and_then(|module| {
+                    self.dispatch_module(module, |m, sim, ctx| {
+                        m.as_special_power_mut()
+                            .map(|sp| sp.get_percent_ready(sim, ctx))
+                    })
+                    .ok()
+                    .flatten()
+                })
+                == Some(1.0);
+            let ready = charged
+                || upgrade.as_ref().is_some_and(|(key, mask)| {
+                    self.affected_by_upgrade(slot, *key) != FALSE
+                        && self.object_has_upgrade(slot, mask) == FALSE
+                });
+            if ready != all {
+                return ready;
+            }
+        }
+        all
+    }
+
     /// `getClosestObject` of `doMoveTeamTowardsNearest` for one template: the
     /// closest equivalent object from `from` that is inside the area `name` and
     /// shares the map status of `probe`, with its distance.
@@ -225,5 +285,58 @@ impl SimContext {
                 },
             )
             .is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::command_button::{CommandButton, GuiCommandType};
+    use zh_common::ini::{IniLoadType, IniReader};
+
+    const POWER: &str = "SpecialPower Strike\n  Enum = SPECIAL_DAISY_CUTTER\n  \
+                         ReloadTime = 3000\nEnd\n";
+    const OBJECTS: &str = "Object Silo\n  Behavior = SpecialAbility ModuleTag_SP\n    \
+                           SpecialPowerTemplate = Strike\n  End\nEnd\n\
+                           Object Hut\n  KindOf = IMMOBILE\nEnd\n";
+
+    fn reader(text: &str) -> IniReader<'_> {
+        IniReader::new("test.ini", text.as_bytes(), IniLoadType::Overwrite)
+    }
+
+    /// A power button is ready once the power has recharged; members without the
+    /// power are left out, and all of none are ready.
+    #[test]
+    fn a_command_button_waits_for_its_power() {
+        let mut sim = SimContext::new();
+        let rules = &mut sim.rules;
+        rules
+            .special_power_store
+            .load_from_ini(&mut reader(POWER), &rules.science_store, &mut rules.name_keys)
+            .expect("power");
+        rules
+            .load_thing_templates_from_ini(&mut reader(OBJECTS))
+            .expect("objects");
+        let template = rules.special_power_store.find_special_power_template("Strike");
+        let power = template.expect("template").id();
+        let mut button = CommandButton::new("Fire", GuiCommandType::SpecialPower);
+        button.special_power_id = Some(power);
+        rules.command_store.add_button(button);
+        let ids: Vec<ObjectId> = ["Silo", "Hut"]
+            .map(|name| {
+                let slot = sim.new_object_from_template(name, TeamId(0)).expect(name);
+                sim.world.objects.get(slot).expect(name).id
+            })
+            .to_vec();
+        for (frame, silo_ready) in [(0, false), (100_000, true)] {
+            sim.world.frame = frame;
+            for all in [false, true] {
+                let ready = sim.script_command_button_ready(&ids, "Fire", all);
+                assert_eq!(ready, silo_ready, "frame {frame} all {all}");
+                let none = sim.script_command_button_ready(&ids[1..], "Fire", all);
+                assert_eq!(none, all, "no member has the power");
+                assert!(!sim.script_command_button_ready(&ids, "Missing", all));
+            }
+        }
     }
 }

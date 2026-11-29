@@ -1347,9 +1347,19 @@ impl ScriptWorld for LiveWorld<'_> {
         self.sim.script_tech_building_within(player, area, distance)
     }
 
-    fn command_button_ready(&mut self, _team: &Parameter, _button: &Parameter, _all: bool) -> bool {
-        self.missing("evaluateSkirmishCommandButtonIsReady");
-        false
+    fn command_button_ready(
+        &mut self,
+        _team: &Parameter,
+        found: Option<ScriptTeamId>,
+        button: &Parameter,
+        all: bool,
+    ) -> bool {
+        let Some(team) = found else {
+            return false;
+        };
+        let members = self.team_members(team);
+        self.sim
+            .script_command_button_ready(&members, &button.string_val, all)
     }
 
     fn team_is_contained(&mut self, _team: &Parameter, _all: bool) -> bool {
