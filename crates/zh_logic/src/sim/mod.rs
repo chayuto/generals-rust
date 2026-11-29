@@ -2717,8 +2717,6 @@ pub struct SimWorld {
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
     /// `Team::m_enteredOrExited` of the teams, until their next `updateState`.
     pub teams_entered_exited: Vec<TeamId>,
-    /// `(player, unit_id)` supply gatherers produced synchronously during step 10.
-    pub pending_supply_truck_dock: Vec<(Int, ObjectId)>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
     pub pending_structures_produced: Vec<(Int, ObjectId)>,
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
@@ -2836,7 +2834,6 @@ impl SimWorld {
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
             teams_entered_exited: Vec::new(),
-            pending_supply_truck_dock: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
         }

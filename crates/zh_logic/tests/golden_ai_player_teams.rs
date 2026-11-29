@@ -1708,7 +1708,7 @@ fn golden_do_team_building_and_build_specific_and_eval_and_recruit_and_queues() 
 #[test]
 fn integration_production_hooks_ready_queued_teams_and_scripts() {
     // 1. on_unit_produced_in_sim: same-player transfer (no capture score!), FollowExitProductionPath,
-    //    Worker force_pending + pending_supply_truck_dock, Dozer structure_timer=1, clear factory_id.
+    //    Worker force_pending and immediate dock, Dozer structure_timer=1, clear factory_id.
     {
         let mut f = setup_world(true);
         let worker_ini = concat!(
@@ -1836,6 +1836,21 @@ fn integration_production_hooks_ready_queued_teams_and_scripts() {
             .unwrap()
             .unwrap();
         assert!(forced);
+        // The dock is ordered at once, so that an exit order given afterwards replaces it.
+        assert_eq!(
+            f.sim.world.players.player(1).unwrap().build_list[0].current_gatherers,
+            1
+        );
+        let state = f
+            .sim
+            .dispatch_module(worker_ai_slot, |m, _, _| {
+                m.as_any()
+                    .and_then(|a| a.downcast_ref::<AiUpdate>())
+                    .map(|ai| ai.machine.current_state_id())
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(state, state_id::DOCK);
 
         // UnitA received FollowExitProductionPath toward home_location.
         let unit_ai_slot = f.sim.world.objects.get(unit_a).unwrap().ai_slot.unwrap();
@@ -1868,10 +1883,6 @@ fn integration_production_hooks_ready_queued_teams_and_scripts() {
         }
 
         with_cx(&mut f, |cx| drain_pending_sim_events_for_player(cx, 1));
-        assert_eq!(
-            f.sim.world.players.player(1).unwrap().build_list[0].current_gatherers,
-            1
-        );
         assert!(f
             .teams
             .team(t_alpha)
@@ -2666,7 +2677,7 @@ fn integration_team_selection_queue_units_and_survivor_branches() {
         transfer_units_to(&mut f.sim, &mut f.teams, t_team, t_team);
         assert_eq!(f.sim.world.objects.get(dead_u).unwrap().team_id, t_team);
 
-        // Drain pending supply truck dock for GlaWorker with empty queue keeps unported clean except runObjectScript.
+        // Draining with an empty queue keeps unported clean except runObjectScript.
         with_cx(&mut f, |cx| drain_pending_sim_events_for_player(cx, 1));
         with_cx(&mut f, |cx| ai_player_update(cx, 1));
     }

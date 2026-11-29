@@ -389,6 +389,41 @@ pub fn ai_pre_team_destroy(
     ai.team_ready_queue.retain(|t| t.team_id != deleted_team);
 }
 
+/// The end of `AIPlayer::onUnitProduced`: a resource gatherer docks at every supply
+/// center of the build list that wants one more. The order is given as the player's, so
+/// that the dock sticks.
+fn dock_at_wanting_supply_centers(sim: &mut SimContext, player: PlayerIndex, unit: ObjectSlot) {
+    let len = sim.world.players.player(player).map_or(0, |p| p.build_list.len());
+    for at in 0..len {
+        let Some(center_id) = sim
+            .world
+            .players
+            .player(player)
+            .and_then(|p| p.build_list.get(at))
+            .filter(|info| {
+                info.is_supply_building != FALSE
+                    && info.desired_gatherers > 0
+                    && info.desired_gatherers > info.current_gatherers
+            })
+            .map(|info| info.object_id)
+        else {
+            continue;
+        };
+        if sim.world.objects.slot_by_id(center_id).is_none() {
+            continue;
+        }
+        if let Some(info) = sim
+            .world
+            .players
+            .player_mut(player)
+            .and_then(|p| p.build_list.get_mut(at))
+        {
+            info.current_gatherers = info.current_gatherers.wrapping_add(1);
+        }
+        sim.ai_dock(unit, center_id, CommandSourceType::FromPlayer);
+    }
+}
+
 /// Synchronous `AIPlayer::onUnitProduced` hook invoked from `SimContext::unit_created`
 /// (`AIPlayer.cpp:1062-1168`).
 pub fn on_unit_produced_in_sim(
@@ -483,8 +518,10 @@ pub fn on_unit_produced_in_sim(
                 });
                 let _ = found_truck;
             }
+            // Docked here and now: an exit that follows (a spawned unit's) replaces
+            // the order.
             if supply_truck {
-                sim.world.pending_supply_truck_dock.push((player, unit_id));
+                dock_at_wanting_supply_centers(sim, player, unit);
             }
         }
     }
@@ -1986,8 +2023,7 @@ pub fn drain_pending_team_actions(cx: &mut BuildContext<'_>) {
     }
 }
 
-/// Drains `pending_structures_produced`, `pending_supply_truck_dock`, and
-/// `pending_team_member_moves` for `player` at the start of `ai_player::update`.
+/// Drains `pending_structures_produced` and `pending_team_member_moves` for `player` at the start of `ai_player::update`.
 pub fn drain_pending_sim_events_for_player(cx: &mut BuildContext<'_>, player: PlayerIndex) {
     if let Some(teams) = cx.teams.as_deref_mut() {
         flush_pending_team_member_moves(cx.sim, teams);
@@ -2006,57 +2042,6 @@ pub fn drain_pending_sim_events_for_player(cx: &mut BuildContext<'_>, player: Pl
     for id in mine_structures {
         if let Some(slot) = cx.sim.world.objects.slot_by_id(id) {
             crate::ai::ai_player::on_structure_produced(cx, player, slot);
-        }
-    }
-
-    let mut mine_trucks = Vec::new();
-    let mut other_trucks = Vec::new();
-    for (p, id) in std::mem::take(&mut cx.sim.world.pending_supply_truck_dock) {
-        if p == player {
-            mine_trucks.push(id);
-        } else {
-            other_trucks.push((p, id));
-        }
-    }
-    cx.sim.world.pending_supply_truck_dock = other_trucks;
-    for unit_id in mine_trucks {
-        let Some(unit_slot) = cx.sim.world.objects.slot_by_id(unit_id) else {
-            continue;
-        };
-        let len = cx.sim.world.players.player(player).map_or(0, |p| p.build_list.len());
-        for at in 0..len {
-            let center_id = {
-                let Some(info) = cx
-                    .sim
-                    .world
-                    .players
-                    .player(player)
-                    .and_then(|p| p.build_list.get(at))
-                else {
-                    continue;
-                };
-                if info.is_supply_building != FALSE
-                    && info.desired_gatherers > 0
-                    && info.desired_gatherers > info.current_gatherers
-                {
-                    info.object_id
-                } else {
-                    continue;
-                }
-            };
-            if cx.sim.world.objects.slot_by_id(center_id).is_some() {
-                if let Some(info) = cx
-                    .sim
-                    .world
-                    .players
-                    .player_mut(player)
-                    .and_then(|p| p.build_list.get_mut(at))
-                {
-                    info.current_gatherers = info.current_gatherers.wrapping_add(1);
-                }
-                cx.sim
-                    .ai_dock(unit_slot, center_id, CommandSourceType::FromPlayer);
-            }
         }
     }
 }
