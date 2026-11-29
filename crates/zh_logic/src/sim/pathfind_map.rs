@@ -595,6 +595,30 @@ impl SimContext {
         Some(found)
     }
 
+    /// `Pathfinder::adjustTargetDestination`, behind the caller's
+    /// `isAircraftThatAdjustsDestination` check.
+    pub(super) fn adjust_aircraft_target_on_map(
+        &self,
+        slot: ObjectSlot,
+        in_range: &mut dyn FnMut(&Coord3D) -> zh_common::types::Bool,
+        dest: &mut Coord3D,
+    ) {
+        let (Some(pathfinder), Some(agent)) =
+            (self.world.pathfinder.as_ref(), self.path_agent(slot))
+        else {
+            return;
+        };
+        if agent.aircraft_adjusts {
+            pathfinder.adjust_target_destination(
+                self.terrain.as_ref(),
+                self,
+                &agent,
+                in_range,
+                dest,
+            );
+        }
+    }
+
     /// `Pathfinder::adjustToLandingDestination`.
     pub(crate) fn adjust_to_landing_destination_on_map(
         &self,

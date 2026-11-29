@@ -427,6 +427,15 @@ pub fn compute_approach_target(
                 approach,
             );
         }
+        drop(seams);
+        // `computeAttackPath`, the only caller, passes one object as `pos` and as
+        // the answer, so without a target the range is judged against the spot
+        // computed above, not against the aim.
+        let computed = approach;
+        let mut in_range = |point: &Coord3D| {
+            is_goal_pos_within_attack_range(weapon, sim, source, point, target, &computed)
+        };
+        sim.adjust_aircraft_target(source, &mut in_range, &mut approach);
     }
     (FALSE, approach)
 }

@@ -1203,6 +1203,9 @@ pub trait SimView {
     fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult>;
     /// `Pathfinder::isAttackViewBlockedByObstacle`; never without a pathfind map.
     fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool;
+    /// `Pathfinder::adjustTargetDestination` for an aircraft that adjusts its
+    /// destination: moves `dest` to a free cell for which `in_range` holds.
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D);
     /// `getClosestObject(center, FROM_CENTER_2D)` among the objects of `kind` that the player
     /// controlling `team_id` owns.
     fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot>;
@@ -6297,6 +6300,10 @@ impl SimView for SimContext {
 
     fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool {
         self.attack_view_blocked_by_obstacle(owner, from, victim, to)
+    }
+
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D) {
+        self.adjust_aircraft_target_on_map(source, in_range, dest);
     }
 
     fn terrain_extent(&self) -> Region3D {
@@ -13016,6 +13023,10 @@ impl SimView for MockSimApi {
 
     fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool {
         self.ctx.attack_view_blocked(owner, from, victim, to)
+    }
+
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D) {
+        self.ctx.adjust_aircraft_target(source, in_range, dest);
     }
 
     fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {

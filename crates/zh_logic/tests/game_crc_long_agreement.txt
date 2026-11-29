@@ -9,7 +9,7 @@ macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aida
 teams_random.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 observer.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 chosen_spots.rep objects=9200 seed=9200 partition=9200 players=10800 pathfinder=9200 aidata=- aigroups=9200 total=9200 plain_total=9200
-defcon6.rep objects=8300 seed=8800 partition=8300 players=9400 pathfinder=8800 aidata=- aigroups=9400 total=8300 plain_total=8300
+defcon6.rep objects=10900 seed=- partition=10900 players=- pathfinder=11000 aidata=- aigroups=- total=10900 plain_total=10900
 old_factions.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 same_colors.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 alpine_assault.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-

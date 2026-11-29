@@ -195,6 +195,9 @@ impl SimView for EngineSim<'_> {
     fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool {
         not_wired("attack_view_blocked")
     }
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D) {
+        not_wired("adjust_aircraft_target")
+    }
     fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
         not_wired("find_closest_team_object_of_kind")
     }
