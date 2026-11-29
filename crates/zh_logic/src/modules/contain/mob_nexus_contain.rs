@@ -3,7 +3,7 @@
 //! Packet: `packets/phase5/PKT-280_MobNexusContain.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
 //!
-//! Not modelled: `ExitBone` repositioning (headless art has no bones).
+//! `ExitBone` repositioning is the transport's.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;
@@ -12,7 +12,7 @@ use crate::modules::contain::open_contain::{
     ContainBehavior, OpenContainCore, OpenContainModuleData,
 };
 use crate::modules::contain::transport_contain::{
-    infantry_kind_of_mask, inherit_container_motion, is_using_airborne_locomotor,
+    infantry_kind_of_mask, inherit_container_motion, is_using_airborne_locomotor, place_at_exit_bone,
     regenerate_riders, transport_slot_count, unwrap_special_zero_slot_rider, InitialPayload,
 };
 use crate::modules::module::{BehaviorModule, ExitDoorType, ModuleData};
@@ -213,6 +213,7 @@ impl ContainBehavior for MobNexusContain {
         let owner = ctx.owner_slot;
         sim.clear_disabled(rider, DisabledType::Held);
 
+        place_at_exit_bone(sim, owner, rider, &self.data.exit_bone);
         inherit_container_motion(
             sim,
             owner,

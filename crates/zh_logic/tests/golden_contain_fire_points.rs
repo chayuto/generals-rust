@@ -1,13 +1,14 @@
-//! `OpenContain::redeployOccupants` / `putObjAtNextFirePoint` (PKT-282): riders of a
-//! container whose art has `FIREPOINT` bones stand on them, not at its centre.
-//! The expected places follow from the C++: the list is walked from its last rider to
-//! its first, each taking the next bone, wrapping; a bone's local place goes through
-//! the container's transform. The reference engine's whole-replay checkpoints
-//! (`golden_game_crc_long`) cover the same code with the retail art.
+//! Where containers put riders by their art's bones: `OpenContain::redeployOccupants`
+//! (PKT-282, `FIREPOINT`), `TransportContain::onRemoving` (PKT-299, `ExitBone`) and
+//! `ParachuteContain::positionRider` (PKT-285, `PARA_*`). The expected places follow
+//! from the C++: fire points are walked from the last rider to the first, wrapping, and
+//! a bone's local place goes through the container's transform. The reference engine's
+//! whole-replay checkpoints (`golden_game_crc_long`) cover the fire points with the
+//! retail art.
 
 use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Matrix3D};
-use zh_common::types::{TeamId, TRUE};
+use zh_common::types::{TeamId, FALSE, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
@@ -33,6 +34,12 @@ Object FP_Truck
     Slots = 3
     AllowInsideKindOf = INFANTRY
     ExitBone = WeaponA01
+  End
+End
+Object FP_Chute
+  KindOf = PARACHUTE
+  Behavior = ParachuteContain ModuleTag_Para
+    AllowInsideKindOf = INFANTRY
   End
 End
 ";
@@ -109,6 +116,46 @@ fn riders_take_the_fire_points_last_first_and_follow_the_container() {
     assert_eq!(place(&sim, third), (504.0, 601.0, 18.0));
     assert_eq!(place(&sim, second), (497.0, 602.0, 19.0));
     assert_eq!(place(&sim, first), (504.0, 601.0, 18.0));
+}
+
+/// `TransportContain::onRemoving`: a rider leaving is put on the art's `ExitBone`.
+#[test]
+fn a_rider_leaving_takes_the_exit_bone() {
+    let mut sim = world();
+    sim.world.pristine_bones.insert(
+        ("FP_Truck".to_owned(), "WeaponA01".to_owned()),
+        vec![bone(6.0, -2.0, 3.0)],
+    );
+    let truck = spawn(&mut sim, "FP_Truck");
+    sim.set_object_position(truck, &Coord3D::new(100.0, 200.0, 0.0));
+    let rider = spawn(&mut sim, "FP_Rider");
+    sim.contain_add(truck, rider);
+    sim.contain_remove(truck, rider, FALSE);
+    assert_eq!(sim.contain_count(truck), 0);
+    assert_eq!(place(&sim, rider), (106.0, 198.0, 3.0));
+}
+
+/// `ParachuteContain::updateBonePositions` and `positionRider`: the rider hangs with
+/// its `PARA_MAN` bone on the chute's `PARA_ATTCH` bone.
+#[test]
+fn a_parachutist_hangs_by_the_art_bones() {
+    let mut sim = world();
+    for (name, prefix, at) in [
+        ("FP_Chute", "PARA_ATTCH", bone(1.0, 2.0, -5.0)),
+        ("FP_Rider", "PARA_MAN", bone(0.0, 0.0, 4.0)),
+    ] {
+        sim.world
+            .pristine_bones
+            .insert((name.to_owned(), prefix.to_owned()), vec![at]);
+    }
+    let chute = spawn(&mut sim, "FP_Chute");
+    sim.set_object_position(chute, &Coord3D::new(100.0, 200.0, 50.0));
+    let rider = spawn(&mut sim, "FP_Rider");
+    sim.contain_add(chute, rider);
+    assert_eq!(sim.contain_count(chute), 1);
+    // `onRemoving` places the rider once more.
+    sim.contain_remove(chute, rider, FALSE);
+    assert_eq!(place(&sim, rider), (101.0, 202.0, 41.0));
 }
 
 #[test]

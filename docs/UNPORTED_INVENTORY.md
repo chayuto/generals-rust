@@ -285,10 +285,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - client: comment: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawable ids stay invalid and last-effect frames
 - unknown: comment: Unported subsystems this module touches: - Art bones: headless drawables report no `FIREPOINT` / `STATION` bones.
 
-### `crates/zh_logic/src/modules/contain/mob_nexus_contain.rs`
-
-- not-needed: comment: Not modelled: `ExitBone` repositioning (headless art has no bones).
-
 ### `crates/zh_logic/src/modules/contain/open_contain.rs`
 
 - not-needed: comment: Not ported: `PassengersInTurret`.
@@ -308,7 +304,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/modules/contain/transport_contain.rs`
 
-- not-needed: comment: Not modelled: `ExitBone` repositioning (headless art has no bones) and the combat-bike weapon reload transfer for salvager heroes.
+- not-needed: comment: Not modelled: the combat-bike weapon reload transfer for salvager heroes.
 
 ### `crates/zh_logic/src/modules/contain/tunnel_contain.rs`
 

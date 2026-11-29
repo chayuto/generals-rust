@@ -3,7 +3,7 @@
 //! Packet: `packets/phase5/PKT-299_TransportContain.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
 //!
-//! Not modelled: `ExitBone` repositioning (headless art has no bones) and the combat-bike
+//! Not modelled: the combat-bike
 //! weapon reload transfer for salvager heroes.
 //!
 //! Subclasses ([`crate::modules::contain::internet_hack_contain`], later Overlord / Helix
@@ -236,6 +236,30 @@ pub fn is_using_airborne_locomotor(sim: &dyn SimView, obj: ObjectSlot) -> bool {
         .is_some_and(|l| (l.get_legal_surfaces() & (LocomotorSurfaceType::Air as Int)) != 0)
 }
 
+/// The `ExitBone` step of `onRemoving`: a rider leaving takes the world place of the
+/// art's bone, when the container's art has it.
+pub(super) fn place_at_exit_bone(
+    sim: &mut dyn SimApi,
+    owner: ObjectSlot,
+    rider: ObjectSlot,
+    exit_bone: &str,
+) {
+    if exit_bone.is_empty() || sim.object_has_drawable(owner) == FALSE {
+        return;
+    }
+    // Start index 0: the bare name.
+    let bones = sim.pristine_bone_transforms_indexed(owner, exit_bone, 0, 1);
+    let (Some(bone), Some(object)) = (bones.first(), sim.object(owner)) else {
+        return;
+    };
+    let local = bone.get_translation();
+    let mut world = Coord3D::default();
+    object
+        .thing
+        .convert_bone_pos_to_world_pos(Some(&local), None, Some(&mut world), None);
+    sim.set_object_position(rider, &world);
+}
+
 /// Exit adjustments shared by transports and mob nexuses: orientation and inherited velocity.
 pub fn inherit_container_motion(
     sim: &mut dyn SimApi,
@@ -401,6 +425,7 @@ pub fn transport_on_removing<T: TransportBehavior + ?Sized>(
     let go_aggressive = data.go_aggressive_on_exit;
     let reset_mood = data.reset_mood_check_time_on_exit;
     let exit_delay = data.exit_delay;
+    place_at_exit_bone(sim, owner, rider, &data.exit_bone);
     inherit_container_motion(
         sim,
         owner,

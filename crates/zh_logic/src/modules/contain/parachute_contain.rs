@@ -3,8 +3,8 @@
 //! Packet: `packets/phase5/PKT-285_ParachuteContain.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
 //!
-//! Headless art has no `PARA_*` bones. Drawable-only work (hiding the closed chute, the sway
-//! instance matrices and the opening sound) is not modelled.
+//! Drawable-only work (hiding the closed chute, the sway instance matrices and the opening
+//! sound) is not modelled.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};
@@ -137,6 +137,13 @@ fn sub(a: &Coord3D, b: &Coord3D) -> Coord3D {
     Coord3D::new(a.x - b.x, a.y - b.y, a.z - b.z)
 }
 
+/// `getPristineBonePositions(name, 0, ...)`: the place of the bare bone in the art.
+fn bare_bone(sim: &dyn SimView, owner: ObjectSlot, name: &str) -> Option<Coord3D> {
+    sim.pristine_bone_transforms_indexed(owner, name, 0, 1)
+        .first()
+        .map(|bone| bone.get_translation())
+}
+
 fn clear_and_set_condition(
     sim: &mut dyn SimApi,
     obj: ObjectSlot,
@@ -197,18 +204,24 @@ impl ParachuteContain {
         if self.need_to_update_para_bones != FALSE {
             self.need_to_update_para_bones = FALSE; // yes, even if not found
             if sim.object_has_drawable(ctx.owner_slot) != FALSE {
-                self.para_sway_bone = Coord3D::default();
-                self.para_attach_bone = Coord3D::default();
+                self.para_sway_bone =
+                    bare_bone(sim, ctx.owner_slot, "PARA_COG").unwrap_or_default();
+                self.para_attach_bone =
+                    bare_bone(sim, ctx.owner_slot, "PARA_ATTCH").unwrap_or_default();
             }
         }
         if self.need_to_update_rider_bones != FALSE {
             self.need_to_update_rider_bones = FALSE; // yes, even if not found
             if let Some(rider) = self.front_rider(sim) {
                 if sim.object_has_drawable(rider) != FALSE {
-                    // No `PARA_MAN` bone: use the rider's height.
-                    self.rider_attach_bone = Coord3D::default();
-                    if let Some(o) = sim.object(rider) {
-                        self.rider_attach_bone.z += o.geometry.get_max_height_above_position();
+                    if let Some(bone) = bare_bone(sim, rider, "PARA_MAN") {
+                        self.rider_attach_bone = bone;
+                    } else {
+                        // No bone: use the rider's height.
+                        self.rider_attach_bone = Coord3D::default();
+                        if let Some(o) = sim.object(rider) {
+                            self.rider_attach_bone.z += o.geometry.get_max_height_above_position();
+                        }
                     }
                 }
             }
