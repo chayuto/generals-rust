@@ -4,7 +4,7 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `182` JSON suites (`docs/golden_vectors/`)
+- **Golden Vector Oracles:** `183` JSON suites (`docs/golden_vectors/`)
 - **Golden Test Suites:** `167` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
@@ -395,6 +395,7 @@
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/errand.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/hunt.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/movement.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/ai/ai_states/pick_up_crate.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/waypoint.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_team_queue.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/command_button_order.rs` | `implemented` |
@@ -576,6 +577,7 @@
 | `docs/golden_vectors/S0_FrameDriver.json` | 3200 | no |
 | `docs/golden_vectors/S10_MovementStates.json` | 60 | no |
 | `docs/golden_vectors/S11_ContainerStates.json` | 75 | no |
+| `docs/golden_vectors/S11_CratePickup.json` | 16 | no |
 | `docs/golden_vectors/S11_WaypointStates.json` | 70 | no |
 | `docs/golden_vectors/S12_Targeting.json` | - | no |
 | `docs/golden_vectors/S13_WeaponFiring.json` | 3000 | no |

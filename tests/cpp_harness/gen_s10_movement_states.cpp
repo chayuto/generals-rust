@@ -348,7 +348,14 @@ static void replace_states(AIUpdateInterface* ai) {
         case AI_ATTACK_MOVE_TO: {
             StateMachine* sub = static_cast<AIAttackMoveToState*>(entry.second)->*access_member(SubMachineTag());
             for (auto& inner : sub->*access_member(StateMapTag()))
-                if (inner.first != AI_IDLE) replace_state(sub, inner, true);
+            {
+                bool kept = inner.first == AI_IDLE;
+#ifdef S10_CRATE
+                // The sub machine's own pickup state runs.
+                kept = kept || inner.first == AI_PICK_UP_CRATE;
+#endif
+                if (!kept) replace_state(sub, inner, true);
+            }
             break;
         }
         default:
@@ -422,7 +429,8 @@ static std::string object_ini(const char* name, const char* kind_of, const char*
 
 static const char* const kTemplates[] = {"S9_Inf",     "S9_Veh",  "S9_Tank",  "S9_Dozer",   "S9_Big",
                                          "S9_Climber", "S9_Air",  "S9_Block", "S9_Jet",     "S9_Tower",
-                                         "S9_Meander", "S9_Crusher", "S10_Missile", "S10_Digger"};
+                                         "S9_Meander", "S9_Crusher", "S10_Missile", "S10_Digger",
+                                         "S11_Crate"};
 enum { K_INF, K_VEH, K_TANK, K_DOZER, K_BIG, K_CLIMBER, K_AIR, K_BLOCK, K_JET, K_TOWER, K_MEANDER, K_CRUSHER,
        K_MISSILE, K_DIGGER };
 
@@ -440,7 +448,12 @@ static std::string objects_ini() {
            object_ini("S9_Meander", "PRELOAD SELECTABLE VEHICLE", "S9_Meander", 6, true, "") +
            object_ini("S9_Crusher", "PRELOAD SELECTABLE VEHICLE", "S9_Treads", 8, true, "  CrusherLevel = 2\n") +
            object_ini("S10_Missile", "PRELOAD PROJECTILE", "S9_Hover", 2, true, "") +
-           object_ini("S10_Digger", "PRELOAD SELECTABLE VEHICLE DOZER HARVESTER", "S9_Wheels", 6, true, "");
+           object_ini("S10_Digger", "PRELOAD SELECTABLE VEHICLE DOZER HARVESTER", "S9_Wheels", 6, true, "")
+#ifdef S10_CRATE
+           + object_ini("S11_Crate", "PRELOAD CRATE", "", 6, false,
+                        "  Behavior = MoneyCrateCollide ModuleTag_Crate\n    MoneyProvided = 50\n  End\n")
+#endif
+        ;
 }
 
 // --- observation ------------------------------------------------------------
@@ -777,10 +790,18 @@ int main(int argc, char** argv) {
         return escaped;
     };
 
+#ifdef S10_CRATE
+    const int kScenarios = 16;
+    const int kFrames = 150;
+    const int kLongFrom = kScenarios;
+    const int kCrates = 8;
+    int crate_orders = 0;
+#else
     const int kScenarios = 60;
     const int kFrames = 110;
     // The last scenes run long with few orders, for the retries seconds apart.
     const int kLongFrom = 56;
+#endif
     const int kLongFrames = 330;
     std::fprintf(out, "{\"vector_count\":%d,\"frames\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kFrames, kCells, escape(locomotors_ini()).c_str(), escape(objects_ini()).c_str());
@@ -788,7 +809,11 @@ int main(int argc, char** argv) {
     bool first_row = true;
     for (int scenario = 0; scenario < kScenarios; ++scenario) {
         const bool quiet = scenario >= kLongFrom;
+#ifdef S10_CRATE
+        const int layout = 4;
+#else
         const int layout = quiet ? 4 : scenario % 8;
+#endif
         const UnsignedInt frame = scenario % 9 == 0 ? 1 : 100 + pick(3000);
         const UnsignedInt seed = 1 + pick(1000000000);
         std::string& cliff = g_terrain->cliff;
@@ -867,6 +892,12 @@ int main(int argc, char** argv) {
                 spawns.push_back({K_TOWER, 0, between(100.0f, 230.0f), between(80.0f, 220.0f), 0.0f});
         }
 
+#ifdef S10_CRATE
+        // Crates follow the units; they are watched but take no orders.
+        const int movers = static_cast<int>(spawns.size());
+        for (int i = 0; i < kCrates; ++i)
+            spawns.push_back({14, 0, between(80.0f, 240.0f), between(80.0f, 240.0f), 0.0f});
+#endif
         TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
         InitRandom(seed);
         TheGameLogic->setObjectIDCounter(static_cast<ObjectID>(1000));
@@ -894,14 +925,19 @@ int main(int argc, char** argv) {
             g_ids.push_back(o->getID());
             spawn_text << (i ? ";" : "") << s.kind << "," << s.team << "," << c3(p) << "," << fx(s.angle);
         }
-        const int units = static_cast<int>(g_ids.size());
+        const int objects = static_cast<int>(g_ids.size());
+#ifdef S10_CRATE
+        const int units = movers;
+#else
+        const int units = objects;
+#endif
 
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\"}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
                      spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str());
         first_row = false;
 
-        std::vector<std::string> last(units);
+        std::vector<std::string> last(objects);
         const int frames = quiet ? kLongFrames : kFrames;
         for (int f = 0; f < frames; ++f) {
             g_ops.clear();
@@ -922,6 +958,20 @@ int main(int argc, char** argv) {
                 const int count = chance(rate) ? 1 + static_cast<int>(pick(2)) : 0;
                 for (int n = 0; n < count; ++n) random_op(units, favour);
             }
+#ifdef S10_CRATE
+            // A unit is told of a crate, as the die module of its victim would.
+            if (f > 1 && chance(25)) {
+                const int u = static_cast<int>(pick(units));
+                const int k = units + static_cast<int>(pick(kCrates));
+                Object* o = unit(u);
+                Object* crate = unit(k);
+                if (o && o->getAI() && crate) {
+                    o->getAI()->notifyCrate(crate->getID());
+                    g_ops.push_back("crate " + num(u) + " " + num(k));
+                    ++crate_orders;
+                }
+            }
+#endif
             TheGameLogic->update();
             std::string ops_text;
             for (size_t k = 0; k < g_ops.size(); ++k) ops_text += (k ? ";" : "") + g_ops[k];
@@ -929,7 +979,7 @@ int main(int argc, char** argv) {
             row << "{\"s\":" << scenario << ",\"f\":" << f << ",\"ops\":\"" << ops_text << "\",\"tape\":\"" << g_tape
                 << "\",\"seed\":\"" << hex32(GetGameLogicRandomSeedCRC()) << "\",\"map\":\"" << cells_digest()
                 << "\",\"u\":\"";
-            for (int i = 0; i < units; ++i) {
+            for (int i = 0; i < objects; ++i) {
                 const std::string now = observe(i);
                 row << (i ? "~" : "") << (now == last[i] ? std::string("=") : now);
                 last[i] = now;
@@ -947,6 +997,9 @@ int main(int argc, char** argv) {
         ThePartitionManager->update();
         if (TheGameLogic->getFirstObject()) return 4;
     }
+#ifdef S10_CRATE
+    std::fprintf(stderr, "crate orders: %d\n", crate_orders);
+#endif
     std::fprintf(out, "\n]}\n");
     std::fclose(out);
     return std::rename(tmp.c_str(), argv[1]) == 0 ? 0 : 1;

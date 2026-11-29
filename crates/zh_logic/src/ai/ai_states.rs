@@ -20,6 +20,7 @@ pub mod contain;
 pub mod errand;
 pub mod hunt;
 pub mod movement;
+pub mod pick_up_crate;
 pub mod waypoint;
 
 use crate::ai::ai_guard;

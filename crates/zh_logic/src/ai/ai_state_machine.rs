@@ -15,6 +15,7 @@ use crate::ai::ai_states::hunt::{self, ThenIdle};
 use crate::player::squad::{self, Squad};
 use crate::ai::ai_states::attack::{self, AttackStates};
 use crate::ai::ai_states::movement::{self, MoveStates};
+use crate::ai::ai_states::pick_up_crate::PickUpCrate;
 use crate::ai::ai_states::{self, contain, errand, waypoint, IdleState};
 use crate::ai::seams::SeamsGuard;
 use crate::arena::ModuleContext;
@@ -141,6 +142,8 @@ pub struct AiStateMachine {
     pub then_idle: ThenIdle,
     /// The idle state of their machine.
     pub then_idle_idle: IdleState,
+    /// The pickup state of the same machine.
+    pub then_idle_crate: PickUpCrate,
     /// `m_framesRemaining` of the three hacker states.
     pub hacker_frames: [UnsignedInt; 3],
     /// Whether this is a `ChinookAIStateMachine`, and its states' members.
@@ -173,6 +176,7 @@ impl Default for AiStateMachine {
             attacks: AttackStates::default(),
             then_idle: ThenIdle::default(),
             then_idle_idle: IdleState::new(FALSE),
+            then_idle_crate: PickUpCrate::default(),
             guard: Guard::default(),
             hacker_frames: [0; 3],
             is_chinook: FALSE,
@@ -380,6 +384,7 @@ impl AiStateMachine {
                     id,
                     &mut self.then_idle_idle,
                     &mut self.attacks.then_idle,
+                    &mut self.then_idle_crate,
                     xfer,
                     owner,
                     seams,

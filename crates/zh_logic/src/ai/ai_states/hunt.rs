@@ -19,6 +19,7 @@ use super::movement::SubMachine;
 use crate::ai::ai::{MM_CONTROLLER_AI, MM_MOOD_PASSIVE, MM_MOOD_SLEEP};
 use crate::ai::ai_player::{DIFFICULTY_EASY, DIFFICULTY_HARD, DIFFICULTY_NORMAL};
 use crate::ai::ai_state_machine::state_id;
+use crate::ai::ai_states::pick_up_crate::{self, CrateHost, PickUpCrate};
 use crate::ai::seams::{ai_seams, SeamsGuard};
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::module::CommandSourceType;
@@ -76,6 +77,7 @@ impl ThenIdle {
         id: StateId,
         idle: &mut super::IdleState,
         attack: &mut AttackState,
+        crate_state: &mut PickUpCrate,
         xfer: &mut dyn Xfer,
         owner: ObjectId,
         seams: &mut SeamsGuard,
@@ -106,6 +108,10 @@ impl ThenIdle {
                 && seams.replaces_state(owner, m.current) == FALSE
             {
                 attack.xfer(xfer)?;
+            } else if m.current == state_id::PICK_UP_CRATE
+                && seams.replaces_state(owner, m.current) == FALSE
+            {
+                crate_state.xfer(xfer)?;
             } else {
                 seams.state_xfer(owner, m.current, xfer)?;
             }
@@ -146,9 +152,17 @@ fn is_ported_attack(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bo
     id == state_id::ATTACK_OBJECT && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
+fn is_ported_pickup(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::PICK_UP_CRATE && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
 fn sub_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     if is_ported_attack(sim, ctx, id) {
         return attack::on_enter(sim, ctx, Host::ThenIdle, id);
+    }
+    if is_ported_pickup(sim, ctx, id) {
+        let goal = self::sub(sim, ctx).map_or(ObjectId::INVALID, |m| m.goal_object_id);
+        return pick_up_crate::on_enter(sim, ctx, CrateHost::ThenIdle, goal);
     }
     if id != state_id::IDLE {
         return ai_seams(sim).state_enter(ctx.owner_id, id);
@@ -163,6 +177,8 @@ fn sub_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
 fn sub_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: StateExitType) {
     if is_ported_attack(sim, ctx, id) {
         attack::on_exit(sim, ctx, Host::ThenIdle, status);
+    } else if is_ported_pickup(sim, ctx, id) {
+        pick_up_crate::on_exit(sim, ctx, CrateHost::ThenIdle, status);
     } else if id != state_id::IDLE {
         ai_seams(sim).state_exit(ctx.owner_id, id, status);
     }
@@ -302,6 +318,8 @@ fn update_machine(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         idle_update(sim, ctx)
     } else if is_ported_attack(sim, ctx, id) {
         attack::update(sim, ctx, Host::ThenIdle)
+    } else if is_ported_pickup(sim, ctx, id) {
+        pick_up_crate::update(sim, ctx, CrateHost::ThenIdle)
     } else {
         ai_seams(sim).state_update(ctx.owner_id, id)
     };
@@ -321,6 +339,7 @@ fn new_machine(sim: &mut dyn SimApi, ctx: ModuleContext) {
     unit.machine.then_idle.machine = Some(SubMachine::default());
     unit.machine.then_idle_idle = super::IdleState::new(FALSE);
     unit.machine.attacks.then_idle = AttackState::default();
+    unit.machine.then_idle_crate = PickUpCrate::default();
 }
 
 /// `initDefaultState`: the attack state, the first one defined.

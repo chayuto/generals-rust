@@ -40,8 +40,11 @@ use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::sim::{SimApi, SimContext, SimView};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S10_MovementStates.json");
+/// The same trace with money crates and the sub machine's pickup state running
+/// (`gen_s11_crate_pickup.cpp`).
+const CRATE_VECTORS: &str = include_str!("../../../docs/golden_vectors/S11_CratePickup.json");
 
-const TEMPLATES: [&str; 14] = [
+const TEMPLATES: [&str; 15] = [
     "S9_Inf",
     "S9_Veh",
     "S9_Tank",
@@ -56,6 +59,7 @@ const TEMPLATES: [&str; 14] = [
     "S9_Crusher",
     "S10_Missile",
     "S10_Digger",
+    "S11_Crate",
 ];
 const BLOCK: usize = 7;
 const TOWER: usize = 9;
@@ -336,19 +340,19 @@ fn extent(cells: Int) -> Region3D {
     }
 }
 
-fn text(key: &str) -> String {
-    get_str(VECTORS, key).expect("text").replace("\\n", "\n")
+fn text(vectors: &str, key: &str) -> String {
+    get_str(vectors, key).expect("text").replace("\\n", "\n")
 }
 
-fn world(tape: &SharedTape, cells: Int, cliff: &str) -> SimContext {
+fn world(vectors: &str, tape: &SharedTape, cells: Int, cliff: &str) -> SimContext {
     let mut sim = SimContext::new();
-    for block in text("locomotors").split_inclusive("End\n") {
+    for block in text(vectors, "locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
         t.parse_ini_block(block).expect("locomotor");
         t.name = block.split_whitespace().nth(1).expect("name").to_owned();
         sim.rules.locomotor_store.add_template(t);
     }
-    let ini = text("objects");
+    let ini = text(vectors, "objects");
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
     sim.rules
         .load_thing_templates_from_ini(&mut reader)
@@ -662,6 +666,8 @@ fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
             state(sim, ms).ignore_collisions_until = until;
         }
         "speed" => state(sim, ms).desired_speed = real(f[2]),
+        // `notifyCrate`.
+        "crate" => state(sim, ms).crate_created = other(2),
         other => panic!("{context_text}: unknown call {other}"),
     }
 }
@@ -688,10 +694,10 @@ fn check_tape(tape: &SharedTape, context_text: &str) {
     assert_eq!(t.made, t.expected, "{context_text}: calls");
 }
 
-fn run(scene: &str, frames: &[&str], cells: Int) {
+fn run(vectors: &str, scene: &str, frames: &[&str], cells: Int) {
     let index = get_u32(scene, "s").expect("scene");
     let tape: SharedTape = Arc::default();
-    let mut sim = world(&tape, cells, get_str(scene, "cliff").expect("cliff"));
+    let mut sim = world(vectors, &tape, cells, get_str(scene, "cliff").expect("cliff"));
     sim.world.frame = get_u32(scene, "frame").expect("frame");
     sim.world
         .rng
@@ -755,21 +761,30 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
 
 #[test]
 fn movement_states_match_the_reference() {
-    let rows: Vec<&str> = VECTORS
+    replay(VECTORS, 60);
+}
+
+#[test]
+fn pickup_crate_matches_the_reference() {
+    replay(CRATE_VECTORS, 16);
+}
+
+fn replay(vectors: &str, at_least: usize) {
+    let rows: Vec<&str> = vectors
         .lines()
         .filter(|l| l.starts_with("{\"s\":"))
         .collect();
-    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
-    let scenes = get_u32(VECTORS, "vector_count").expect("count") as usize;
+    let cells = get_u32(vectors, "cells").expect("cells") as Int;
+    let scenes = get_u32(vectors, "vector_count").expect("count") as usize;
     // A scene's first row has its spawns; the rows of its frames follow.
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "spawns").is_some())
         .collect();
-    assert!(scenes >= 60);
+    assert!(scenes >= at_least);
     assert_eq!(starts.len(), scenes);
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(rows.len());
         assert!(end - start > 100, "scene {n} is cut short");
-        run(rows[start], &rows[start + 1..end], cells);
+        run(vectors, rows[start], &rows[start + 1..end], cells);
     }
 }

@@ -16,6 +16,7 @@ use super::ai_states::attack::{self, AttackState, Host};
 use super::ai_states::movement::{self, InternalMove};
 use crate::ai::ai::{AI_VISIONFACTOR_GUARDINNER, AI_VISIONFACTOR_MOOD, AI_VISIONFACTOR_OWNERTYPE};
 use crate::ai::ai_state_machine::state_id;
+use crate::ai::ai_states::pick_up_crate::{self, CrateHost, PickUpCrate};
 use crate::ai::seams::{ai_seams, SeamsGuard};
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::modules::contain::transport_contain::is_using_airborne_locomotor;
@@ -131,6 +132,7 @@ pub struct GuardMachine {
     guardee_pos: Coord3D,
     next_return_scan: UnsignedInt,
     return_move: InternalMove,
+    crate_state: PickUpCrate,
     exit: ExitConditions,
     /// The entered state has an `m_attackState`.
     has_attack: bool,
@@ -156,11 +158,21 @@ impl Default for GuardMachine {
             guardee_pos: Coord3D::default(),
             next_return_scan: 0,
             return_move: InternalMove::default(),
+            crate_state: PickUpCrate::default(),
             exit: ExitConditions::default(),
             has_attack: false,
             has_enter: false,
         }
     }
+}
+
+/// The pickup state object of the guard machine.
+pub(crate) fn crate_state(guard: &mut Guard) -> &mut PickUpCrate {
+    &mut guard.get().crate_state
+}
+
+fn is_ported_pickup(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
+    ai_seams(sim).replaces_state(ctx.owner_id, state_id::PICK_UP_CRATE) == FALSE
 }
 
 /// The `AIGuardState` of an `AIStateMachine`.
@@ -231,7 +243,11 @@ impl Guard {
             m.current = guard_state::INNER;
         }
         if m.current == guard_state::GET_CRATE {
-            seams.state_xfer(owner, state_id::PICK_UP_CRATE, xfer)?;
+            if seams.replaces_state(owner, state_id::PICK_UP_CRATE) == FALSE {
+                m.crate_state.xfer(xfer)?;
+            } else {
+                seams.state_xfer(owner, state_id::PICK_UP_CRATE, xfer)?;
+            }
         } else {
             let mut state_version: XferVersion = 1;
             xfer.xfer_version(&mut state_version, 1)?;
@@ -682,6 +698,10 @@ fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Stat
             };
             let slot = sim.find_object(found);
             set_goal_object(sim, ctx, slot);
+            if is_ported_pickup(sim, ctx) {
+                let goal = gm(sim, ctx).goal_object_id;
+                return pick_up_crate::on_enter(sim, ctx, CrateHost::Guard, goal);
+            }
             ai_seams(sim).state_enter(ctx.owner_id, state_id::PICK_UP_CRATE)
         }
         guard_state::ATTACK_AGGRESSOR => aggressor_on_enter(sim, ctx),
@@ -704,7 +724,12 @@ fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
         guard_state::IDLE => idle_update(sim, ctx),
         guard_state::OUTER => outer_update(sim, ctx),
         guard_state::RETURN => return_update(sim, ctx),
-        guard_state::GET_CRATE => ai_seams(sim).state_update(ctx.owner_id, state_id::PICK_UP_CRATE),
+        guard_state::GET_CRATE => {
+            if is_ported_pickup(sim, ctx) {
+                return pick_up_crate::update(sim, ctx, CrateHost::Guard);
+            }
+            ai_seams(sim).state_update(ctx.owner_id, state_id::PICK_UP_CRATE)
+        }
         guard_state::ATTACK_AGGRESSOR => {
             if !gm(sim, ctx).has_attack {
                 return StateReturnType::Success;

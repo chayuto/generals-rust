@@ -8,8 +8,8 @@
 //! leaves behind is there at the next one. The sounds of `startMoveSound` are
 //! the client's; nothing here draws for them. The attack state of the attack-move
 //! sub machine is [`crate::ai::ai_states::attack`], which also drives its approach
-//! through `AIInternalMoveToState` here; crate pickup (S11) is answered by
-//! [`crate::ai::seams::AiSeams`].
+//! through `AIInternalMoveToState` here, as does its crate pickup state in
+//! [`crate::ai::ai_states::pick_up_crate`].
 
 use crate::ai::ai_dock;
 use crate::ai::ai_guard;
@@ -17,6 +17,7 @@ use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::attack::{self, AttackState, Host};
 use crate::ai::ai_states::contain::ContainerStates;
 use crate::ai::ai_states::errand::ErrandStates;
+use crate::ai::ai_states::pick_up_crate::{self, CrateHost, PickUpCrate};
 use crate::ai::ai_states::waypoint::{self, WaypointStates};
 use crate::ai::ai_states::IdleState;
 use crate::ai::seams::{ai_seams, SeamsGuard};
@@ -194,6 +195,8 @@ pub struct AttackMoveData {
     pub frame_to_sleep_until: UnsignedInt,
     pub retry_count: Int,
     pub sub: SubMachine,
+    /// The pickup state of the sub machine.
+    pub crate_state: PickUpCrate,
 }
 
 impl Default for AttackMoveData {
@@ -204,6 +207,7 @@ impl Default for AttackMoveData {
             frame_to_sleep_until: 0,
             retry_count: ATTACK_RETRY_COUNT,
             sub: SubMachine::default(),
+            crate_state: PickUpCrate::default(),
         }
     }
 }
@@ -352,6 +356,10 @@ impl MoveStates {
                     && seams.replaces_state(owner, sub.current) == FALSE
                 {
                     attack.xfer(xfer)?;
+                } else if sub.current == state_id::PICK_UP_CRATE
+                    && seams.replaces_state(owner, sub.current) == FALSE
+                {
+                    data.crate_state.xfer(xfer)?;
                 } else {
                     seams.state_xfer(owner, sub.current, xfer)?;
                 }
@@ -373,6 +381,9 @@ fn data(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> &mut InternalM
     if let Some(state) = ai_dock::split_move_key(id) {
         let dock = moves(sim, ctx).dock.as_mut();
         return dock.expect("a dock state runs in a dock machine").internal(state);
+    }
+    if let Some(host) = pick_up_crate::split_move_key(id) {
+        return &mut pick_up_crate::state(sim, ctx, host).base;
     }
     if ai_guard::is_move_key(id) {
         return ai(sim, ctx).machine.guard.return_move();
@@ -1003,9 +1014,17 @@ fn is_ported_attack(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bo
     id == state_id::ATTACK_OBJECT && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
 }
 
+fn is_ported_pickup(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> bool {
+    id == state_id::PICK_UP_CRATE && ai_seams(sim).replaces_state(ctx.owner_id, id) == FALSE
+}
+
 fn sub_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     if is_ported_attack(sim, ctx, id) {
         return attack::on_enter(sim, ctx, Host::AttackMove, id);
+    }
+    if is_ported_pickup(sim, ctx, id) {
+        let goal = sub(sim, ctx).goal_object_id;
+        return pick_up_crate::on_enter(sim, ctx, CrateHost::AttackMove, goal);
     }
     if id != state_id::IDLE {
         return ai_seams(sim).state_enter(ctx.owner_id, id);
@@ -1020,6 +1039,8 @@ fn sub_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
 fn sub_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: StateExitType) {
     if is_ported_attack(sim, ctx, id) {
         attack::on_exit(sim, ctx, Host::AttackMove, status);
+    } else if is_ported_pickup(sim, ctx, id) {
+        pick_up_crate::on_exit(sim, ctx, CrateHost::AttackMove, status);
     } else if id != state_id::IDLE {
         ai_seams(sim).state_exit(ctx.owner_id, id, status);
     }
@@ -1131,6 +1152,8 @@ fn sub_update_machine(sim: &mut dyn SimApi, ctx: ModuleContext) {
     }
     let status = if is_ported_attack(sim, ctx, id) {
         attack::update(sim, ctx, Host::AttackMove)
+    } else if is_ported_pickup(sim, ctx, id) {
+        pick_up_crate::update(sim, ctx, CrateHost::AttackMove)
     } else {
         ai_seams(sim).state_update(ctx.owner_id, id)
     };
