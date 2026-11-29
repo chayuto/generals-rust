@@ -15,6 +15,11 @@
 //! The scenes with a `slope` are the rappel state's, ordered as the combat drop
 //! orders it, with defenders put into the target. Their rows add each unit's
 //! desired speed, health and experience.
+//!
+//! The scenes with `wreck` kill loaded transports, an overlord and a garrison
+//! without a rappel; their rows add the same three values. They and the rappel
+//! scenes hold that a rider thrown out of a dead transport ignores it as an
+//! obstacle (`OpenContain::scatterToNearbyPosition`).
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
@@ -48,7 +53,7 @@ use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S11_ContainerStates.json");
 
-const TEMPLATES: [&str; 8] = [
+const TEMPLATES: [&str; 11] = [
     "S11_Man",
     "S11_Team",
     "S11_Apc",
@@ -57,9 +62,14 @@ const TEMPLATES: [&str; 8] = [
     "S11_Hut",
     "S11_Ranger",
     "S11_Tower",
+    "S11_Over",
+    "S11_Wagon",
+    "S11_Fort",
 ];
 const MODEL_CONDITIONS: Int = MODELCONDITION_COUNT as Int;
-const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];
+/// The neutral player's team, then the two sides', with the reference's team ids
+/// (a garrison saves the id of the team it had before).
+const TEAMS: [TeamId; 3] = [TeamId(3), TeamId(1), TeamId(2)];
 
 // -----------------------------------------------------------------------------
 // Text
@@ -836,7 +846,7 @@ fn run(scene: &str, frames: &[&str], cells: Int) {
             get_str(row, "map").expect("map"),
             "{context_text}: unit cells"
         );
-        if slope.is_some() {
+        if slope.is_some() || get_str(scene, "wreck").is_some() {
             let got: Vec<String> = ids.iter().map(|&id| rappel_text(&mut sim, id)).collect();
             assert_eq!(
                 got.join(";"),
@@ -859,7 +869,14 @@ fn container_states_match_the_reference() {
     let starts: Vec<usize> = (0..rows.len())
         .filter(|&i| get_str(rows[i], "spawns").is_some())
         .collect();
-    assert!(scenes >= 115);
+    assert!(scenes >= 145);
+    let wrecks = starts
+        .iter()
+        .filter(|&&i| get_str(rows[i], "wreck").is_some())
+        .count();
+    assert!(wrecks >= 30);
+    // The wreck scenes kill loaded holders of every kind without a rappel.
+    assert!(VECTORS.contains("OverlordContain") && VECTORS.contains("GarrisonContain"));
     assert_eq!(starts.len(), scenes);
     let rappel_scenes = starts
         .iter()

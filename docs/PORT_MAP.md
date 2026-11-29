@@ -588,7 +588,7 @@
 | `docs/golden_vectors/RELATION_FILTERS.json` | - | no |
 | `docs/golden_vectors/S0_FrameDriver.json` | 3200 | no |
 | `docs/golden_vectors/S10_MovementStates.json` | 60 | no |
-| `docs/golden_vectors/S11_ContainerStates.json` | 115 | no |
+| `docs/golden_vectors/S11_ContainerStates.json` | 145 | no |
 | `docs/golden_vectors/S11_CratePickup.json` | 16 | no |
 | `docs/golden_vectors/S11_WaypointStates.json` | 70 | no |
 | `docs/golden_vectors/S12_Targeting.json` | - | no |

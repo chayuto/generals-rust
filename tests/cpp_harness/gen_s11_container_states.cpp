@@ -24,11 +24,12 @@
 // `AICMD_RAPPEL_INTO` as the combat drop orders it, on sloped ground in some, with
 // defenders put into the target directly.
 //
-// Not covered: garrisons, tunnels and caves, the combat drop itself, rappelling to
-// or from a bridge, a container with an AI that is not free to exit, loading a save.
-// Also left out: killing a transport with passengers. Scenes that did differed in
-// the port, in a passenger's pathfind goal cell and in a unit's AI CRC (neither
-// examined).
+// The rappel scenes also kill the transports among the targets. The wreck scenes,
+// after them, kill loaded transports, an overlord and a garrison without a rappel.
+//
+// Not covered: entering a garrison under its own rules, an overlord's addon, helix,
+// tunnels and caves, the combat drop itself, rappelling to or from a bridge, a
+// container with an AI that is not free to exit, loading a save.
 
 #define main s10_main
 #include "gen_s10_movement_states.cpp"
@@ -161,12 +162,23 @@ static std::string container_objects_ini() {
            "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 400\n    InitialHealth = 400\n  End\n"
            // A building with one slot, so a full one turns a rappeller away.
            "  Behavior = TransportContain ModuleTag_Hold\n    Slots = 1\n    AllowInsideKindOf = INFANTRY\n"
-           "    NumberOfExitPaths = 1\n  End\nEnd\n";
+           "    NumberOfExitPaths = 1\n  End\nEnd\n" +
+           // The wreck scenes' holders: an overlord, a transport whose riders are
+           // hurt when it dies, and a garrison.
+           holder_ini("S11_Over", "PRELOAD SELECTABLE VEHICLE", wide, true,
+                      "OverlordContain ModuleTag_Hold\n    Slots = 3\n    AllowInsideKindOf = INFANTRY\n"
+                      "    NumberOfExitPaths = 1\n") +
+           holder_ini("S11_Wagon", "PRELOAD SELECTABLE VEHICLE", round, true,
+                      "TransportContain ModuleTag_Hold\n    Slots = 4\n    AllowInsideKindOf = INFANTRY\n"
+                      "    NumberOfExitPaths = 1\n    DamagePercentToUnits = 40%\n") +
+           holder_ini("S11_Fort", "PRELOAD STRUCTURE IMMOBILE", box, false,
+                      "GarrisonContain ModuleTag_Hold\n    ContainMax = 3\n    AllowInsideKindOf = INFANTRY\n");
 }
 
-static const char* const kHolderTemplates[] = {"S11_Man", "S11_Team",  "S11_Apc",    "S11_Bus",
-                                               "S11_Hall", "S11_Hut", "S11_Ranger", "S11_Tower"};
-enum { H_MAN, H_TEAM, H_APC, H_BUS, H_HALL, H_HUT, H_RANGER, H_TOWER };
+static const char* const kHolderTemplates[] = {"S11_Man",   "S11_Team",   "S11_Apc",   "S11_Bus",
+                                               "S11_Hall",  "S11_Hut",    "S11_Ranger", "S11_Tower",
+                                               "S11_Over",  "S11_Wagon",  "S11_Fort"};
+enum { H_MAN, H_TEAM, H_APC, H_BUS, H_HALL, H_HUT, H_RANGER, H_TOWER, H_OVER, H_WAGON, H_FORT };
 
 static BehaviorModule* contain_module(Object* o) {
     for (BehaviorModule** m = o->getBehaviorModules(); *m; ++m)
@@ -296,9 +308,7 @@ static void drop_op(int u, int holder, bool player) {
 static void put_op(int man, int holder) {
     Object* o = unit(man);
     Object* h = unit(holder);
-    // Structures only: see the note on killing a transport at the top.
-    if (!o || !h || h->getAI() || o->getContainedBy() || !h->getContain() || o->isEffectivelyDead() ||
-        h->isEffectivelyDead())
+    if (!o || !h || o->getContainedBy() || !h->getContain() || o->isEffectivelyDead() || h->isEffectivelyDead())
         return;
     g_ops.push_back("put " + num(man) + " " + num(holder));
     h->getContain()->addToContain(o);
@@ -314,8 +324,7 @@ static void rappel_op(int droppers, int defenders, int holders) {
         drop_op(u, holder, player);
     } else if (r < 50) {
         Object* h = unit(holder);
-        // Not the transports (the APC and the tower).
-        if (!h || h->getAI() || h->getTemplate()->getName() == "S11_Tower" || h->isEffectivelyDead()) return;
+        if (!h || h->isEffectivelyDead()) return;
         g_ops.push_back("kill " + num(holder));
         h->kill();
     } else if (r < 68) {
@@ -341,6 +350,45 @@ static void rappel_op(int droppers, int defenders, int holders) {
         if (o) op_order(u, "move", AICMD_MOVE_TO_POSITION, player, -1, {some_point(o)});
     } else if (r < 94) {
         put_op(d, holder);
+    } else {
+        Object* h = unit(holder);
+        if (h && h->getContain()) s11_order(holder, "evac", AICMD_EVACUATE, player, -1);
+    }
+}
+
+// A man is put into a holder that has room for him.
+static void load_op(int man, int holder) {
+    Object* o = unit(man);
+    Object* h = unit(holder);
+    if (!o || !h || !h->getContain() || !h->getContain()->isValidContainerFor(o, TRUE)) return;
+    put_op(man, holder);
+}
+
+// The wreck scenes: loaded holders are killed, without any rappel.
+static void wreck_op(int men, int holders) {
+    const int man = static_cast<int>(pick(men));
+    const int holder = men + static_cast<int>(pick(holders));
+    const bool player = chance(55);
+    const uint32_t r = pick(100);
+    if (r < 30) {
+        Object* h = unit(holder);
+        if (!h || h->isEffectivelyDead()) return;
+        g_ops.push_back("kill " + num(holder));
+        h->kill();
+    } else if (r < 48) {
+        load_op(man, holder);
+    } else if (r < 62) {
+        s11_order(man, "enter", AICMD_ENTER, player, holder);
+    } else if (r < 76) {
+        Object* h = unit(holder);
+        if (h && h->getAI())
+            op_order(holder, "move", AICMD_MOVE_TO_POSITION, player, -1, {some_point(h)});
+    } else if (r < 82) {
+        s11_order(man, "idle", AICMD_IDLE, player, -1);
+    } else if (r < 92) {
+        Object* o = unit(man);
+        if (o && !o->getContainedBy())
+            op_order(man, "move", AICMD_MOVE_TO_POSITION, player, -1, {some_point(o)});
     } else {
         Object* h = unit(holder);
         if (h && h->getContain()) s11_order(holder, "evac", AICMD_EVACUATE, player, -1);
@@ -393,9 +441,10 @@ int main(int argc, char** argv) {
         return escaped;
     };
 
-    const int kScenarios = 115;
+    const int kScenarios = 145;
     const int kErrandFrom = 50;
     const int kRappelFrom = 75;
+    const int kWreckFrom = 115;
     const int kFrames = 140;
     std::fprintf(out, "{\"vector_count\":%d,\"cells\":%d,\"locomotors\":\"%s\",\"objects\":\"%s\",\"vectors\":[\n",
                  kScenarios, kCells, escape(locomotors_ini()).c_str(), escape(container_objects_ini()).c_str());
@@ -411,14 +460,30 @@ int main(int argc, char** argv) {
         if (chance(25))
             blob(cliff, 4 + static_cast<int>(pick(24)), 4 + static_cast<int>(pick(24)), 1 + pick(3), 1 + pick(3));
 
-        const bool rappel = scenario >= kRappelFrom;
+        const bool rappel = scenario >= kRappelFrom && scenario < kWreckFrom;
+        const bool wreck = scenario >= kWreckFrom;
         g_slope = rappel && scenario % 3 != 0 ? between(0.02f, 0.2f) : 0.0f;
-        if (rappel) cliff.assign(kCells * kCells, '0');
+        if (rappel || wreck) cliff.assign(kCells * kCells, '0');
 
         // The men first, then the containers around the middle.
         std::vector<Spawn> spawns;
         int men = 0, holders = 0, droppers = 0, defenders = 0;
-        if (!rappel) {
+        if (wreck) {
+            men = 4 + static_cast<int>(pick(4));
+            holders = 2 + static_cast<int>(pick(2));
+            for (int i = 0; i < men; ++i) {
+                const int kind = chance(80) ? H_MAN : H_TEAM;
+                const float x = 100.0f + between(-55.0f, 55.0f);
+                const float y = 100.0f + between(-55.0f, 55.0f);
+                spawns.push_back({kind, 0, x, y, between(-3.14f, 3.14f)});
+            }
+            for (int i = 0; i < holders; ++i) {
+                static const int kKinds[] = {H_APC, H_OVER, H_FORT, H_WAGON, H_BUS, H_HALL};
+                const float x = 60.0f + 55.0f * i + between(-8.0f, 8.0f);
+                const float y = 100.0f + between(-40.0f, 40.0f);
+                spawns.push_back({kKinds[(scenario + i) % 6], 0, x, y, between(-3.14f, 3.14f)});
+            }
+        } else if (!rappel) {
             men = 3 + static_cast<int>(pick(4));
             holders = 1 + static_cast<int>(pick(3));
             const int home = chance(70) ? 0 : 1;
@@ -487,7 +552,9 @@ int main(int argc, char** argv) {
         }
         const int units = static_cast<int>(g_ids.size());
 
-        const std::string slope = rappel ? ",\"slope\":\"" + fx(g_slope) + "\"" : std::string();
+        const std::string slope = rappel  ? ",\"slope\":\"" + fx(g_slope) + "\""
+                                  : wreck ? std::string(",\"wreck\":\"1\"")
+                                          : std::string();
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\"%s}",
                      first_row ? "" : ",\n", scenario, static_cast<unsigned>(frame), static_cast<unsigned>(seed),
                      spawn_text.str().c_str(), cliff.c_str(), g_tape.c_str(), slope.c_str());
@@ -507,6 +574,13 @@ int main(int argc, char** argv) {
                         drop_op(u, men + static_cast<int>(pick(chance(65) ? 1 : holders)), chance(55));
                 } else if (f > 2 && chance(18)) {
                     rappel_op(droppers, defenders, holders);
+                }
+            } else if (wreck) {
+                if (f == 1) {
+                    for (int u = 0; u < men; ++u)
+                        if (chance(85)) load_op(u, men + static_cast<int>(pick(holders)));
+                } else if (f > 2 && chance(14)) {
+                    wreck_op(men, holders);
                 }
             } else if (f == 1) {
                 for (int u = 0; u < men; ++u) {
@@ -534,7 +608,7 @@ int main(int argc, char** argv) {
                 row << (i ? "~" : "") << (now == last[i] ? std::string("=") : now);
                 last[i] = now;
             }
-            if (rappel) {
+            if (rappel || wreck) {
                 row << "\",\"rp\":\"";
                 for (int i = 0; i < units; ++i) row << (i ? ";" : "") << rappel_text(i);
             }

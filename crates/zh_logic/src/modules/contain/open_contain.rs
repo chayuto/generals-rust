@@ -1153,6 +1153,10 @@ pub fn scatter_to_nearby_position(sim: &mut dyn SimApi, container: ObjectSlot, r
     sim.set_object_orientation(rider, angle);
     if sim.has_ai(rider) != FALSE {
         sim.set_object_position(rider, &c_pos);
+        // The rider's paths run through the container it is thrown out of.
+        if let Some(id) = sim.object(container).map(|o| o.id) {
+            sim.ai_ignore_obstacle(rider, id);
+        }
         #[cfg(not(feature = "retail-crc"))]
         sim.ai_clear_goal_object(rider);
         sim.ai_move_to_position(rider, &pos, CommandSourceType::FromAi);
