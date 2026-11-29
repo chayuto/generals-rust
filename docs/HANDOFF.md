@@ -551,6 +551,12 @@ comparison is the evidence), and a new game takes the superweapon restriction fr
 20 of 24 match throughout: `dark_night` 8500, `chosen_spots` 9200, `defcon6` 10900, `linux_6p`
 12800. `ai_enable_repulsors` is never filled from `AIData`: audit mirrored rules fields.
 
+## Team transfer action (2026-11-30)
+
+`TEAM_TRANSFER_TO_PLAYER` matches vectors; with it the dozer task cancel, a transferred default
+team's owner, and upgrades for script-created objects. Unverified: the skirmish AI selling captured
+buildings, shroud, rider kick-out. `spawn_object` itself still applies no player upgrades.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
