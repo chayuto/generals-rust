@@ -128,6 +128,11 @@ impl ScriptEngine {
                     world.move_order(MoveOrder::TeamAttitude(team, attitude));
                 }
             }
+            at::TEAM_LOAD_TRANSPORTS => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamLoadTransports(team));
+                }
+            }
             at::NAMED_STOP => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.move_order(MoveOrder::UnitStop(unit));

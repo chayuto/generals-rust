@@ -8,8 +8,10 @@ use crate::ai::ai_group::{
     group_follow_waypoint_path, group_guard_object, group_guard_position, group_idle,
     group_evacuate, group_move_to_position, group_order_on_object, send_order, set_attitude,
 };
+use crate::modules::contain::transport_contain::transport_slot_count;
 use crate::modules::module::AttitudeType;
 use crate::rules::kind_of::KindOfType;
+use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
 
 /// `GUARDMODE_NORMAL`.
@@ -51,12 +53,15 @@ pub enum MoveOrder<'a> {
     /// An `AttitudeType` value.
     UnitAttitude(ObjectId, Int),
     TeamAttitude(ScriptTeamId, Int),
+    /// The team's units are told to enter its transports.
+    TeamLoadTransports(ScriptTeamId),
 }
 
 impl LiveWorld<'_> {
     pub(super) fn move_order_now(&mut self, order: MoveOrder<'_>) {
         let source = CommandSourceType::FromScript;
         match order {
+            MoveOrder::TeamLoadTransports(team) => self.load_transports(team),
             MoveOrder::TeamMoveTo(team, waypoint) => {
                 let group = self.team_group(team);
                 if let Some(to) = self.waypoint_location(waypoint) {
@@ -303,6 +308,38 @@ impl LiveWorld<'_> {
             .and_then(|a| a.downcast_mut::<AiUpdate>())
         {
             ai.clear_waypoint_queue();
+        }
+    }
+
+    /// `ScriptActions::doLoadAllTransports`: the members that are not transports
+    /// are shared out over those that are, by the fast partition.
+    fn load_transports(&mut self, team: ScriptTeamId) {
+        let mut units = Vec::new();
+        let mut transports = Vec::new();
+        for id in self.team_members(team) {
+            let Some(slot) = self.slot(id) else {
+                continue;
+            };
+            if self.sim.object_is_kind_of(slot, KindOfType::Transport) != 0 {
+                // A transport without a container is left out of both lists.
+                if self.object(id).is_some_and(|o| o.contain_slot.is_some()) {
+                    transports.push((id, self.sim.contain_max(slot) as u32));
+                }
+            } else {
+                units.push((id, transport_slot_count(self.sim, slot) as u32));
+            }
+        }
+        let mut partition =
+            PartitionSolver::new(&units, &transports, SolutionType::PreferFastSolution);
+        partition.solve();
+        for &(unit, transport) in partition.get_solution() {
+            if self.slot(unit).is_none() || self.slot(transport).is_none() {
+                continue;
+            }
+            let source = CommandSourceType::FromScript;
+            let mut parms = AiCommandParms::new(AiCommandType::Enter, source);
+            parms.obj = Some(transport);
+            self.order_unit(unit, parms, false);
         }
     }
 }
