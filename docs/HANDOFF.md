@@ -334,6 +334,16 @@ Countermeasures are ported; the divert call and jet reload are unverified.
 AI's busy query, loading saves, a cleanup shot delay above zero and the arrival radius edge.
 `CheckpointUpdate`, `RiderChangeContain` and `WaveGuideUpdate` are not started.
 
+## Game loop and `zh-sim` (2026-11-29)
+
+`gamelogic/session.rs` (`GameSession`) owns the running game and the frame test drives it.
+`cargo run --release -p zh_sim -- <replay> [--frames N] [--dump-crc-sections] [--keep-going]`
+plays a replay headless (exit 0 clean, 1 cannot run, 2 reached unported code).
+`macos_2p_vanilla_map` runs 3000 frames in about 2 s at 2.4 GB, but stops by default on
+`AIPlayer::update` and `Object::setSelectable` at game start and warns about
+`AudioManager::hasMusicTrackCompleted`. The CRC cadence for LAN and Internet game modes is
+**unverified** (written from memory).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
