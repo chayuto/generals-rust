@@ -498,6 +498,18 @@ diverges in frame 1 or 2 (partition, AI, objects, seed), even though the test st
 RNG seed and pathfind queue positions and removes new dozers' mine weapons. Players are restored
 after object creation, unlike the reference; attack-state post-load is not done.
 
+## Attack-follow waypoints: 19 of 24 (2026-11-29)
+
+`AIAttackFollowWaypointPathState` is ported and a locomotor change marks a group's speed stale.
+19 games match throughout. First differences elsewhere: `chosen_spots` 6700 (objects 224, 225),
+`dark_night` 7300, `defcon6` 8300, `linux_2p_custom` 8800, `linux_6p` 12800.
+
+Unverified leads for stubs behind actions listed as ported (`script_world.rs`): team delete
+(both forms), named and team kill, object allow bonuses, named guard, team attack priority on
+non-`AiUpdate` classes, shroud reveal and undo, team is contained. Apparently unported: create
+reinforcement team, named command button ability, merge team. Retail maps use several hundreds
+of times.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
