@@ -155,6 +155,8 @@ fn registered_as_data_only() {
             "CleanupHazardUpdate",
             // `golden_countermeasures_behavior`.
             "CountermeasuresBehavior",
+            // `golden_rider_change_contain`.
+            "RiderChangeContain",
             // `golden_s18_deliver_payload`.
             "DeliverPayloadAIUpdate",
             // `golden_demo_trap_update`.

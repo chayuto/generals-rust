@@ -2435,6 +2435,19 @@ pub trait SimApi: SimView {
     fn put_pathfinder(&mut self, pathfinder: Box<crate::pathfinder::Pathfinder>);
     /// `TheLocomotorStore->newLocomotor` by name; draws from the logic stream.
     fn new_locomotor(&mut self, name: &str) -> Option<Locomotor>;
+    /// The calls queued for a module while it ran, for it to answer now.
+    fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<crate::arena::DeferredSelfOp>;
+    /// `aiEvacuateInstantly(TRUE, source)`.
+    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
+    /// `aiExitInstantly(container, source)` of the rider.
+    fn order_ai_exit_instantly(
+        &mut self,
+        rider: ObjectSlot,
+        container: ObjectSlot,
+        cmd_source: CommandSourceType,
+    );
+    /// `ExperienceTracker::setExperienceAndLevel` without feedback.
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int);
     /// `ContainModuleInterface::markAllPassengersDetected`.
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot);
     /// `ContainModuleInterface::orderAllPassengersToExit`.
@@ -12423,6 +12436,54 @@ impl SimApi for SimContext {
         }
     }
 
+    fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<crate::arena::DeferredSelfOp> {
+        self.world.modules.drain_deferred_ops(module)
+    }
+
+    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        self.command_ai(owner, AiCommandType::EvacuateInstantly, cmd_source, |_, p| {
+            p.int_value = TRUE as Int;
+        });
+    }
+
+    fn order_ai_exit_instantly(
+        &mut self,
+        rider: ObjectSlot,
+        container: ObjectSlot,
+        cmd_source: CommandSourceType,
+    ) {
+        self.command_ai(rider, AiCommandType::ExitInstantly, cmd_source, |s, p| {
+            p.obj = s.world.objects.id_of(container)
+        });
+    }
+
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
+        let Some(tmpl_ov) = self
+            .world
+            .objects
+            .get(owner)
+            .map(|o| o.thing.template_override())
+        else {
+            return;
+        };
+        let tmpl = tmpl_ov
+            .get_final(&self.rules.thing_factory)
+            .cloned()
+            .unwrap_or_default();
+        let mut parent = ObjectExpParent {
+            tmpl: &tmpl,
+            killer_rel: Relationship::Neutral,
+            level_change: None,
+        };
+        if let Some(obj) = self.world.objects.get_mut(owner) {
+            obj.experience_tracker
+                .set_experience_and_level(&mut parent, experience, FALSE);
+        }
+        if let Some((old_lvl, new_lvl, fb)) = parent.level_change {
+            self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
+        }
+    }
+
     fn ai_clear_goal_object(&mut self, owner: ObjectSlot) {
         if self.call_ai(owner, &AiCall::SetGoalObject(None)) {
             return;
@@ -15103,6 +15164,27 @@ impl SimApi for MockSimApi {
         cmd_source: CommandSourceType,
     ) {
         self.ctx.order_ai_exit(rider, container, cmd_source);
+    }
+
+    fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<crate::arena::DeferredSelfOp> {
+        self.ctx.take_deferred_ops(module)
+    }
+
+    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        self.ctx.ai_evacuate_instantly(owner, cmd_source);
+    }
+
+    fn order_ai_exit_instantly(
+        &mut self,
+        rider: ObjectSlot,
+        container: ObjectSlot,
+        cmd_source: CommandSourceType,
+    ) {
+        self.ctx.order_ai_exit_instantly(rider, container, cmd_source);
+    }
+
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
+        self.ctx.set_experience_and_level(owner, experience);
     }
 
     fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real) {

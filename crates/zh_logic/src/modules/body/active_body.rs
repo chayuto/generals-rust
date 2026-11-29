@@ -41,6 +41,33 @@ pub struct ActiveBodyModuleData {
     pub subdual_damage_heal_amount: Real,
 }
 
+/// The `isRiderChangeContain` branch of `DAMAGE_KILLPILOT`: a moving bike blows up, a
+/// still one has its rider thrown off and killed, which scuttles it.
+fn kill_bike_pilot(sim: &mut dyn SimApi, bike: ObjectSlot, dmg: &DamageInfo) {
+    use crate::modules::contain::open_contain::kill_object;
+    let killer = dmg.input.source_id;
+    let damaged = sim.find_object(killer).is_some();
+    if sim.ai_is_moving(bike) != FALSE {
+        if damaged {
+            sim.notify_object_killed(bike, killer, dmg);
+        }
+        kill_object(sim, bike, DamageType::Unresistable, crate::rules::DeathType::Normal);
+        return;
+    }
+    let Some(rider) = sim
+        .contain_items(bike)
+        .first()
+        .and_then(|&id| sim.find_object(id))
+    else {
+        return;
+    };
+    sim.ai_evacuate_instantly(bike, crate::modules::CommandSourceType::FromAi);
+    if damaged {
+        sim.notify_object_killed(rider, killer, dmg);
+    }
+    kill_object(sim, rider, DamageType::Unresistable, crate::rules::DeathType::Normal);
+}
+
 impl ActiveBodyModuleData {
     pub const fn new(tag_key: NameKeyType, module_name_key: NameKeyType) -> Self {
         Self {
@@ -777,7 +804,10 @@ impl BodyFacet for ActiveBody {
                 return;
             }
             DamageType::KillPilot => {
-                if is_vehicle {
+                if is_vehicle && sim.contain_is_rider_change(ctx.owner_slot) != FALSE {
+                    // A combat bike loses its rider rather than becoming unmanned.
+                    kill_bike_pilot(sim, ctx.owner_slot, dmg);
+                } else if is_vehicle {
                     self.sync_sidecar_to_sim(sim, ctx);
                     sim.set_disabled(ctx.owner_slot, DisabledType::Unmanned);
                     if let Some(_ai) = ai_slot {

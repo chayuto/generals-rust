@@ -631,6 +631,12 @@ pub trait ContainBehavior: Any + Send {
                 .is_some_and(|o| o.contained_by == Some(ctx.owner_slot)),
         )
     }
+    fn is_rider_change(&self) -> Bool {
+        FALSE
+    }
+    fn rider_view(&self, _sim: &dyn SimView) -> Option<ObjectSlot> {
+        None
+    }
     fn is_tunnel(&self) -> Bool {
         FALSE
     }
@@ -1635,6 +1641,12 @@ macro_rules! impl_contain_module {
                     check_capacity: Bool,
                 ) -> Bool {
                     self.is_valid_container(sim, ctx, obj, check_capacity)
+                }
+                fn is_rider_change_contain(&self) -> Bool {
+                    self.is_rider_change()
+                }
+                fn get_rider_slot(&self, sim: &dyn SimView) -> Option<ObjectSlot> {
+                    self.rider_view(sim)
                 }
                 fn contain_list_for_mass(&self) -> &[ObjectId] {
                     &self.open_core().contain_list

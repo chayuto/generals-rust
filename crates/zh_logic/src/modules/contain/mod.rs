@@ -35,6 +35,16 @@ pub fn register_contain_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenera
     );
     reg.register_module(
         nk,
+        "RiderChangeContain",
+        ModuleType::Behavior,
+        FacetMask(0x057 | FacetMask::EXIT_INTERFACE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<rider_change_contain::RiderChangeContainModuleData>,
+        rider_change_contain::create_rider_change_contain,
+    );
+    reg.register_module(
+        nk,
         "TransportContain",
         ModuleType::Behavior,
         FacetMask(0x057 | FacetMask::EXIT_INTERFACE.0),

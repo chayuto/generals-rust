@@ -1725,6 +1725,18 @@ impl SimApi for EngineSim<'_> {
     fn new_locomotor(&mut self, name: &str) -> Option<Locomotor> {
         not_wired("new_locomotor")
     }
+    fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<zh_logic::arena::DeferredSelfOp> {
+        not_wired("take_deferred_ops")
+    }
+    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        not_wired("ai_evacuate_instantly")
+    }
+    fn order_ai_exit_instantly( &mut self, rider: ObjectSlot, container: ObjectSlot, cmd_source: CommandSourceType, ) {
+        not_wired("order_ai_exit_instantly")
+    }
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
+        not_wired("set_experience_and_level")
+    }
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
         not_wired("contain_mark_all_detected")
     }
