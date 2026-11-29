@@ -105,8 +105,6 @@ fn fnv(text: &str) -> u64 {
 struct Tape {
     expected: Vec<String>,
     made: Vec<String>,
-    /// The frame objects last changed trigger areas.
-    triggers_changed: u32,
 }
 
 type SharedTape = Arc<Mutex<Tape>>; // determinism-ok: single-threaded harness log
@@ -172,10 +170,6 @@ fn path_ends(path: Option<&Path>) -> String {
 }
 
 impl AiSeams for Seams {
-    fn frame_objects_changed_trigger_areas(&mut self) -> u32 {
-        self.tape.lock().expect("tape").triggers_changed
-    }
-
     fn next_mood_target(
         &mut self,
         owner: ObjectId,
@@ -977,7 +971,7 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             apply(&mut sim, &ids, op, &context_text);
         }
         if let Some(changed) = get_u32(row, "tc") {
-            tape.lock().expect("tape").triggers_changed = changed;
+            sim.world.trigger_areas_changed_frame = changed;
         }
         run_frame(&mut sim, &mut NoFrameSeams);
         if let Some(want) = get_str(row, "t") {
