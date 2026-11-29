@@ -594,3 +594,19 @@ It returns 0 and zeroes the normal, whatever `getGroundHeight` says. The shipped
   with the preprocessor lines filtered out runs both.
 - **A looping port hangs the test binary, not only cargo.** A mutation script that times
   out must kill the whole process group, or the binary outlives it.
+
+## The game CRC, recorded from the running engine (`gen_game_crc.py`)
+
+### The reference build's `getCRC` is the "deep" form
+
+The local engine is built with `DEEP_CRC_TO_MEMORY=1`, so `GameLogic::getCRC` always
+goes through `XferDeepCRC`, still in `XFER_CRC` mode. Its `xferAsciiString` puts a
+16-bit length before every string (the section markers and the weapon names), which
+plain `XferCRC`, and so a retail build, does not. The two totals never agree. The
+recorder keeps both, and fails unless its deep total equals what the engine's own
+`getCRC` returns for the same state; `CrcStrings` in `gamelogic/game_crc.rs` is the
+port's choice between them.
+
+### `Object::crc` hashes no behavior module
+
+A module's state, an update's next call frame included, is in no section of the CRC.

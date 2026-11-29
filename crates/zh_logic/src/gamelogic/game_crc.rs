@@ -5,7 +5,7 @@
 //! `ExperienceTracker`, `PartitionManager`, `PlayerList`, `Player`, `AI`,
 //! `Pathfinder`, `TAiData` and `AIGroup`. Packet: PKT-440.
 //! Golden test: `crates/zh_logic/tests/golden_game_frames.rs`, through
-//! `game_crc_support` (harness `tests/cpp_harness/gen_game_crc.py`).
+//! `game_crc_support/mod.rs` (harness `tests/cpp_harness/gen_game_crc.py`).
 //!
 //! `Object::crc` hashes no behavior module: the status byte, the transform, the id,
 //! the completed upgrades, the experience, the body's health and damage scalar, the
@@ -33,11 +33,21 @@ pub const REPLAY_CRC_INTERVAL: UnsignedInt = 100;
 pub fn crc_due(frame: UnsignedInt, multiplayer_interval: Option<UnsignedInt>) -> bool {
     match multiplayer_interval {
         Some(interval) => {
-            !(cfg!(feature = "retail-crc") && frame == 0)
-                && frame.checked_rem(interval) == Some(0)
+            !(cfg!(feature = "retail-crc") && frame == 0) && frame.checked_rem(interval) == Some(0)
         }
         None => frame % REPLAY_CRC_INTERVAL == 0,
     }
+}
+
+/// How an ascii string (the section markers and weapon names) is transferred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrcStrings {
+    /// `XferCRC`: the bytes alone.
+    Plain,
+    /// `XferDeepCRC::xferAsciiString`: a 16-bit length, then the bytes. A build with
+    /// `DEEP_CRC_TO_MEMORY`, as the local reference engine is, computes every
+    /// `getCRC` through that class, in `XFER_CRC` mode.
+    LengthPrefixed,
 }
 
 /// Why the state cannot be hashed. The reference has no such state: each is a gap
@@ -87,6 +97,7 @@ struct SectionXfer<'a> {
     trace: Option<&'a mut Vec<CrcChunk>>,
     section: &'static str,
     key: u32,
+    strings: CrcStrings,
 }
 
 impl SectionXfer<'_> {
@@ -111,6 +122,17 @@ impl Xfer for SectionXfer<'_> {
         }
         self.crc.xfer_implementation(buf);
         Ok(())
+    }
+
+    fn xfer_ascii_string(&mut self, s: &mut String) -> Result<(), XferError> {
+        if self.strings == CrcStrings::LengthPrefixed {
+            let mut length = u16::try_from(s.len()).map_err(|_| XferError::InvalidData)?;
+            self.xfer_unsigned_short(&mut length)?;
+        }
+        if s.is_empty() {
+            return Ok(());
+        }
+        self.xfer_bytes(&mut s.as_bytes().to_vec())
     }
 
     fn xfer_snapshot(&mut self, snapshot: &mut dyn Snapshot) -> Result<(), XferError> {
@@ -188,6 +210,7 @@ fn object_crc(
 /// transfer with its section and object id (or player index).
 pub fn game_crc(
     sim: &SimContext,
+    strings: CrcStrings,
     trace: Option<&mut Vec<CrcChunk>>,
 ) -> Result<GameCrc, GameCrcError> {
     let mut out = GameCrc::default();
@@ -196,6 +219,7 @@ pub fn game_crc(
         trace,
         section: "objects",
         key: 0,
+        strings,
     };
 
     xfer.marker("MARKER:Objects")?;

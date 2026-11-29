@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Records the reference engine's `GameLogic::getCRC`, section by section, at the
+frames where it computes one itself, up to `LAST_FRAME` (`env:local-full`).
+
+The games, the stock headless engine and the commands are those of
+`gen_game_start.py`. Under lldb the engine stops where it enters `getCRC` with
+`CRC_RECALC`, and `gen_game_crc.cpp` hashes the world with the engine's own `crc`
+functions; the deep total must equal what the engine's `getCRC` returns for the same
+state, or the run fails.
+
+The dumps (every transfer's bytes, and template names) go to the scratch directory
+and are never committed. `docs/golden_vectors/GameCrc.json` holds one line per game
+and frame, digests only:
+
+    <game> <frame> <5 deep> <5 plain> <ids> <list> <6 digests>
+
+Each five are the running CRC after the objects, the seed, the partition, the player
+list and the AI; the last is the total. The deep five are what this build's `getCRC`
+computes (it is built with `DEEP_CRC_TO_MEMORY`: `XferDeepCRC`, which puts a length
+before every ascii string); the plain five are the same through `XferCRC`. `ids`
+are the object ids in list order, as runs; `list` is four hex digits per object, in
+that order, digesting what the object itself transferred (deep). The six digests are of
+what the seed, partition and player list sections transferred, and the AI section's
+pathfinder, AI data and groups (deep).
+
+The rows are read out of the running stock engine, not an oracle build over the
+library, so there is no `-O0` or sanitizer build to compare.
+
+usage: gen_game_crc.py <scratch dir> [--no-run] [--jobs N] [replay.rep ...]
+"""
+
+import argparse
+import concurrent.futures
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import gen_game_start as start
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+GOLDEN = ROOT / "docs/golden_vectors/GameCrc.json"
+LAST_FRAME = 900
+
+# Runs inside lldb: at each entry of `getCRC(CRC_RECALC)` call the dumper.
+DRIVER = """\
+import lldb
+
+def drive(debugger, command, result, internal_dict):
+    last = int(command)
+    debugger.SetAsync(False)
+    target = debugger.GetSelectedTarget()
+    process = target.GetProcess()
+    symbol = target.FindSymbols("zh_dump_crc")[0].symbol
+    address = symbol.GetStartAddress().GetLoadAddress(target)
+    # At the first instruction, so that `mode` is still in its argument register.
+    debugger.HandleCommand("breakpoint set --name GameLogic::getCRC --skip-prologue false")
+    options = lldb.SBExpressionOptions()
+    options.SetIgnoreBreakpoints(True)
+    options.SetOneThreadTimeoutInMicroSeconds(1000 * 1000)
+    options.SetTimeoutInMicroSeconds(120 * 1000 * 1000)
+    while True:
+        process.Continue()
+        thread = process.GetSelectedThread()
+        if (process.GetState() != lldb.eStateStopped
+                or thread.GetStopReason() != lldb.eStopReasonBreakpoint):
+            print("zh: stopped early")
+            return
+        mode = thread.GetFrameAtIndex(0).FindRegister("x1").GetValueAsUnsigned()
+        if mode & 0xffffffff != 1:
+            continue
+        value = thread.GetFrameAtIndex(0).EvaluateExpression(
+            "((unsigned(*)())0x%x)()" % address, options)
+        if value.GetError().Fail():
+            print("zh: %s" % value.GetError())
+            return
+        frame = value.GetValueAsUnsigned()
+        print("zh: crc %d" % frame)
+        if frame >= last:
+            return
+"""
+
+
+def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
+             out: pathlib.Path, home: pathlib.Path | None) -> None:
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    env = dict(os.environ)
+    if home:
+        env["HOME"] = str(home)
+    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
+               CNC_GENERALS_ZH_PATH=str(start.ASSETS), ZH_CRC_DIR=str(out))
+    env.pop("ZH_DUMP_PATH", None)
+    commands = [
+        # The first call of a game only asks to be run again; the second loads.
+        "breakpoint set --name GameLogic::tryStartNewGame",
+        "run",
+        "continue",
+        "breakpoint disable",
+        "thread step-out",
+        f"process load {dylib}",
+        f"command script import {driver}",
+        f"command script add -f {driver.stem}.drive zh_drive",
+        f"zh_drive {LAST_FRAME}",
+        "kill",
+        "quit",
+    ]
+    argv = ["lldb", "--batch"]
+    for command in commands:
+        argv += ["-o", command]
+    argv += ["-k", "bt 15", "-k", "quit", "-o", "quit", "--", str(start.BINARY), "-headless",
+             "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
+    done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
+                          text=True, errors="replace", timeout=3600)
+    (out / "lldb.log").write_text(done.stdout + done.stderr)
+    frames = [int(line.split()[2]) for line in done.stdout.splitlines()
+              if line.startswith("zh: crc ")]
+    if not frames or frames[-1] < LAST_FRAME:
+        sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
+        raise SystemExit(f"{replay}: stopped before frame {LAST_FRAME}")
+    for frame in frames:
+        rows = dict(row.split(b"\t")[:2] for row in
+                    (out / f"f{frame:04}.txt").read_bytes().split(b"\n")[:-1]
+                    if not row.startswith(b"obj\t"))
+        if rows[b"deep.ai"] != rows[b"engine"]:
+            raise SystemExit(f"{replay} frame {frame}: the dumper has {rows[b'deep.ai']}, "
+                             f"the engine {rows[b'engine']}")
+
+
+def fnv(data: bytes) -> int:
+    value = 0xCBF29CE484222325
+    for byte in data:
+        value = ((value ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return value
+
+
+def runs(ids) -> str:
+    """Ids as `first-last` runs of consecutive falling or rising numbers."""
+    found = []
+    for number in ids:
+        if found:
+            first, last = found[-1]
+            step = number - last
+            if abs(step) == 1 and (first == last or (last - first) * step > 0):
+                found[-1] = (first, number)
+                continue
+        found.append((number, number))
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in found) or "-"
+
+
+def frame_line(out: pathlib.Path, frame: int) -> str:
+    sections = {}
+    ids = []
+    for row in (out / f"f{frame:04}.txt").read_bytes().split(b"\n")[:-1]:
+        cells = row.split(b"\t")
+        if cells[0] == b"obj":
+            ids.append(cells[1])
+        else:
+            sections[cells[0].decode()] = cells[1].decode()
+    # An object's own transfers: each one's bytes, ended by a newline.
+    own = {key: bytearray() for key in ids}
+    after = {name: bytearray() for name in
+             (b"seed", b"partition", b"players", b"pathfinder", b"aidata", b"aigroups")}
+    ai = []
+    for row in (out / f"f{frame:04}.chunks").read_bytes().split(b"\n")[:-1]:
+        section, key, data = row.split(b"\t")
+        if section == b"objects":
+            if key in own:
+                own[key] += data + b"\n"
+        elif section == b"ai":
+            ai.append(data)
+        else:
+            after[section] += data + b"\n"
+    # The AI section's three parts, each begun by its marker's length and text.
+    part = b"pathfinder"
+    for i, data in enumerate(ai):
+        following = ai[i + 1] if i + 1 < len(ai) else b""
+        if following == b"MARKER:TAiData".hex().encode():
+            part = b"aidata"
+        elif following == b"MARKER:AIGroup".hex().encode():
+            part = b"aigroups"
+        after[part] += data + b"\n"
+    words = [str(frame)]
+    words += [sections[f"{form}.{name}"] for form in ("deep", "plain")
+              for name in ("objects", "seed", "partition", "players", "ai")]
+    words.append(runs([int(i) for i in ids]))
+    words.append("".join(f"{fnv(bytes(own[i])) & 0xFFFF:04x}" for i in ids) or "-")
+    words += [f"{fnv(bytes(data)) & 0xFFFFFFFF:08x}" for data in after.values()]
+    return " ".join(words)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scratch", type=pathlib.Path)
+    parser.add_argument("replays", nargs="*")
+    parser.add_argument("--no-run", action="store_true", help="summarize existing dumps")
+    parser.add_argument("--jobs", type=int, default=1)
+    args = parser.parse_args()
+    scratch = args.scratch.resolve()
+    scratch.mkdir(parents=True, exist_ok=True)
+    dylib = scratch / "zh_game_crc.dylib"
+    driver = scratch / "zh_crc_driver.py"
+    if not args.no_run:
+        start.SOURCE = pathlib.Path(__file__).resolve().with_suffix(".cpp")
+        start.build_dylib(dylib)
+        driver.write_text(DRIVER)
+    home = scratch / "home"
+    games = [(p.name, None) for p in sorted(start.REPLAYS.glob("*.rep"))]
+    for name, map_name, seed, slots in start.VARIANTS:
+        start.write_variant(home, name, start.variant_options(map_name, seed, slots))
+        games.append((f"{name}.rep", home))
+    if args.replays:
+        games = [g for g in games if g[0] in args.replays]
+
+    def one(game):
+        replay, game_home = game
+        out = scratch / replay.removesuffix(".rep")
+        if not args.no_run:
+            run_game(dylib, driver, replay, out, game_home)
+        frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))
+        lines = [f"{replay} {frame_line(out, f)}" for f in frames if f <= LAST_FRAME]
+        print(replay, "frames", frames, flush=True)
+        return lines
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        lines = [line for found in pool.map(one, games) for line in found]
+    if not args.replays:
+        body = ",\n".join(f'    "{line}"' for line in lines)
+        GOLDEN.write_text('{\n  "frames": [\n' + body + "\n  ]\n}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
