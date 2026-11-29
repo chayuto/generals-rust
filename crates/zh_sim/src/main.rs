@@ -1,0 +1,192 @@
+//! `zh-sim`: plays a replay headless over the ported simulation and prints the game
+//! CRC at the frames the reference takes one. It reads the installed game in place.
+//! Slice L12 of `docs/STAGE1_COMPLETION_PLAN.md`; the game is
+//! `zh_logic::gamelogic::session`.
+
+mod args;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use args::{Args, Command, USAGE};
+use zh_common::io::file::OsDiskFileHost;
+use zh_common::io::recorder::ReplayReader;
+use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
+use zh_logic::gamelogic::game_logic::ReplayGameRules;
+use zh_logic::gamelogic::session::{Checkpoint, GameSession, UNPORTED_FRAME_STEPS};
+use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
+
+/// The exit status of a game that reached unported code.
+const EXIT_UNPORTED: u8 = 2;
+
+/// Updates without a counted frame after which a frozen game is given up on.
+const FROZEN_LIMIT: u32 = 100_000;
+
+fn main() -> ExitCode {
+    match args::parse(std::env::args().skip(1)) {
+        Ok(Command::Help) => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        Ok(Command::Play(args)) => match play(&args) {
+            Ok(false) => ExitCode::SUCCESS,
+            Ok(true) => ExitCode::from(EXIT_UNPORTED),
+            Err(message) => {
+                eprintln!("zh-sim: {message}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(message) => {
+            eprintln!("zh-sim: {message}\n{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `(game directory, user data directory)`.
+fn install_dirs() -> Result<(String, String), String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
+    let user = std::env::var("ZH_USER_DIR")
+        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
+    if !Path::new(&game).join("INIZH.big").is_file() {
+        return Err(format!("the game is not installed at {game} (set ZH_DIR)"));
+    }
+    if !Path::new(&user).is_dir() {
+        return Err(format!(
+            "no user data directory at {user} (set ZH_USER_DIR)"
+        ));
+    }
+    Ok((game, user))
+}
+
+fn replay_path(named: &str, user_dir: &str) -> PathBuf {
+    let path = PathBuf::from(named);
+    if path.is_file() {
+        path
+    } else {
+        Path::new(user_dir).join("Replays").join(named)
+    }
+}
+
+/// Reports each kind of unported code the first time the game reaches it.
+#[derive(Default)]
+struct Unported {
+    seen: BTreeSet<String>,
+}
+
+impl Unported {
+    /// Whether `found` holds something not yet reported.
+    fn report(&mut self, at: &str, found: &BTreeMap<String, u64>) -> bool {
+        let mut new = false;
+        for what in found.keys() {
+            if !self.seen.contains(what) {
+                eprintln!("zh-sim: UNPORTED at {at}: {what}");
+                self.seen.insert(what.clone());
+                new = true;
+            }
+        }
+        new
+    }
+}
+
+fn print_checkpoint(checkpoint: &Checkpoint, sections: bool) {
+    let Checkpoint { frame, deep, plain } = checkpoint;
+    println!(
+        "crc frame={frame} total={:08X} plain={:08X}",
+        deep.total(),
+        plain.total()
+    );
+    if sections {
+        println!(
+            "sections frame={frame} objects={:08X} seed_value={:08X} seed={:08X} \
+             partition={:08X} players={:08X} ai={:08X}",
+            deep.after_objects,
+            deep.seed_value,
+            deep.after_seed,
+            deep.after_partition,
+            deep.after_players,
+            deep.after_ai,
+        );
+    }
+}
+
+/// Plays the replay. `Ok(true)` when it reached unported code.
+fn play(args: &Args) -> Result<bool, String> {
+    let (game_dir, user_dir) = install_dirs()?;
+    let path = replay_path(&args.replay, &user_dir);
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let mut loader = GameDataLoader::new();
+    loader.load_startup(&fs);
+    let mut load_failures = BTreeMap::new();
+    if !loader.report.failures.is_empty() {
+        load_failures.insert(
+            "INI blocks that failed to load".to_owned(),
+            loader.report.failures.len() as u64,
+        );
+    }
+
+    let rules = ReplayGameRules::new(&loader);
+    let replay = ReplayReader::open(&bytes, &rules)
+        .map_err(|e| format!("{} is not a usable replay: {e:?}", path.display()))?;
+    let frames = args.frames.unwrap_or(replay.header.frame_count);
+    if frames == 0 {
+        return Err("the replay records no frame count; name one with --frames".to_owned());
+    }
+    let options = replay.options.clone();
+    let mut parms = start_parms(&fs, &loader, options, &game_dir, &user_dir)
+        .ok_or("the replay's map is not installed")?;
+    parms.model_bones = Some(load_model_bones(&fs, &loader, &game_dir));
+    let mut session = GameSession::start(loader, parms, Some(replay))
+        .map_err(|e| format!("the game did not start: {e:?}"))?;
+
+    eprintln!(
+        "zh-sim: frame steps with no port: {}",
+        UNPORTED_FRAME_STEPS.join("; ")
+    );
+    let mut unported = Unported::default();
+    let mut reached = unported.report("load", &load_failures);
+    reached |= unported.report("game start", &session.unported());
+
+    let mut frozen = 0;
+    while session.frame() < frames && (args.keep_going || !reached) {
+        let frame = session.frame();
+        let checkpoint = session
+            .step()
+            .map_err(|e| format!("frame {frame}: {e:?}"))?;
+        let new = unported.report(&format!("frame {frame}"), &session.unported());
+        reached |= new;
+        // A checkpoint of the frame that first reached unported code is already
+        // suspect, and without `--keep-going` it is not printed.
+        if let Some(checkpoint) = checkpoint {
+            if args.keep_going || !reached {
+                print_checkpoint(&checkpoint, args.dump_crc_sections);
+            }
+        }
+        frozen = if session.frame() == frame {
+            frozen + 1
+        } else {
+            0
+        };
+        if frozen == FROZEN_LIMIT {
+            return Err(format!("time stayed frozen at frame {frame}"));
+        }
+    }
+
+    println!("played {} of {frames} frames", session.frame());
+    if reached {
+        let mut totals = session.unported();
+        totals.extend(load_failures);
+        eprintln!("zh-sim: unported code reached (kind: times):");
+        for (what, count) in totals {
+            eprintln!("  {what}: {count}");
+        }
+        if !args.keep_going {
+            eprintln!("zh-sim: stopped there; --keep-going plays on");
+        }
+    }
+    Ok(reached)
+}

@@ -55,7 +55,12 @@ pub enum CrcCadence {
 
 impl CrcCadence {
     pub fn of_replay(replay: &ReplayReader<'_>) -> Self {
-        if !replay.options.slots.iter().any(|s| s.is_human() || s.is_ai()) {
+        if !replay
+            .options
+            .slots
+            .iter()
+            .any(|s| s.is_human() || s.is_ai())
+        {
             return Self::Solo;
         }
         Self::Multiplayer {

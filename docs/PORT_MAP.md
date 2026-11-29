@@ -454,6 +454,7 @@
 | `zh_logic` | `crates/zh_logic/src/terrain/bridge_load.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/terrain/height_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/terrain/terrain_logic.rs` | `implemented` |
+| `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
 
 ## Golden Vector Oracles
 

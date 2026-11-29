@@ -28,3 +28,11 @@ dependencies = [
  "zh_assets",
  "zh_common",
 ]
+
+[[package]]
+name = "zh_sim"
+version = "0.1.0"
+dependencies = [
+ "zh_common",
+ "zh_logic",
+]
