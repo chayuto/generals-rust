@@ -565,6 +565,13 @@ a started game. It does not load a save or see new fields inside subsystem struc
 `special_power_uses_delay` and `slow_death_scale` are treated as constants (headless LOD value
 unverified).
 
+## Script command button and special power orders (2026-11-30)
+
+Seven actions match 2880 reference actions. Not ported: waypoint paths and partial use, the
+nearest and most valuable searches, a dozer button at a position. A fired power is verified only
+by its recharge. Mutation left two survivors in the unported-call reporting. Lead:
+`player_relationship` ignores team override relationships.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
