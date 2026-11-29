@@ -29,6 +29,10 @@ use zh_common::types::{DrawableId, ObjectId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate};
 use zh_common::xfer::game_state_map::MapDirs;
 use zh_common::xfer::{Snapshot, XferSave};
+use zh_logic::arena::ObjectSlot;
+use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
+use zh_logic::modules::update::dozer_ai_update::DozerActionMachine;
+use zh_logic::sim::SimContext;
 use zh_logic::gamelogic::game_crc::{game_crc, CrcStrings};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
@@ -460,18 +464,56 @@ fn retail_loaded_games_play_on() {
     }
 }
 
+/// The action machines of a dozer or worker, after setting them if `write` is
+/// given.
+fn dozer_actions(
+    sim: &mut SimContext,
+    slot: ObjectSlot,
+    write: Option<[DozerActionMachine; 3]>,
+) -> Option<[DozerActionMachine; 3]> {
+    let modules = sim.world.objects.get(slot)?.behaviors.clone();
+    modules.iter().find_map(|&(ms, _)| {
+        sim.dispatch_module(ms, |module, _, _| {
+            let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
+            let brain = match &mut ai.derived {
+                DerivedAi::Dozer(dozer) => &mut dozer.brain,
+                DerivedAi::Worker(worker) => &mut worker.brain,
+                _ => return None,
+            };
+            if let Some(actions) = write {
+                brain.actions = actions;
+            }
+            Some(brain.actions)
+        })
+        .ok()
+        .flatten()
+    })
+}
+
 /// What differs in the reference's loaded game too is given the original's value:
-/// the logic random seed, which no block holds, and the mine clearing weapon a new
-/// dozer is made with, which the file's weapon set does not take away.
+/// the logic random seed, which no block holds; the mine clearing weapon a new
+/// dozer is made with, which the file's weapon set does not take away; a dozer's
+/// action machines, of which `DozerActionStateMachine::xfer` writes only the task
+/// in a retail transfer build (`DozerAIUpdate.cpp` 842 to 853); and the cell each
+/// object was last filed in (`PartitionData::m_lastCell`), which has no `xfer`,
+/// so that a loaded object looks again at its first filing
+/// (`PartitionManager.cpp` 2127 to 2133).
 fn set_what_the_file_does_not_hold(original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {
     let (from, _) = original.save_parts();
     let (to, _) = loaded.save_parts();
     to.world.rng = from.world.rng.clone();
     let slots: Vec<_> = to.world.objects.world_iter().collect();
     let mut kept = 0;
+    let mut dozers = 0;
     for slot in slots {
         let id = to.world.objects.id_of(slot).expect("id");
+        let cell = from.world.partition.object_center_cell(id);
+        to.world.partition.set_object_center_cell(id, cell);
         let source = from.world.objects.slot_by_id(id).expect("saved object");
+        if let Some(actions) = dozer_actions(from, source, None) {
+            dozer_actions(to, slot, Some(actions)).expect("the same dozer");
+            dozers += 1;
+        }
         let source = from.world.objects.get(source).expect("saved object");
         let object = to.world.objects.get_mut(slot).expect("object");
         for (weapon, saved) in object
@@ -485,7 +527,7 @@ fn set_what_the_file_does_not_hold(original: &mut GameSession<'_>, loaded: &mut 
             }
         }
     }
-    eprintln!("{kept} weapons the file does not have taken away");
+    eprintln!("{kept} weapons the file does not have taken away, {dozers} dozers");
 }
 
 fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {
@@ -527,15 +569,10 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 
 /// The ratchet: frames past the load that a section matches, for those that do not
 /// match all of them.
-const MATCHED: [(&str, &str, u32); 10] = [
-    ("alpine_assault.rep", "partition", 1),
-    ("alpine_assault.rep", "ai", 1),
-    ("defcon6.rep", "objects", 1),
-    ("defcon6.rep", "partition", 1),
-    ("defcon6.rep", "seed", 2),
-    ("defcon6.rep", "ai", 1),
-    ("macos_2p_vanilla_map.rep", "objects", 1),
-    ("macos_2p_vanilla_map.rep", "partition", 1),
-    ("macos_2p_vanilla_map.rep", "seed", 2),
-    ("macos_2p_vanilla_map.rep", "ai", 1),
+const MATCHED: [(&str, &str, u32); 5] = [
+    ("defcon6.rep", "objects", 445),
+    ("defcon6.rep", "ai", 124),
+    ("macos_2p_vanilla_map.rep", "objects", 488),
+    ("macos_2p_vanilla_map.rep", "partition", 528),
+    ("macos_2p_vanilla_map.rep", "ai", 280),
 ];

@@ -650,6 +650,14 @@ impl PartitionGrid {
         self.entries.get(&id).and_then(|e| e.last_cell)
     }
 
+    /// Sets `m_lastCell`. No save holds it, so a loaded object looks again at its
+    /// first filing; the load test sets it to compare what follows.
+    pub fn set_object_center_cell(&mut self, id: ObjectId, cell: Option<usize>) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.last_cell = cell;
+        }
+    }
+
     pub fn is_registered(&self, id: ObjectId) -> bool {
         self.entries.contains_key(&id)
     }
