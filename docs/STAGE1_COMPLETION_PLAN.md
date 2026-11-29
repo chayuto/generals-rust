@@ -249,14 +249,19 @@ worker; the jet, chinook, hacker, missile, flight deck and payload classes still
 
 * The tail above, the AI classes that refuse, and any file whose version of
   `CHUNK_GameLogic` is not 10.
-* `AIAttackState::loadPostProcess` (victim team, locked weapon) is not run.
+* AI groups: no block holds them, so a game saved in mid-fight differs in the AI section
+  at once after loading (seen at frame 5000; whether the reference does the same is not
+  read).
 * Partition cells and off-map state were not checked after objects take their saved
   transforms.
 * Single use command buttons, custom indicator colours, a sell list, buildable and control
   bar overrides: a file that uses one is refused.
-* The players are put back as their block left them after the objects are made, but for
-  energy. The reference, from reading, keeps what the new objects' create code adds
-  (neutral player upgrades, supply lists under ids that then name nothing). Unverified.
+* The players load before the objects and keep what the new objects' create code adds
+  (neutral player upgrades; supply lists under the ids from the saved counter on, which
+  then name nothing). From reading; no reference file of a loaded game saved again exists.
+  The id offset for the bridges, towers and walls the map start makes has no check.
+* The attack states find their victim team and locked weapon again
+  (`retail_loaded_attack_states_have_their_victims`; no locked weapon occurs there).
 * Team member order: the objects join their teams as they load, which reverses the saved
   order, as in the reference (from reading). The test puts the saved order back.
 * The client blocks, mission and campaign saves, skirmish games (`SkirmishGameInfo`), a
@@ -277,7 +282,7 @@ takes of each section every frame. Frames past the load that match:
 |---|---|---|---|---|---|
 | alpine_assault | all | all | all | all | all |
 | defcon6 | 445 | all | all | all | 124 |
-| macos_2p_vanilla_map | 488 | all | 528 | all | 280 |
+| macos_2p_vanilla_map | all | all | all | all | all |
 
 (A number is the first frame that differs; frame 0, right after loading, matches
 everywhere.) Before comparing, the test takes from the original what the reference's
@@ -296,8 +301,12 @@ loader loses too (from reading, not run):
   every loaded object looks again at its first filing and the old look is undone later
   (`PartitionManager.cpp` 2127 to 2133). This was the looker count.
 
-Not yet explained: the pathfinder's cell count differs at frame 124 (`defcon6`) and 280
-(`macos`); objects and partition differ only after that.
+The `defcon6` AI difference at frame 124 is the history of the pathfind map: the unsaved
+game's map, made again from nothing over its objects, equals the loaded one in every cell
+type, owner, pinched flag and zone (checked once with a temporary probe). The reference's
+loader resets the pathfinder and `Pathfinder::newMap` rebuilds it the same way, so from
+reading it loses this too. The loader now resets the port's pathfinder; before, it reused
+the started game's. The object difference at frame 445 is not explained.
 
 Done since the list above, from reading: the five dozer tails are what the reference's
 loader leaves (`DozerPrimaryIdleState::onEnter` gives a new dozer the weapon and
@@ -306,9 +315,8 @@ the pathfind map is made again after the trigger areas; `AIUpdateInterface::load
 runs after the check that saves each object again. None of the test games shows a wall
 piece after loading, so that line has no check.
 
-Next: the two differences above, `AIAttackState::loadPostProcess`, and the players put
-back after the objects are made (the blocks load in the file's order, as in the
-reference; only that is not the reference's).
+Next: the `defcon6` object difference, the AI classes that refuse (jets first), and a
+check that guard states and team guard targets load.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
