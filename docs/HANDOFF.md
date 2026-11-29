@@ -263,6 +263,13 @@ is not fired, decal, dive sound, strafe effects and loading are unported, and
 orders run. Their focused tests compare with the port's own values, not reference vectors.
 Still differing: `dark_night` (341) and `observer` (871).
 
+## Slice L9, firestorm and laser radius (2026-11-29)
+
+`FirestormDynamicGeometryInfoUpdate` and `LaserRadiusUpdate` are ported. `LaserUpdate`
+itself is a client module: `PORT_MAP.md` shows `PKT-338` as implemented, but only the radius
+part is. Firestorm scorch and particle systems are unverified. `WaveGuideUpdate`,
+`SpectreGunshipUpdate` and `ParticleUplinkCannonUpdate` are not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
