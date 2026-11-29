@@ -15,6 +15,7 @@
 
 use super::movement::{self, InternalMove};
 use crate::ai::ai_guard;
+use crate::ai::ai_tn_guard;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::seams::ai_seams;
 use crate::arena::{ModuleContext, ObjectSlot};
@@ -72,6 +73,10 @@ pub enum Host {
     ThenIdle,
     /// The guard machine, whose exit conditions the attack state asks.
     Guard,
+    /// The tunnel network guard machine, whose exit conditions the attack state
+    /// asks. Its attack state objects are the guard machine's: an AI is in one
+    /// of the two states.
+    TunnelGuard,
 }
 
 /// Whether the AI's machine has this attack state.
@@ -95,6 +100,7 @@ fn move_key(host: Host, state: StateId) -> StateId {
         Host::AttackMove => 1,
         Host::ThenIdle => 2,
         Host::Guard => 3,
+        Host::TunnelGuard => 4,
     };
     MOVE_KEY | (host << 4) | state
 }
@@ -102,10 +108,11 @@ fn move_key(host: Host, state: StateId) -> StateId {
 /// The host and attack machine state a movement key names.
 pub fn split_move_key(key: StateId) -> Option<(Host, StateId)> {
     (key & MOVE_KEY != 0).then(|| {
-        let host = match key & 0x30 {
+        let host = match key & 0x70 {
             0x10 => Host::AttackMove,
             0x20 => Host::ThenIdle,
             0x30 => Host::Guard,
+            0x40 => Host::TunnelGuard,
             _ => Host::Main,
         };
         (host, key & 0x0f)
@@ -351,7 +358,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
-            Host::Guard => &mut self.guard,
+            Host::Guard | Host::TunnelGuard => &mut self.guard,
         }
     }
 
@@ -360,7 +367,7 @@ impl AttackStates {
             Host::Main => &mut self.main,
             Host::AttackMove => &mut self.attack_move,
             Host::ThenIdle => &mut self.then_idle,
-            Host::Guard => &mut self.guard,
+            Host::Guard | Host::TunnelGuard => &mut self.guard,
         };
         match &mut state.machine {
             Some(machine) => machine,
@@ -598,6 +605,12 @@ fn host_goal_id(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> ObjectI
             .machine
             .as_ref()
             .map_or(ObjectId::INVALID, |m| m.goal_object_id),
+        Host::TunnelGuard => unit
+            .machine
+            .tn_guard
+            .machine
+            .as_ref()
+            .map_or(ObjectId::INVALID, |m| m.goal_object_id),
     }
 }
 
@@ -617,6 +630,12 @@ fn host_goal_position(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> C
             .machine
             .as_ref()
             .map_or_else(Coord3D::default, |m| m.goal_position),
+        Host::TunnelGuard => unit
+            .machine
+            .tn_guard
+            .machine
+            .as_ref()
+            .map_or_else(Coord3D::default, |m| m.goal_position),
     }
 }
 
@@ -625,11 +644,14 @@ fn set_host_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host, vi
     if host == Host::Guard {
         return ai_guard::set_goal_object(sim, ctx, Some(victim));
     }
+    if host == Host::TunnelGuard {
+        return ai_tn_guard::set_goal_object(sim, ctx, Some(victim));
+    }
     let (id, pos) = (id_of(sim, victim), position(sim, victim));
     let unit = ai(sim, ctx);
     match host {
         Host::Main => unit.machine.set_goal_object(Some((id, pos))),
-        Host::Guard => {}
+        Host::Guard | Host::TunnelGuard => {}
         Host::AttackMove | Host::ThenIdle => {
             let sub = if host == Host::AttackMove {
                 Some(&mut unit.machine.moves.attack_move.sub)
@@ -641,6 +663,15 @@ fn set_host_goal_object(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host, vi
                 sub.goal_position = pos;
             }
         }
+    }
+}
+
+/// The exit conditions of the host's attack state.
+fn host_should_exit(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> bool {
+    match host {
+        Host::Guard => ai_guard::should_exit(sim, ctx),
+        Host::TunnelGuard => ai_tn_guard::should_exit(sim, ctx),
+        _ => false,
     }
 }
 
@@ -1963,7 +1994,7 @@ pub fn on_enter(
     if adjust & MAA_ACTION_OK == 0 {
         return StateReturnType::Success;
     }
-    if host == Host::Guard && ai_guard::should_exit(sim, ctx) {
+    if host_should_exit(sim, ctx, host) {
         return StateReturnType::Success;
     }
     if has_status(sim, owner, ObjectStatusType::UnderConstruction) || is_out_of_ammo(sim, owner) {
@@ -2039,7 +2070,7 @@ fn still_attackable(sim: &mut dyn SimApi, ctx: ModuleContext, victim: ObjectSlot
 /// `AIAttackState::update`.
 pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateReturnType {
     let owner = ctx.owner_slot;
-    if host == Host::Guard && ai_guard::should_exit(sim, ctx) {
+    if host_should_exit(sim, ctx, host) {
         return StateReturnType::Success;
     }
     if is_out_of_ammo(sim, owner) {

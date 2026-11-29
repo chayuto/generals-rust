@@ -1368,6 +1368,11 @@ pub trait SimView {
     fn max_tunnel_capacity(&self) -> Int;
     /// `getLastDamageInfo()->in.m_sourceID` and `getLastDamageTimestamp` of the body.
     fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)>;
+    /// `out.m_noEffect` of the body's last damage.
+    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool;
+    /// `Team::m_commonAttackTarget` of the team of `owner`, whatever its
+    /// prototype says; the tunnel network guard writes it for any team.
+    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId>;
     fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState>;
     fn cave_can_switch_index(&self, old_index: Int, new_index: Int) -> Bool;
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool;
@@ -2788,6 +2793,8 @@ pub struct SimWorld {
     /// `Team::m_commonAttackTarget` of the teams whose prototype attacks a common
     /// target; other teams have no entry. Filled by `sync_teams`.
     pub team_common_targets: BTreeMap<TeamId, ObjectId>,
+    /// `Team::m_commonAttackTarget` of the other teams.
+    pub team_guard_targets: BTreeMap<TeamId, ObjectId>,
     /// A test's `ActionManager` answers: (actor, target, question) it allows.
     /// `None`, as in every game, asks the ported checks instead.
     pub action_permissions: Option<BTreeSet<(ObjectId, ObjectId, ActionQuery)>>,
@@ -2924,6 +2931,7 @@ impl SimWorld {
             player_default_teams: BTreeMap::new(),
             victory_conditions: Default::default(),
             team_common_targets: BTreeMap::new(),
+            team_guard_targets: BTreeMap::new(),
             action_permissions: None,
             control_bar_overrides: BTreeMap::new(),
             skill_points_awarded: BTreeMap::new(),
@@ -6522,6 +6530,25 @@ impl SimView for SimContext {
         let body = self.world.modules.payload(bs)?.as_body()?;
         let source = body.get_last_damage_info()?.input.source_id;
         Some((source, body.get_last_damage_timestamp()?))
+    }
+
+    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
+        let info = || {
+            let bs = self.world.objects.get(owner)?.body_slot?;
+            let body = self.world.modules.payload(bs)?.as_body()?;
+            Some(body.get_last_damage_info()?.output.no_effect)
+        };
+        info().unwrap_or(FALSE)
+    }
+
+    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
+        let team = self.world.objects.get(owner)?.team_id;
+        let world = &self.world;
+        world
+            .team_common_targets
+            .get(&team)
+            .or_else(|| world.team_guard_targets.get(&team))
+            .copied()
     }
 
     fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {
@@ -11993,6 +12020,8 @@ impl SimApi for SimContext {
         };
         if let Some(stored) = self.world.team_common_targets.get_mut(&team) {
             *stored = target;
+        } else {
+            self.world.team_guard_targets.insert(team, target);
         }
     }
 
@@ -13427,6 +13456,14 @@ impl SimView for MockSimApi {
 
     fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
         self.ctx.object_last_damage(owner)
+    }
+
+    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
+        self.ctx.object_last_damage_had_no_effect(owner)
+    }
+
+    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
+        self.ctx.team_stored_target(owner)
     }
 
     fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {

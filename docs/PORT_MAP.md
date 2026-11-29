@@ -398,6 +398,7 @@
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/pick_up_crate.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/waypoint.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_team_queue.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/ai/ai_tn_guard.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/command_button_order.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/mood.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/seams.rs` | `implemented` |

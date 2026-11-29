@@ -1372,6 +1372,7 @@ pub fn remove_team_from_sim_world(world: &mut SimWorld, team: TeamId) {
     world.team_attitudes.remove(&team);
     world.team_attack_priorities.remove(&team);
     world.team_common_targets.remove(&team);
+    world.team_guard_targets.remove(&team);
     world.forget_team_overrides(team);
     for lists in world.player_team_prototypes.values_mut() {
         for list in lists.iter_mut() {

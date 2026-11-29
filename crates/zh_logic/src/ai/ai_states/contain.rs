@@ -6,6 +6,7 @@
 //! `ActionManager` is asked through [`ai_may_act_on`].
 
 use crate::ai::ai_state_machine::state_id;
+use crate::ai::ai_tn_guard;
 use crate::ai::ai_states::movement::{
     internal_on_enter, internal_on_exit, internal_update, position, set_adjusts_destination,
     InternalMove,
@@ -82,6 +83,43 @@ fn goal(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<(ObjectId, ObjectSlo
     sim.find_object(id).map(|slot| (id, slot))
 }
 
+/// The machine an `AIEnterState` is a state of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EnterHost {
+    /// The AI's own machine.
+    Main,
+    /// The tunnel network guard machine, whose return state it is.
+    TunnelGuard,
+}
+
+fn enter_goal(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    host: EnterHost,
+) -> Option<(ObjectId, ObjectSlot)> {
+    match host {
+        EnterHost::Main => goal(sim, ctx),
+        EnterHost::TunnelGuard => {
+            let id = ai_tn_guard::goal_id(sim, ctx);
+            sim.find_object(id).map(|slot| (id, slot))
+        }
+    }
+}
+
+fn enter_data(sim: &mut dyn SimApi, ctx: ModuleContext, host: EnterHost) -> &mut EnterData {
+    match host {
+        EnterHost::Main => &mut states(sim, ctx).enter,
+        EnterHost::TunnelGuard => ai_tn_guard::enter_data(&mut ai(sim, ctx).machine.tn_guard),
+    }
+}
+
+fn enter_key(host: EnterHost) -> StateId {
+    match host {
+        EnterHost::Main => state_id::ENTER,
+        EnterHost::TunnelGuard => ai_tn_guard::move_key(),
+    }
+}
+
 fn is_above_terrain(sim: &dyn SimApi, slot: ObjectSlot) -> bool {
     sim.object_height_above_terrain(slot) > 0.0
 }
@@ -106,9 +144,13 @@ fn clear_entry(sim: &mut dyn SimApi, ctx: ModuleContext, entry: ObjectId) {
 // `AIEnterState`
 // -----------------------------------------------------------------------------
 
-fn enter_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
-    states(sim, ctx).enter.entry_to_clear = ObjectId::INVALID;
-    let Some((goal_id, goal_slot)) = goal(sim, ctx) else {
+pub(crate) fn enter_on_enter(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    host: EnterHost,
+) -> StateReturnType {
+    enter_data(sim, ctx, host).entry_to_clear = ObjectId::INVALID;
+    let Some((goal_id, goal_slot)) = enter_goal(sim, ctx, host) else {
         return StateReturnType::Failure;
     };
     let source = ai(sim, ctx).last_command_source;
@@ -116,22 +158,22 @@ fn enter_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         return StateReturnType::Failure;
     }
     let pos = position(sim, goal_slot);
-    states(sim, ctx).enter.base.goal_position = pos;
+    enter_data(sim, ctx, host).base.goal_position = pos;
     if sim.object_has_contain(goal_slot) != FALSE {
         sim.contain_object_wants(goal_slot, ctx.owner_id, ObjectEnterExitType::WantsToEnter);
-        states(sim, ctx).enter.entry_to_clear = goal_id;
+        enter_data(sim, ctx, host).entry_to_clear = goal_id;
     }
     ai(sim, ctx).ignore_obstacle_id = goal_id;
     set_allow_invalid_position(sim, ctx, TRUE);
-    set_adjusts_destination(sim, ctx, state_id::ENTER, false);
-    internal_on_enter(sim, ctx, state_id::ENTER)
+    set_adjusts_destination(sim, ctx, enter_key(host), false);
+    internal_on_enter(sim, ctx, enter_key(host))
 }
 
-fn enter_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext) {
-    internal_on_exit(sim, ctx, state_id::ENTER);
+pub(crate) fn enter_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, host: EnterHost) {
+    internal_on_exit(sim, ctx, enter_key(host));
     ai(sim, ctx).ignore_obstacle_id = ObjectId::INVALID;
     set_allow_invalid_position(sim, ctx, FALSE);
-    let entry = states(sim, ctx).enter.entry_to_clear;
+    let entry = enter_data(sim, ctx, host).entry_to_clear;
     clear_entry(sim, ctx, entry);
 }
 
@@ -161,9 +203,13 @@ fn out_of_reach(sim: &dyn SimApi, owner: ObjectSlot, goal: ObjectSlot) -> bool {
     }
 }
 
-fn enter_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+pub(crate) fn enter_update(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    host: EnterHost,
+) -> StateReturnType {
     let owner = ctx.owner_slot;
-    let Some((goal_id, goal_slot)) = goal(sim, ctx) else {
+    let Some((goal_id, goal_slot)) = enter_goal(sim, ctx, host) else {
         return StateReturnType::Failure;
     };
     let goal_held = sim
@@ -173,7 +219,7 @@ fn enter_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         return StateReturnType::Failure;
     }
     let pos = position(sim, goal_slot);
-    states(sim, ctx).enter.base.goal_position = pos;
+    enter_data(sim, ctx, host).base.goal_position = pos;
     ai_update::friend_set_goal_object(sim, ctx, Some(goal_id));
 
     let source = ai(sim, ctx).last_command_source;
@@ -203,7 +249,7 @@ fn enter_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         return StateReturnType::Success;
     }
 
-    let mut code = internal_update(sim, ctx, state_id::ENTER);
+    let mut code = internal_update(sim, ctx, enter_key(host));
     if code == StateReturnType::Success && out_of_reach(sim, owner, goal_slot) {
         code = StateReturnType::Continue;
     }
@@ -349,7 +395,7 @@ fn exit_instantly_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateRet
 
 pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
-        state_id::ENTER => enter_on_enter(sim, ctx),
+        state_id::ENTER => enter_on_enter(sim, ctx, EnterHost::Main),
         state_id::EXIT => exit_on_enter(sim, ctx),
         _ => exit_instantly_on_enter(sim, ctx),
     }
@@ -357,7 +403,7 @@ pub fn on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
 
 pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
-        state_id::ENTER => enter_update(sim, ctx),
+        state_id::ENTER => enter_update(sim, ctx, EnterHost::Main),
         state_id::EXIT => exit_update(sim, ctx),
         _ => {
             if ai(sim, ctx).machine.current_state_id() != state_id::EXIT_INSTANTLY {
@@ -371,7 +417,7 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateRet
 
 pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
     match id {
-        state_id::ENTER => enter_on_exit(sim, ctx),
+        state_id::ENTER => enter_on_exit(sim, ctx, EnterHost::Main),
         state_id::EXIT => {
             let entry = states(sim, ctx).exit;
             clear_entry(sim, ctx, entry);

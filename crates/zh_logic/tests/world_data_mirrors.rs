@@ -57,7 +57,7 @@ const STATE: &str = "frame rng ai_groups objects modules sleepy_updates objects_
     slaved_die_notifications ai_exit_orders ai_commands draw_icon_ui selected_objects \
     attack_abilities exit_path_orders pending_jet_exit pristine_bones attach_bone_offsets \
     pathfind_map_objects pathfind_goals blocked_pathfind_cells valid_movement_terrain_override \
-    radar victory_conditions team_common_targets action_permissions control_bar_overrides \
+    radar victory_conditions team_common_targets team_guard_targets action_permissions control_bar_overrides \
     skill_points_awarded buildable_overrides scoring_enabled completed_upgrades \
     object_count_changed_frame trigger_areas_changed_frame units_produced \
     pending_team_member_moves teams_entered_exited pending_structures_produced \

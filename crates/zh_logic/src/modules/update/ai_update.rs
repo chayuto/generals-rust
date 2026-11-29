@@ -788,6 +788,8 @@ impl AiUpdate {
             || hunt::is_then_idle_state(self.machine.current_state_id())
                 && self.machine.then_idle.is_attack()
             || self.machine.current_state_id() == state_id::GUARD && self.machine.guard.is_attack()
+            || self.machine.current_state_id() == state_id::GUARD_TUNNEL_NETWORK
+                && self.machine.tn_guard.is_attack()
     }
 
     /// `setLocomotorGoalPositionExplicit`.

@@ -151,12 +151,16 @@ fn refill_mirrors(sim: &mut SimContext, parts: &mut SaveParts<'_>) {
         }
     }
     world.team_attack_priorities.clear();
+    world.team_guard_targets.clear();
     let players = world.players.clone();
     for team in team_ids(parts.teams) {
         sync_team_to_sim_world(world, &players, parts.teams, team);
-        if let Some(target) = world.team_common_targets.get_mut(&team) {
-            if let Some(loaded) = parts.teams.team(team) {
-                *target = loaded.common_attack_target;
+        if let Some(loaded) = parts.teams.team(team) {
+            let stored = loaded.common_attack_target;
+            if let Some(target) = world.team_common_targets.get_mut(&team) {
+                *target = stored;
+            } else if stored != ObjectId::INVALID {
+                world.team_guard_targets.insert(team, stored);
             }
         }
     }

@@ -60,6 +60,7 @@ pub enum MoveOrder<'a> {
     TeamGuardObject(ScriptTeamId, ObjectId),
     /// The area's qualified name.
     TeamGuardArea(ScriptTeamId, &'a str),
+    TeamGuardTunnelNetwork(ScriptTeamId),
     UnitStop(ObjectId),
     TeamStop(ScriptTeamId),
     /// The unit, then what it gets into.
@@ -232,6 +233,14 @@ impl LiveWorld<'_> {
                     parms.pos = at;
                     parms.int_value = GUARD_NORMAL;
                     send_order(self.sim, slot, parms);
+                }
+            }
+            MoveOrder::TeamGuardTunnelNetwork(team) => {
+                for id in self.team_members(team) {
+                    if let Some(slot) = self.slot(id) {
+                        let parms = AiCommandParms::guard_tunnel_network(GUARD_NORMAL, source);
+                        send_order(self.sim, slot, parms);
+                    }
                 }
             }
             MoveOrder::TeamGuardWaypoint(team, waypoint) => {

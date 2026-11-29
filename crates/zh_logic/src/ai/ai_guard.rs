@@ -93,7 +93,7 @@ impl AiCommandParms {
         parms
     }
 
-    /// The tunnel network guard state (`AITNGuard`) is not ported.
+    /// The state it orders is [`super::ai_tn_guard`].
     pub fn guard_tunnel_network(mode: Int, source: CommandSourceType) -> Self {
         let mut parms = Self::new(AiCommandType::GuardTunnelNetwork, source);
         parms.int_value = mode;

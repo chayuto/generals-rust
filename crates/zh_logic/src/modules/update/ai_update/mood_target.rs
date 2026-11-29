@@ -26,7 +26,7 @@ use crate::sim::{SimApi, SimView};
 /// the target, and whether the stored one is to be forgotten.
 fn team_target(sim: &dyn SimView, me: ObjectSlot) -> (Option<ObjectSlot>, bool) {
     let Some(id) = sim
-        .team_common_target(me)
+        .team_stored_target(me)
         .filter(|&id| id != ObjectId::INVALID)
     else {
         return (None, false);

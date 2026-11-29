@@ -223,7 +223,8 @@ pub fn save_game(
     file.block("CHUNK_TerrainLogic", |x| terrain.xfer(x))
         .map_err(within("CHUNK_TerrainLogic"))?;
     // The common attack target is a `Team` member that the world keeps current.
-    for (&id, &target) in &sim.world.team_common_targets {
+    let targets = sim.world.team_common_targets.iter();
+    for (&id, &target) in targets.chain(&sim.world.team_guard_targets) {
         if let Some(team) = teams.team_mut(id) {
             team.common_attack_target = target;
         }

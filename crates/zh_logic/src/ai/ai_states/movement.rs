@@ -13,6 +13,7 @@
 
 use crate::ai::ai_dock;
 use crate::ai::ai_guard;
+use crate::ai::ai_tn_guard;
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::attack::{self, AttackState, Host};
 use crate::ai::ai_states::contain::ContainerStates;
@@ -403,6 +404,9 @@ fn data(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> &mut InternalM
     }
     if ai_guard::is_move_key(id) {
         return ai(sim, ctx).machine.guard.return_move();
+    }
+    if ai_tn_guard::is_move_key(id) {
+        return ai(sim, ctx).machine.tn_guard.return_move();
     }
     match attack::split_move_key(id) {
         Some((host, state)) => ai(sim, ctx).machine.attacks.internal_move(host, state),

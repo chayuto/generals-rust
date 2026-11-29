@@ -1140,6 +1140,9 @@ fn script_engine_matches_the_reference() {
         at::TEAM_GUARD_POSITION,
         at::TEAM_GUARD_OBJECT,
         at::TEAM_GUARD_AREA,
+        // No vector: the whole `chosen_spots.rep` replay of
+        // `golden_game_crc_long.rs` runs it.
+        at::TEAM_GUARD_IN_TUNNEL_NETWORK,
         at::NAMED_STOP,
         at::TEAM_STOP,
         // `golden_script_world.rs` runs the disbanding one.
@@ -1392,7 +1395,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 155);
+    assert_eq!(PORTED_ACTIONS.len(), 156);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

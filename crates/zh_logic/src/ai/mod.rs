@@ -37,6 +37,7 @@ pub mod ai_player_ops;
 pub mod ai_skirmish_player;
 pub mod ai_state_machine;
 pub mod ai_states;
+pub mod ai_tn_guard;
 pub mod ai_team_queue;
 pub mod command_button_order;
 pub mod mood;

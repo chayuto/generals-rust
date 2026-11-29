@@ -438,6 +438,12 @@ impl SimView for EngineSim<'_> {
     fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
         not_wired("object_last_damage")
     }
+    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
+        not_wired("object_last_damage_had_no_effect")
+    }
+    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
+        not_wired("team_stored_target")
+    }
     fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {
         not_wired("cave_tracker")
     }

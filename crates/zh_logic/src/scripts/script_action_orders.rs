@@ -156,6 +156,11 @@ impl ScriptEngine {
                     world.move_order(MoveOrder::TeamGuardArea(team, &area));
                 }
             }
+            at::TEAM_GUARD_IN_TUNNEL_NETWORK => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamGuardTunnelNetwork(team));
+                }
+            }
             at::NAMED_ENTER_NAMED => {
                 if let Some(unit) = self.unit_named(&first) {
                     if let Some(target) = self.unit_named(&second) {
