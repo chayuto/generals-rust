@@ -40,6 +40,7 @@ use crate::modules::update::chinook_ai_update::{self, ChinookAi};
 use crate::modules::update::deliver_payload_ai_update::{self, DeliverPayloadAi};
 use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
+use crate::modules::update::deploy_style_ai_update::{self, DeployStyleAi};
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
 use crate::modules::behavior::flight_deck_behavior;
@@ -487,6 +488,8 @@ pub enum DerivedAi {
     FlightDeck(Box<crate::modules::behavior::flight_deck_behavior::FlightDeck>),
     /// `DeliverPayloadAIUpdate`.
     DeliverPayload(Box<DeliverPayloadAi>),
+    /// `DeployStyleAIUpdate`.
+    DeployStyle(Box<DeployStyleAi>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -656,6 +659,7 @@ impl AiUpdate {
             | DerivedAi::Transport
             | DerivedAi::HackInternet(_)
             | DerivedAi::DeliverPayload(_)
+            | DerivedAi::DeployStyle(_)
             | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
@@ -956,6 +960,14 @@ impl AiUpdate {
             };
             return delivery.xfer(xfer);
         }
+        if let DerivedAi::DeployStyle(_) = self.derived {
+            DeployStyleAi::xfer_version(xfer)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::DeployStyle(deploy) = &mut self.derived else {
+                return Ok(());
+            };
+            return deploy.xfer(xfer);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
@@ -970,6 +982,7 @@ impl AiUpdate {
             | DerivedAi::HackInternet(_)
             | DerivedAi::Missile(_)
             | DerivedAi::DeliverPayload(_)
+            | DerivedAi::DeployStyle(_)
             | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
@@ -1925,9 +1938,10 @@ pub(crate) fn supply_action_delay(
 /// `aiDoCommand`, which the dozer, the worker and the supply truck override.
 pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
     match ai(sim, ctx).derived {
-        DerivedAi::Base | DerivedAi::Missile(_) | DerivedAi::DeliverPayload(_) => {
-            base_command(sim, ctx, parms)
-        }
+        DerivedAi::Base
+        | DerivedAi::Missile(_)
+        | DerivedAi::DeliverPayload(_)
+        | DerivedAi::DeployStyle(_) => base_command(sim, ctx, parms),
         DerivedAi::Dozer(_) => dozer_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Worker(_) => worker_ai_update::do_command(sim, ctx, parms),
         DerivedAi::SupplyTruck(_) => supply_truck_ai_update::do_command(sim, ctx, parms),
@@ -2751,6 +2765,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::Missile(_) => missile_ai_update::update,
                 DerivedAi::FlightDeck(_) => flight_deck_behavior::update,
                 DerivedAi::DeliverPayload(_) => deliver_payload_ai_update::update,
+                DerivedAi::DeployStyle(_) => deploy_style_ai_update::update,
             },
             do_pathfind,
         })

@@ -159,6 +159,8 @@ fn registered_as_data_only() {
             "RiderChangeContain",
             // `golden_s18_deliver_payload`.
             "DeliverPayloadAIUpdate",
+            // `golden_s18_deploy_style`.
+            "DeployStyleAIUpdate",
             // `golden_demo_trap_update`.
             "DemoTrapUpdate",
             "DozerAIUpdate",

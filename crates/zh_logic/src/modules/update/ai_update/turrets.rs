@@ -151,12 +151,12 @@ pub fn set_target_position(
 }
 
 /// `setTurretEnabled`.
-pub(super) fn set_enabled(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize, enabled: Bool) {
+pub(crate) fn set_enabled(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize, enabled: Bool) {
     run(sim, ctx, turret, |t, w| t.set_turret_enabled(enabled, w));
 }
 
 /// `recenterTurret`.
-pub(super) fn recenter(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize) {
+pub(crate) fn recenter(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize) {
     run(sim, ctx, turret, |t, w| t.recenter_turret(w));
 }
 
@@ -200,7 +200,7 @@ pub fn turret_for_slot(
 
 /// `isTurretInNaturalPosition` of the turret, for an owner under construction or
 /// not.
-pub(super) fn is_in_natural_position(
+pub(crate) fn is_in_natural_position(
     state: &AiUpdate,
     turret: usize,
     under_construction: bool,
