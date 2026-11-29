@@ -629,12 +629,26 @@ impl Xfer for XferSave {
 pub struct XferLoad<'a> {
     data: &'a [u8],
     pos: usize,
+    wide_chars_32: bool,
 }
 
 impl<'a> XferLoad<'a> {
     #[inline]
     pub const fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            pos: 0,
+            wide_chars_32: false,
+        }
+    }
+
+    /// Data a macOS or Linux engine wrote, with a four-byte `WideChar`.
+    pub const fn with_wide_chars_32(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            pos: 0,
+            wide_chars_32: true,
+        }
     }
 
     #[inline]
@@ -702,7 +716,14 @@ impl<'a> Xfer for XferLoad<'a> {
         let mut len: UnsignedByte = 0;
         self.xfer_unsigned_byte(&mut len)?;
         s.clear();
-        if len > 0 {
+        if self.wide_chars_32 {
+            for _ in 0..len {
+                let mut wide = [0u8; 4];
+                self.xfer_user(&mut wide)?;
+                let unit = u16::try_from(u32::from_le_bytes(wide));
+                s.push(unit.map_err(|_| XferError::InvalidData)?);
+            }
+        } else if len > 0 {
             let mut buf = vec![0u8; (len as usize) * 2];
             self.xfer_user(&mut buf)?;
             s.reserve(len as usize);

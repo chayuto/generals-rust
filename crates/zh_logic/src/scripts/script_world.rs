@@ -236,6 +236,27 @@ impl GameScripts {
         f(engine, &mut world)
     }
 
+    /// `with_world` for loading a saved game: `objects` are the ids the file's
+    /// `GameLogic` block holds.
+    pub(crate) fn with_loading_world<R>(
+        &mut self,
+        sim: &mut SimContext,
+        game: ScriptGame<'_>,
+        objects: &std::collections::BTreeSet<ObjectId>,
+        f: impl FnOnce(&mut ScriptEngine, &mut dyn ScriptWorld) -> R,
+    ) -> R {
+        let Self {
+            engine,
+            unported,
+            ui,
+            exit_requested,
+            ..
+        } = self;
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        world.loading_objects = Some(objects);
+        f(engine, &mut world)
+    }
+
     /// `TheGameEngine->isTimeFrozen()` as far as scripts decide it.
     pub fn is_time_frozen(&self) -> bool {
         self.engine.is_time_frozen()
@@ -282,6 +303,9 @@ struct LiveWorld<'a> {
     ui: &'a mut Vec<ScriptUiCommand>,
     exit_requested: &'a mut bool,
     destroyed_teams: Vec<TeamId>,
+    /// While a game is loaded, the object ids of its `GameLogic` block, which
+    /// count as existing until the objects themselves are loaded.
+    loading_objects: Option<&'a std::collections::BTreeSet<ObjectId>>,
     /// `(script, team)` the team updates under way asked to run.
     team_scripts: Vec<(String, TeamId)>,
     /// The world's computer players, put back when the adapter is dropped:
@@ -325,6 +349,7 @@ impl<'a> LiveWorld<'a> {
         Self {
             ai_players,
             sim,
+            loading_objects: None,
             game,
             unported: RefCell::new(unported),
             ui,
@@ -1136,7 +1161,7 @@ impl ScriptWorld for LiveWorld<'_> {
     }
 
     fn object_exists(&self, id: ObjectId) -> bool {
-        self.object(id).is_some()
+        self.object(id).is_some() || self.loading_objects.is_some_and(|ids| ids.contains(&id))
     }
 
     fn object_name(&self, id: ObjectId) -> String {
@@ -1861,7 +1886,17 @@ pub(crate) struct FramePlayers<'a> {
     /// them, which counts them as unported.
     pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
     /// What saving a player's AI and tunnels also reads; `None` outside a save.
-    pub(crate) save_sources: Option<(&'a ThingFactory, &'a TeamFactory, &'a UpgradeCenter)>,
+    pub(crate) save_sources: Option<SaveSources<'a>>,
+}
+
+/// What `FramePlayers` answers from while a game is saved or loaded.
+#[derive(Clone, Copy)]
+pub(crate) struct SaveSources<'a> {
+    pub(crate) things: &'a ThingFactory,
+    /// `None` while the team factory itself is saved or loaded.
+    pub(crate) teams: Option<&'a TeamFactory>,
+    pub(crate) upgrades: &'a UpgradeCenter,
+    pub(crate) terrain: Option<&'a crate::terrain::terrain_logic::TerrainLogic>,
 }
 
 impl FramePlayers<'_> {
@@ -1903,8 +1938,11 @@ impl PlayerWorld for FramePlayers<'_> {
             .find(|(n, _)| n == name)
             .map(|&(_, p)| p)
     }
-    fn waypoint_exists(&self, _id: UnsignedInt) -> bool {
-        false
+    fn waypoint_exists(&self, id: UnsignedInt) -> bool {
+        // Only a load asks.
+        self.save_sources
+            .and_then(|s| s.terrain)
+            .is_some_and(|t| t.waypoint_by_id(id).is_some())
     }
     fn becoming_local_player(&mut self, _player: PlayerIndex, _yes: bool) {}
     fn local_player_update(&mut self, _player: PlayerIndex) {}
@@ -1941,13 +1979,20 @@ impl PlayerWorld for FramePlayers<'_> {
     }
     // `grant_science` brings the world up to date itself.
     fn science_added(&mut self, _player: PlayerIndex, _science: ScienceType) {}
-    // A running game loads no score keeper.
-    fn score_template(&self, _name: &str) -> Option<ScoreTemplateDesc> {
-        None
+    // Only a load asks.
+    fn score_template(&self, name: &str) -> Option<ScoreTemplateDesc> {
+        let t = self.save_sources?.things.find_template(name)?;
+        let id = u32::from(t.get_template_id());
+        Some(ScoreTemplateDesc {
+            id,
+            name: t.get_name().to_owned(),
+            kind_of: t.kindof.clone(),
+            equivalent_root_id: t.reskinned_from_id.map_or(id, u32::from),
+        })
     }
     fn upgrade_masks(&self) -> Vec<(String, UpgradeMaskType)> {
-        // Only a save asks, so nothing is listed outside one.
-        let templates = self.save_sources.map(|(_, _, center)| center.templates());
+        // Only a save or load asks, so nothing is listed outside one.
+        let templates = self.save_sources.map(|s| s.upgrades.templates());
         templates
             .unwrap_or_default()
             .iter()
@@ -2043,7 +2088,9 @@ impl PlayerWorld for FramePlayers<'_> {
         part: PlayerPart,
         xfer: &mut dyn Xfer,
     ) -> Result<(), XferError> {
-        let (thing_factory, teams, _) = self.save_sources.ok_or(XferError::InvalidData)?;
+        let sources = self.save_sources.ok_or(XferError::InvalidData)?;
+        let thing_factory = sources.things;
+        let teams = sources.teams.ok_or(XferError::InvalidData)?;
         PlayerParts {
             ai_players: self.ai_players,
             tunnel_trackers: &mut self.world.tunnel_trackers,

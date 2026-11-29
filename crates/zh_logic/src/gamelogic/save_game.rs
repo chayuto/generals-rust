@@ -5,7 +5,7 @@
 //!
 //! The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, some
 //! module blocks in `GameLogic` differ, and a reference engine would not load it.
-//! There is no loading.
+//! Loading is `load_game`.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,7 @@ use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::gamelogic::session::GameSession;
 use crate::player::seams::PlayerEnv;
 use crate::player::team::TeamFactory;
-use crate::scripts::script_world::FramePlayers;
+use crate::scripts::script_world::{FramePlayers, SaveSources};
 use crate::scripts::scripts::ScriptList;
 use crate::scripts::{GameScripts, ScriptGame};
 use crate::sim::SimContext;
@@ -96,14 +96,19 @@ fn map_label(sim: &mut SimContext, map_path: &str) -> String {
 }
 
 /// Runs `f` with the player world the team and player snapshots ask.
-fn with_player_world<R>(
+pub(super) fn with_player_world<R>(
     sim: &mut SimContext,
     waypoints: &[(String, zh_common::math::Coord3D)],
     stores: &crate::gamelogic::game_engine::StartupStores,
     teams: Option<&TeamFactory>,
     f: impl FnOnce(&mut crate::player::player_list::PlayerList, &mut PlayerEnv<'_>) -> R,
 ) -> R {
-    let SimContext { rules, world, .. } = sim;
+    let SimContext {
+        rules,
+        world,
+        terrain,
+        ..
+    } = sim;
     let mut players = std::mem::take(&mut world.players);
     let mut ai_players = std::mem::take(&mut world.ai_players);
     // Saving only asks questions: nothing here is called that could be missed.
@@ -116,7 +121,12 @@ fn with_player_world<R>(
         unported: &mut unported,
         destroyed_teams: &mut destroyed_teams,
         team_scripts: None,
-        save_sources: teams.map(|teams| (&rules.thing_factory, teams, &rules.upgrade_center)),
+        save_sources: Some(SaveSources {
+            things: &rules.thing_factory,
+            teams,
+            upgrades: &rules.upgrade_center,
+            terrain: terrain.terrain_logic(),
+        }),
     };
     let mut env = PlayerEnv {
         templates: &stores.player_templates,
@@ -131,9 +141,10 @@ fn with_player_world<R>(
     result
 }
 
-/// `SidesList::xfer`, saving. The reference's sides own their script lists; here
-/// the script engine holds them, with their running state.
-fn xfer_sides(
+/// `SidesList::xfer`, saving or loading. The reference's sides own their script
+/// lists; here the script engine holds them, with their running state. A load
+/// needs the lists of the started map.
+pub(super) fn xfer_sides(
     xfer: &mut dyn Xfer,
     side_count: Int,
     lists: &mut [Option<ScriptList>],
@@ -142,12 +153,17 @@ fn xfer_sides(
     xfer.xfer_version(&mut version, 1)?;
     let mut count = side_count;
     xfer.xfer_int(&mut count)?;
+    if count != side_count {
+        return Err(XferError::InvalidData);
+    }
     for index in 0..usize::try_from(side_count).unwrap_or(0) {
         let list = lists.get_mut(index).and_then(Option::as_mut);
         let mut present = Bool::from(list.is_some());
         xfer.xfer_bool(&mut present)?;
-        if let Some(list) = list {
-            list.xfer(xfer)?;
+        match (present != 0, list) {
+            (true, Some(list)) => list.xfer(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
         }
     }
     Ok(())

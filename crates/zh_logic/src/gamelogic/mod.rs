@@ -7,6 +7,7 @@ pub mod game_crc;
 pub mod game_engine;
 pub mod game_logic;
 pub mod global_data;
+pub mod load_game;
 pub mod message_stream;
 pub mod save_game;
 pub mod save_logic;

@@ -2191,6 +2191,33 @@ impl ScriptEngine {
 
     // Save and load.
 
+    /// Empties what a load appends to or requires to be empty.
+    pub(crate) fn clear_for_load(&mut self) {
+        self.sequential.clear();
+        self.attack_priorities.fill(AttackPriorityInfo::default());
+        self.named_objects.clear();
+        self.completed_video.clear();
+        self.testing_speech.clear();
+        self.testing_audio.clear();
+        self.ui_interactions.clear();
+        self.triggered_special_powers = Default::default();
+        self.midway_special_powers = Default::default();
+        self.finished_special_powers = Default::default();
+        self.completed_upgrades = Default::default();
+        self.acquired_sciences = Default::default();
+        self.topple_directions.clear();
+        self.named_reveals.clear();
+        self.object_type_lists.clear();
+    }
+
+    /// Hands the world the loaded attack priority sets again.
+    pub(crate) fn restore_attack_priorities(&self, world: &mut dyn ScriptWorld) {
+        let held = usize::try_from(self.num_attack_info).unwrap_or(0);
+        for info in self.attack_priorities.iter().take(held).skip(1) {
+            world.attack_priority_changed(info);
+        }
+    }
+
     /// `xfer`. `crc` is empty in the reference.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer, world: &dyn ScriptWorld) -> Result<(), XferError> {
         let current: XferVersion = if cfg!(feature = "retail-xfer-save") {

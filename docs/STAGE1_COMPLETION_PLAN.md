@@ -191,7 +191,7 @@ are `CHUNK_ParticleSystem`, `CHUNK_TerrainVisual`, `CHUNK_GhostObject`.
 
 `gen_save_game.py` records the stock engine (3 games, frames 0 and 300; digests in
 `SaveGame.json`) and `golden_save_game` compares the port's file block by block.
-Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_SAVE=1`
+Loading is partial (below). The reference is built with `RETAIL_COMPATIBLE_XFER_SAVE=1`
 (feature `retail-xfer-save`) and writes a four-byte `WideChar`.
 
 | # | Block | State |
@@ -215,9 +215,35 @@ the neutral side made after the map was read, and watches a replay as its observ
 unported `VictoryConditions` (`PKT-435`): `zh-sim` and the frame test now name them in
 every multiplayer game, and they answer false.
 
-Next: the module words above, then loading, which comes after saving matches. Nothing
-loads yet. Reported from reading and unverified: loading the script engine does not
-refill `world.attack_priorities`; fix it with the load path.
+#### Loading, first stage (`gamelogic/load_game.rs`, `golden_load_game`)
+
+The ten written blocks that carry no objects (all above but 7 and 11-13) load into a game
+just started on the same map. A save made at frame 300 loads and saves again with the same
+bytes, in a default and a `retail-xfer-save` build; with `LOAD_GAME_REF=<scratch of
+gen_save_game.py>` the stock engine's own three frame 300 files do too (local only). Two
+expected differences, both what the reference's loader does: a fade starts where none ran
+(`ScriptEngine::xfer`), and `TeamFactory` moves its id counter past the highest id in use.
+`load_game` fails, and lists what is missing, for every file: `load_blocks` is the partial
+load, and its game must not be continued.
+
+Not loaded:
+
+* `CHUNK_GameLogic`: neither its header (frame, counters) nor its tail nor any object or
+  module. Most module snapshots have no load path.
+* Team members: read, but only loading objects restores them (`LoadedGame::team_members`).
+  `Team::loadPostProcess` is not run. The test puts the members back by hand.
+* The radar and the script engine's named objects are loaded with ids of objects that do
+  not exist yet. `save_game` on such a game drops those radar entries.
+* The client blocks, mission and campaign saves, skirmish games (`SkirmishGameInfo`), a
+  tunnel with units in it, and unpacking the embedded map: the caller starts a game on
+  the same map, and another map is refused.
+* Unverified: extra team instances in the started game, script attack priorities in a real
+  game (the test gives the engine one), common attack targets (`save_game` does not copy
+  the world's target into `Team` before saving, from reading), AI build queues and special
+  power timers that are not empty (no check that these games have any).
+
+Next: the `GameLogic` header and tail, then `Object::xfer` loading and the module loads,
+checked by saving again; only then continue a loaded game and compare game CRCs.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

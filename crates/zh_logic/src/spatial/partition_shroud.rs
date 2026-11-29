@@ -249,6 +249,11 @@ fn circle_edges(x_center: Int, y_center: Int, radius: Int) -> Vec<(Int, Int, Int
 }
 
 impl PartitionGrid {
+    /// Before a load, which appends to the queue.
+    pub(crate) fn clear_pending_unlooks(&mut self) {
+        self.shroud.pending_unlooks.clear();
+    }
+
     // ------------------------------------------------------------------
     // Reveal and cover
     // ------------------------------------------------------------------

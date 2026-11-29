@@ -1,12 +1,13 @@
-//! `CHUNK_GameStateMap`, saving (`GameStateMap.cpp`, packet `PKT-008`,
-//! `packets/phase2/PKT-008_GameStateMap.md`; golden test
-//! `crates/zh_logic/tests/golden_save_game.rs`): the map's names, the game mode, the
-//! whole map file and the two id counters.
+//! `CHUNK_GameStateMap` (`GameStateMap.cpp`, packet `PKT-008`,
+//! `packets/phase2/PKT-008_GameStateMap.md`; golden tests
+//! `crates/zh_logic/tests/golden_save_game.rs` and `golden_load_game.rs`): the map's
+//! names, the game mode, the whole map file and the two id counters.
 //!
-//! Not ported: loading (which unpacks the map into the save folder and starts a
-//! game), and the `SkirmishGameInfo` that follows in a skirmish game.
+//! Not ported: what loading then does with them (unpacking the map into the save
+//! folder and starting a game on it), and the `SkirmishGameInfo` that follows in a
+//! skirmish game.
 
-use super::{Xfer, XferError};
+use super::{Xfer, XferError, XferLoad};
 use crate::types::{DrawableId, Int, ObjectId};
 
 /// `GameMode::GAME_SKIRMISH`.
@@ -100,6 +101,57 @@ impl GameStateMapSave<'_> {
             return Err(XferError::InvalidData);
         }
         Ok(())
+    }
+}
+
+/// What `GameStateMap::xfer` reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameStateMapLoad {
+    /// Portable path in the save directory the map is unpacked to.
+    pub save_map_path: String,
+    /// Portable path of the map the game was started on.
+    pub pristine_map_path: String,
+    pub game_mode: Int,
+    /// The embedded map file.
+    pub map: Vec<u8>,
+    pub object_id_counter: ObjectId,
+    pub drawable_id_counter: DrawableId,
+}
+
+impl GameStateMapLoad {
+    /// Version 2. A skirmish game's `SkirmishGameInfo` has no port.
+    pub fn load(xfer: &mut XferLoad<'_>) -> Result<Self, XferError> {
+        let mut version = 2;
+        xfer.xfer_version(&mut version, 2)?;
+        let mut save_map_path = String::new();
+        xfer.xfer_ascii_string(&mut save_map_path)?;
+        if !starts_with_no_case(&save_map_path, "Save\\") {
+            return Err(XferError::InvalidData);
+        }
+        let mut pristine_map_path = String::new();
+        xfer.xfer_ascii_string(&mut pristine_map_path)?;
+        let mut game_mode = 0;
+        if version >= 2 {
+            xfer.xfer_int(&mut game_mode)?;
+        }
+        let size = xfer.begin_block()?;
+        let mut map = vec![0; usize::try_from(size).map_err(|_| XferError::InvalidData)?];
+        xfer.xfer_user(&mut map)?;
+        let mut object_id_counter = ObjectId::INVALID;
+        xfer.xfer_object_id(&mut object_id_counter)?;
+        let mut drawable_id_counter = DrawableId(0);
+        xfer.xfer_drawable_id(&mut drawable_id_counter)?;
+        if game_mode == GAME_SKIRMISH {
+            return Err(XferError::InvalidData);
+        }
+        Ok(Self {
+            save_map_path,
+            pristine_map_path,
+            game_mode,
+            map,
+            object_id_counter,
+            drawable_id_counter,
+        })
     }
 }
 
