@@ -272,6 +272,11 @@ itself is a client module: `PORT_MAP.md` shows `PKT-338` as implemented, but onl
 part is. Firestorm scorch and particle systems are unverified. `WaveGuideUpdate`,
 `SpectreGunshipUpdate` and `ParticleUplinkCannonUpdate` are not started.
 
+## Slice L9, hijacker and enemy near (2026-11-29)
+
+`HijackerUpdate` (the hijack collide now arms it) and `EnemyNearUpdate` are ported. Unverified:
+a hijacker with an AI, including the collide's idle and leave-group calls, and fog of war.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
