@@ -7,11 +7,14 @@ use crate::modules::die::die_module::{
 };
 use crate::modules::module::{BehaviorModule, DieFacet, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
+use crate::modules::update::ai_update::ai;
+use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::kind_of::KindOfMaskType;
 use crate::rules::science::SCIENCE_INVALID;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{FindPositionOptions, SimApi, SimView, FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS};
 use crate::spatial::crate_system::{CrateTemplate, VETERANCY_LEVEL_INVALID};
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
+use zh_common::math::{Coord3D, TWO_PI};
 use zh_common::types::{Bool, NameKeyType, Relationship, FALSE};
 
 /// Template configuration parsed for `CreateCrateDie`.
@@ -143,13 +146,62 @@ impl CreateCrateDie {
         if chosen_name.is_empty() {
             return;
         }
-        if sim
-            .rules()
-            .thing_factory
-            .find_template_id(&chosen_name)
-            .is_some()
-        {
-            sim.create_crate_at(&chosen_name, killer, owner);
+        let Some(crate_type) = sim.rules().thing_factory.find_template_id(&chosen_name) else {
+            return;
+        };
+        // The picked name, for whoever watches the dispatch.
+        sim.create_crate_at(&chosen_name, killer, owner);
+        let Some(center) = sim.object(owner).map(|o| *o.thing.get_position()) else {
+            return;
+        };
+        let layer = sim.object_layer(owner).unwrap_or(PathfindLayerEnum::Ground);
+        let spot = if layer != PathfindLayerEnum::Ground {
+            Some(center)
+        } else {
+            // The dead one and its hulk are not to block the crate.
+            let near = FindPositionOptions {
+                flags: FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS,
+                max_radius: 5.0,
+                relationship_object: Some(owner),
+                ..FindPositionOptions::default()
+            };
+            sim.find_position_around(&center, &near).or_else(|| {
+                let far = FindPositionOptions {
+                    max_radius: 125.0,
+                    ..FindPositionOptions::default()
+                };
+                sim.find_position_around(&center, &far)
+            })
+        };
+        let Some(spot) = spot else {
+            return;
+        };
+        let neutral = sim.neutral_team_id();
+        let made = sim.spawn_object(crate_type, neutral, Coord3D::default(), 0.0);
+        sim.set_object_position(made, &spot);
+        let angle = sim.rng_logic_real(0.0, TWO_PI);
+        sim.set_object_orientation(made, angle);
+        sim.set_object_layer(made, layer);
+
+        if tmpl.is_owned_by_maker != FALSE {
+            if let Some(team) = sim.object(owner).map(|o| o.team_id) {
+                let default = sim.player_default_team(team);
+                sim.set_object_team(made, default);
+            }
+        }
+        // A computer player's killer is told of the crate.
+        let Some(killer) = killer else {
+            return;
+        };
+        let computer = sim
+            .object(killer)
+            .is_some_and(|o| sim.player_is_human(o.team_id) == FALSE);
+        if computer {
+            if let (Some(ai_ctx), Some(id)) =
+                (sim.ai_context(killer), sim.object(made).map(|o| o.id))
+            {
+                ai(sim, ai_ctx).crate_created = id;
+            }
         }
     }
 }

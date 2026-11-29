@@ -594,6 +594,11 @@ fn wp52_die_golden_vectors() {
             Coord3D::new(60.0, 70.0, 0.0),
             0.0,
         );
+        // As the harness: off the ground, so the crate goes where the unit died.
+        api.set_object_layer(
+            o_cr,
+            zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum::Wall,
+        );
         api.set_veterancy_level(o_cr, vet_levels[crate_vet_idx], FALSE, FALSE);
         let o_killer = match crate_killer_mode {
             1 => Some(spawn(
@@ -643,7 +648,24 @@ fn wp52_die_golden_vectors() {
             .and_then(|s| api.ctx.world.objects.id_of(s))
             .unwrap_or(ObjectId::INVALID);
         api.ctx.world.rng.init_random_with_seed(crate_rng_seed);
+        let before = api.world_object_slots();
         api.dispatch_on_die(o_cr, &cr_dmg);
+        // The harness lists the objects the die made: they must exist here too,
+        // each where the unit died.
+        let made: Vec<_> = api
+            .world_object_slots()
+            .into_iter()
+            .filter(|slot| !before.contains(slot))
+            .collect();
+        assert_eq!(
+            made.len(),
+            get_str_vec(line, "crates").len(),
+            "seed {seed} crate objects"
+        );
+        for slot in made {
+            let at = *api.object(slot).expect("crate").thing.get_position();
+            assert_eq!((at.x, at.y), (60.0, 70.0), "seed {seed} crate place");
+        }
         let got_crates: Vec<&str> = api
             .ctx
             .world
@@ -653,10 +675,6 @@ fn wp52_die_golden_vectors() {
             .collect();
         let exp_crates = get_str_vec(line, "crates");
         assert_eq!(got_crates, exp_crates, "seed {seed} crates");
-        // Advance 1 GameLogicRandomValueReal per spawned crate to match C++ orientation roll.
-        for _ in 0..got_crates.len() {
-            let _ = api.rng_logic_real(0.0, 6.2831855);
-        }
         assert_eq!(
             api.ctx.world.rng.get_game_logic_random_seed_crc(),
             get_u32(line, "crate_post_rng_crc").unwrap(),
