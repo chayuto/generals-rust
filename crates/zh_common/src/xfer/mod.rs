@@ -2,6 +2,8 @@
 //! and `BitFlags` (`WP-2.1`: `Core/GameEngine/Source/Common/System/Xfer*.cpp`).
 
 pub mod bit_flags;
+pub mod game_state;
+pub mod game_state_map;
 
 use crate::math::{
     Coord2D, Coord3D, ICoord2D, ICoord3D, IRegion2D, IRegion3D, Matrix3D, RGBAColorInt,

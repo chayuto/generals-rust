@@ -8,5 +8,6 @@ pub mod game_engine;
 pub mod game_logic;
 pub mod global_data;
 pub mod message_stream;
+pub mod save_game;
 pub mod session;
 pub mod start_files;

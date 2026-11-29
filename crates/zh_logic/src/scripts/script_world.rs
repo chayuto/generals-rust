@@ -61,7 +61,9 @@ use crate::arena::ObjectSlot;
 use crate::gamelogic::game_engine::StartupStores;
 use crate::gamelogic::global_data::GameDifficulty;
 use crate::player::science_purchase::science_added_to_world;
+use crate::object::thing_factory::ThingFactory;
 use crate::player::player_list::PlayerList;
+use crate::player::player_snapshots::PlayerParts;
 use crate::player::seams::{
     AiKind, PlayerEnv, PlayerIndex, PlayerPart, PlayerWorld, SkirmishScripts,
 };
@@ -392,6 +394,7 @@ impl<'a> LiveWorld<'a> {
             unported: &mut **self.unported.get_mut(),
             destroyed_teams: &mut self.destroyed_teams,
             team_scripts: Some(&mut self.team_scripts),
+            save_sources: None,
         };
         let mut env = PlayerEnv {
             templates: &self.game.stores.player_templates,
@@ -1730,6 +1733,8 @@ pub(crate) struct FramePlayers<'a> {
     /// Where `runScript` calls wait for the engine; `None` where no engine runs
     /// them, which counts them as unported.
     pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
+    /// What saving a player's AI and tunnels also reads; `None` outside a save.
+    pub(crate) save_sources: Option<(&'a ThingFactory, &'a TeamFactory)>,
 }
 
 impl FramePlayers<'_> {
@@ -1901,10 +1906,17 @@ impl PlayerWorld for FramePlayers<'_> {
     }
     fn xfer_player_part(
         &mut self,
-        _player: PlayerIndex,
-        _part: PlayerPart,
-        _xfer: &mut dyn Xfer,
+        player: PlayerIndex,
+        part: PlayerPart,
+        xfer: &mut dyn Xfer,
     ) -> Result<(), XferError> {
-        Err(XferError::InvalidData)
+        let (thing_factory, teams) = self.save_sources.ok_or(XferError::InvalidData)?;
+        PlayerParts {
+            ai_players: self.ai_players,
+            tunnel_trackers: &mut self.world.tunnel_trackers,
+            thing_factory: Some(thing_factory),
+            teams: Some(teams),
+        }
+        .xfer(player, part, xfer)
     }
 }

@@ -18,6 +18,8 @@ use crate::gamelogic::command_target::{dispatch_game_command, CommandGame, Comma
 use crate::gamelogic::frame::{run_frame, FrameSeams};
 use crate::gamelogic::game_crc::{crc_due, game_crc, CrcStrings, GameCrc, GameCrcError};
 use crate::gamelogic::game_engine::{GameDataLoader, StartupStores};
+use crate::gamelogic::save_game::SaveParts;
+use crate::spatial::sides_list::SidesList;
 use crate::gamelogic::game_logic::{
     skipped_modules, start_new_game, GameStart, StartError, StartParms,
 };
@@ -126,12 +128,21 @@ struct Seams<'s, 'r> {
     stores: &'s StartupStores,
     waypoints: &'s [(String, Coord3D)],
     named_objects: &'s mut Vec<(String, ObjectId)>,
-    crc_point: &'s mut dyn FnMut(&SimContext),
+    sides: &'s mut SidesList,
+    crc_point: &'s mut dyn FnMut(&mut SimContext, SaveParts<'_>),
 }
 
 impl FrameSeams for Seams<'_, '_> {
     fn logic_crc(&mut self, sim: &mut SimContext) {
-        (self.crc_point)(sim);
+        let parts = SaveParts {
+            sides: self.sides,
+            teams: self.teams,
+            stores: self.stores,
+            scripts: self.scripts,
+            waypoints: self.waypoints,
+            named_objects: self.named_objects,
+        };
+        (self.crc_point)(sim, parts);
     }
 
     fn script_engine(&mut self, sim: &mut SimContext) {
@@ -234,6 +245,34 @@ impl<'r> GameSession<'r> {
     /// One `GameLogic::update`, showing `crc_point` the world where the reference
     /// takes a CRC in it (not called while time is frozen).
     pub fn step_observed(&mut self, mut crc_point: impl FnMut(&SimContext)) {
+        self.step_with_parts(|sim, _| crc_point(sim));
+    }
+
+    /// The sim and what is beside it, as a save takes them.
+    pub fn save_parts(&mut self) -> (&mut SimContext, SaveParts<'_>) {
+        let GameStart {
+            sim,
+            sides,
+            scripts,
+            teams,
+            stores,
+            waypoints,
+            named_objects,
+            ..
+        } = &mut self.state;
+        let parts = SaveParts {
+            sides,
+            teams,
+            stores,
+            scripts,
+            waypoints,
+            named_objects,
+        };
+        (sim, parts)
+    }
+
+    /// `step_observed`, with everything a save at that point reads.
+    pub fn step_with_parts(&mut self, mut crc_point: impl FnMut(&mut SimContext, SaveParts<'_>)) {
         let GameStart {
             sim,
             scripts,
@@ -241,6 +280,7 @@ impl<'r> GameSession<'r> {
             stores,
             waypoints,
             named_objects,
+            sides,
             ..
         } = &mut self.state;
         let mut seams = Seams {
@@ -252,6 +292,7 @@ impl<'r> GameSession<'r> {
             stores,
             waypoints,
             named_objects,
+            sides,
             crc_point: &mut crc_point,
         };
         run_frame(sim, &mut seams);
