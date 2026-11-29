@@ -227,9 +227,9 @@
 | `PKT-308` | `BaseRenerateUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/base_renerate_update.rs` | `packets/phase5/PKT-308_BaseRenerateUpdate.md` |
 | `PKT-309` | `BattlePlanUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/battle_plan_update.rs` | `packets/phase5/PKT-309_BattlePlanUpdate.md` |
 | `PKT-310` | `BoneFXUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/bone_fx_update.rs` | `-` |
-| `PKT-311` | `CheckpointUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/checkpoint_update.rs` | `packets/phase5/PKT-311_CheckpointUpdate.md` |
+| `PKT-311` | `CheckpointUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/checkpoint_update.rs` | `-` |
 | `PKT-312` | `ChinookAIUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/chinook_ai_update.rs` | `packets/phase5/PKT-312_ChinookAIUpdate.md` |
-| `PKT-313` | `CleanupHazardUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/cleanup_hazard_update.rs` | `packets/phase5/PKT-313_CleanupHazardUpdate.md` |
+| `PKT-313` | `CleanupHazardUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/cleanup_hazard_update.rs` | `-` |
 | `PKT-314` | `CommandButtonHuntUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/command_button_hunt_update.rs` | `packets/phase5/PKT-314_CommandButtonHuntUpdate.md` |
 | `PKT-315` | `DefaultProductionExitUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/default_production_exit_update.rs` | `packets/phase5/PKT-315_DefaultProductionExitUpdate.md` |
 | `PKT-316` | `DeletionUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/deletion_update.rs` | `packets/phase5/PKT-316_DeletionUpdate.md` |
@@ -242,7 +242,7 @@
 | `PKT-323` | `DynamicShroudClearingRangeUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/dynamic_shroud_clearing_range_update.rs` | `-` |
 | `PKT-324` | `EMPUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/emp_update.rs` | `-` |
 | `PKT-325` | `EnemyNearUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/enemy_near_update.rs` | `packets/phase5/PKT-325_EnemyNearUpdate.md` |
-| `PKT-326` | `FireOCLAfterWeaponCooldownUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/fire_ocl_after_weapon_cooldown_update.rs` | `packets/phase5/PKT-326_FireOCLAfterWeaponCooldownUpdate.md` |
+| `PKT-326` | `FireOCLAfterWeaponCooldownUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/fire_ocl_after_weapon_cooldown_update.rs` | `-` |
 | `PKT-327` | `FireSpreadUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/fire_spread_update.rs` | `packets/phase5/PKT-327_FireSpreadUpdate.md` |
 | `PKT-328` | `FirestormDynamicGeometryInfoUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/firestorm_dynamic_geometry_info_update.rs` | `packets/phase5/PKT-328_FirestormDynamicGeometryInfoUpdate.md` |
 | `PKT-329` | `FireWeaponUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/fire_weapon_update.rs` | `packets/phase5/PKT-329_FireWeaponUpdate.md` |
@@ -298,7 +298,7 @@
 | `PKT-383` | `ToppleUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/topple_update.rs` | `packets/phase5/PKT-383_ToppleUpdate.md` |
 | `PKT-384` | `TransportAIUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/transport_ai_update.rs` | `packets/phase5/PKT-384_TransportAIUpdate.md` |
 | `PKT-386` | `WanderAIUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/wander_ai_update.rs` | `-` |
-| `PKT-387` | `WaveGuideUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/wave_guide_update.rs` | `packets/phase5/PKT-387_WaveGuideUpdate.md` |
+| `PKT-387` | `WaveGuideUpdate` | 5 | `WP-5.4` | `data-only` | `crates/zh_logic/src/modules/update/wave_guide_update.rs` | `-` |
 | `PKT-388` | `WeaponBonusUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/weapon_bonus_update.rs` | `-` |
 | `PKT-389` | `WorkerAIUpdate` | 5 | `WP-5.4` | `implemented` | `crates/zh_logic/src/modules/update/worker_ai_update.rs` | `packets/phase5/PKT-389_WorkerAIUpdate.md` |
 | `PKT-391` | `ObjectCreationList` | 5 | `WP-5.5` | `implemented` | `crates/zh_logic/src/object/object_creation_list.rs` | `packets/phase5/PKT-391_ObjectCreationList.md` |
