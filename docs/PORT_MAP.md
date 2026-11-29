@@ -393,6 +393,7 @@
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/movement.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_states/waypoint.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_team_queue.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/ai/command_button_order.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/mood.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/seams.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/client_name_keys.rs` | `implemented` |
