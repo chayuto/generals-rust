@@ -3,7 +3,7 @@
 # game_crc_support/mod.rs.
 linux_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7272
 linux_2p_vanilla_map.rep objects=3000 seed=- partition=3000 players=- pathfinder=3000 aidata=- aigroups=2900 total=2900 plain_total=2900 objects_ok=4995
-linux_6p_custom_map.rep objects=1800 seed=1800 partition=1800 players=- pathfinder=1800 aidata=- aigroups=- total=1800 plain_total=1800 objects_ok=6617
+linux_6p_custom_map.rep objects=2400 seed=2600 partition=2400 players=- pathfinder=2400 aidata=- aigroups=- total=2400 plain_total=2400 objects_ok=6963
 macos_2p_custom_map.rep objects=2900 seed=- partition=- players=- pathfinder=2900 aidata=- aigroups=- total=2900 plain_total=2900 objects_ok=7133
 macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=4990
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7081
