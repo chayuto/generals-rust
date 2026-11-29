@@ -182,6 +182,36 @@ hooked at `FrameSeams::logic_crc`), `gen_game_crc.py` (stock engine, 24 games, f
   at frame 0 in 23 (`dark_night`: an AI group the port does not have).
 * Omitted: a `TAiData` override chain (the port keeps one `AiData`).
 
+### L12 state: saved games (`WP-2.1`)
+
+A file is a run of `<ascii token> <int size> <payload>` blocks closed by `SG_EOF`, in
+the order `GameState::init` registers them. The headless engine has no particle system,
+terrain visual or ghost object manager and writes the first fourteen; the other three
+are `CHUNK_ParticleSystem`, `CHUNK_TerrainVisual`, `CHUNK_GhostObject`.
+
+`gen_save_game.py` records the stock engine (3 games, frames 0 and 300; digests in
+`SaveGame.json`) and `golden_save_game` compares the port's file block by block.
+Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_SAVE=1`
+(feature `retail-xfer-save`) and writes a four-byte `WideChar`.
+
+| # | Block | State |
+|---|---|---|
+| 1 | `CHUNK_GameState` | matches (date zeroed; the caller supplies it) |
+| 2 | `CHUNK_Campaign` | matches, outside a campaign only |
+| 3 | `CHUNK_GameStateMap` | matches, given the client's drawable id counter; no `SkirmishGameInfo` |
+| 4 | `CHUNK_TerrainLogic` | matches |
+| 5 | `CHUNK_TeamFactory` | matches at frame 0. At 300 the generic-script flags differ: `team_generic_scripts` is an unported frame step |
+| 6 | `CHUNK_Players` | differs: the port keeps the label `SCIENCE:GeneralName` where the reference stores the game text it fetches; later bytes not yet compared |
+| 7 | `CHUNK_GameLogic` | not written: no `Object::xfer` or `GameLogic::xfer` |
+| 8 | `CHUNK_Radar` | not written: `Radar` is not in the session and its `xfer` is partial |
+| 9 | `CHUNK_ScriptEngine` | differs: 42 counters where the reference has 51 (probably follows from 10) |
+| 10 | `CHUNK_SidesList` | differs: side 0 lacks the reference's 26 top-level scripts (a game-start gap), side 4 has an empty list where the reference has none, two scripts of side 2 differ in `active` |
+| 11-13 | `CHUNK_TacticalView`, `CHUNK_GameClient`, `CHUNK_InGameUI` | not written: client state |
+| 14 | `CHUNK_Partition` | matches |
+
+Next: the side 0 scripts, then `Object::xfer` and `GameLogic::xfer`. Loading comes
+after saving matches.
+
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
 ---

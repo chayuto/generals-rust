@@ -173,6 +173,8 @@ fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Vec<u8>>> {
                 },
                 game_mode: GAME_REPLAY,
                 drawable_id_counter: DrawableId(drawables),
+                // The reference ran on macOS.
+                wide_chars_32: true,
             };
             saves.insert(frame, save_game(sim, parts, &inputs).expect("save"));
         });
@@ -183,7 +185,7 @@ fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Vec<u8>>> {
 
 #[test]
 fn retail_saves_match_the_reference_block_by_block() {
-    if cfg!(any(feature = "retail-crc", feature = "retail-xfer-save")) {
+    if cfg!(feature = "retail-crc") {
         return;
     }
     let dump = std::env::var("SAVE_GAME_DUMP").ok();

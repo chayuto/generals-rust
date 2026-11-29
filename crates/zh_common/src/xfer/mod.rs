@@ -525,14 +525,22 @@ impl Xfer for XferDeepCrc {
 pub struct XferSave {
     bytes: Vec<u8>,
     block_stack: Vec<usize>,
+    /// `WideChar` is `wchar_t`: two bytes in the retail game, four in a build for
+    /// macOS or Linux.
+    wide_chars_32: bool,
 }
 
 impl XferSave {
     #[inline]
     pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Writes unicode strings as an engine with a four-byte `WideChar` does.
+    pub fn with_wide_chars_32() -> Self {
         Self {
-            bytes: Vec::new(),
-            block_stack: Vec::new(),
+            wide_chars_32: true,
+            ..Self::default()
         }
     }
 
@@ -592,16 +600,24 @@ impl Xfer for XferSave {
     }
 
     fn xfer_unicode_string(&mut self, s: &mut Vec<u16>) -> Result<(), XferError> {
-        if s.len() > 255 {
-            return Err(XferError::StringTooLong);
-        }
-        let mut len = s.len() as UnsignedByte;
-        self.xfer_unsigned_byte(&mut len)?;
-        if len > 0 {
-            let mut buf = Vec::with_capacity(s.len() * 2);
+        let mut buf = Vec::with_capacity(s.len() * 4);
+        let count = if self.wide_chars_32 {
+            let mut count = 0;
+            for c in char::decode_utf16(s.iter().copied()) {
+                let c = c.map_or(0xFFFD, u32::from);
+                buf.extend_from_slice(&c.to_le_bytes());
+                count += 1;
+            }
+            count
+        } else {
             for &unit in s.iter() {
                 buf.extend_from_slice(&unit.to_le_bytes());
             }
+            s.len()
+        };
+        let mut len = UnsignedByte::try_from(count).map_err(|_| XferError::StringTooLong)?;
+        self.xfer_unsigned_byte(&mut len)?;
+        if len > 0 {
             self.xfer_user(&mut buf)?;
         }
         Ok(())

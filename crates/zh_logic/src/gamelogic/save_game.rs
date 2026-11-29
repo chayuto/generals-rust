@@ -8,15 +8,16 @@
 
 use std::collections::BTreeMap;
 
-use zh_common::types::{DrawableId, Int, ObjectId};
+use zh_common::types::{Bool, DrawableId, Int, ObjectId};
 use zh_common::xfer::game_state::{CampaignState, SaveDate, SaveGameInfo, SaveWriter};
 use zh_common::xfer::game_state_map::{GameStateMapSave, MapDirs};
-use zh_common::xfer::{Snapshot, XferError};
+use zh_common::xfer::{Snapshot, Xfer, XferError};
 
 use crate::gamelogic::session::GameSession;
 use crate::player::seams::PlayerEnv;
 use crate::player::team::TeamFactory;
 use crate::scripts::script_world::FramePlayers;
+use crate::scripts::scripts::ScriptList;
 use crate::scripts::{GameScripts, ScriptGame};
 use crate::sim::SimContext;
 use crate::spatial::sides_list::SidesList;
@@ -57,6 +58,8 @@ pub struct SaveInputs<'a> {
     pub game_mode: Int,
     /// `TheGameClient->getDrawableIDCounter()`.
     pub drawable_id_counter: DrawableId,
+    /// The platform's `WideChar`: four bytes (macOS, Linux) or two (retail).
+    pub wide_chars_32: bool,
 }
 
 /// The parts of a [`GameSession`] beside the sim that the blocks are written from.
@@ -125,6 +128,28 @@ fn with_player_world<R>(
     result
 }
 
+/// `SidesList::xfer`, saving. The reference's sides own their script lists; here
+/// the script engine holds them, with their running state.
+fn xfer_sides(
+    xfer: &mut dyn Xfer,
+    side_count: Int,
+    lists: &mut [Option<ScriptList>],
+) -> Result<(), XferError> {
+    let mut version = 1;
+    xfer.xfer_version(&mut version, 1)?;
+    let mut count = side_count;
+    xfer.xfer_int(&mut count)?;
+    for index in 0..usize::try_from(side_count).unwrap_or(0) {
+        let list = lists.get_mut(index).and_then(Option::as_mut);
+        let mut present = Bool::from(list.is_some());
+        xfer.xfer_bool(&mut present)?;
+        if let Some(list) = list {
+            list.xfer(xfer)?;
+        }
+    }
+    Ok(())
+}
+
 /// `GameState::xferSaveData` over the blocks that have a port, in file order.
 pub fn save_game(
     sim: &mut SimContext,
@@ -139,7 +164,11 @@ pub fn save_game(
         waypoints,
         named_objects,
     } = parts;
-    let mut file = SaveWriter::new();
+    let mut file = if inputs.wide_chars_32 {
+        SaveWriter::with_wide_chars_32()
+    } else {
+        SaveWriter::new()
+    };
 
     let mut info = SaveGameInfo {
         date: inputs.date,
@@ -195,7 +224,9 @@ pub fn save_game(
             file.block("CHUNK_ScriptEngine", |x| engine.xfer(x, &*world))
         })
         .map_err(within("CHUNK_ScriptEngine"))?;
-    file.block("CHUNK_SidesList", |x| sides.xfer(x))
+    let count = sides.num_sides();
+    let lists = &mut scripts.engine.sides;
+    file.block("CHUNK_SidesList", |x| xfer_sides(x, count, lists))
         .map_err(within("CHUNK_SidesList"))?;
     file.block("CHUNK_Partition", |x| sim.world.partition.xfer(x))
         .map_err(within("CHUNK_Partition"))?;

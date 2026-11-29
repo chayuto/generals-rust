@@ -201,6 +201,13 @@ impl SaveWriter {
         Self::default()
     }
 
+    /// A file as a macOS or Linux engine writes it, with a four-byte `WideChar`.
+    pub fn with_wide_chars_32() -> Self {
+        Self {
+            xfer: XferSave::with_wide_chars_32(),
+        }
+    }
+
     /// Writes one block. `payload` transfers what the block's snapshot would.
     pub fn block(
         &mut self,
