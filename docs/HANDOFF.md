@@ -653,6 +653,15 @@ load and aim from `FIREPOINT` bones per damage state. Vectors use substituted bo
 bones are not checked. Left: `STATION` bones, targets only a fire point reaches (the approach test
 refuses; unverified), other direct relation-map reads.
 
+## Loading: reset pathfinder, players, attack states (2026-11-30)
+
+The loader resets the pathfinder, keeps what making loaded objects adds to players, and attack
+states find their victim team and locked weapon again (locked weapon unexercised; the pathfinder
+guard was not run without its fix). `alpine` and `macos` play on for 600 frames; `defcon6` still
+differs (AI +124, objects +445). `load_game` refuses: its "does not yet play on" marker, the
+client blocks, Chinese dozer tails, jet and other derived AI, non-version-10 logic. Guard states
+and team guard targets are unchecked on load.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
