@@ -33,11 +33,20 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 
-Conditions with no port that retail maps use (21 types, 866 uses): `NAMED_DISCOVERED` 121,
-`TEAM_ATTACKED_BY_OBJECTTYPE` 102, `BUILDING_ENTERED_BY_PLAYER` 98,
-`TEAM_ATTACKED_BY_PLAYER` 94, `TYPE_SIGHTED` 81, `TEAM_SOME_HAVE_OBJECT_STATUS` 67,
-`NAMED_ATTACKED_BY_PLAYER` 61, `PLAYER_DESTROYED_N_BUILDINGS_PLAYER` 46. They rank
+Conditions with no port that retail maps use (6 types, 264 uses): `NAMED_DISCOVERED` 121,
+`TYPE_SIGHTED` 81, `TEAM_DISCOVERED` 20, `ENEMY_SIGHTED` 18 (all four ask the shroud or a
+range search with stealth, relationship and map status filters),
+`CAMERA_MOVEMENT_FINISHED` 14 (`TheTacticalView->isCameraMovementFinished()`) and
+`NAMED_SELECTED` 10 (the local player's selection; false in a multiplayer session). The
+last two read client state that scripts act on, so they are not client-only. They rank
 beside item 7: campaign progress depends on them.
+
+The attacker, object status, container, completed waypoint path, garrison and destroyed
+buildings conditions are ported (`golden_script_conditions.rs`). Not exercised by its
+vectors: a team of several instances, an object without a body, damage that destroys,
+an AI other than `AIUpdateInterface` (its completed waypoint is tallied as missing), a
+waypoint reached by moving (the vectors set it), a saved game (the port does not save the
+transport statuses of `UNIT_EMPTIED`; whether the reference does was not checked).
 
 Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and interface.
 
@@ -625,6 +634,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: Team::updateState enemy sighting
 - state: call: TerrainLogic::createCraterInTerrain
 - state: call: aiGuardPosition
+- state: call: completed waypoint of another AI module
 - state: call: evaluateTeamIsContained
 - not-needed: call: getHumanPlayerMask of a retail build
 - state: call: team generic script

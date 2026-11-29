@@ -5,6 +5,7 @@ mod script_action_create;
 mod script_action_orders;
 pub mod script_actions;
 pub mod script_area;
+pub mod script_condition_state;
 pub mod script_conditions;
 pub mod script_engine;
 pub mod script_types;

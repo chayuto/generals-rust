@@ -30,6 +30,7 @@ use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVers
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferMode};
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
+use super::script_condition_state::ConditionObject;
 use super::script_world::MoveOrder;
 use super::script_types::{
     action_type as at, condition_type as ct, ACTION_TEMPLATES, CONDITION_TEMPLATES,
@@ -406,6 +407,14 @@ pub trait ScriptWorld {
     fn trigger_area_exists(&self, _name: &str) -> bool {
         false
     }
+    /// One object as the state conditions see it.
+    fn condition_object(&self, _id: ObjectId) -> Option<ConditionObject> {
+        None
+    }
+    /// `PlayerList::getPlayerFromMask`.
+    fn player_from_mask(&self, _mask: UnsignedShort) -> Option<ScriptPlayer> {
+        None
+    }
     /// The player's team instances in the order of its prototypes.
     fn player_teams_in_order(&self, _player: ScriptPlayer) -> Vec<ScriptTeamId> {
         Vec::new()
@@ -660,6 +669,9 @@ pub struct ScriptEngine {
     pub finished_special_powers: PlayerEvents,
     pub completed_upgrades: PlayerEvents,
     pub acquired_sciences: [Vec<ScienceType>; SCRIPT_PLAYER_COUNT],
+    /// `ScriptConditions`' transport statuses: object, the frame last asked
+    /// and what it held then. Not saved.
+    pub transport_statuses: Vec<(ObjectId, UnsignedInt, Int)>,
     pub topple_directions: Vec<(String, Coord3D)>,
     pub named_reveals: Vec<NamedReveal>,
     pub breeze: BreezeInfo,
@@ -751,6 +763,7 @@ impl ScriptEngine {
             finished_special_powers: Default::default(),
             completed_upgrades: Default::default(),
             acquired_sciences: Default::default(),
+            transport_statuses: Vec::new(),
             topple_directions: Vec::new(),
             named_reveals: Vec::new(),
             breeze: BreezeInfo::default(),
@@ -770,6 +783,7 @@ impl ScriptEngine {
 
     /// `reset`. The script lists are dropped with `TheSidesList`'s.
     pub fn reset(&mut self) {
+        self.transport_statuses.clear();
         self.num_counters = 1;
         self.num_attack_info = 1;
         self.num_flags = 1;

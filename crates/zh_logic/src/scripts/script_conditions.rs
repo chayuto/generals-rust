@@ -94,6 +94,22 @@ pub const PORTED_CONDITIONS: &[Int] = &[
     ct::SKIRMISH_COMMAND_BUTTON_READY_PARTIAL,
     ct::SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE,
     ct::SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS,
+    // `script_condition_state.rs`.
+    ct::NAMED_ATTACKED_BY_OBJECTTYPE,
+    ct::TEAM_ATTACKED_BY_OBJECTTYPE,
+    ct::NAMED_ATTACKED_BY_PLAYER,
+    ct::TEAM_ATTACKED_BY_PLAYER,
+    ct::UNIT_HAS_OBJECT_STATUS,
+    ct::TEAM_ALL_HAS_OBJECT_STATUS,
+    ct::TEAM_SOME_HAVE_OBJECT_STATUS,
+    ct::BUILDING_ENTERED_BY_PLAYER,
+    ct::NAMED_BUILDING_IS_EMPTY,
+    ct::NAMED_HAS_FREE_CONTAINER_SLOTS,
+    ct::UNIT_EMPTIED,
+    ct::SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED,
+    ct::NAMED_REACHED_WAYPOINTS_END,
+    ct::TEAM_REACHED_WAYPOINTS_END,
+    ct::PLAYER_DESTROYED_N_BUILDINGS_PLAYER,
 ];
 
 #[derive(Clone, Copy)]
@@ -280,6 +296,9 @@ impl ScriptEngine {
             return Some(answer);
         }
         let world: &dyn ScriptWorld = world;
+        if let Some(answer) = self.evaluate_state_condition(world, c) {
+            return Some(answer);
+        }
         let first = parm(&c.parms, 0);
         let answer = match c.condition_type {
             ct::PLAYER_ALL_DESTROYED => self

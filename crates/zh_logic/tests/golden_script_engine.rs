@@ -1050,6 +1050,22 @@ fn script_engine_matches_the_reference() {
                         // No oracle vectors: `sim/script_queries.rs` tests them.
                         | ct::SKIRMISH_COMMAND_BUTTON_READY_ALL
                         | ct::SKIRMISH_COMMAND_BUTTON_READY_PARTIAL
+                        // `golden_script_conditions.rs`.
+                        | ct::NAMED_ATTACKED_BY_OBJECTTYPE
+                        | ct::TEAM_ATTACKED_BY_OBJECTTYPE
+                        | ct::NAMED_ATTACKED_BY_PLAYER
+                        | ct::TEAM_ATTACKED_BY_PLAYER
+                        | ct::UNIT_HAS_OBJECT_STATUS
+                        | ct::TEAM_ALL_HAS_OBJECT_STATUS
+                        | ct::TEAM_SOME_HAVE_OBJECT_STATUS
+                        | ct::BUILDING_ENTERED_BY_PLAYER
+                        | ct::NAMED_BUILDING_IS_EMPTY
+                        | ct::NAMED_HAS_FREE_CONTAINER_SLOTS
+                        | ct::UNIT_EMPTIED
+                        | ct::SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED
+                        | ct::NAMED_REACHED_WAYPOINTS_END
+                        | ct::TEAM_REACHED_WAYPOINTS_END
+                        | ct::PLAYER_DESTROYED_N_BUILDINGS_PLAYER
                         // `golden_script_areas.rs`.
                         | ct::TEAM_INSIDE_AREA_PARTIALLY
                         | ct::TEAM_INSIDE_AREA_ENTIRELY
@@ -1398,7 +1414,7 @@ fn every_type_is_ported_or_reaches_the_host() {
             assert_eq!(world.unported - before, 1, "action {kind}");
         }
     }
-    assert_eq!(PORTED_CONDITIONS.len(), 75);
+    assert_eq!(PORTED_CONDITIONS.len(), 90);
     assert_eq!(PORTED_ACTIONS.len(), 157);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());

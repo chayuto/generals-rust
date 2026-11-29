@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`327` implemented, `8` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `198` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `182` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `199` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `183` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -449,6 +449,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_action_create.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_action_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_area.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_condition_state.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_reinforce.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_types.rs` | `implemented` |
@@ -623,6 +624,7 @@
 | `docs/golden_vectors/S8_AiOrders.json` | 220 | no |
 | `docs/golden_vectors/S9_PathFollow.json` | 63 | no |
 | `docs/golden_vectors/SCRIPT_AREAS.json` | - | no |
+| `docs/golden_vectors/SCRIPT_CONDITIONS.json` | - | no |
 | `docs/golden_vectors/SCRIPT_CREATE.json` | - | no |
 | `docs/golden_vectors/SCRIPT_ENGINE.json` | - | no |
 | `docs/golden_vectors/SCRIPT_KILL.json` | - | no |
@@ -814,6 +816,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_save_game.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_science_purchase.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_areas.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_script_conditions.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_create.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_engine.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_kill.rs` | `active` |

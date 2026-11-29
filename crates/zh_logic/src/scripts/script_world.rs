@@ -15,6 +15,7 @@
 //!   `updateTeamStates` there; here they are counted as unported.
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
+use super::script_condition_state::{ConditionObject, ContainReading, LastDamage};
 use super::script_engine::{AttackOrder, MapChange};
 use crate::gamelogic::global_data::PlayerType;
 use crate::ai::ai_group::send_order;
@@ -1646,6 +1647,55 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn neutral_player(&self) -> Option<ScriptPlayer> {
         (self.sim.world.players.player_count() > 0).then_some(0)
+    }
+
+    fn player_from_mask(&self, mask: UnsignedShort) -> Option<ScriptPlayer> {
+        self.sim.world.players.player_from_mask(mask)
+    }
+
+    fn condition_object(&self, id: ObjectId) -> Option<ConditionObject> {
+        let slot = self.slot(id)?;
+        let record = self.sim.world.objects.get(slot)?;
+        let module = |at| self.sim.world.modules.payload(at);
+        let damage = record
+            .body_slot
+            .and_then(module)
+            .and_then(|m| m.as_body())
+            .and_then(|body| body.get_last_damage_info())
+            .map(|info| LastDamage {
+                source_id: info.input.source_id,
+                source_template: info.input.source_template.clone(),
+                source_player_mask: info.input.source_player_mask,
+            });
+        let contain = self.sim.contain_module(slot).and_then(|(m, ctx)| {
+            let contain = m.as_contain()?;
+            Some(ContainReading {
+                count: contain.get_contain_count(&*self.sim, ctx),
+                max: contain.get_contain_max(&*self.sim, ctx),
+                entered_mask: contain.get_player_entered_mask(),
+                garrisonable: contain.is_garrisonable(&*self.sim, ctx) != 0,
+            })
+        });
+        let completed_path = record.ai_slot.map(|at| {
+            let ai = module(at)
+                .and_then(|m| m.as_any())
+                .and_then(|a| a.downcast_ref::<AiUpdate>());
+            if ai.is_none() {
+                self.missing("completed waypoint of another AI module");
+            }
+            let id = ai?.completed_waypoint?;
+            let logic = self.sim.terrain().terrain_logic()?;
+            Some(logic.waypoint_by_id(id)?.path_labels.clone())
+        });
+        Some(ConditionObject {
+            template: self
+                .template_of(record)
+                .map_or_else(String::new, |t| t.get_name().to_string()),
+            status: record.status.clone(),
+            damage,
+            contain,
+            completed_path,
+        })
     }
 
     fn has_special_power(&self, name: &str) -> bool {
