@@ -294,6 +294,12 @@ game CRC) would diverge. Fix it and put the case back in `gen_l10_dispatch.cpp`.
 Unverified: the `retail-crc` message layout, retaliation among allies, the exact maximum
 distance.
 
+## 3000 frames and Spectre gunship (2026-11-29)
+
+The frame and game CRC comparisons now run to 3000 frames. `SpectreGunshipUpdate` is ported;
+11 of 30 tried mutants survived (howitzer counter reset, active and override-active, two
+distance boundaries), the override setter has no caller and version 1 loads are refused.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
