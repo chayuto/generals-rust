@@ -645,7 +645,7 @@ impl SimContext {
         }
     }
 
-    /// `ThingFactory::newObject`: a random build variation, then `initObject`'s upgrades.
+    /// `ThingFactory::newObject`: a random build variation, then the object.
     pub(super) fn factory_new_object_of(
         &mut self,
         tmpl: ThingTemplateId,
@@ -671,9 +671,7 @@ impl SimContext {
                 tmpl = id;
             }
         }
-        let slot = self.spawn_object_with_status(tmpl, team, Coord3D::default(), 0.0, status);
-        self.update_upgrade_modules(slot);
-        slot
+        self.spawn_object_with_status(tmpl, team, Coord3D::default(), 0.0, status)
     }
 
     /// `ScoreKeeper::addObjectBuilt` and `addMoneySpent` of

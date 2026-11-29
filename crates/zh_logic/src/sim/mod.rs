@@ -5154,7 +5154,9 @@ impl SimContext {
         // modules and before `initObject`.
         self.world.partition.register(id);
 
-        // `initObject`: a new object takes its player's active battle plan bonuses.
+        // `initObject`: a new object takes its player's upgrades, then its active
+        // battle plan bonuses.
+        self.update_upgrade_modules(slot);
         battle_plan_update::battle_plan_team_member(self, team, slot, TRUE);
 
         self.note_object_count_for_trigger_areas(slot);
