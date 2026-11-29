@@ -1132,6 +1132,8 @@ fn script_engine_matches_the_reference() {
         at::TEAM_STOP_AND_DISBAND,
         // Loading transports and the team's command button: `golden_script_orders.rs`.
         at::TEAM_USE_COMMANDBUTTON_ABILITY,
+        // Moving towards the nearest object; `golden_script_orders.rs`.
+        at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE,
         // Entering, leaving, garrisoning and attitudes; `golden_script_orders.rs`.
         at::NAMED_ENTER_NAMED,
         at::TEAM_ENTER_NAMED,
@@ -1312,7 +1314,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 123);
+    assert_eq!(PORTED_ACTIONS.len(), 124);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
