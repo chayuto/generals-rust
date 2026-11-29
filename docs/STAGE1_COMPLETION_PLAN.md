@@ -202,7 +202,7 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 4 | `CHUNK_TerrainLogic` | matches |
 | 5 | `CHUNK_TeamFactory` | matches at frames 0 and 300 (team generic scripts run) |
 | 6 | `CHUNK_Players` | matches at frames 0 and 300 (a default build after taking out the newer `Money` and `TunnelTracker` fields) |
-| 7 | `CHUNK_GameLogic` | not in the file. The header (`gamelogic/save_logic.rs`) and every object outside its module blocks (`gamelogic/save_object.rs`, 1068 objects over three games at frames 0 and 300) match. Of 8758 module blocks 8633 match in a `retail-xfer-save` build (a default build writes newer versions of some). Left: `GarrisonContain` (104: the reference has the original team recorded at game start, the port has none), `StealthUpdate` (18: the pulse phase comes from the client random stream), `WorkerAIUpdate` (2) and `DozerAIUpdate` (1: one word each). Drawable ids are given to the port. The tail after the objects is unwritten |
+| 7 | `CHUNK_GameLogic` | in the file (`gamelogic/save_logic.rs`, `save_object.rs`). In a `retail-xfer-save` build the whole block of `defcon6` matches at frames 0 and 300; the other two games differ only inside module blocks, with every size, the header, the table ids, the tail and every object outside its modules matching (1068 objects, 8758 module blocks, 8737 matching). Left: `StealthUpdate` (18: the pulse phase comes from the client random stream), `WorkerAIUpdate` (2) and `DozerAIUpdate` (1): one int each in the base AI part, apparently in the saved path, 1 in the reference and 0 in the port. A default build writes version 11 and newer module versions. Drawable ids are given to the port. The tail writes constants for what only unported code changes (rank limit, sell list, two script markers, campaign rank points), and fails on more than one buildable override or any control bar override |
 | 8 | `CHUNK_Radar` | matches at frames 0 and 300 (`sim/radar_objects.rs`). Not ported: the events, and the re-adds of car bombs, disguises and map boundary changes |
 | 9 | `CHUNK_ScriptEngine` | matches (in a default build after removing version 6's letter box flag) |
 | 10 | `CHUNK_SidesList` | matches |
@@ -215,10 +215,9 @@ the neutral side made after the map was read, and watches a replay as its observ
 unported `VictoryConditions` (`PKT-435`): `zh-sim` and the frame test now name them in
 every multiplayer game, and they answer false.
 
-Next: `Object::xfer` with its module data, then the tail of `GameLogic::xfer`
-(campaign, cave system, scoring flag, polygon triggers, rank limit, sell list,
-buildable overrides, client flags, control bar overrides, rank points,
-superweapon restriction). Loading comes after saving matches.
+Next: the module words above, then loading, which comes after saving matches. Nothing
+loads yet. Reported from reading and unverified: loading the script engine does not
+refill `world.attack_priorities`; fix it with the load path.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
