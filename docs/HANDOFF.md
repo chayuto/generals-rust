@@ -485,6 +485,12 @@ pathfinder rebuild, non-version-10 files. The common attack target is now saved.
 `S11_CratePickup` vectors, hunt and guard have no focused reference. `chosen_spots` now first
 differs at 6700. 17 of 24 games match throughout.
 
+## Loading saved games: unit AI modules (2026-11-29)
+
+The base, transport, supply truck, dozer and worker AI modules load, and every module block of
+the port's own three frame 300 saves saves back byte for byte (the engine's saves were not
+loaded again for this). Other derived AI classes still refuse. Five dozer tails still differ.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.

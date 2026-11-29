@@ -1,7 +1,7 @@
 //! `PKT-391` (data only): the contents of `ObjectCreationList` blocks, as
 //! `GameLogic/Object/ObjectCreationList.cpp` parses them, with
 //! `DeliverPayloadData::getFieldParse` and `RadiusDecalTemplate::parseRadiusDecalTemplate`.
-//! Creating the objects (`ObjectCreationNugget::create`) is not ported.
+//! Creating the objects (`ObjectCreationNugget::create`) is in `ocl_runtime.rs`.
 //!
 //! No packet document; the oracle is `tests/cpp_harness/gen_game_data_load.cpp` and the
 //! golden test `tests/golden_game_data_load.rs`.
