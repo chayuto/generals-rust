@@ -624,6 +624,12 @@ zone check (the dozer warp stays strict). 23 games match throughout. `chosen_spo
 at 10100 (`Demo_GLAInfantryWorker` 846 and the logic seed). From reading: `SquishCollide` lacks
 the active Tank Hunter TNT early return.
 
+## Guard retaliation (2026-11-30)
+
+`AIGuardRetaliate`, its state and command route match 28 reference scenes including save bytes and
+checksum. Committed without any vector: entering or hijacking, crate pickup, the lost nemesis
+fallback, loading, and the `retail-crc` links. `loadPostProcess` is not ported.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
