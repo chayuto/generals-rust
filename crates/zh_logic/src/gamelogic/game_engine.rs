@@ -580,12 +580,17 @@ impl GameDataLoader {
                 &r.science_store,
                 &mut r.name_keys,
             )?,
-            "Rank" => self.stores.ranks.parse_rank_definition(
-                ini,
-                &r.science_store,
-                &mut r.name_keys,
-                &mut labels,
-            )?,
+            "Rank" => {
+                let parsed = self.stores.ranks.parse_rank_definition(
+                    ini,
+                    &r.science_store,
+                    &mut r.name_keys,
+                    &mut labels,
+                )?;
+                // The simulation raises ranks, so it reads them from the rules.
+                r.ranks = self.stores.ranks.clone();
+                parsed
+            }
             "PlayerTemplate" => self
                 .stores
                 .player_templates

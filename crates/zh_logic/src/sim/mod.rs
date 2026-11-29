@@ -7,6 +7,7 @@
 //! 3. [`ClientSink`] (write-only visual/audio notifications, no-op in headless simulation)
 
 mod bridges;
+mod kill_scoring;
 mod pathfind_map;
 mod player_commands;
 mod production;
@@ -539,6 +540,8 @@ pub struct RulesRegistry {
     pub weapon_store: WeaponStore,
     pub locomotor_store: LocomotorStore,
     pub science_store: ScienceStore,
+    /// `TheRankInfoStore`.
+    pub ranks: crate::rules::rank_info::RankInfoStore,
     pub upgrade_center: UpgradeCenter,
     pub command_sets: crate::rules::command_set::CommandSetStore,
     pub damage_fx_store: DamageFXStore,
@@ -622,6 +625,7 @@ impl RulesRegistry {
             weapon_store: WeaponStore::new(),
             locomotor_store: LocomotorStore::new(),
             science_store,
+            ranks: Default::default(),
             upgrade_center,
             command_sets: Default::default(),
             damage_fx_store: DamageFXStore::new(),
@@ -1669,7 +1673,8 @@ pub trait SimApi: SimView {
     fn exit_special_ability(&mut self, module: ModuleSlot, cleanup: Bool);
     /// `ExperienceTracker::addExperiencePoints`, following the experience sink.
     fn add_experience_points(&mut self, owner: ObjectSlot, gain: Int);
-    /// `Player::addSkillPoints`. Player ranks are unported; the world totals them.
+    /// `Player::addSkillPoints` on the team's player; the world also totals what was
+    /// awarded.
     fn add_skill_points(&mut self, team_id: TeamId, points: Int);
     /// `AcademyStats::recordSpecialPowerUsed` on the controlling player.
     fn record_special_power_used(
@@ -7857,6 +7862,7 @@ impl SimApi for SimContext {
         let player = self.player_index_for_team(team_id);
         let total = self.world.skill_points_awarded.entry(player).or_insert(0);
         *total = total.wrapping_add(points);
+        self.add_player_skill_points(player, points);
     }
 
     fn record_special_power_used(
@@ -8409,6 +8415,9 @@ impl SimApi for SimContext {
         }
         if let Some(victim_id) = self.world.objects.id_of(victim) {
             self.world.kills_scored.push((killer, victim_id));
+        }
+        if let Some(killer_slot) = self.world.objects.slot_by_id(killer) {
+            self.score_the_kill(killer_slot, victim);
         }
     }
 

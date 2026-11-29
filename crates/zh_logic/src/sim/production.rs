@@ -137,7 +137,7 @@ impl SimContext {
             .find_by_template_id_final(id.0 as UnsignedShort)
     }
 
-    fn object_template(&self, owner: ObjectSlot) -> Option<&ThingTemplate> {
+    pub(super) fn object_template(&self, owner: ObjectSlot) -> Option<&ThingTemplate> {
         self.world
             .objects
             .get(owner)?
@@ -538,7 +538,7 @@ impl SimContext {
     }
 
     /// What the score keeper counts an object by.
-    fn score_desc(&self, owner: ObjectSlot) -> Option<ScoreTemplateDesc> {
+    pub(super) fn score_desc(&self, owner: ObjectSlot) -> Option<ScoreTemplateDesc> {
         let t = self.object_template(owner)?;
         let id = u32::from(t.get_template_id());
         Some(ScoreTemplateDesc {

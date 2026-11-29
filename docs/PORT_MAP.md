@@ -5,7 +5,7 @@
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
 - **Golden Vector Oracles:** `179` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `164` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Test Suites:** `165` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -447,6 +447,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/bridges.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/kill_scoring.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |
@@ -688,6 +689,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_hijacker_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_joins2_modules.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_joins_modules.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_kill_scoring.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_l10_dispatch.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_laser_radius.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_logic_module_data.rs` | `active` |
