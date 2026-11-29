@@ -23,10 +23,20 @@ that order, digesting what the object itself transferred (deep). The six digests
 what the seed, partition and player list sections transferred, and the AI section's
 pathfinder, AI data and groups (deep).
 
+`--long` plays every game to its replay's end instead and writes
+`docs/golden_vectors/GameCrcLong.json`, one smaller line per game and checkpoint:
+
+    <game> <frame> <5 deep> <5 plain> <objects> <ids digest> <objects digest> <6 digests>
+
+`objects` counts the objects; `ids digest` digests their ids in list order and
+`objects digest` every object's own transfers in that order. To compare object by
+object, rerun one replay with `--long <replay.rep>` and read the dumps left in the
+scratch directory. The comparison is `golden_game_crc_long.rs`.
+
 The rows are read out of the running stock engine, not an oracle build over the
 library, so there is no `-O0` or sanitizer build to compare.
 
-usage: gen_game_crc.py <scratch dir> [--no-run] [--jobs N] [replay.rep ...]
+usage: gen_game_crc.py <scratch dir> [--long] [--no-run] [--jobs N] [replay.rep ...]
 """
 
 import argparse
@@ -34,6 +44,7 @@ import concurrent.futures
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -42,6 +53,9 @@ import gen_game_start as start
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "docs/golden_vectors/GameCrc.json"
 LAST_FRAME = 3000
+LONG_GOLDEN = ROOT / "docs/golden_vectors/GameCrcLong.json"
+# Past the end of any replay: the engine's exit ends the run.
+NO_LAST_FRAME = 0x7FFFFFFF
 
 # Runs inside lldb: at each entry of `getCRC(CRC_RECALC)` call the dumper.
 DRIVER = """\
@@ -82,8 +96,17 @@ def drive(debugger, command, result, internal_dict):
 """
 
 
+def replay_frames(replay: str, home: pathlib.Path | None) -> int:
+    """The frame count of a replay's header: after `GENREP` and two 32-bit times."""
+    folder = home / start.REPLAYS.relative_to(pathlib.Path.home()) if home else start.REPLAYS
+    data = (folder / replay).read_bytes()[:18]
+    if data[:6] != b"GENREP":
+        raise SystemExit(f"{replay}: not a replay")
+    return struct.unpack_from("<I", data, 14)[0]
+
+
 def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
-             out: pathlib.Path, home: pathlib.Path | None) -> None:
+             out: pathlib.Path, home: pathlib.Path | None, long: bool = False) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     env = dict(os.environ)
@@ -102,7 +125,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {LAST_FRAME}",
+        f"zh_drive {NO_LAST_FRAME if long else LAST_FRAME}",
         "kill",
         "quit",
     ]
@@ -116,9 +139,11 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
     (out / "lldb.log").write_text(done.stdout + done.stderr)
     frames = [int(line.split()[2]) for line in done.stdout.splitlines()
               if line.startswith("zh: crc ")]
-    if not frames or frames[-1] < LAST_FRAME:
+    # A whole replay takes its last checkpoint less than an interval before its end.
+    wanted = replay_frames(replay, home) - 200 if long else LAST_FRAME
+    if not frames or frames[-1] < wanted:
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
-        raise SystemExit(f"{replay}: stopped before frame {LAST_FRAME}")
+        raise SystemExit(f"{replay}: stopped before frame {wanted}")
     for frame in frames:
         rows = dict(row.split(b"\t")[:2] for row in
                     (out / f"f{frame:04}.txt").read_bytes().split(b"\n")[:-1]
@@ -149,7 +174,7 @@ def runs(ids) -> str:
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in found) or "-"
 
 
-def frame_line(out: pathlib.Path, frame: int) -> str:
+def frame_line(out: pathlib.Path, frame: int, long: bool = False) -> str:
     sections = {}
     ids = []
     for row in (out / f"f{frame:04}.txt").read_bytes().split(b"\n")[:-1]:
@@ -184,8 +209,13 @@ def frame_line(out: pathlib.Path, frame: int) -> str:
     words = [str(frame)]
     words += [sections[f"{form}.{name}"] for form in ("deep", "plain")
               for name in ("objects", "seed", "partition", "players", "ai")]
-    words.append(runs([int(i) for i in ids]))
-    words.append("".join(f"{fnv(bytes(own[i])) & 0xFFFF:04x}" for i in ids) or "-")
+    if long:
+        words.append(str(len(ids)))
+        words.append(f"{fnv(b''.join(i + bytes([10]) for i in ids)) & 0xFFFFFFFF:08x}")
+        words.append(f"{fnv(b''.join(bytes(own[i]) for i in ids)) & 0xFFFFFFFF:08x}")
+    else:
+        words.append(runs([int(i) for i in ids]))
+        words.append("".join(f"{fnv(bytes(own[i])) & 0xFFFF:04x}" for i in ids) or "-")
     words += [f"{fnv(bytes(data)) & 0xFFFFFFFF:08x}" for data in after.values()]
     return " ".join(words)
 
@@ -194,6 +224,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scratch", type=pathlib.Path)
     parser.add_argument("replays", nargs="*")
+    parser.add_argument("--long", action="store_true", help="each replay to its end")
     parser.add_argument("--no-run", action="store_true", help="summarize existing dumps")
     parser.add_argument("--jobs", type=int, default=1)
     args = parser.parse_args()
@@ -217,17 +248,19 @@ def main() -> int:
         replay, game_home = game
         out = scratch / replay.removesuffix(".rep")
         if not args.no_run:
-            run_game(dylib, driver, replay, out, game_home)
+            run_game(dylib, driver, replay, out, game_home, args.long)
         frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))
-        lines = [f"{replay} {frame_line(out, f)}" for f in frames if f <= LAST_FRAME]
-        print(replay, "frames", frames, flush=True)
+        if not args.long:
+            frames = [f for f in frames if f <= LAST_FRAME]
+        lines = [f"{replay} {frame_line(out, f, args.long)}" for f in frames]
+        print(replay, "checkpoints", len(frames), "last", frames[-1:], flush=True)
         return lines
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         lines = [line for found in pool.map(one, games) for line in found]
     if not args.replays:
         body = ",\n".join(f'    "{line}"' for line in lines)
-        GOLDEN.write_text('{\n  "frames": [\n' + body + "\n  ]\n}\n")
+        (LONG_GOLDEN if args.long else GOLDEN).write_text('{\n  "frames": [\n' + body + "\n  ]\n}\n")
     return 0
 
 

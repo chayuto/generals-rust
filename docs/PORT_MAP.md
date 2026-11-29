@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`325` implemented, `8` data only, `0` seeded skeletons, `130` unported)
-- **Golden Vector Oracles:** `177` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `162` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `178` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `163` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -473,6 +473,7 @@
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json` | 240 | no |
 | `docs/golden_vectors/GameCrc.json` | - | no |
+| `docs/golden_vectors/GameCrcLong.json` | - | no |
 | `docs/golden_vectors/GameDataLoad.json` | - | no |
 | `docs/golden_vectors/GameFrames.json` | - | no |
 | `docs/golden_vectors/GameFramesLong.json` | - | no |
@@ -678,6 +679,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_fire_ocl_after_weapon_cooldown_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_firestorm_geometry.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_fixes_object_weapon.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_game_crc_long.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_game_data_load.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_game_frames.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_game_start.rs` | `active` |
