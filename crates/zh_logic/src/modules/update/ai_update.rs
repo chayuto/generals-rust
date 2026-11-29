@@ -2632,6 +2632,7 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
     if state.waiting_for_path != FALSE && state.queue_for_path_frame == 0 {
         let _ = sim.queue_for_path(ctx.owner_id);
     }
+    crate::ai::ai_states::attack::load_post_process(sim, ctx);
 }
 
 /// `transferAttack`.

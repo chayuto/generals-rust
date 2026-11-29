@@ -44,6 +44,8 @@ use zh_logic::player::player_list::PlayerList;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SaveGame.json");
 const FRAME: u32 = 300;
+/// A frame of `defcon6` at which units are attacking.
+const ATTACKING: (&str, u32) = ("defcon6.rep", 11000);
 const GAME_REPLAY: i32 = 3;
 const PRIORITY_SET: &str = "ZhLoadTest";
 
@@ -542,6 +544,47 @@ fn retail_loaded_games_play_on() {
     }
 }
 
+/// `AIAttackState::loadPostProcess`: the victim's team and the locked weapon of
+/// every entered attack state come back. Jets are attacking too, and their AI
+/// does not load.
+#[test]
+fn retail_loaded_attack_states_have_their_victims() {
+    if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {
+        return;
+    }
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let (name, frame) = ATTACKING;
+    with_started(&fs, name, None, dirs, |original| {
+        while original.session.frame() < frame {
+            original.session.step().expect("step");
+        }
+        let path = original.map_path.clone();
+        let file = original.save(
+            &path,
+            DrawableId(4321),
+            SaveDate::default(),
+            &[],
+            &CampaignState::default(),
+        );
+        let attacks = attack_unsaved(&mut original.session);
+        with_started(&fs, name, None, dirs, |loaded| {
+            let map = loaded.map.clone();
+            let (sim, parts) = loaded.session.save_parts();
+            load_blocks(sim, parts, &file, &map, true).expect("load");
+            let again = attack_unsaved(&mut loaded.session);
+            assert!(again.len() >= 10, "{} of {}", again.len(), attacks.len());
+            for state in &again {
+                assert!(attacks.contains(state), "{state:?}");
+            }
+        })
+        .expect("the same game again");
+    });
+}
+
 /// The action machines of a dozer or worker, after setting them if `write` is
 /// given.
 fn dozer_actions(
@@ -606,6 +649,41 @@ fn set_what_the_file_does_not_hold(original: &mut GameSession<'_>, loaded: &mut 
         }
     }
     eprintln!("{kept} weapons the file does not have taken away, {dozers} dozers");
+}
+
+/// What the entered attack state objects of every unit hold that no block does.
+fn attack_unsaved(session: &mut GameSession<'_>) -> Vec<(i32, usize, String)> {
+    let (sim, _) = session.save_parts();
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    let mut out = Vec::new();
+    for slot in slots {
+        let id = sim.world.objects.id_of(slot).expect("id");
+        let object = sim.world.objects.get(slot).expect("object");
+        let modules = object.behaviors.clone();
+        for (ms, _) in modules {
+            let states = sim.dispatch_module(ms, |module, _, _| {
+                let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
+                let attacks = &ai.machine.attacks;
+                let states = [
+                    &attacks.main,
+                    &attacks.attack_move,
+                    &attacks.then_idle,
+                    &attacks.guard,
+                ];
+                Some(
+                    states
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| s.machine.is_some())
+                        .map(|(i, s)| (id.0, i, format!("{:?}", s.unsaved())))
+                        .collect::<Vec<_>>(),
+                )
+            });
+            out.extend(states.ok().flatten().unwrap_or_default());
+        }
+    }
+    out.sort();
+    out
 }
 
 fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {

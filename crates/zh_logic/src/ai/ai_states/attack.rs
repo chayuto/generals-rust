@@ -308,6 +308,11 @@ pub struct AttackState {
 }
 
 impl AttackState {
+    /// `m_victimTeam` and `m_lockedWeaponOnEnter`, which no save holds.
+    pub fn unsaved(&self) -> (Option<TeamId>, Option<WeaponSlotType>) {
+        (self.victim_team, self.locked_weapon_on_enter)
+    }
+
     /// `AIAttackState::xfer`.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
@@ -2005,6 +2010,36 @@ fn current_slot_and_lock(sim: &dyn SimApi, owner: ObjectSlot) -> (Option<WeaponS
         let held = set.has_any_weapon() != FALSE && set.get_weapon_in_weapon_slot(slot).is_some();
         (held.then_some(slot), set.is_cur_weapon_locked() != FALSE)
     })
+}
+
+/// `AIAttackState::loadPostProcess` of every attack state the load filled: the
+/// victim's team and the locked weapon are not saved.
+pub(crate) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    let machines = &ai(sim, ctx).machine;
+    // The three guard machines share their attack state object.
+    let guard = [
+        (machines.guard.machine.is_some(), Host::Guard),
+        (machines.tn_guard.machine.is_some(), Host::TunnelGuard),
+        (machines.guard_retaliate.machine.is_some(), Host::Retaliate),
+    ]
+    .into_iter()
+    .find_map(|(entered, host)| entered.then_some(host));
+    let hosts = [Host::Main, Host::AttackMove, Host::ThenIdle];
+    for host in hosts.into_iter().chain(guard) {
+        if attack_state(sim, ctx, host).machine.is_none() {
+            continue;
+        }
+        let victim = host_goal_id(sim, ctx, host);
+        let team = sim
+            .find_object(victim)
+            .and_then(|v| sim.object(v).map(|o| o.team_id));
+        let (slot, locked) = current_slot_and_lock(sim, ctx.owner_slot);
+        let state = attack_state(sim, ctx, host);
+        if team.is_some() {
+            state.victim_team = team;
+        }
+        state.locked_weapon_on_enter = slot.filter(|_| locked);
+    }
 }
 
 /// `AIAttackState::onEnter` of the state `id` in `host`.
