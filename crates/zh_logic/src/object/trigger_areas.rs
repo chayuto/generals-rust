@@ -11,6 +11,7 @@
 
 use zh_common::math::{Coord3D, ICoord3D};
 use zh_common::types::{Int, Real, UnsignedInt};
+use zh_common::xfer::{Xfer, XferError};
 
 use crate::arena::ObjectSlot;
 use crate::rules::kind_of::KindOfType;
@@ -112,6 +113,35 @@ impl TriggerState {
             self.entered_or_exited_frame = now;
         }
         changed
+    }
+
+    /// The trigger members of `Object::xfer`, saving; `triggers` names the areas.
+    pub(crate) fn xfer_save(
+        &self,
+        triggers: &[PolygonTrigger],
+        xfer: &mut dyn Xfer,
+    ) -> Result<(), XferError> {
+        let mut active = self.active as i8;
+        xfer.xfer_byte(&mut active)?;
+        let mut frame = self.entered_or_exited_frame;
+        xfer.xfer_unsigned_int(&mut frame)?;
+        let mut position = ICoord3D {
+            x: self.i_pos.0,
+            y: self.i_pos.1,
+            z: 0,
+        };
+        xfer.xfer_icoord3d(&mut position)?;
+        for info in &self.info[..self.active] {
+            let mut name = triggers
+                .get(info.trigger)
+                .map(|t| t.trigger_name.clone())
+                .unwrap_or_default();
+            xfer.xfer_ascii_string(&mut name)?;
+            for flag in [info.entered, info.exited, info.inside] {
+                xfer.xfer_byte(&mut i8::from(flag))?;
+            }
+        }
+        Ok(())
     }
 
     /// `didEnterOrExit` of an object that is not inert: this frame or the one

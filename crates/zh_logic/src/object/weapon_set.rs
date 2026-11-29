@@ -957,18 +957,9 @@ impl Snapshot for WeaponSet {
         let mut lock = self.cur_weapon_locked_status.as_i32(); xfer.xfer_int(&mut lock)?; if xfer.mode()==XferMode::Load { self.cur_weapon_locked_status = WeaponLockType::from_i32(lock).unwrap_or(WeaponLockType::NotLocked); }
         xfer.xfer_unsigned_int(&mut self.filled_weapon_slot_mask)?;
         xfer.xfer_int(&mut self.total_anti_mask)?;
-        #[cfg(feature = "retail-xfer-save")]
-        {
-            let mut has = self.has_damage_weapon;
-            xfer.xfer_bool(&mut has)?;
-            self.has_damage_weapon = has;
-            xfer.xfer_bool(&mut self.has_damage_weapon)?;
-        }
-        #[cfg(not(feature = "retail-xfer-save"))]
-        {
-            xfer.xfer_bool(&mut self.has_damage_weapon)?;
-            xfer.xfer_bool(&mut self.has_damage_weapon)?;
-        }
+        // The reference library saves version 1, with this flag twice.
+        xfer.xfer_bool(&mut self.has_damage_weapon)?;
+        xfer.xfer_bool(&mut self.has_damage_weapon)?;
         self.total_damage_type_mask
             .xfer_named(xfer, &zh_common::ini::DAMAGE_TYPE_NAMES)?;
         Ok(())

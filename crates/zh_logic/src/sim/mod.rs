@@ -826,6 +826,8 @@ pub struct ObjectRecord {
     /// `Object::m_isSelectable` once `setSelectable` has set it; until then it is
     /// the template's `SELECTABLE`.
     pub selectable: Option<Bool>,
+    /// `Object::m_safeOcclusionFrame`.
+    pub safe_occlusion_frame: UnsignedInt,
 }
 
 impl ObjectRecord {
@@ -844,6 +846,7 @@ impl ObjectRecord {
             script_status: 0,
             trigger_state: Default::default(),
             selectable: None,
+            safe_occlusion_frame: 0,
             geometry,
             disabled_mask: DisabledMaskType::new(),
             disabled_till_frame: [0; DISABLED_COUNT],
@@ -856,7 +859,7 @@ impl ObjectRecord {
             weapon_barrel_count: [0; WEAPONSLOT_COUNT],
             armor_set_flags: ArmorSetFlags::new(),
             layer: PathfindLayerEnum::Ground,
-            destination_layer: PathfindLayerEnum::Ground,
+            destination_layer: PathfindLayerEnum::Invalid,
             contained_by: None,
             contained_by_frame: 0,
             ai_group: None,
@@ -867,7 +870,7 @@ impl ObjectRecord {
             builder_id: ObjectId::INVALID,
             sole_healing_benefactor_id: ObjectId::INVALID,
             sole_healing_benefactor_expiration_frame: 0,
-            last_weapon_condition: [WeaponSetConditionType::None; WEAPONSLOT_COUNT],
+            last_weapon_condition: [WeaponSetConditionType::Invalid; WEAPONSLOT_COUNT],
             behaviors: Vec::new(),
             body_slot: None,
             contain_slot: None,
@@ -4939,11 +4942,12 @@ impl SimContext {
                     t.get_behavior_module_info().nuggets().to_vec(),
                     vision_range,
                     shroud_clearing_range,
+                    t.get_occlusion_delay(),
                 )
             });
-        let (geom, trainable, nuggets, vision_range, shroud_clearing_range) = match tmpl_data {
+        let (geom, trainable, nuggets, vision_range, shroud_clearing_range, occlusion) = match tmpl_data {
             Some(data) => data,
-            None => (GeometryInfo::default(), FALSE, Vec::new(), 0.0, 0.0),
+            None => (GeometryInfo::default(), FALSE, Vec::new(), 0.0, 0.0, 0),
         };
 
         let mut record = ObjectRecord::new(id, tmpl, team, geom);
@@ -4952,6 +4956,7 @@ impl SimContext {
         record.vision_range = vision_range;
         record.shroud_clearing_range = shroud_clearing_range;
         record.shroud_range = 0.0;
+        record.safe_occlusion_frame = self.world.frame.wrapping_add(occlusion);
         let mut dummy_reactor = crate::object::thing::NoopTransformReactor;
         let has_template = self
             .rules

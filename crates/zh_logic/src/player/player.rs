@@ -214,7 +214,7 @@ fn xfer_science_vec(
 }
 
 /// `xferUpgradeMask`, as saves use it.
-fn xfer_upgrade_mask(
+pub(crate) fn xfer_upgrade_mask(
     xfer: &mut dyn Xfer,
     upgrades: &[(String, UpgradeMaskType)],
     mask: &mut UpgradeMaskType,

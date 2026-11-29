@@ -202,7 +202,7 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 4 | `CHUNK_TerrainLogic` | matches |
 | 5 | `CHUNK_TeamFactory` | matches at frames 0 and 300 (team generic scripts run) |
 | 6 | `CHUNK_Players` | matches at frames 0 and 300 (a default build after taking out the newer `Money` and `TunnelTracker` fields) |
-| 7 | `CHUNK_GameLogic` | not written. The header (version, frame, table of contents, object count: `gamelogic/save_logic.rs`) matches at frames 0 and 300, apart from the version of a default build. No `Object::xfer`, so no object or object module can be saved; the tail after the objects is unwritten |
+| 7 | `CHUNK_GameLogic` | not in the file. The header (`gamelogic/save_logic.rs`) and every object outside its module blocks (`gamelogic/save_object.rs`, 1068 objects over three games at frames 0 and 300) match. Of 8758 module blocks 8633 match in a `retail-xfer-save` build (a default build writes newer versions of some). Left: `GarrisonContain` (104: the reference has the original team recorded at game start, the port has none), `StealthUpdate` (18: the pulse phase comes from the client random stream), `WorkerAIUpdate` (2) and `DozerAIUpdate` (1: one word each). Drawable ids are given to the port. The tail after the objects is unwritten |
 | 8 | `CHUNK_Radar` | matches at frames 0 and 300 (`sim/radar_objects.rs`). Not ported: the events, and the re-adds of car bombs, disguises and map boundary changes |
 | 9 | `CHUNK_ScriptEngine` | matches (in a default build after removing version 6's letter box flag) |
 | 10 | `CHUNK_SidesList` | matches |

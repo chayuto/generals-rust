@@ -2,9 +2,9 @@
 //! `PKT-440`; golden test `crates/zh_logic/tests/golden_save_game.rs`).
 //!
 //! The block holds a header (version, frame, object table of contents and object
-//! count), each object behind its table id, and a tail. `Object::xfer` is not
-//! ported, so no object and no object module can be saved: the block is not part of
-//! the file and each part is written on its own.
+//! count), each object behind its table id, and a tail. The objects are written by
+//! `save_object`, but some module blocks differ and the tail is not written, so the
+//! block is not part of the file and each part is written on its own.
 
 use zh_common::types::{UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError};

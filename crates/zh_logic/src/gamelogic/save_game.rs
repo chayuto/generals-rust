@@ -23,7 +23,7 @@ use crate::sim::SimContext;
 use crate::spatial::sides_list::SidesList;
 
 /// The blocks a headless reference save has and this one lacks. `GameLogic` needs
-/// `Object::xfer`, the rest the client.
+/// the last module differences and its tail, the rest the client.
 pub const UNWRITTEN_BLOCKS: [&str; 4] = [
     "CHUNK_GameLogic",
     "CHUNK_TacticalView",

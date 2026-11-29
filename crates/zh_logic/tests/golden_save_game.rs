@@ -1,6 +1,11 @@
 //! Saving a running game against the stock engine's saved game, block by block
 //! (`tests/cpp_harness/gen_save_game.py`, `docs/golden_vectors/SaveGame.json`).
 //!
+//! The objects of `CHUNK_GameLogic` are compared one by one against
+//! `docs/golden_vectors/SaveGameObjects.json`; `SAVE_GAME_TRACE=1` names each object
+//! and module that differs. With `--features retail-xfer-save` the modules are written
+//! in the versions the reference writes.
+//!
 //! The retail test needs the game (`ZH_DIR`, default `$HOME/Games/generalszh`) and
 //! the replays of the user data directory (`ZH_USER_DIR`); without them it does
 //! nothing. `SAVE_GAME_DUMP=<dir>` writes the port's files there, to be compared
@@ -18,11 +23,12 @@ use zh_common::io::recorder::ReplayReader;
 use zh_common::types::DrawableId;
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate, SAVE_LOAD_BLOCKS};
 use zh_common::xfer::game_state_map::MapDirs;
-use zh_common::xfer::{Snapshot, XferSave};
+use zh_common::xfer::{Snapshot, Xfer, XferSave};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::save_game::{save_game, SaveInputs, UNWRITTEN_BLOCKS};
 use zh_logic::gamelogic::save_logic::save_logic_header;
+use zh_logic::gamelogic::save_object::{save_object, ObjectSaveEnv, SavedObject};
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::sim::SimContext;
 
@@ -34,6 +40,30 @@ const GAME_REPLAY: i32 = 3;
 /// Blocks the port writes that still differ from the reference's: `(game, frame,
 /// block)`. The test fails when this list is wrong either way.
 const DIFFERENT: &[(&str, u32, &str)] = &[];
+
+/// Module classes whose blocks differ or that cannot be saved, with the number of
+/// blocks. The test fails when this list is wrong either way.
+#[cfg(feature = "retail-xfer-save")]
+const DIFFERENT_MODULES: &[(&str, usize)] = &[
+    ("DozerAIUpdate", 1),
+    ("GarrisonContain", 104),
+    ("StealthUpdate", 18),
+    ("WorkerAIUpdate", 2),
+];
+
+/// A default build saves newer versions of some modules, which the reference does
+/// not write.
+#[cfg(not(feature = "retail-xfer-save"))]
+const DIFFERENT_MODULES: &[(&str, usize)] = &[
+    ("AIUpdateInterface", 29),
+    ("DozerAIUpdate", 12),
+    ("FlammableUpdate", 287),
+    ("GarrisonContain", 104),
+    ("ModuleTag_FiringTrackerHelper", 43),
+    ("PoisonedBehavior", 5),
+    ("StealthUpdate", 18),
+    ("WorkerAIUpdate", 5),
+];
 
 #[derive(Default)]
 struct Reference {
@@ -89,6 +119,133 @@ fn fnv(data: &[u8]) -> u64 {
     })
 }
 
+const OBJECTS: &str = include_str!("../../../docs/golden_vectors/SaveGameObjects.json");
+
+/// One object of `CHUNK_GameLogic`: its drawable id, then the size and digest of
+/// the object without its module blocks and of each module block.
+struct ObjectRow {
+    drawable: u32,
+    core: (usize, u64),
+    modules: Vec<(usize, u64)>,
+}
+
+/// The objects of each game and frame, in the order the reference saves them.
+type ObjectRows = BTreeMap<(&'static str, u32), Vec<ObjectRow>>;
+
+fn reference_objects() -> ObjectRows {
+    let mut objects = ObjectRows::new();
+    for line in OBJECTS.lines() {
+        let Some(row) = line.trim().trim_end_matches(',').strip_prefix('"') else {
+            continue;
+        };
+        let words: Vec<&'static str> = row.trim_end_matches('"').split(' ').collect();
+        if !words[0].ends_with(".rep") {
+            continue;
+        }
+        let value = |word: &str| u64::from_str_radix(word, 16).expect("digest");
+        let rows = objects
+            .entry((words[0], words[1].parse().expect("frame")))
+            .or_default();
+        assert_eq!(rows.len(), words[2].parse::<usize>().expect("index"));
+        rows.push(ObjectRow {
+            drawable: words[3].parse().expect("drawable"),
+            core: (words[4].parse().expect("size"), value(words[5])),
+            modules: words[6..]
+                .iter()
+                .map(|w| {
+                    let (size, hex) = w.split_once(':').expect("module");
+                    (size.parse().expect("size"), value(hex))
+                })
+                .collect(),
+        });
+    }
+    objects
+}
+
+fn digest(data: &[u8]) -> (usize, u64) {
+    (data.len(), fnv(data))
+}
+
+/// Rewrites what a default build saves newer than the reference in an object:
+/// `ExperienceTracker` version 2 is version 1 and the trainable flag.
+fn retail_object(object: &mut SavedObject, tracker: &[u8]) {
+    if cfg!(feature = "retail-xfer-save") {
+        return;
+    }
+    fn replace(data: &mut Vec<u8>, from: &[u8], to: &[u8]) {
+        let at = data.windows(from.len()).position(|w| w == from);
+        let at = at.expect("record");
+        data.splice(at..at + from.len(), to.iter().copied());
+    }
+    let mut retail = tracker[..tracker.len() - 1].to_vec();
+    retail[0] = 1;
+    replace(&mut object.head, tracker, &retail);
+}
+
+/// The objects as the port saves them, in the order of the logic's object list.
+fn saved_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>) -> Vec<SavedObject> {
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    slots
+        .into_iter()
+        .map(|slot| {
+            let mut copy = sim.world.objects.get(slot).expect("object").clone();
+            let tracker = written(&mut copy.experience_tracker);
+            let mut object = save_object(sim, env, slot).expect("object");
+            retail_object(&mut object, &tracker);
+            object
+        })
+        .collect()
+}
+
+/// How the objects compare: how many there are and how many differ outside their
+/// modules, and by module class how many modules differ or cannot be saved.
+#[derive(Debug, Default)]
+struct ObjectReport {
+    objects: usize,
+    cores: usize,
+    modules: usize,
+    matching_modules: usize,
+    classes: BTreeMap<String, usize>,
+}
+
+fn compare_objects(report: &mut ObjectReport, saved: &[SavedObject], rows: &[ObjectRow]) {
+    let trace = std::env::var_os("SAVE_GAME_TRACE").is_some();
+    assert_eq!(saved.len(), rows.len(), "object count");
+    for (index, (object, row)) in saved.iter().zip(rows).enumerate() {
+        report.objects += 1;
+        let mut core = XferSave::new();
+        core.xfer_user(&mut object.head.clone()).expect("head");
+        for module in &object.modules {
+            core.xfer_ascii_string(&mut module.tag.clone())
+                .expect("tag");
+        }
+        core.xfer_user(&mut object.tail.clone()).expect("tail");
+        let core = core.into_bytes();
+        if digest(&core) != row.core {
+            report.cores += 1;
+            if trace {
+                let (size, expected) = (core.len(), row.core.0);
+                println!("object {index}: core {size} bytes, reference {expected}");
+            }
+        }
+        assert_eq!(object.modules.len(), row.modules.len(), "object {index}");
+        for (module, &expected) in object.modules.iter().zip(&row.modules) {
+            report.modules += 1;
+            match &module.data {
+                Ok(data) if digest(data) == expected => report.matching_modules += 1,
+                data => {
+                    if trace {
+                        let size = data.as_ref().map(Vec::len);
+                        let (class, expected) = (&module.class, expected.0);
+                        println!("object {index} {class}: {size:?}, reference {expected}");
+                    }
+                    *report.classes.entry(module.class.clone()).or_default() += 1;
+                }
+            }
+        }
+    }
+}
+
 /// The reference lists every block in the order of `SAVE_LOAD_BLOCKS`, and the port
 /// writes all of them but `UNWRITTEN_BLOCKS`.
 #[test]
@@ -108,11 +265,12 @@ fn golden_lists_the_headless_blocks_in_order() {
 /// its tunnel count.
 type PlayerRecords = (Vec<u8>, Option<(Vec<u8>, u32)>);
 
-/// A save, the records of its players and the header of its `CHUNK_GameLogic`.
-type Saved = (Vec<u8>, Vec<PlayerRecords>, Vec<u8>);
+/// A save, the records of its players, the header of its `CHUNK_GameLogic` and its
+/// objects.
+type Saved = (Vec<u8>, Vec<PlayerRecords>, Vec<u8>, Vec<SavedObject>);
 
 /// The port's files of one game at the recorded frames.
-fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Saved>> {
+fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u32, Saved>> {
     let (game_dir, user_dir) = retail_dirs()?;
     let replay_file = if game.options.is_some() {
         "macos_2p_vanilla_map.rep"
@@ -172,10 +330,35 @@ fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Saved>> {
                 // The reference ran on macOS.
                 wide_chars_32: true,
             };
-            let file = save_game(sim, parts, &inputs).expect("save");
             let mut header = XferSave::new();
             save_logic_header(sim, &mut header).expect("logic header");
-            saves.insert(frame, (file, player_records(sim), header.into_bytes()));
+            let rows = objects
+                .iter()
+                .find(|((game, at), _)| *game == name && *at == frame)
+                .map(|(_, rows)| rows)
+                .expect("objects of the frame");
+            let drawable_ids = sim
+                .world
+                .objects
+                .world_iter()
+                .zip(rows)
+                .filter_map(|(slot, row)| {
+                    let id = sim.world.objects.id_of(slot)?;
+                    Some((id, DrawableId(row.drawable as i32)))
+                })
+                .collect();
+            let env = ObjectSaveEnv {
+                teams: &*parts.teams,
+                named_objects: &parts.named_objects[..],
+                drawable_ids: &drawable_ids,
+                difficulty_bonus: u8::from(parts.scripts.engine.objects_receive_difficulty_bonus),
+            };
+            let saved = saved_objects(sim, &env);
+            let file = save_game(sim, parts, &inputs).expect("save");
+            saves.insert(
+                frame,
+                (file, player_records(sim), header.into_bytes(), saved),
+            );
         });
         assert_ne!(session.frame(), before, "time is frozen at {before}");
     }
@@ -236,12 +419,18 @@ fn retail_saves_match_the_reference_block_by_block() {
     let dump = std::env::var("SAVE_GAME_DUMP").ok();
     let mut report = Vec::new();
     let mut different = Vec::new();
+    let object_rows = reference_objects();
+    let mut objects = ObjectReport::default();
     for (name, game) in reference() {
-        let Some(saves) = play(name, &game) else {
+        let Some(saves) = play(name, &game, &object_rows) else {
             return;
         };
         for (&frame, blocks) in &game.blocks {
-            let (file, records, header) = &saves[&frame];
+            let (file, records, header, saved) = &saves[&frame];
+            if std::env::var_os("SAVE_GAME_TRACE").is_some() {
+                println!("-- {name} {frame}");
+            }
+            compare_objects(&mut objects, saved, &object_rows[&(name, frame)]);
             let mut header = header.clone();
             if !cfg!(feature = "retail-xfer-save") {
                 // Version 11 differs from the reference's 10 in the order of the
@@ -302,6 +491,10 @@ fn retail_saves_match_the_reference_block_by_block() {
     for line in &report {
         println!("{line}");
     }
+    println!("{objects:#?}");
+    assert_eq!(objects.cores, 0, "objects that differ outside their modules");
+    let classes: Vec<_> = objects.classes.iter().map(|(c, &n)| (c.as_str(), n)).collect();
+    assert_eq!(classes, DIFFERENT_MODULES, "module classes that differ changed");
     let known: Vec<_> = DIFFERENT.to_vec();
     assert_eq!(
         different,

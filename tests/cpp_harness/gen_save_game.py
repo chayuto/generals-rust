@@ -14,6 +14,15 @@ holds one line per game, frame and block, in file order:
     <game> <frame> drawables <counter>
     <game> <frame> part logic-header <size> <fnv64>
 
+`docs/golden_vectors/SaveGameObjects.json` holds one line per object of
+`CHUNK_GameLogic`, in the order the reference saves them:
+
+    <game> <frame> <index> <drawable id> <size> <fnv64> [<size>:<fnv64> per module]
+
+The first size and digest are of the object without its module blocks (see
+`object_parts`); the rest are of the module blocks. The drawable id is a client
+counter, which a port without a client has to be told.
+
 and, for a game of `gen_game_start.VARIANTS`, its options string, percent-encoded:
 
     <game> options <string>
@@ -38,6 +47,7 @@ import gen_game_start as start
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "docs/golden_vectors/SaveGame.json"
+OBJECTS = ROOT / "docs/golden_vectors/SaveGameObjects.json"
 FRAMES = (0, 300)
 GAMES = ("macos_2p_vanilla_map.rep", "defcon6.rep", "alpine_assault.rep")
 
@@ -167,10 +177,73 @@ def logic_header(payload: bytes) -> bytes:
     return payload[:position + 4]
 
 
-def lines_of(replay: str, out: pathlib.Path) -> list[str]:
+def transfers_of(path: pathlib.Path) -> dict[int, int]:
+    """The offset and length of each transfer of a save."""
+    found = {}
+    for line in path.read_text().splitlines():
+        offset, length = line.split()
+        if int(length) > 0:
+            found[int(offset)] = int(length)
+    return found
+
+
+def object_parts(data: bytes, first: int, transfers: dict[int, int]):
+    """`(core, modules)` of each object of the `CHUNK_GameLogic` whose first object
+    is at `first`. An object is a table id, a block size and the object; each module
+    in it is a name and a block. A block size is the only thing `XferSave` writes that
+    is not a transfer, which is how the module blocks are found. `core` is the object
+    without the module blocks (their size words too), `modules` their contents."""
+    position = first
+    for _ in range(struct.unpack_from("<I", data, first - 4)[0]):
+        size = struct.unpack_from("<i", data, position + 2)[0]
+        at = position + 6
+        end = at + size
+        core = bytearray()
+        modules = []
+        while at < end:
+            if at in transfers:
+                core += data[at:at + transfers[at]]
+                at += transfers[at]
+            else:
+                length = struct.unpack_from("<i", data, at)[0]
+                modules.append(data[at + 4:at + 4 + length])
+                at += 4 + length
+        if at != end:
+            raise SystemExit(f"object block ends at {end}, read to {at}")
+        position = end
+        yield bytes(core), modules
+
+
+def object_lines(replay: str, frame: int, data: bytes, transfers: dict[int, int]):
+    position = 0
+    for token, payload in blocks(data):
+        # The name's length and bytes and the size word.
+        position += 1 + len(token) + 4
+        if token == "CHUNK_GameLogic":
+            first = position + len(logic_header(payload))
+            parts = object_parts(data, first, transfers)
+            for index, (core, modules) in enumerate(parts):
+                # The version, id, matrix, team, producer and builder come first.
+                drawable = struct.unpack_from("<I", core, 66)[0]
+                words = [f"{replay} {frame} {index} {drawable} {len(core)} "
+                         f"{fnv(core):016x}"]
+                words += [f"{len(module)}:{fnv(module):016x}" for module in modules]
+                yield " ".join(words)
+        position += len(payload)
+
+
+def write_rows(path: pathlib.Path, key: str, rows: list[str]) -> None:
+    body = ",\n".join(f'    "{row}"' for row in rows)
+    path.write_text(f'{{\n  "{key}": [\n' + body + "\n  ]\n}\n")
+
+
+def lines_of(replay: str, out: pathlib.Path) -> tuple[list[str], list[str]]:
     found = []
+    objects = []
     for frame in FRAMES:
         data = (out / f"f{frame:04}.sav").read_bytes()
+        transfers = transfers_of(out / f"f{frame:04}.transfers")
+        objects += object_lines(replay, frame, data, transfers)
         for index, (token, payload) in enumerate(blocks(data)):
             found.append(f"{replay} {frame} {index} {token} {len(payload)} "
                          f"{fnv(masked(token, payload)):016x}")
@@ -184,7 +257,7 @@ def lines_of(replay: str, out: pathlib.Path) -> list[str]:
                 drawables = struct.unpack_from("<I", payload, len(payload) - 4)[0]
                 found.append(f"{replay} {frame} drawables {drawables}")
         found.append(f"{replay} {frame} end SG_EOF {len(data)} -")
-    return found
+    return found, objects
 
 
 def main() -> int:
@@ -223,12 +296,14 @@ def main() -> int:
              f"{urllib.parse.quote(start.variant_options(*variants[name][1:]))}"
              for name in games if name in variants]
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        lines += [line for found in pool.map(one, games) for line in found]
+        results = list(pool.map(one, games))
+    lines += [line for found, _ in results for line in found]
+    objects = [line for _, found in results for line in found]
     if not args.replays:
-        body = ",\n".join(f'    "{line}"' for line in lines)
-        GOLDEN.write_text('{\n  "blocks": [\n' + body + "\n  ]\n}\n")
+        write_rows(GOLDEN, "blocks", lines)
+        write_rows(OBJECTS, "objects", objects)
     else:
-        print("\n".join(lines))
+        print("\n".join(lines + objects))
     return 0
 
 

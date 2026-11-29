@@ -406,6 +406,7 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_game.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_logic.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/save_object.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/session.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/start_files.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/module_data.rs` | `implemented` |
@@ -612,6 +613,7 @@
 | `docs/golden_vectors/SCRIPT_POWER_TECH.json` | - | no |
 | `docs/golden_vectors/SHROUD_UPDATES.json` | 300 | no |
 | `docs/golden_vectors/SaveGame.json` | - | no |
+| `docs/golden_vectors/SaveGameObjects.json` | - | no |
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
 | `docs/golden_vectors/StructureCollapseUpdate.json` | 240 | yes |
 | `docs/golden_vectors/TerrainLos.json` | - | no |
