@@ -557,6 +557,14 @@ comparison is the evidence), and a new game takes the superweapon restriction fr
 team's owner, and upgrades for script-created objects. Unverified: the skirmish AI selling captured
 buildings, shroud, rider kick-out. `spawn_object` itself still applies no player upgrades.
 
+## World data copies audited (2026-11-30)
+
+`ai_enable_repulsors` was the one field never filled; the copy is gone. `tests/world_data_mirrors.rs`
+makes every `SimWorld` field be classified and, with retail data, checks 12 mirrored fields against
+a started game. It does not load a save or see new fields inside subsystem structs.
+`special_power_uses_delay` and `slow_death_scale` are treated as constants (headless LOD value
+unverified).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
