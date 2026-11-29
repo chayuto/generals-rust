@@ -259,7 +259,10 @@ int main(int argc, char** argv) {
             } else if (what < 40) {
                 static const int kQuiet[] = {1005, 1036, 1058, 1080, 1081, 1082, 1083, 1084, 1085, 1088, 1092};
                 const int type = kQuiet[pick(11)];
-                const int player = 1 + static_cast<int>(pick(2));
+                // Players 3 to 15 are not in the game but have a `Player`, so the
+                // dispatcher still makes a group; -1 and 16 on have none.
+                static const int kStray[] = {-1, 3, 9, 15, 16, 40};
+                const int player = pick(3) == 0 ? kStray[pick(6)] : 1 + static_cast<int>(pick(2));
                 send(message(type, player));
                 op = "quiet " + num(player) + " " + num(type);
             } else {

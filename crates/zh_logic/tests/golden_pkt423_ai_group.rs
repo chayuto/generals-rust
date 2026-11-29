@@ -1188,13 +1188,19 @@ fn what_nothing_carries_out_is_listed() {
     let science = ReplayCommand::new(1044, 1).with(ReplayArg::integer(3));
     dispatch_command(&mut sim, &mut commands, &science);
     assert_eq!(commands.not_carried_out, [1044]);
-    // A command of no player makes no group, nor does one outside a game.
+    // Player 9 is not in the game but has a `Player`, so a group is made for it;
+    // player 16 has none, and its command is dropped.
     let used = sim.world.ai_groups.next_group_id;
-    dispatch_command(
-        &mut sim,
-        &mut commands,
-        &ReplayCommand::new(command_target::MSG_DO_STOP, 9),
-    );
+    for player in [9, 16] {
+        dispatch_command(
+            &mut sim,
+            &mut commands,
+            &ReplayCommand::new(command_target::MSG_DO_STOP, player),
+        );
+    }
+    let used = used + 1;
+    assert_eq!(sim.world.ai_groups.next_group_id, used);
+    // Nor is a group made outside a game.
     commands.in_game = false;
     dispatch_command(
         &mut sim,

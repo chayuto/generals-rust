@@ -13,6 +13,7 @@
 
 use crate::ai::ai_group::{self, GroupId, PowerTarget, NO_MAX_SHOTS_LIMIT};
 use crate::arena::{ObjectSlot, ThingTemplateId};
+use crate::economy::MAX_PLAYER_COUNT;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{AiCommandParms, AiCommandType};
 use crate::object::weapon_set::{WeaponLockType, WeaponSlotType};
@@ -179,17 +180,21 @@ fn dispatch(
     msg: &ReplayCommand,
 ) {
     let player = msg.player_index;
+    // `PlayerList` holds a `Player` for every index in range, in the game or not.
+    if !usize::try_from(player).is_ok_and(|p| p < MAX_PLAYER_COUNT) {
+        return;
+    }
     let mut group = None;
-    if sim.world.player_default_teams.contains_key(&player)
-        && state.in_game
+    if state.in_game
         && (MSG_BEGIN_NETWORK_MESSAGES..=MSG_END_NETWORK_MESSAGES).contains(&msg.msg_type)
         && msg.msg_type != MSG_LOGIC_CRC
         && msg.msg_type != dispatcher::MSG_SET_REPLAY_CAMERA
     {
         let new = ai_group::create_group(sim);
-        let mut squads = sim.world.player_squads.remove(&player).unwrap_or_default();
-        squad::ai_group_from_squad(&mut squads.selection, sim, new);
-        sim.world.player_squads.insert(player, squads);
+        if let Some(mut squads) = sim.world.player_squads.remove(&player) {
+            squad::ai_group_from_squad(&mut squads.selection, sim, new);
+            sim.world.player_squads.insert(player, squads);
+        }
         if ai_group::member_ids(sim, new).is_empty() {
             ai_group::destroy_group(sim, new);
         } else if !ai_group::remove_any_not_owned_by(sim, new, player) {
