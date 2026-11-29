@@ -2,8 +2,8 @@
 # (`-`: none), and the object checkpoints that match. See
 # game_crc_support/mod.rs.
 linux_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7272
-linux_2p_vanilla_map.rep objects=3000 seed=- partition=3000 players=- pathfinder=3000 aidata=- aigroups=- total=3000 plain_total=3000 objects_ok=4995
-linux_6p_custom_map.rep objects=2400 seed=2600 partition=2400 players=- pathfinder=2400 aidata=- aigroups=- total=2400 plain_total=2400 objects_ok=6963
+linux_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=4996
+linux_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7079
 macos_2p_custom_map.rep objects=2900 seed=- partition=- players=- pathfinder=2900 aidata=- aigroups=- total=2900 plain_total=2900 objects_ok=7133
 macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=4990
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=- objects_ok=7081

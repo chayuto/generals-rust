@@ -307,6 +307,29 @@ pub fn build_object_with_dozer(
     dozer_construct(sim, dozer, what, pos, angle, team, false)
 }
 
+/// What `construct` asks of the place of a new building: the computer is held to less
+/// than a human.
+fn construct_options(human: bool) -> zh_common::types::UnsignedInt {
+    use legal_options::*;
+    let computer = CLEAR_PATH | NO_OBJECT_OVERLAP;
+    if human {
+        computer | TERRAIN_RESTRICTIONS | SHROUD_REVEALED
+    } else {
+        computer
+    }
+}
+
+#[cfg(test)]
+mod construct_tests {
+    use super::construct_options;
+
+    #[test]
+    fn a_human_builder_is_also_held_to_terrain_and_shroud() {
+        assert_eq!(construct_options(false), 0x02 | 0x04);
+        assert_eq!(construct_options(true), 0x01 | 0x02 | 0x04 | 0x10);
+    }
+}
+
 /// `DozerAIUpdate::construct` and `WorkerAIUpdate::construct` of a new building
 /// (`is_rebuild` for a rebuild hole's worker: no checks, no cost). The worker leaves
 /// its supply truck state in `new_task`.
@@ -332,9 +355,24 @@ pub(crate) fn dozer_construct(
         }
     }
     let human = sim.player_is_human(team) != FALSE;
-    // The computer's worker skips the check; its orders do not come this way.
-    if !is_rebuild && human && sim.production_can_make_unit(dozer, what, None) != CanMakeType::Ok {
-        return None;
+    if !is_rebuild {
+        if human && sim.production_can_make_unit(dozer, what, None) != CanMakeType::Ok {
+            return None;
+        }
+        let options = construct_options(human);
+        let pathfind_extent = sim.terrain.terrain_logic()?.maximum_pathfind_extent();
+        let query = PlacementQuery {
+            pos,
+            what,
+            angle,
+            options,
+            builder: Some(dozer),
+            skirmish_ai: false,
+            pathfind_extent: &pathfind_extent,
+        };
+        if is_location_legal_to_build(sim, &query) != LegalBuildCode::Ok {
+            return None;
+        }
     }
     let ctx = sim.world.modules.meta(module).context(module);
     let dozer_id = sim.world.objects.get(dozer)?.id;
