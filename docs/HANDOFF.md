@@ -319,6 +319,15 @@ writes drawable ids as 1 and appends the beam radius (the reference saves versio
 ported: waypoint launch, client bone positions, loading saves below version 4. No vectors for
 the shroud reveal or outer node bones; no mutation run.
 
+## 3000 frames, builder choice (2026-11-29)
+
+`findDozer` now tests the worker's supply sub-machine, which moves `linux_6p`'s first frame
+difference from 1701 to 2381 and its CRC from 1800 to 2400. Nine object fields of that game
+now first differ from 2581 instead of 2761: the earlier agreement came after the runs had
+already parted. At 2388 the port builds a China war factory before the reference does, which
+shifts object ids: start there. `defcon6` 1791 needs `CommandButton::isReady`.
+Countermeasures are ported; the divert call and jet reload are unverified.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
