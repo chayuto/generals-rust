@@ -291,6 +291,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/modules/contain/open_contain.rs`
 
+- not-needed: comment: Not ported: `PassengersInTurret`.
 - unknown: comment: `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is unported).
 
 ### `crates/zh_logic/src/modules/contain/overlord_contain.rs`

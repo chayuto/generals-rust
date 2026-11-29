@@ -2,7 +2,7 @@
 # differs (`-`: none). See golden_game_crc_long.rs.
 linux_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 linux_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
-linux_6p_custom_map.rep objects=12800 seed=12900 partition=13000 players=- pathfinder=12900 aidata=- aigroups=- total=12800 plain_total=12800
+linux_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 macos_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=- aidata=- aigroups=- total=- plain_total=-

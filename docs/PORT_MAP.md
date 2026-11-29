@@ -5,7 +5,7 @@
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
 - **Golden Vector Oracles:** `189` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `174` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Test Suites:** `175` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -695,6 +695,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_bridge_behavior.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_checkpoint_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_cleanup_hazard_update.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_contain_fire_points.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_countermeasures_behavior.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_demo_trap_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_emp_update.rs` | `active` |

@@ -247,7 +247,14 @@ impl ContainBehavior for OverlordContain {
             .iter()
             .any(|&id| sim.find_object(id).is_some_and(|r| !is_portable(sim, r)));
         if any_other {
-            self.state.core.redeploy_occupants(sim, ctx);
+            let enclosing: Vec<Bool> = self
+                .state
+                .core
+                .contain_list
+                .iter()
+                .map(|&id| sim.find_object(id).map_or(TRUE, |r| self.encloses(r)))
+                .collect();
+            self.state.core.redeploy_occupants(sim, ctx, &enclosing);
         }
     }
 

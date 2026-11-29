@@ -155,6 +155,30 @@ impl ModuleData for OpenContainModuleData {
     }
 }
 
+/// `getMultiLogicalBonePosition("FIREPOINT")`: the world transforms of the art's fire
+/// point bones and how many there are.
+fn load_fire_points(
+    sim: &dyn SimView,
+    owner: ObjectSlot,
+    into: &mut [Matrix3D; MAX_FIRE_POINTS],
+) -> Int {
+    let Some(object) = sim.object(owner) else {
+        return 0;
+    };
+    if sim.object_has_drawable(owner) == FALSE {
+        return 0;
+    }
+    let bones = sim.pristine_bone_transforms_indexed(owner, "FIREPOINT", 1, MAX_FIRE_POINTS);
+    let mut count = 0;
+    for (slot, bone) in into.iter_mut().zip(&bones) {
+        object
+            .thing
+            .convert_bone_pos_to_world_pos(None, Some(bone), None, Some(slot));
+        count += 1;
+    }
+    count
+}
+
 fn identity_fire_points() -> [Matrix3D; MAX_FIRE_POINTS] {
     let mut m = Matrix3D::default();
     m.make_identity();
@@ -279,23 +303,62 @@ impl OpenContainCore {
         }
     }
 
-    /// `OpenContain::redeployOccupants` (headless art has no fire points).
-    pub fn redeploy_occupants(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
+    /// `OpenContain::redeployOccupants` and `putObjAtNextFirePoint`: the riders, last
+    /// first, take the art's `FIREPOINT` bones in turn, or the container's position when
+    /// it has none. `enclosing` answers `isEnclosingContainerFor` per listed rider.
+    ///
+    /// Not ported: `PassengersInTurret`. In the retail data only `OverlordContain`
+    /// sets it, and that redeploys only while it lists a rider other than its add-on.
+    pub fn redeploy_occupants(
+        &mut self,
+        sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        enclosing: &[Bool],
+    ) {
         self.no_fire_points_in_art = FALSE;
         self.fire_point_start = -1;
         self.fire_point_next = 0;
         self.fire_point_size = 0;
-        if self.contain_list.is_empty() {
+        let ids = self.contain_list.clone();
+        for (index, id) in ids.into_iter().enumerate().rev() {
+            let Some(rider) = sim.find_object(id) else {
+                continue;
+            };
+            let enclosed = enclosing.get(index).copied().unwrap_or(TRUE);
+            self.put_obj_at_next_fire_point(sim, ctx, rider, enclosed);
+        }
+    }
+
+    fn put_obj_at_next_fire_point(
+        &mut self,
+        sim: &mut dyn SimApi,
+        ctx: ModuleContext,
+        rider: ObjectSlot,
+        enclosed: Bool,
+    ) {
+        let owner = ctx.owner_slot;
+        if self.fire_point_size == 0 && self.no_fire_points_in_art == FALSE {
+            self.fire_point_size = load_fire_points(sim, owner, &mut self.fire_points);
+            if self.fire_point_size == 0 {
+                self.no_fire_points_in_art = TRUE;
+            }
+        }
+        if self.no_fire_points_in_art != FALSE {
+            if let Some(pos) = sim.object(owner).map(|o| *o.thing.get_position()) {
+                sim.set_object_position(rider, &pos);
+            }
             return;
         }
-        self.no_fire_points_in_art = TRUE;
-        if let Some(c_pos) = sim.object(ctx.owner_slot).map(|o| *o.thing.get_position()) {
-            let ids = self.contain_list.clone();
-            for id in ids.into_iter().rev() {
-                if let Some(rslot) = sim.find_object(id) {
-                    sim.set_object_position(rslot, &c_pos);
-                }
-            }
+        let matrix = self.fire_points[self.fire_point_next as usize];
+        if enclosed != FALSE {
+            let t = matrix.get_translation();
+            sim.set_object_position(rider, &Coord3D::new(t.x, t.y, t.z));
+        } else {
+            sim.set_object_transform_matrix(rider, &matrix);
+        }
+        self.fire_point_next += 1;
+        if self.fire_point_next >= self.fire_point_size {
+            self.fire_point_next = 0;
         }
     }
 
@@ -658,7 +721,16 @@ pub trait ContainBehavior: Any + Send {
     fn set_override_dest(&mut self, _pos: &Coord3D) {}
     /// `OpenContain::redeployOccupants`.
     fn redeploy(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        self.open_core_mut().redeploy_occupants(sim, ctx);
+        let enclosing: Vec<Bool> = self
+            .open_core()
+            .contain_list
+            .iter()
+            .map(|&id| {
+                sim.find_object(id)
+                    .map_or(TRUE, |rider| self.encloses(rider))
+            })
+            .collect();
+        self.open_core_mut().redeploy_occupants(sim, ctx, &enclosing);
     }
     fn react_to_transform(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         self.redeploy(sim, ctx);
