@@ -647,8 +647,11 @@ fn retail_probe_orders_match_the_reference() {
     };
     let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
     let mut unported = BTreeMap::new();
+    // The frame hookup records the game CRC; nothing is compared with it here.
+    let mut crc = crc_support::CrcRun::new(ORDER_GAME);
     for _ in 0..ORDER_FRAMES {
         let mut seams = Frame {
+            crc: &mut crc,
             playback: &mut playback,
             unported: &mut unported,
             scripts: &mut started.scripts,
