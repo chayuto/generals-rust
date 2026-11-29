@@ -385,6 +385,13 @@ one recording. None of the distinct recordings matches throughout: they first di
 scripts, fixed for this, have no focused tests. The TeamFactory save block now matches at
 frame 300 too.
 
+## Victory conditions (2026-11-29)
+
+`VictoryConditions` and `killPlayer` are ported (600 reference cases), so all six local
+replays run 3000 frames in `zh-sim` with exit 0 again. Not covered: evacuation, beacons, tech
+building handover (a mutant survives), script conditions 43 to 45 and the game start wiring
+directly. The solo mission branch of `killPlayer` and the self-destruct message are unported.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
