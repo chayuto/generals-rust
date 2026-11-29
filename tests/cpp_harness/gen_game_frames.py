@@ -39,7 +39,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "docs/golden_vectors/GameFrames.json"
 LONG_GOLDEN = ROOT / "docs/golden_vectors/GameFramesLong.json"
 LAST_FRAME = 300
-LONG_FRAME = 900
+LONG_FRAME = 3000
 BLOCK = 10
 
 # Runs inside lldb: stop at every logic update and call the dumper there.
@@ -107,7 +107,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
     argv += ["-k", "bt 15", "-k", "kill", "-k", "quit", "--", str(start.BINARY), "-headless",
              "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
     done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
-                          text=True, errors="replace", timeout=3600)
+                          text=True, errors="replace", timeout=4 * 3600)
     if not (out / f"f{LONG_FRAME:04}.txt").exists():
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
         raise SystemExit(f"{replay}: stopped before frame {LONG_FRAME}")

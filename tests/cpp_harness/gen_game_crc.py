@@ -41,7 +41,7 @@ import gen_game_start as start
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "docs/golden_vectors/GameCrc.json"
-LAST_FRAME = 900
+LAST_FRAME = 3000
 
 # Runs inside lldb: at each entry of `getCRC(CRC_RECALC)` call the dumper.
 DRIVER = """\
@@ -112,7 +112,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
     argv += ["-k", "bt 15", "-k", "quit", "-o", "quit", "--", str(start.BINARY), "-headless",
              "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
     done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
-                          text=True, errors="replace", timeout=3600)
+                          text=True, errors="replace", timeout=4 * 3600)
     (out / "lldb.log").write_text(done.stdout + done.stderr)
     frames = [int(line.split()[2]) for line in done.stdout.splitlines()
               if line.startswith("zh: crc ")]

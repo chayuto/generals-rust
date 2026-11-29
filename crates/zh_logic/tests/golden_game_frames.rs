@@ -17,9 +17,11 @@
 //! `golden_game_start.rs` needs and passes without comparing when it is missing.
 //! `GAME_FRAMES_ONLY=<game.rep>` runs one game; `GAME_FRAMES_DUMP=<dir>` writes the
 //! port's rows of every frame, laid out as the harness lays out the reference's.
+//! The games run on `GAME_FRAMES_JOBS` threads (default: four, or fewer cores).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::{ReplayArg, ReplayCommand, ReplayReader};
@@ -61,7 +63,7 @@ const AGREEMENT: &str = include_str!("game_frames_agreement.txt");
 /// Frames recorded one by one.
 const FRAMES: u32 = 300;
 /// Frames recorded in all: those after `FRAMES` in blocks of `BLOCK`.
-const LAST: u32 = 900;
+const LAST: u32 = 3000;
 const BLOCK: u32 = 10;
 /// Games: the baseline replays and the option variants.
 const GAMES: usize = 24;
@@ -729,6 +731,40 @@ fn retail_probe_orders_match_the_reference() {
     }
 }
 
+/// `run` of every item, on a few threads, in the items' order. Each game owns its
+/// whole world, so the games do not meet.
+fn in_parallel<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let jobs = std::env::var("GAME_FRAMES_JOBS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| cores.min(4))
+        .max(1);
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..jobs)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let at = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(at) else {
+                            return done;
+                        };
+                        done.push((at, run(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_by_key(|&(at, _)| at);
+    done.into_iter().map(|(_, r)| r).collect()
+}
+
 #[test]
 fn retail_game_frames_match_the_ratchet() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
@@ -742,13 +778,18 @@ fn retail_game_frames_match_the_ratchet() {
     let mut better = Vec::new();
     let mut lines = Vec::new();
     let mut crcs = Vec::new();
-    for (game, options) in games() {
-        if only.as_ref().is_some_and(|o| o != &game) {
-            continue;
-        }
-        let dirs = (game_dir.as_str(), user_dir.as_str());
-        let mut crc = crc_support::CrcRun::new(&game);
-        let Some(first) = compare(&game, options.as_deref(), dirs, &reference, &mut crc) else {
+    let chosen: Vec<(String, Option<String>)> = games()
+        .into_iter()
+        .filter(|(game, _)| only.as_ref().is_none_or(|o| o == game))
+        .collect();
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let results = in_parallel(&chosen, |(game, options)| {
+        let mut crc = crc_support::CrcRun::new(game);
+        let first = compare(game, options.as_deref(), dirs, &reference, &mut crc);
+        (first, crc)
+    });
+    for ((game, _), (first, crc)) in chosen.into_iter().zip(results) {
+        let Some(first) = first else {
             eprintln!("skipped: {game} is not installed");
             continue;
         };

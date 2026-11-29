@@ -28,8 +28,8 @@ const AGREEMENT: &str = include_str!("../game_crc_agreement.txt");
 const AGREEMENT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/game_crc_agreement.txt");
 
 /// The last checkpoint recorded.
-pub const LAST_CHECKPOINT: u32 = 900;
-const CHECKPOINTS: usize = 10;
+pub const LAST_CHECKPOINT: u32 = 3000;
+const CHECKPOINTS: usize = 31;
 const GAMES: usize = 24;
 
 /// What is compared at a checkpoint, in stream order, then the totals.
