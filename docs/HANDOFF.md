@@ -662,6 +662,13 @@ differs (AI +124, objects +445). `load_game` refuses: its "does not yet play on"
 client blocks, Chinese dozer tails, jet and other derived AI, non-version-10 logic. Guard states
 and team guard targets are unchecked on load.
 
+## Computer players sell captured buildings (2026-11-30)
+
+A skirmish computer player sells the faction building it captures (both capture paths), against
+vectors. Not exercised: the sale of one that produces, contains or parks. Left from the same batch:
+waypoint-path, partial-team, search and most-valuable command button orders; attack priority for
+the four AI classes with no module; unported script conditions (about 866 retail uses).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
