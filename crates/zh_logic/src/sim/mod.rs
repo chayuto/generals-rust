@@ -4973,6 +4973,7 @@ impl SimContext {
         angle: Real,
         initial_status: ObjectStatusMaskType,
     ) -> ObjectSlot {
+        let tmpl = self.pick_build_variation(tmpl);
         // `Object::setTeam`: a dead player or an observer gets nothing new.
         let team = if team != TeamId::INVALID && self.player_is_active(team) == FALSE {
             self.player_default_team(self.world.neutral_team_id)

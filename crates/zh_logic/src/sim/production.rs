@@ -657,21 +657,27 @@ impl SimContext {
     /// `ThingFactory::newObject(tmpl, team, statusBits)`.
     pub fn factory_new_object_with_status(
         &mut self,
-        mut tmpl: ThingTemplateId,
+        tmpl: ThingTemplateId,
         team: TeamId,
         status: ObjectStatusMaskType,
     ) -> ObjectSlot {
-        let variations = self
-            .template_by_id(tmpl)
-            .map_or_else(Vec::new, |t| t.get_build_variations().to_vec());
-        if !variations.is_empty() {
-            let which = self.rng_logic_int(0, variations.len() as Int - 1);
-            let name = variations.get(which as usize);
-            if let Some(id) = name.and_then(|n| self.rules.thing_factory.find_template_id(n)) {
-                tmpl = id;
-            }
-        }
         self.spawn_object_with_status(tmpl, team, Coord3D::default(), 0.0, status)
+    }
+
+    /// The build variation `newObject` makes in place of `tmpl`: one logic random
+    /// draw when there are several, and no second look at the one drawn.
+    pub(crate) fn pick_build_variation(&mut self, tmpl: ThingTemplateId) -> ThingTemplateId {
+        let count = self
+            .template_by_id(tmpl)
+            .map_or(0, |t| t.get_build_variations().len());
+        if count == 0 {
+            return tmpl;
+        }
+        let which = self.rng_logic_int(0, count as Int - 1);
+        self.template_by_id(tmpl)
+            .and_then(|t| t.get_build_variations().get(which as usize))
+            .and_then(|n| self.rules.thing_factory.find_template_id(n))
+            .unwrap_or(tmpl)
     }
 
     /// `ScoreKeeper::addObjectBuilt` and `addMoneySpent` of
