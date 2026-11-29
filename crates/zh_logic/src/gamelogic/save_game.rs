@@ -3,8 +3,9 @@
 //! `crates/zh_logic/tests/golden_save_game.rs`). The file framing and the blocks of
 //! `GameState`, `CampaignManager` and `GameStateMap` are in `zh_common::xfer`.
 //!
-//! The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, and a
-//! reference engine would not load it. There is no loading.
+//! The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, some
+//! module blocks in `GameLogic` differ, and a reference engine would not load it.
+//! There is no loading.
 
 use std::collections::BTreeMap;
 
@@ -13,6 +14,8 @@ use zh_common::xfer::game_state::{CampaignState, SaveDate, SaveGameInfo, SaveWri
 use zh_common::xfer::game_state_map::{GameStateMapSave, MapDirs};
 use zh_common::xfer::{Snapshot, Xfer, XferError};
 
+use crate::gamelogic::save_logic::save_logic;
+use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::gamelogic::session::GameSession;
 use crate::player::seams::PlayerEnv;
 use crate::player::team::TeamFactory;
@@ -22,10 +25,9 @@ use crate::scripts::{GameScripts, ScriptGame};
 use crate::sim::SimContext;
 use crate::spatial::sides_list::SidesList;
 
-/// The blocks a headless reference save has and this one lacks. `GameLogic` needs
-/// the last module differences and its tail, the rest the client.
-pub const UNWRITTEN_BLOCKS: [&str; 4] = [
-    "CHUNK_GameLogic",
+/// The blocks a headless reference save has and this one lacks: they need the
+/// client.
+pub const UNWRITTEN_BLOCKS: [&str; 3] = [
     "CHUNK_TacticalView",
     "CHUNK_GameClient",
     "CHUNK_InGameUI",
@@ -57,6 +59,8 @@ pub struct SaveInputs<'a> {
     pub game_mode: Int,
     /// `TheGameClient->getDrawableIDCounter()`.
     pub drawable_id_counter: DrawableId,
+    /// `getDrawable()->getID()` by object; an object without an entry has none.
+    pub drawable_ids: &'a BTreeMap<ObjectId, DrawableId>,
     /// The platform's `WideChar`: four bytes (macOS, Linux) or two (retail).
     pub wide_chars_32: bool,
 }
@@ -218,6 +222,17 @@ pub fn save_game(
         file.block("CHUNK_Players", |x| players.xfer(x, teams, env))
     })
     .map_err(within("CHUNK_Players"))?;
+
+    let env = ObjectSaveEnv {
+        teams: teams_now,
+        named_objects: &named_objects[..],
+        drawable_ids: inputs.drawable_ids,
+        difficulty_bonus: Bool::from(scripts.engine.objects_receive_difficulty_bonus),
+    };
+    file.block("CHUNK_GameLogic", |x| {
+        save_logic(sim, &env, &inputs.campaign, x)
+    })
+    .map_err(within("CHUNK_GameLogic"))?;
 
     sim.radar_refresh();
     let local = sim.world.local_player_index;

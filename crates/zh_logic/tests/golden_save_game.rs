@@ -27,7 +27,6 @@ use zh_common::xfer::{Snapshot, Xfer, XferSave};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::save_game::{save_game, SaveInputs, UNWRITTEN_BLOCKS};
-use zh_logic::gamelogic::save_logic::save_logic_header;
 use zh_logic::gamelogic::save_object::{save_object, ObjectSaveEnv, SavedObject};
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::sim::SimContext;
@@ -39,6 +38,17 @@ const GAME_REPLAY: i32 = 3;
 
 /// Blocks the port writes that still differ from the reference's: `(game, frame,
 /// block)`. The test fails when this list is wrong either way.
+#[cfg(feature = "retail-xfer-save")]
+const DIFFERENT: &[(&str, u32, &str)] = &[
+    ("alpine_assault.rep", 0, "CHUNK_GameLogic"),
+    ("alpine_assault.rep", 300, "CHUNK_GameLogic"),
+    ("defcon6.rep", 0, "CHUNK_GameLogic"),
+    ("defcon6.rep", 300, "CHUNK_GameLogic"),
+    ("macos_2p_vanilla_map.rep", 0, "CHUNK_GameLogic"),
+    ("macos_2p_vanilla_map.rep", 300, "CHUNK_GameLogic"),
+];
+
+#[cfg(not(feature = "retail-xfer-save"))]
 const DIFFERENT: &[(&str, u32, &str)] = &[];
 
 /// Module classes whose blocks differ or that cannot be saved, with the number of
@@ -71,8 +81,43 @@ struct Reference {
     /// By frame: `(block, size, digest)` in file order.
     blocks: BTreeMap<u32, Vec<(&'static str, usize, u64)>>,
     drawables: BTreeMap<u32, i32>,
-    /// By frame: size and digest of `CHUNK_GameLogic` before its first object.
-    logic_headers: BTreeMap<u32, (usize, u64)>,
+    /// By frame and part of `CHUNK_GameLogic` (what precedes the first object, the
+    /// table ids of the objects, what follows the last): size and digest.
+    logic_parts: BTreeMap<(u32, &'static str), (usize, u64)>,
+}
+
+/// `CHUNK_GameLogic` taken apart as `gen_save_game.py` does.
+struct LogicBlock<'a> {
+    header: &'a [u8],
+    ids: Vec<u8>,
+    objects: Vec<&'a [u8]>,
+    tail: &'a [u8],
+}
+
+fn logic_block(payload: &[u8]) -> LogicBlock<'_> {
+    let word = |at: usize| u32::from_le_bytes(payload[at..at + 4].try_into().expect("word"));
+    // Version, frame, then the table of contents: a version, a count, entries.
+    let mut at = 10;
+    for _ in 0..word(6) {
+        at += 1 + usize::from(payload[at]) + 2;
+    }
+    let count = word(at);
+    at += 4;
+    let header = &payload[..at];
+    let mut ids = Vec::new();
+    let mut objects = Vec::new();
+    for _ in 0..count {
+        ids.extend_from_slice(&payload[at..at + 2]);
+        let size = word(at + 2) as usize;
+        objects.push(&payload[at + 6..at + 6 + size]);
+        at += 6 + size;
+    }
+    LogicBlock {
+        header,
+        ids,
+        objects,
+        tail: &payload[at..],
+    }
 }
 
 fn reference() -> BTreeMap<&'static str, Reference> {
@@ -94,10 +139,9 @@ fn reference() -> BTreeMap<&'static str, Reference> {
         match words[2] {
             "end" => {}
             "part" => {
-                assert_eq!(words[3], "logic-header");
                 let size = words[4].parse().expect("size");
                 let digest = u64::from_str_radix(words[5], 16).expect("digest");
-                game.logic_headers.insert(frame, (size, digest));
+                game.logic_parts.insert((frame, words[3]), (size, digest));
             }
             "drawables" => {
                 game.drawables
@@ -265,9 +309,8 @@ fn golden_lists_the_headless_blocks_in_order() {
 /// its tunnel count.
 type PlayerRecords = (Vec<u8>, Option<(Vec<u8>, u32)>);
 
-/// A save, the records of its players, the header of its `CHUNK_GameLogic` and its
-/// objects.
-type Saved = (Vec<u8>, Vec<PlayerRecords>, Vec<u8>, Vec<SavedObject>);
+/// A save, the records of its players and its objects.
+type Saved = (Vec<u8>, Vec<PlayerRecords>, Vec<SavedObject>);
 
 /// The port's files of one game at the recorded frames.
 fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u32, Saved>> {
@@ -314,24 +357,6 @@ fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u
             let Some(&drawables) = game.drawables.get(&frame) else {
                 return;
             };
-            let inputs = SaveInputs {
-                date: SaveDate::default(),
-                description: Vec::new(),
-                campaign: CampaignState::default(),
-                map_path: &map.path,
-                map: &map.bytes,
-                dirs: MapDirs {
-                    save: &user_save,
-                    maps: "Maps",
-                    user_maps: &user_maps,
-                },
-                game_mode: GAME_REPLAY,
-                drawable_id_counter: DrawableId(drawables),
-                // The reference ran on macOS.
-                wide_chars_32: true,
-            };
-            let mut header = XferSave::new();
-            save_logic_header(sim, &mut header).expect("logic header");
             let rows = objects
                 .iter()
                 .find(|((game, at), _)| *game == name && *at == frame)
@@ -347,6 +372,23 @@ fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u
                     Some((id, DrawableId(row.drawable as i32)))
                 })
                 .collect();
+            let inputs = SaveInputs {
+                date: SaveDate::default(),
+                description: Vec::new(),
+                campaign: CampaignState::default(),
+                map_path: &map.path,
+                map: &map.bytes,
+                dirs: MapDirs {
+                    save: &user_save,
+                    maps: "Maps",
+                    user_maps: &user_maps,
+                },
+                game_mode: GAME_REPLAY,
+                drawable_id_counter: DrawableId(drawables),
+                drawable_ids: &drawable_ids,
+                // The reference ran on macOS.
+                wide_chars_32: true,
+            };
             let env = ObjectSaveEnv {
                 teams: &*parts.teams,
                 named_objects: &parts.named_objects[..],
@@ -355,10 +397,7 @@ fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u
             };
             let saved = saved_objects(sim, &env);
             let file = save_game(sim, parts, &inputs).expect("save");
-            saves.insert(
-                frame,
-                (file, player_records(sim), header.into_bytes(), saved),
-            );
+            saves.insert(frame, (file, player_records(sim), saved));
         });
         assert_ne!(session.frame(), before, "time is frozen at {before}");
     }
@@ -393,7 +432,9 @@ fn player_records(sim: &SimContext) -> Vec<PlayerRecords> {
 fn retail_players(payload: &mut Vec<u8>, players: &[PlayerRecords]) {
     fn find(payload: &[u8], from: usize, record: &[u8]) -> usize {
         assert_eq!(record[0], 2);
-        let found = payload[from..].windows(record.len()).position(|w| w == record);
+        let found = payload[from..]
+            .windows(record.len())
+            .position(|w| w == record);
         from + found.expect("record")
     }
     let mut from = 0;
@@ -426,26 +467,11 @@ fn retail_saves_match_the_reference_block_by_block() {
             return;
         };
         for (&frame, blocks) in &game.blocks {
-            let (file, records, header, saved) = &saves[&frame];
+            let (file, records, saved) = &saves[&frame];
             if std::env::var_os("SAVE_GAME_TRACE").is_some() {
                 println!("-- {name} {frame}");
             }
             compare_objects(&mut objects, saved, &object_rows[&(name, frame)]);
-            let mut header = header.clone();
-            if !cfg!(feature = "retail-xfer-save") {
-                // Version 11 differs from the reference's 10 in the order of the
-                // objects, which follow the header.
-                assert_eq!(header[0], 11);
-                header[0] = 10;
-            }
-            let (size, digest) = game.logic_headers[&frame];
-            if header.len() != size || fnv(&header) != digest {
-                different.push((name, frame, "logic-header"));
-                report.push(format!(
-                    "{name} {frame} logic-header: {} bytes, reference {size}",
-                    header.len()
-                ));
-            }
             if let Some(dir) = &dump {
                 let stem = name.trim_end_matches(".rep");
                 std::fs::write(format!("{dir}/{stem}.f{frame:04}.sav"), file).expect("dump");
@@ -478,6 +504,48 @@ fn retail_saves_match_the_reference_block_by_block() {
                 if token == "CHUNK_Players" && !cfg!(feature = "retail-xfer-save") {
                     retail_players(&mut payload, records);
                 }
+                if token == "CHUNK_GameLogic" {
+                    let block = logic_block(&payload);
+                    let mut header = block.header.to_vec();
+                    let mut ids = block.ids.clone();
+                    let mut logic_objects = block.objects.clone();
+                    if !cfg!(feature = "retail-xfer-save") {
+                        // Version 11 differs from the reference's 10 in the order of
+                        // the objects.
+                        assert_eq!(header[0], 11);
+                        header[0] = 10;
+                        ids = ids.chunks(2).rev().flatten().copied().collect();
+                        logic_objects.reverse();
+                    }
+                    let parts = [
+                        ("logic-header", &header[..]),
+                        ("logic-ids", &ids[..]),
+                        ("logic-tail", block.tail),
+                    ];
+                    for (part, data) in parts {
+                        let (size, digest) = game.logic_parts[&(frame, part)];
+                        if data.len() != size || fnv(data) != digest {
+                            different.push((name, frame, part));
+                            report.push(format!(
+                                "{name} {frame} {part}: {} bytes, reference {size}",
+                                data.len()
+                            ));
+                        }
+                    }
+                    // The block holds the objects that were compared one by one.
+                    assert_eq!(logic_objects.len(), saved.len(), "{name} {frame}");
+                    if cfg!(feature = "retail-xfer-save") {
+                        for (index, (object, data)) in saved.iter().zip(logic_objects).enumerate() {
+                            let mut alone = XferSave::new();
+                            object.xfer(&mut alone).expect("object");
+                            assert_eq!(data, alone.into_bytes(), "{name} {frame} {index}");
+                        }
+                    } else {
+                        // A default build's module versions are its own, so the whole
+                        // block cannot be the reference's.
+                        continue;
+                    }
+                }
                 if payload.len() != size || fnv(&payload) != digest {
                     different.push((name, frame, token));
                     report.push(format!(
@@ -492,9 +560,19 @@ fn retail_saves_match_the_reference_block_by_block() {
         println!("{line}");
     }
     println!("{objects:#?}");
-    assert_eq!(objects.cores, 0, "objects that differ outside their modules");
-    let classes: Vec<_> = objects.classes.iter().map(|(c, &n)| (c.as_str(), n)).collect();
-    assert_eq!(classes, DIFFERENT_MODULES, "module classes that differ changed");
+    assert_eq!(
+        objects.cores, 0,
+        "objects that differ outside their modules"
+    );
+    let classes: Vec<_> = objects
+        .classes
+        .iter()
+        .map(|(c, &n)| (c.as_str(), n))
+        .collect();
+    assert_eq!(
+        classes, DIFFERENT_MODULES,
+        "module classes that differ changed"
+    );
     let known: Vec<_> = DIFFERENT.to_vec();
     assert_eq!(
         different,

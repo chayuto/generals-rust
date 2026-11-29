@@ -177,6 +177,17 @@ def logic_header(payload: bytes) -> bytes:
     return payload[:position + 4]
 
 
+def logic_ids_and_tail(payload: bytes) -> tuple[bytes, bytes]:
+    """The table ids of the objects of `CHUNK_GameLogic`, and what follows the last
+    object."""
+    position = len(logic_header(payload))
+    ids = bytearray()
+    for _ in range(struct.unpack_from("<I", payload, position - 4)[0]):
+        ids += payload[position:position + 2]
+        position += 6 + struct.unpack_from("<i", payload, position + 2)[0]
+    return bytes(ids), payload[position:]
+
+
 def transfers_of(path: pathlib.Path) -> dict[int, int]:
     """The offset and length of each transfer of a save."""
     found = {}
@@ -251,6 +262,10 @@ def lines_of(replay: str, out: pathlib.Path) -> tuple[list[str], list[str]]:
                 header = logic_header(payload)
                 found.append(f"{replay} {frame} part logic-header {len(header)} "
                              f"{fnv(header):016x}")
+                parts = zip(("logic-ids", "logic-tail"), logic_ids_and_tail(payload))
+                for name, part in parts:
+                    found.append(f"{replay} {frame} part {name} {len(part)} "
+                                 f"{fnv(part):016x}")
             if token == "CHUNK_GameStateMap":
                 # A client counter, which a port without a client has to be told. It
                 # ends the block of a game that is not a skirmish.
