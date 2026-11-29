@@ -2,10 +2,10 @@
 # (`-`: none), and the object checkpoints that match. See
 # game_crc_support/mod.rs.
 linux_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2225
-linux_2p_vanilla_map.rep objects=600 seed=400 partition=600 players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=1483
-linux_6p_custom_map.rep objects=600 seed=- partition=600 players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2034
-macos_2p_custom_map.rep objects=900 seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2224
-macos_2p_vanilla_map.rep objects=400 seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=1489
+linux_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=1489
+linux_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2040
+macos_2p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2225
+macos_2p_vanilla_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=1499
 macos_6p_custom_map.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=2040
 teams_random.rep objects=- seed=- partition=- players=- pathfinder=0 aidata=- aigroups=- total=0 plain_total=0 objects_ok=1684
 observer.rep objects=900 seed=- partition=900 players=- pathfinder=0 aidata=- aigroups=800 total=0 plain_total=0 objects_ok=1661
