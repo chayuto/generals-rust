@@ -1184,6 +1184,9 @@ fn script_engine_matches_the_reference() {
         at::TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER,
         at::PLAYER_SET_OVERRIDE_RELATION_TO_TEAM,
         at::PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM,
+        // Sciences: `golden_script_science.rs`.
+        at::PLAYER_PURCHASE_SCIENCE,
+        at::PLAYER_SCIENCE_AVAILABILITY,
         // Audio only; `sound_effects_leave_the_simulation_alone`.
         at::PLAY_SOUND_EFFECT,
         at::PLAY_SOUND_EFFECT_AT,
@@ -1382,7 +1385,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 147);
+    assert_eq!(PORTED_ACTIONS.len(), 149);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

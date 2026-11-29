@@ -73,6 +73,9 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_SET_MONEY,
     at::PLAYER_GIVE_MONEY,
     at::PLAYER_GRANT_SCIENCE,
+    // `golden_script_science.rs`.
+    at::PLAYER_PURCHASE_SCIENCE,
+    at::PLAYER_SCIENCE_AVAILABILITY,
     at::PLAYER_ENABLE_UNIT_CONSTRUCTION,
     at::PLAYER_DISABLE_UNIT_CONSTRUCTION,
     at::PLAYER_ENABLE_BASE_CONSTRUCTION,
@@ -488,6 +491,28 @@ impl ScriptEngine {
                     if let Some(science) = world.science_from_name(&second.string_val) {
                         if world.grant_science(p, science) {
                             self.notify_of_acquired_science(p, science);
+                        }
+                    }
+                }
+            }
+            at::PLAYER_PURCHASE_SCIENCE => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    if let Some(science) = world.science_from_name(&second.string_val) {
+                        if world.purchase_science(p, science) {
+                            self.notify_of_acquired_science(p, science);
+                        }
+                    }
+                }
+            }
+            at::PLAYER_SCIENCE_AVAILABILITY => {
+                // `getScienceAvailabilityTypeFromString`, which ignores case.
+                if let Some(p) = self.player_from_name(world, &first) {
+                    let availability = ["Available", "Disabled", "Hidden"]
+                        .iter()
+                        .position(|n| n.eq_ignore_ascii_case(&third.string_val));
+                    if let Some(availability) = availability {
+                        if let Some(science) = world.science_from_name(&second.string_val) {
+                            world.set_science_availability(p, science, availability as Int);
                         }
                     }
                 }

@@ -227,6 +227,19 @@ pub trait ScriptWorld {
     /// `Player::grantScience`; true if the player did not have it. The host
     /// must not report it back: the engine records it itself.
     fn grant_science(&mut self, player: ScriptPlayer, science: ScienceType) -> bool;
+    /// `Player::attemptToPurchaseScience`; true if it was bought. The host must
+    /// not report it back, as for [`Self::grant_science`].
+    fn purchase_science(&mut self, _player: ScriptPlayer, _science: ScienceType) -> bool {
+        false
+    }
+    /// `Player::setScienceAvailability`: 0 available, 1 disabled, 2 hidden.
+    fn set_science_availability(
+        &mut self,
+        _player: ScriptPlayer,
+        _science: ScienceType,
+        _availability: Int,
+    ) {
+    }
     /// `Player::killPlayer`.
     fn kill_player(&mut self, player: ScriptPlayer);
 

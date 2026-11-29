@@ -61,7 +61,7 @@ use crate::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpd
 use crate::arena::ObjectSlot;
 use crate::gamelogic::game_engine::StartupStores;
 use crate::gamelogic::global_data::GameDifficulty;
-use crate::player::science_purchase::science_added_to_world;
+use crate::player::science_purchase::{attempt_to_purchase_science, science_added_to_world};
 use crate::object::thing_factory::ThingFactory;
 use crate::player::player_list::PlayerList;
 use crate::player::player_snapshots::PlayerParts;
@@ -835,6 +835,21 @@ impl ScriptWorld for LiveWorld<'_> {
             science_added_to_world(self.sim, player, science);
         }
         added
+    }
+
+    fn purchase_science(&mut self, player: ScriptPlayer, science: ScienceType) -> bool {
+        attempt_to_purchase_science(self.sim, None, player, science)
+    }
+
+    fn set_science_availability(
+        &mut self,
+        player: ScriptPlayer,
+        science: ScienceType,
+        availability: Int,
+    ) {
+        if let Some(p) = self.sim.world.players.player_mut(player) {
+            p.set_science_availability(science, availability);
+        }
     }
 
     fn kill_player(&mut self, player: ScriptPlayer) {
