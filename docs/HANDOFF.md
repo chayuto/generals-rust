@@ -637,6 +637,15 @@ unsaved run for 600 frames, as `alpine` does. `defcon6` still differs (AI +124, 
 whether the reference loses that pathfinder state is undetermined (lead: the port reuses the
 started game's pathfinder instead of a reset one). `load_game` still refuses.
 
+## All 24 replay games match over their whole length (2026-11-30)
+
+Selling structures (command, button and `PLAYER_SELL_EVERYTHING`) is ported, with the Tank Hunter
+TNT early return in `SquishCollide`. The selling and squish tests follow the C++ source; there is
+no recorded vector for them. The 24 games are 6 recordings and 18 option variants of one, so this
+is not wide coverage. Known: computer players do not sell captured faction buildings
+(`Object::onCapture`); script action 83 (speech) is reported unported in `chosen_spots`; command
+1072 was seen not carried out before the fix.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
