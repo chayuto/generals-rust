@@ -684,6 +684,15 @@ instance teams, saves and invalid alliance values. Left among conditions:
 `CAMERA_MOVEMENT_FINISHED` and `NAMED_SELECTED` (client state). Nothing writes the ported flags of
 `docs/SCRIPT_USAGE_COUNTS.json`.
 
+## Command button searches and partial teams (2026-11-30)
+
+Waypoint path, partial team, the nearest and named searches and most valuable match 8640 reference
+actions (disable events in the harness fell from 197 to 139). Left: dozer button at a position,
+upgrade and position-only button validity (upgrades probably matter for partial teams), path powers
+pass no waypoint. The reference template of the `ON_NAMED` action declares no unit parameter; the
+harness adds one. Not ported: the `DeployStyle`, `AssaultTransport`, `RailedTransport` and
+`Wander` AI modules.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
