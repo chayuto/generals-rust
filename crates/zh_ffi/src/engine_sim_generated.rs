@@ -1065,6 +1065,9 @@ impl SimApi for EngineSim<'_> {
     fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
         not_wired("add_scorch")
     }
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort) {
+        not_wired("temporary_shroud_reveal")
+    }
     fn trigger_damage_fx( &mut self, damage_fx_name: &str, damage_type: DamageType, damage_amount: Real, source: ObjectId, victim: ObjectSlot, ) {
         not_wired("trigger_damage_fx")
     }

@@ -1852,6 +1852,8 @@ pub trait SimApi: SimView {
     fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D);
     /// `GameClient::addScorch`; drawing only, so the call is just recorded.
     fn add_scorch(&mut self, pos: &Coord3D, radius: Real);
+    /// `PartitionManager::doShroudReveal` followed at once by `undoShroudReveal`.
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort);
     fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
@@ -8730,6 +8732,13 @@ impl SimApi for SimContext {
         self.world.scorches.push((*pos, radius));
     }
 
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort) {
+        let count = self.partition_player_count();
+        let partition = &mut self.world.partition;
+        partition.do_shroud_reveal(pos.x, pos.y, radius, mask, count);
+        partition.undo_shroud_reveal(pos.x, pos.y, radius, mask, count);
+    }
+
     fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
@@ -14203,6 +14212,10 @@ impl SimApi for MockSimApi {
 
     fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
         self.ctx.add_scorch(pos, radius);
+    }
+
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort) {
+        self.ctx.temporary_shroud_reveal(pos, radius, mask);
     }
 
     fn trigger_damage_fx(

@@ -155,7 +155,7 @@ pub const BUILTIN_ZH_MODULES: [BuiltinModuleEntry; 198] = [
     BuiltinModuleEntry { name: "CommandButtonHuntUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "PilotFindVehicleUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "DemoTrapUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "ParticleUplinkCannonUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
+    BuiltinModuleEntry { name: "ParticleUplinkCannonUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SpectreGunshipUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SpectreGunshipDeploymentUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "BaikonurLaunchPower", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x100), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
@@ -678,6 +678,11 @@ impl ModuleRegistry {
             } else {
                 None
             };
+            let laser_width = if draw.is_some() && desc.name == "W3DLaserDraw" {
+                Some(parse_outer_beam_width(&mut ini.clone())?)
+            } else {
+                None
+            };
             skip_module_block(ini, draw)?;
             let tag_key = parse_ctx.name_keys.name_to_key(tag);
             let stub = StubModuleData {
@@ -688,9 +693,13 @@ impl ModuleRegistry {
                 update_phase: desc.update_phase,
                 is_ai_module: desc.is_ai_module,
             };
-            let data: Box<dyn ModuleData> = match spec {
-                Some(spec) => Box::new(ModelDrawModuleData { base: stub, spec }),
-                None => Box::new(stub),
+            let data: Box<dyn ModuleData> = match (spec, laser_width) {
+                (Some(spec), _) => Box::new(ModelDrawModuleData { base: stub, spec }),
+                (None, Some(outer_beam_width)) => Box::new(LaserDrawModuleData {
+                    base: stub,
+                    outer_beam_width,
+                }),
+                (None, None) => Box::new(stub),
             };
             return Ok(store.insert_for_template(template_id, tag_key, data));
         }
@@ -731,4 +740,42 @@ impl Snapshot for ModuleRegistry {
         let _ = xfer.mode() == XferMode::Load;
         Ok(())
     }
+}
+
+/// The part of `W3DLaserDrawModuleData` the logic reads.
+pub struct LaserDrawModuleData {
+    pub base: StubModuleData,
+    pub outer_beam_width: f32,
+}
+
+impl ModuleData for LaserDrawModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn tag_key(&self) -> NameKeyType {
+        self.base.tag_key
+    }
+
+    fn module_name_key(&self) -> NameKeyType {
+        self.base.module_name_key
+    }
+
+    fn facet_mask(&self) -> FacetMask {
+        self.base.facet_mask
+    }
+
+    fn update_phase(&self) -> SleepyUpdatePhase {
+        self.base.update_phase
+    }
+}
+
+/// `OuterBeamWidth` of a `W3DLaserDraw` block; 1.0 when it is not given.
+fn parse_outer_beam_width(ini: &mut IniReader<'_>) -> Result<f32, IniError> {
+    let mut width = 1.0;
+    ini.read_block_fields(|field, ini| match field {
+        "OuterBeamWidth" => ini.parse_real(&mut width),
+        _ => Ok(()),
+    })?;
+    Ok(width)
 }

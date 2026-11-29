@@ -96,6 +96,16 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerator) {
     reg.register_module(
         nk,
+        "ParticleUplinkCannonUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<particle_uplink_cannon_update::ParticleUplinkCannonUpdateModuleData>,
+        particle_uplink_cannon_update::create_particle_uplink_cannon_update,
+    );
+    reg.register_module(
+        nk,
         "SpectreGunshipUpdate",
         ModuleType::Behavior,
         FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),
