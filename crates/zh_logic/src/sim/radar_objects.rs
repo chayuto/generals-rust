@@ -99,8 +99,10 @@ impl SimContext {
         }
     }
 
-    /// `Player::becomingLocalPlayer`'s part for the radar: every container is
-    /// removed and added again, in the partition manager's order.
+    /// `Player::becomingLocalPlayer`, in the partition manager's order: every
+    /// container recalculates who appears to control it (a garrisonable building
+    /// records its original team here) and is removed from the radar and added
+    /// again.
     pub fn radar_local_player_changed(&mut self) {
         let ids = self.world.partition.iterate_all_objects(&mut |_| true);
         for id in ids {
@@ -113,6 +115,7 @@ impl SimContext {
                 .get(slot)
                 .is_some_and(|o| o.contain_slot.is_some())
             {
+                self.contain_recalc_apparent_controlling_player(slot);
                 self.radar_readd(slot);
             }
         }

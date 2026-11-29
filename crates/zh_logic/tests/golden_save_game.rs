@@ -42,8 +42,6 @@ const GAME_REPLAY: i32 = 3;
 const DIFFERENT: &[(&str, u32, &str)] = &[
     ("alpine_assault.rep", 0, "CHUNK_GameLogic"),
     ("alpine_assault.rep", 300, "CHUNK_GameLogic"),
-    ("defcon6.rep", 0, "CHUNK_GameLogic"),
-    ("defcon6.rep", 300, "CHUNK_GameLogic"),
     ("macos_2p_vanilla_map.rep", 0, "CHUNK_GameLogic"),
     ("macos_2p_vanilla_map.rep", 300, "CHUNK_GameLogic"),
 ];
@@ -56,7 +54,6 @@ const DIFFERENT: &[(&str, u32, &str)] = &[];
 #[cfg(feature = "retail-xfer-save")]
 const DIFFERENT_MODULES: &[(&str, usize)] = &[
     ("DozerAIUpdate", 1),
-    ("GarrisonContain", 104),
     ("StealthUpdate", 18),
     ("WorkerAIUpdate", 2),
 ];
@@ -68,7 +65,6 @@ const DIFFERENT_MODULES: &[(&str, usize)] = &[
     ("AIUpdateInterface", 29),
     ("DozerAIUpdate", 12),
     ("FlammableUpdate", 287),
-    ("GarrisonContain", 104),
     ("ModuleTag_FiringTrackerHelper", 43),
     ("PoisonedBehavior", 5),
     ("StealthUpdate", 18),
