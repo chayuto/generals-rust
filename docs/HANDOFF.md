@@ -61,12 +61,14 @@ parity test. It needs the retail game, so CI skips it. How many games agree for 
 
 - All 24 games agree with the stock engine on the frame comparison for all 900 frames.
 - The game CRC (`golden_game_frames`, `game_crc_agreement.txt`) matches at every checkpoint
-  to frame 900 in 20 games. `observer`, `chosen_spots` and `bitter_winter` differ at frame
-  800 and `dark_night` at frame 0, in the AI group section only (and so the total).
+  and in every section to frame 900 in all 24 games. The command center selection at game
+  start and `TEAM_USE_COMMANDBUTTON_ABILITY` closed the last four; neither has a C++ oracle
+  of its own (their tests compare with the port's values), and unit build and stop command
+  buttons are untested.
 - Limits: 900 frames is about 30 seconds of play, the games are skirmish starts, and the
   recording engine was built with `DEEP_CRC_TO_MEMORY=1`, which length-prefixes strings in
   the checksum (the port computes both forms). Longer games, combat and saves are untested.
-- Next: the AI group ids, then a longer horizon, then `GameSession` (L12).
+- Next: a longer horizon, then `GameSession` (L12).
 
 ## Slice L3 (2026-11-28, after the rest of this note)
 
