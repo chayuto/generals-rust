@@ -358,6 +358,15 @@ CRC AI groups at 1500. Two script conditions for command button readiness have n
 pilot kill of a moving bike, subdued or stealthed bikes, other users of the rider queries.
 `WaveGuideUpdate` is the one module of this group left.
 
+## Saved games, first part (2026-11-29)
+
+The save container is written and compared block by block with the stock engine
+(`golden_save_game`, `gen_save_game.py`; block table in `STAGE1_COMPLETION_PLAN.md`).
+GameState, Campaign, GameStateMap, TerrainLogic and Partition match across three games;
+TeamFactory only at frame 0. Differing: Players, ScriptEngine and SidesList (26 top-level
+scripts missing: being investigated). Not written: GameLogic, Radar, TacticalView,
+GameClient, InGameUI. Loading is not started.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
