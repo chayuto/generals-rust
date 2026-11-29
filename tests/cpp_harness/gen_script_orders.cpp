@@ -72,6 +72,15 @@ SoQueueTag::type access_member(SoQueueTag);
 struct SoEnteredTag { using type = PlayerMaskType OpenContain::*; };
 template struct MemberAccess<SoEnteredTag, &OpenContain::m_playerEnteredMask>;
 SoEnteredTag::type access_member(SoEnteredTag);
+struct SoStartTag { using type = Int Player::*; };
+template struct MemberAccess<SoStartTag, &Player::m_mpStartIndex>;
+SoStartTag::type access_member(SoStartTag);
+struct SoTypeTag { using type = PlayerType Player::*; };
+template struct MemberAccess<SoTypeTag, &Player::m_playerType>;
+SoTypeTag::type access_member(SoTypeTag);
+struct SoCurrentTag { using type = Player* ScriptEngine::*; };
+template struct MemberAccess<SoCurrentTag, &ScriptEngine::m_currentPlayer>;
+SoCurrentTag::type access_member(SoCurrentTag);
 
 static uint32_t g_state = 0x51a7c0deu;
 static uint32_t pick(uint32_t n) {
@@ -639,6 +648,204 @@ int main(int argc, char** argv) {
         AIGroupPtr last_probe = TheAI->createGroup();
         line("probe " + num(last_probe->getID() - base));
         TheAI->destroyGroup(last_probe);
+    }
+    // The skirmish approach paths, appended so that the rows above keep their
+    // draws. A path's label ends in the enemy's start position number.
+    static const char* kFlanks[8] = {"Flank1", "Flank2", "Flank3", "Center1", "Center2", "Center3", "flank2", "Flank"};
+    for (int i = 13; i <= 36; ++i) {
+        const std::string name = "WP" + num(i);
+        const float x = static_cast<float>(pick(900)) + static_cast<float>(pick(8)) * 0.125f;
+        const float y = static_cast<float>(pick(900));
+        const char* label = kFlanks[i % 8];
+        terrain->addPoint(i, name.c_str(), x, y, label);
+        line("way " + num(i) + " " + name + " " + fx(x) + " " + fx(y) + " " + label);
+    }
+    for (int scene = 0; scene < 40; ++scene) {
+        for (Object* o : g_objects) TheGameLogic->destroyObject(o);
+        g_objects.clear();
+        TheGameLogic->processDestroyList();
+        TheScriptEngine->reset();
+
+        AIGroupPtr first_probe = TheAI->createGroup();
+        const UnsignedInt base = first_probe->getID();
+        TheAI->destroyGroup(first_probe);
+
+        const int count = 3 + pick(8);
+        line("scene " + num(count));
+        for (int i = 0; i < count; ++i) {
+            const int team = 1 + int(pick(2));
+            const int tmpl = int(pick(5));
+            const float x = 100.0f + static_cast<float>(pick(700)) + static_cast<float>(pick(8)) * 0.125f;
+            const float y = 100.0f + static_cast<float>(pick(700)) + static_cast<float>(pick(16)) * 0.0625f;
+            const Coord3D at = {x, y, 0.0f};
+            Object* obj = w.spawn_object(kTemplates[tmpl], teams[team], at);
+            if (!obj) return 3;
+            g_objects.push_back(obj);
+            if (obj->getAIUpdateInterface()) hook_orders(obj->getAIUpdateInterface());
+            line("obj " + num(team) + " " + kTemplates[tmpl] + " " + fx(x) + " " + fx(y) + " -");
+        }
+        for (int step = 0; step < 16; ++step) {
+            for (int p = 0; p < 3; ++p) {
+                if (step != 0 && pick(3) != 0) continue;
+                const int human = pick(3) == 0 ? 1 : 0;
+                const int start = int(pick(3));
+                Player* player = ThePlayerList->getNthPlayer(p);
+                player->*access_member(SoTypeTag()) = human ? PLAYER_HUMAN : PLAYER_COMPUTER;
+                player->*access_member(SoStartTag()) = start;
+                line("player " + num(p) + " " + num(human) + " " + num(start));
+            }
+            if (pick(5) == 0) {
+                const int i = pick(count);
+                const float x = 100.0f + static_cast<float>(pick(700)) + static_cast<float>(pick(8)) * 0.125f;
+                const float y = 100.0f + static_cast<float>(pick(700));
+                Coord3D to = {x, y, 0.0f};
+                g_objects[i]->setPosition(&to);
+                line("move " + num(i) + " " + fx(x) + " " + fx(y));
+            }
+            const int current = pick(8) == 0 ? -1 : int(pick(3));
+            TheScriptEngine->*access_member(SoCurrentTag()) =
+                current < 0 ? nullptr : ThePlayerList->getNthPlayer(current);
+            line("current " + num(current));
+
+            const bool follow = pick(2) == 0;
+            const int type = follow ? ScriptAction::SKIRMISH_FOLLOW_APPROACH_PATH
+                                    : ScriptAction::SKIRMISH_MOVE_TO_APPROACH_PATH;
+            const std::string first = pick(14) == 0 ? "Nobody" : kTeams[pick(10) == 0 ? 3 : 1 + pick(2)];
+            static const char* kAskedPaths[4] = {"Flank", "Center", "flank", "Missing"};
+            const std::string second = kAskedPaths[pick(8) < 6 ? pick(2) : 2 + pick(2)];
+            const int third = follow ? int(pick(2)) : 0;
+            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+            const int params = action->getNumParameters();
+            if (params > 0) action->getParameter(0)->friend_setString(first.c_str());
+            if (params > 1) action->getParameter(1)->friend_setString(second.c_str());
+            if (params > 2) action->getParameter(2)->friend_setInt(third);
+            g_tape.clear();
+            g_recording = true;
+            TheScriptActions->executeAction(action);
+            g_recording = false;
+            deleteInstance(action);
+
+            std::string seen;
+            for (Object* o : g_objects) {
+                AIGroup* g = o->getGroup();
+                AIUpdateInterface* a = o->getAIUpdateInterface();
+                seen += " " + num(g ? g->getID() - base : 0);
+                if (a)
+                    seen += "." + num(static_cast<int>(a->*access_member(SoSetTag()))) + "." +
+                            num(a->*access_member(SoQueueTag())) + "." + num(static_cast<int>(static_cast<AttitudeAccess*>(a)->getAttitude()));
+            }
+            line("act " + num(type) + " " + first + " " + second + " " + num(third) + " = " +
+                 (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
+        }
+        AIGroupPtr last_probe = TheAI->createGroup();
+        line("probe " + num(last_probe->getID() - base));
+        TheAI->destroyGroup(last_probe);
+    }
+    TheScriptEngine->*access_member(SoCurrentTag()) = nullptr;
+
+    // Attack priority sets: made and changed by script, then given to units and
+    // teams.
+    static const char* kSets[4] = {"PrioA", "PrioB", "PrioC", ""};
+    static const int kKindsAsked[4] = {KINDOF_INFANTRY, KINDOF_VEHICLE, KINDOF_STRUCTURE, KINDOF_AIRCRAFT};
+    for (int scene = 0; scene < 40; ++scene) {
+        for (Object* o : g_objects) TheGameLogic->destroyObject(o);
+        g_objects.clear();
+        TheGameLogic->processDestroyList();
+        TheScriptEngine->reset();
+        for (int t = 1; t < 3; ++t)
+            const_cast<TeamPrototype*>(teams[t]->getPrototype())->setAttackPriorityName(AsciiString::TheEmptyString);
+
+        const int count = 4 + pick(5);
+        line("scene " + num(count));
+        int named = 0;
+        for (int i = 0; i < count; ++i) {
+            const int team = 1 + int(pick(2));
+            const int tmpl = int(pick(7));
+            const float x = 100.0f + static_cast<float>(pick(700));
+            const float y = 100.0f + static_cast<float>(pick(700));
+            const Coord3D at = {x, y, 0.0f};
+            Object* obj = w.spawn_object(kTemplates[tmpl], teams[team], at);
+            if (!obj) return 3;
+            g_objects.push_back(obj);
+            std::string name = "-";
+            if (named < 4 && (pick(2) == 0 || i == 0)) {
+                name = "U" + num(named++);
+                obj->setName(name.c_str());
+                TheScriptEngine->addObjectToCache(obj);
+            }
+            line("obj " + num(team) + " " + kTemplates[tmpl] + " " + fx(x) + " " + fx(y) + " " + name);
+        }
+        for (int step = 0; step < 24; ++step) {
+            const int roll = int(pick(10));
+            const int type = roll < 3   ? ScriptAction::SET_ATTACK_PRIORITY_THING
+                             : roll < 4 ? ScriptAction::SET_ATTACK_PRIORITY_KIND_OF
+                             : roll < 6 ? ScriptAction::SET_DEFAULT_ATTACK_PRIORITY
+                             : roll < 8 ? ScriptAction::NAMED_APPLY_ATTACK_PRIORITY_SET
+                                        : ScriptAction::TEAM_APPLY_ATTACK_PRIORITY_SET;
+            const bool applying = roll >= 6;
+            const std::string set = kSets[pick(3)];
+            const std::string asked = pick(6) == 0 ? "Unmade" : set;
+            std::string first = set, second = "-";
+            int third = 0;
+            if (type == ScriptAction::SET_ATTACK_PRIORITY_THING) {
+                second = pick(8) == 0 ? "SoUnknown" : kTemplates[pick(7)];
+                third = int(pick(8));
+            } else if (type == ScriptAction::SET_ATTACK_PRIORITY_KIND_OF) {
+                second = num(kKindsAsked[pick(4)]);
+                third = int(pick(8));
+            } else if (type == ScriptAction::SET_DEFAULT_ATTACK_PRIORITY) {
+                second = num(int(pick(8)));
+            } else if (type == ScriptAction::NAMED_APPLY_ATTACK_PRIORITY_SET) {
+                first = pick(10) == 0 ? "Ghost" : "U" + num(pick(named));
+                second = asked;
+            } else {
+                first = pick(10) == 0 ? "Nobody" : kTeams[1 + pick(2)];
+                second = asked;
+            }
+            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+            action->getParameter(0)->friend_setString(first.c_str());
+            if (type == ScriptAction::SET_ATTACK_PRIORITY_THING) {
+                action->getParameter(1)->friend_setString(second.c_str());
+                action->getParameter(2)->friend_setInt(third);
+            } else if (type == ScriptAction::SET_ATTACK_PRIORITY_KIND_OF) {
+                action->getParameter(1)->friend_setInt(std::stoi(second));
+                action->getParameter(2)->friend_setInt(third);
+            } else if (type == ScriptAction::SET_DEFAULT_ATTACK_PRIORITY) {
+                action->getParameter(1)->friend_setInt(std::stoi(second));
+            } else {
+                action->getParameter(1)->friend_setString(second.c_str());
+            }
+            if (applying) TheScriptActions->executeAction(action);
+            else TheScriptEngine->friend_executeAction(action);
+            deleteInstance(action);
+
+            std::string sets;
+            for (int s = 0; s < 3; ++s) {
+                const AttackPriorityInfo* info = TheScriptEngine->getAttackInfo(kSets[s]);
+                sets += " ";
+                if (info->getName().isEmpty()) {
+                    sets += "-";
+                    continue;
+                }
+                for (int t = 0; t < 7; ++t)
+                    sets += (t ? "," : "") + num(info->getPriority(TheThingFactory->findTemplate(kTemplates[t])));
+            }
+            std::string units;
+            for (Object* o : g_objects) {
+                AIUpdateInterface* a = o->getAIUpdateInterface();
+                const AttackPriorityInfo* info = a ? a->getAttackInfo() : nullptr;
+                units += " ";
+                if (!info || info->getName().isEmpty()) units += "-";
+                else units += info->getName().str();
+            }
+            std::string named_teams;
+            for (int t = 1; t < 3; ++t) {
+                const AsciiString n = teams[t]->getPrototype()->getAttackPriorityName();
+                named_teams += n.isEmpty() ? std::string(" -") : " " + std::string(n.str());
+            }
+            line("prio " + num(type) + " " + first + " " + second + " " + num(third) + " =" + sets + " /" + units +
+                 " /" + named_teams);
+        }
     }
     std::fprintf(out, "\"end\"\n]}\n");
     std::fclose(out);

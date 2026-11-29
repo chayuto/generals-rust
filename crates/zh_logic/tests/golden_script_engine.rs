@@ -1158,7 +1158,8 @@ fn script_engine_matches_the_reference() {
         at::NAMED_SET_ATTITUDE,
         at::TEAM_SET_ATTITUDE,
         at::TEAM_LOAD_TRANSPORTS,
-        // No reference vectors yet: only the whole-replay game CRC covers these.
+        // Approach paths and a unit's attack priority set: `golden_script_orders.rs`.
+        at::NAMED_APPLY_ATTACK_PRIORITY_SET,
         at::SKIRMISH_FOLLOW_APPROACH_PATH,
         at::SKIRMISH_MOVE_TO_APPROACH_PATH,
     ];
@@ -1331,7 +1332,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 75);
-    assert_eq!(PORTED_ACTIONS.len(), 126);
+    assert_eq!(PORTED_ACTIONS.len(), 127);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

@@ -333,6 +333,8 @@ pub trait ScriptWorld {
     /// The rest of `updateTeamAttackPrioritySet`: names the set on the team's
     /// prototype (`None` leaves it) and gives it to every member's AI.
     fn set_team_attack_priority(&mut self, team: ScriptTeamId, set: Option<&str>, members: &str);
+    /// `setAttackInfo` on the AI of the unit, for `updateNamedAttackPrioritySet`.
+    fn set_unit_attack_priority(&mut self, _id: ObjectId, _set: &str) {}
     /// `setCashValue` of the object's `SupplyWarehouseDockUpdate`, if it has one.
     fn set_warehouse_cash(&mut self, id: ObjectId, cash: Int);
 

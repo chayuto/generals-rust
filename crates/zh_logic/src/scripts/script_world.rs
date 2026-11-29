@@ -1306,6 +1306,25 @@ impl ScriptWorld for LiveWorld<'_> {
         false
     }
 
+    fn set_unit_attack_priority(&mut self, id: ObjectId, set: &str) {
+        let Some(ai) = self.sim.find_object(id).and_then(|slot| {
+            self.sim.world.objects.get(slot).and_then(|o| o.ai_slot)
+        }) else {
+            return;
+        };
+        let given = self
+            .sim
+            .world
+            .modules
+            .payload_mut(ai)
+            .and_then(|m| m.as_any_mut())
+            .and_then(|a| a.downcast_mut::<AiUpdate>())
+            .map(|ai| ai.attack_info = set.to_owned());
+        if given.is_none() {
+            self.missing("AIUpdateInterface::setAttackInfo");
+        }
+    }
+
     fn set_team_attack_priority(&mut self, team: ScriptTeamId, set: Option<&str>, members: &str) {
         let team = team_id(team);
         if let (Some(name), Some(prototype)) =

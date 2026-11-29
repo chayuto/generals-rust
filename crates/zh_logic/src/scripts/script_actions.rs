@@ -46,6 +46,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::SET_ATTACK_PRIORITY_KIND_OF,
     at::SET_DEFAULT_ATTACK_PRIORITY,
     at::NO_OP,
+    at::NAMED_APPLY_ATTACK_PRIORITY_SET,
     at::TEAM_APPLY_ATTACK_PRIORITY_SET,
     at::MUSIC_SET_TRACK,
     at::SHOW_MILITARY_CAPTION,
@@ -368,6 +369,12 @@ impl ScriptEngine {
                         }
                         self.set_sequential_timer_object(unit, second.int_val);
                     }
+                }
+            }
+            at::NAMED_APPLY_ATTACK_PRIORITY_SET => {
+                if let Some(unit) = self.unit_named(&first) {
+                    let name = self.attack_info(&second.string_val).name.clone();
+                    world.set_unit_attack_priority(unit, &name);
                 }
             }
             at::TEAM_APPLY_ATTACK_PRIORITY_SET => {

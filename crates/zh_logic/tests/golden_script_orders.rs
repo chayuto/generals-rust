@@ -19,6 +19,7 @@ use zh_logic::ai::seams::{shared, AiSeams};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::locomotor_set::LocomotorSetType;
 use zh_logic::gamelogic::game_engine::{GameDataLoader, StartupStores};
+use zh_logic::gamelogic::global_data::PlayerType;
 use zh_logic::modules::module::CommandSourceType;
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::modules::update::ai_update::{AiCommandParms, AiCommandType, AiUpdate};
@@ -36,6 +37,9 @@ const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SCRIPT_ORDERS.js
 const PLAYERS: [&str; 3] = ["Neutral", "Alpha", "Bravo"];
 const TEAMS: [&str; 4] = ["TeamN", "TeamA", "TeamB", "TeamE"];
 const OWNERS: [usize; 4] = [0, 1, 2, 1];
+const TEMPLATES: [&str; 7] = [
+    "SoInf", "SoVeh", "SoTank", "SoAir", "SoFixed", "SoHouse", "SoRock",
+];
 
 #[derive(Default)]
 struct Log {
@@ -145,6 +149,8 @@ struct Game {
     objects: Vec<ObjectSlot>,
     log: SharedLog,
     group_base: u32,
+    /// `ScriptEngine::m_currentPlayer` for the next action.
+    current: Option<Int>,
 }
 
 fn text(key: &str) -> String {
@@ -269,6 +275,7 @@ fn game(map: &Map) -> Game {
         objects: Vec::new(),
         log,
         group_base,
+        current: None,
     }
 }
 
@@ -347,6 +354,93 @@ impl Game {
         assert_eq!(got, want, "{}", words[1]);
     }
 
+    fn execute(&mut self, action: &mut ScriptAction) {
+        let Game {
+            sim,
+            stores,
+            teams,
+            scripts,
+            waypoints,
+            named,
+            current,
+            ..
+        } = self;
+        scripts.with_world(
+            sim,
+            ScriptGame {
+                teams,
+                stores,
+                waypoints,
+                named_objects: named,
+            },
+            |engine, world| {
+                engine.create_named_cache(world);
+                engine.current_player = *current;
+                engine.execute_action(world, action);
+            },
+        );
+    }
+
+    /// `prio <type> <first> <second> <third> = <sets> / <units> / <teams>`: a
+    /// priority set action, then each set's priority for each template (as the
+    /// searches read it), each unit's set and each team's.
+    fn priority(&mut self, line: &str) {
+        let (head, want) = line.split_once(" =").expect("answer");
+        let words: Vec<&str> = head.split(' ').collect();
+        let kind: Int = words[1].parse().expect("type");
+        let parm = |text: &str, number: Int| {
+            let mut p = Parameter::new(ParameterType::Int, 0);
+            p.string_val = text.to_owned();
+            p.int_val = number;
+            p
+        };
+        let third: Int = words[4].parse().expect("number");
+        let second = match kind {
+            at::SET_ATTACK_PRIORITY_KIND_OF | at::SET_DEFAULT_ATTACK_PRIORITY => {
+                parm("", words[3].parse().expect("number"))
+            }
+            _ => parm(words[3], 0),
+        };
+        let mut action = ScriptAction {
+            action_type: kind,
+            parms: vec![parm(words[2], 0), second, parm("", third)],
+            has_warnings: 0,
+        };
+        self.execute(&mut action);
+        let mut got = String::new();
+        for set in ["PrioA", "PrioB", "PrioC"] {
+            got += " ";
+            match self.sim.attack_priority_set(set) {
+                None => got += "-",
+                Some(info) => {
+                    let priorities: Vec<String> = TEMPLATES
+                        .iter()
+                        .map(|t| info.get_priority(Some(t)).to_string())
+                        .collect();
+                    got += &priorities.join(",");
+                }
+            }
+        }
+        got += " /";
+        for i in 0..self.objects.len() {
+            let name = self.ai(i).map_or_else(String::new, |a| a.attack_info.clone());
+            got += " ";
+            got += if name.is_empty() { "-" } else { &name };
+        }
+        got += " /";
+        for &team in &self.team_ids[1..3] {
+            let prototype = self.teams.team(team).expect("team").prototype;
+            let name = &self
+                .teams
+                .prototype(prototype)
+                .expect("prototype")
+                .attack_priority_name;
+            got += " ";
+            got += if name.is_empty() { "-" } else { name };
+        }
+        assert_eq!(got, want, "{head}");
+    }
+
     /// `act <type> <first> <second> <third> = <orders> / <units>`.
     fn act(&mut self, line: &str) {
         let (head, answer) = line.split_once(" = ").expect("answer");
@@ -375,30 +469,7 @@ impl Game {
         if action.action_type == at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE {
             self.sim.update_partition();
         }
-        {
-            let Game {
-                sim,
-                stores,
-                teams,
-                scripts,
-                waypoints,
-                named,
-                ..
-            } = self;
-            scripts.with_world(
-                sim,
-                ScriptGame {
-                    teams,
-                    stores,
-                    waypoints,
-                    named_objects: named,
-                },
-                |engine, world| {
-                    engine.create_named_cache(world);
-                    engine.execute_action(world, &mut action);
-                },
-            );
-        }
+        self.execute(&mut action);
         let orders = std::mem::take(&mut self.log.lock().expect("log").orders);
         let mut got = if orders.is_empty() {
             "-".to_owned()
@@ -454,6 +525,7 @@ fn orders_match_the_reference() {
     let mut actions = 0;
     let mut probes = 0;
     let mut idles = 0;
+    let mut priorities = 0;
     for line in lines() {
         let words: Vec<&str> = line.split(' ').collect();
         match words[0] {
@@ -536,6 +608,27 @@ fn orders_match_the_reference() {
                 current.as_mut().expect("scene").idle(&words);
                 idles += 1;
             }
+            "player" => {
+                let g = current.as_mut().expect("scene");
+                let player = g.sim.world.players.player_mut(number(words[1]) as Int);
+                let player = player.expect("player");
+                player.player_type = if words[2] == "1" {
+                    PlayerType::Human
+                } else {
+                    PlayerType::Computer
+                };
+                player.mp_start_index = words[3].parse().expect("start");
+            }
+            "current" => {
+                let g = current.as_mut().expect("scene");
+                g.current = usize::try_from(words[1].parse::<i64>().expect("player"))
+                    .ok()
+                    .map(|p| p as Int);
+            }
+            "prio" => {
+                current.as_mut().expect("scene").priority(line);
+                priorities += 1;
+            }
             "act" => {
                 current.as_mut().expect("scene").act(line);
                 actions += 1;
@@ -550,7 +643,8 @@ fn orders_match_the_reference() {
             other => panic!("unknown line {other}"),
         }
     }
-    assert_eq!(probes, 170);
+    assert_eq!(probes, 210);
+    assert_eq!(priorities, 960);
     assert!(actions > 2000, "{actions}");
     assert!(idles > 300, "{idles}");
 }
