@@ -7,6 +7,7 @@ use crate::combat::damage::DamageInfo;
 use crate::modules::behavior::behavior_module::{
     damage_info_from_die_op, xfer_module_version, UpdateScheduleTracker,
 };
+use crate::modules::behavior::parking_place_behavior::single_logical_bone;
 use crate::modules::contain::contain_module::CONTAIN_MAX_UNKNOWN;
 use crate::modules::die::die_module::DieMuxData;
 use crate::modules::module::{
@@ -1064,8 +1065,20 @@ pub fn scatter_to_nearby_position(sim: &mut dyn SimApi, container: ObjectSlot, r
     }
 }
 
-/// `OpenContain::exitObjectViaDoor` (headless art: exit bones resolve to the container).
-///
+/// The exit bones of path `which` among `number_exits`: numbered, two digits, only
+/// where there is more than one path.
+pub fn exit_bone_names(number_exits: Int, which: Int) -> (String, String) {
+    let suffix = match number_exits {
+        n if n <= 1 => String::new(),
+        _ if which < 10 => format!("0{which}"),
+        _ => which.to_string(),
+    };
+    (format!("ExitStart{suffix}"), format!("ExitEnd{suffix}"))
+}
+
+/// `OpenContain::exitObjectViaDoor`. The unit appears at the `ExitStart` bone of the
+/// container's model and walks to `ExitEnd`; a missing bone is the container's
+/// position.
 pub fn exit_object_via_door<C: ContainBehavior + ?Sized>(
     c: &mut C,
     sim: &mut dyn SimApi,
@@ -1089,27 +1102,26 @@ pub fn exit_object_via_door<C: ContainBehavior + ?Sized>(
         sim.pathfinder_add_object(exit_obj);
         return;
     }
+    let which = c.open_core().which_exit_path;
     if number_exits > 1 {
-        let which = c.open_core().which_exit_path;
         c.open_core_mut().which_exit_path = (which % number_exits) + 1;
     }
-    let Some((me_pos, me_angle, me_layer)) = sim.object(ctx.owner_slot).map(|o| {
-        (
-            *o.thing.get_position(),
-            o.thing.get_orientation(),
-            o.layer,
-        )
-    }) else {
+    let (start_bone, end_bone) = exit_bone_names(number_exits, which);
+    let Some((me_angle, me_layer)) = sim
+        .object(ctx.owner_slot)
+        .map(|o| (o.thing.get_orientation(), o.layer))
+    else {
         return;
     };
-    let mut end_position = me_pos;
+    let (_, start_position, _) = single_logical_bone(sim, ctx.owner_slot, &start_bone);
+    let (_, mut end_position, _) = single_logical_bone(sim, ctx.owner_slot, &end_bone);
     let has_physics = sim.has_physics(exit_obj) != FALSE;
     let can_fall = Bool::from(
         crate::modules::update::physics_update::physics(sim, exit_obj)
             .is_some_and(|p| p.flag(crate::modules::update::physics_update::ALLOW_TO_FALL)),
     );
 
-    sim.set_object_position(exit_obj, &me_pos);
+    sim.set_object_position(exit_obj, &start_position);
     sim.set_object_orientation(exit_obj, me_angle);
     sim.set_object_layer(exit_obj, me_layer);
     sim.pathfinder_add_object(exit_obj);
@@ -1929,4 +1941,17 @@ pub fn create_open_contain(
         .expect("OpenContain data type mismatch")
         .clone();
     Box::new(OpenContain::new(typed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_bone_names;
+
+    #[test]
+    fn exit_bones_are_numbered_only_for_several_paths() {
+        let named = |n, which| exit_bone_names(n, which);
+        assert_eq!(named(1, 1), ("ExitStart".into(), "ExitEnd".into()));
+        assert_eq!(named(3, 2), ("ExitStart02".into(), "ExitEnd02".into()));
+        assert_eq!(named(12, 11), ("ExitStart11".into(), "ExitEnd11".into()));
+    }
 }
