@@ -153,9 +153,30 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
     at::CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT,
     at::UNIT_SPAWN_NAMED_LOCATION_ORIENTATION,
+    // `golden_script_team_move.rs`.
+    at::TEAM_MERGE_INTO_TEAM,
+    at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
 ];
 
 impl ScriptEngine {
+    /// `ScriptActions::doMergeTeamIntoTeam`. The destination is looked up, and made,
+    /// whether or not the source exists.
+    fn merge_team_into(&mut self, world: &mut dyn ScriptWorld, source: &str, dest: &str) {
+        let from = self.team_named(world, source);
+        let to = self
+            .team_named(world, dest)
+            .or_else(|| world.find_team(dest));
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        for member in world.team_members(from) {
+            world.set_object_team(member, to);
+        }
+        // A team merged into itself still has its members, and loses them here.
+        world.delete_team(from, false);
+        world.set_team_active(to);
+    }
+
     /// `ScriptActions::executeAction`; `false` if the type is not ported.
     pub(crate) fn execute_world_action(
         &mut self,
@@ -177,6 +198,16 @@ impl ScriptEngine {
                     if let Some(p) = self.player_from_name(world, &first) {
                         world.fire_special_power_at_most_cost(p, &second.string_val, enemy);
                     }
+                }
+            }
+            at::TEAM_MERGE_INTO_TEAM => self.merge_team_into(world, &first, &second.string_val),
+            at::NAMED_TRANSFER_OWNERSHIP_PLAYER => {
+                let unit = self.unit_named(&first).filter(|&id| world.object_exists(id));
+                let team = self
+                    .player_from_name(world, &second.string_val)
+                    .and_then(|p| world.player_default_team(p));
+                if let (Some(unit), Some(team)) = (unit, team) {
+                    world.set_object_team(unit, team);
                 }
             }
             at::TEAM_HUNT => {

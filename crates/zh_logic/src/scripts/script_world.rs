@@ -1055,6 +1055,34 @@ impl ScriptWorld for LiveWorld<'_> {
         created.map(|t| t.0 as ScriptTeamId)
     }
 
+    fn find_team(&mut self, name: &str) -> Option<ScriptTeamId> {
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+        let mut found = None;
+        self.with_players(|players, teams, env| found = teams.find_team(name, players, env));
+        found.map(|t| t.0 as ScriptTeamId)
+    }
+
+    fn set_object_team(&mut self, id: ObjectId, team: ScriptTeamId) {
+        let Some(slot) = self.sim.find_object(id) else {
+            return;
+        };
+        let mut team = team_id(team);
+        // A dead player's team is redirected to the neutral default team.
+        if SimView::player_is_active(self.sim, team) == FALSE {
+            let neutral = SimView::neutral_team_id(self.sim);
+            team = SimView::player_default_team(self.sim, neutral);
+        }
+        self.sim.set_object_team_same_player(slot, team);
+        self.sim.update_upgrade_modules(slot);
+        flush_pending_team_member_moves(self.sim, self.game.teams);
+    }
+
+    fn set_team_active(&mut self, team: ScriptTeamId) {
+        if let Some(t) = self.game.teams.team_mut(team_id(team)) {
+            t.set_active();
+        }
+    }
+
     fn create_object(&mut self, template: &str, team: ScriptTeamId) -> Option<ObjectId> {
         let template = self.sim.rules.thing_factory.find_template_id(template)?;
         let slot = self

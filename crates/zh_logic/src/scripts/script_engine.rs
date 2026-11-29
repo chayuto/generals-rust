@@ -134,6 +134,15 @@ pub trait ScriptWorld {
     fn create_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
         None
     }
+    /// `TeamFactory::findTeam`: the first instance, made if the prototype has none and
+    /// is not a singleton.
+    fn find_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
+        None
+    }
+    /// `Object::setTeam` and the `updateTeamAndPlayerStuff` that follows it.
+    fn set_object_team(&mut self, _id: ObjectId, _team: ScriptTeamId) {}
+    /// `Team::setActive`.
+    fn set_team_active(&mut self, _team: ScriptTeamId) {}
     /// `ThingFactory::newObject` on a team, for a template that exists.
     fn create_object(&mut self, _template: &str, _team: ScriptTeamId) -> Option<ObjectId> {
         None
