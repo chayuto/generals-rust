@@ -646,6 +646,13 @@ is not wide coverage. Known: computer players do not sell captured faction build
 (`Object::onCapture`); script action 83 (speech) is reported unported in `chosen_spots`; command
 1072 was seen not carried out before the fix.
 
+## Garrison questions and fire points (2026-11-30)
+
+`canGarrison`/`canPlayerGarrison` use the target's own team (no game caller yet), and garrisons
+load and aim from `FIREPOINT` bones per damage state. Vectors use substituted bones: retail art
+bones are not checked. Left: `STATION` bones, targets only a fire point reaches (the approach test
+refuses; unverified), other direct relation-map reads.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
