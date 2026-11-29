@@ -248,6 +248,10 @@ tried mutants survived (listed in `AI_PORT_PLAN.md` S18), a visible projectile w
 is not fired, decal, dive sound, strafe effects and loading are unported, and
 `CREATE_REINFORCEMENT_TEAM` is not started.
 
+22 of 24 agree for all 900 frames: group orders now search the pathfind map and rally point
+orders run. Their focused tests compare with the port's own values, not reference vectors.
+Still differing: `dark_night` (341) and `observer` (871).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
