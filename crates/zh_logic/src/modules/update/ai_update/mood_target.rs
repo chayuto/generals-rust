@@ -10,7 +10,7 @@
 use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 
 use super::{ai, mood_unit};
-use crate::ai::ai::{adjusted_vision_range, find_closest_enemy, TargetingSeams, CAN_ATTACK};
+use crate::ai::ai::{adjusted_vision_range, find_closest_enemy, TargetingSeams, CAN_ATTACK, CAN_SEE};
 use crate::ai::mood::{self, MoodState};
 use crate::ai::seams::ai_seams;
 use crate::arena::ModuleContext;
@@ -141,6 +141,30 @@ pub(crate) fn closest_attackable_enemy(
         filter
             .as_mut()
             .map(|f| f as &mut dyn FnMut(ObjectSlot) -> bool),
+    );
+    if seams.stale_team_target {
+        sim.set_team_common_target(me, ObjectId::INVALID);
+    }
+    found
+}
+
+/// `AI::findClosestEnemy` with `CAN_SEE` and no priority set.
+pub(crate) fn closest_visible_enemy(
+    sim: &mut dyn SimApi,
+    me: ObjectSlot,
+    range: Real,
+) -> Option<ObjectSlot> {
+    let mut seams = SimTargeting::default();
+    let view: &dyn SimView = sim;
+    let found = find_closest_enemy(
+        view,
+        &mut seams,
+        &view.rules().ai_data,
+        me,
+        range,
+        CAN_SEE,
+        None,
+        None,
     );
     if seams.stale_team_target {
         sim.set_team_common_target(me, ObjectId::INVALID);

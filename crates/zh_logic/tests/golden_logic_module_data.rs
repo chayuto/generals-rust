@@ -154,6 +154,8 @@ fn registered_as_data_only() {
             // `golden_demo_trap_update`.
             "DemoTrapUpdate",
             "DozerAIUpdate",
+            // `golden_enemy_near_update`.
+            "EnemyNearUpdate",
             "EMPUpdate",
             // `golden_firestorm_geometry`.
             "FirestormDynamicGeometryInfoUpdate",

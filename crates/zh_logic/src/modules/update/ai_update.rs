@@ -75,7 +75,7 @@ use zh_common::xfer::{Xfer, XferError, XferMode};
 mod allies;
 mod attack_path;
 mod collision;
-mod mood_target;
+pub(crate) mod mood_target;
 mod path_follow;
 pub mod turrets;
 
