@@ -27,20 +27,17 @@ use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::{ReplayArg, ReplayCommand, ReplayReader};
 use zh_common::math::Coord3D;
 use zh_common::runtime::game_logic_dispatch::MSG_SET_RALLY_POINT;
-use zh_common::types::{Bool, ObjectId, TeamId};
-use zh_logic::ai::{ai_group, ai_player};
+use zh_common::types::TeamId;
+use zh_logic::ai::ai_group;
 use zh_logic::arena::{FacetMask, ObjectSlot};
 use zh_logic::modules::CommandSourceType;
 use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::sim::SimView;
-use zh_logic::gamelogic::command_target::{dispatch_game_command, CommandGame, CommandState};
-use zh_logic::gamelogic::frame::{run_frame, FrameSeams};
-use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader, StartupStores};
-use zh_logic::gamelogic::game_logic::{start_new_game_observed, GameStart, ReplayGameRules};
+use zh_logic::gamelogic::command_target::{dispatch_game_command, CommandGame};
+use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
+use zh_logic::gamelogic::game_logic::{GameStart, ReplayGameRules};
+use zh_logic::gamelogic::session::GameSession;
 use zh_logic::modules::update::ai_update::AiUpdate;
-use zh_logic::player::build_assistant::BuildContext;
-use zh_logic::player::team::TeamFactory;
-use zh_logic::scripts::{GameScripts, ScriptGame};
 use zh_logic::sim::SimContext;
 
 // The start comparison uses all of it; this one only part.
@@ -233,75 +230,6 @@ fn frame_rows(game: &GameStart, tags: &mut BTreeMap<i32, String>) -> Vec<String>
     out
 }
 
-/// A replay's commands, given to the frames they were recorded on.
-struct Playback<'a> {
-    commands: ReplayReader<'a>,
-    state: CommandState,
-}
-
-/// The unported parts of a frame this comparison runs: the commands and the scripts.
-struct Frame<'p, 'a, 'g> {
-    playback: &'p mut Playback<'a>,
-    /// What the computer players' updates could not carry out.
-    unported: &'p mut BTreeMap<&'static str, u32>,
-    scripts: &'g mut GameScripts,
-    teams: &'g mut TeamFactory,
-    stores: &'g StartupStores,
-    waypoints: &'g [(String, Coord3D)],
-    named_objects: &'g mut Vec<(String, ObjectId)>,
-    crc: &'p mut crc_support::CrcRun,
-}
-
-impl FrameSeams for Frame<'_, '_, '_> {
-    fn logic_crc(&mut self, sim: &mut SimContext) {
-        self.crc.observe(sim);
-    }
-
-    fn script_engine(&mut self, sim: &mut SimContext) {
-        let game = ScriptGame {
-            teams: self.teams,
-            stores: self.stores,
-            waypoints: self.waypoints,
-            named_objects: self.named_objects,
-        };
-        self.scripts.update(sim, game);
-    }
-
-    fn player_ai(&mut self, sim: &mut SimContext, player: i32) {
-        let pathfind_extent = sim
-            .terrain
-            .terrain_logic()
-            .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
-        let mut cx = BuildContext {
-            sim,
-            named: self.named_objects,
-            unported: self.unported,
-            pathfind_extent,
-            teams: Some(self.teams),
-            scripts: Some(self.scripts),
-            stores: Some(self.stores),
-            waypoints: self.waypoints,
-        };
-        ai_player::update(&mut cx, player);
-    }
-
-    fn is_time_frozen(&mut self, _sim: &SimContext) -> Bool {
-        Bool::from(self.scripts.is_time_frozen())
-    }
-
-    fn command_list(&mut self, sim: &mut SimContext) {
-        let playback = &mut *self.playback;
-        for message in playback.commands.commands_for_frame(sim.world.frame) {
-            if message.is_delivered() {
-                let game = CommandGame {
-                            scripts: &mut self.scripts.engine,
-                };
-                dispatch_game_command(sim, game, &mut playback.state, &message);
-            }
-        }
-    }
-}
-
 /// `(game, options string)` of every game, in the order of the start comparison.
 fn games() -> Vec<(String, Option<String>)> {
     STARTS
@@ -464,12 +392,8 @@ fn compare(
     let commands = options.map_or(game, |_| VARIANT_COMMANDS);
     let bytes = std::fs::read(replays.join(commands)).ok()?;
     let rules = ReplayGameRules::new(&loader);
-    let mut playback = Playback {
-        commands: ReplayReader::open(&bytes, &rules).expect("replay"),
-        state: CommandState::default(),
-    };
-    let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
-    playback.state.select_at_start(&started.selections);
+    let commands = ReplayReader::open(&bytes, &rules).expect("replay");
+    let mut session = GameSession::start(loader, parms, Some(commands)).expect("start");
 
     let dumps = std::env::var("GAME_FRAMES_DUMP")
         .ok()
@@ -480,23 +404,12 @@ fn compare(
     let mut first: BTreeMap<String, u32> =
         field_names().into_iter().map(|f| (f, LAST + 1)).collect();
     let mut tags = BTreeMap::new();
-    let mut unported = BTreeMap::new();
     // The values of the block under way, by field.
     let mut block: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for frame in 1..=LAST {
-        let mut seams = Frame {
-            playback: &mut playback,
-            unported: &mut unported,
-            scripts: &mut started.scripts,
-            teams: &mut started.teams,
-            stores: &started.stores,
-            waypoints: &started.waypoints,
-            named_objects: &mut started.named_objects,
-            crc: &mut *crc,
-        };
-        run_frame(&mut started.sim, &mut seams);
-        assert_eq!(started.sim.world.frame, frame, "{game}");
-        let rows = frame_rows(&started, &mut tags);
+        session.step_observed(|sim| crc.observe(sim));
+        assert_eq!(session.frame(), frame, "{game}");
+        let rows = frame_rows(&session.state, &mut tags);
         if let Some(dir) = &dumps {
             std::fs::write(dir.join(format!("f{frame:04}.txt")), rows.join("\n") + "\n")
                 .expect("write dump");
@@ -529,44 +442,37 @@ fn compare(
     // No order of these frames changes a compared field yet, so say directly that
     // the frames took their commands.
     assert!(
-        playback
-            .commands
-            .next_frame()
+        session
+            .replay()
+            .and_then(ReplayReader::next_frame)
             .is_none_or(|next| next >= LAST),
         "{game}: commands left untaken"
     );
     // An order naming a key or template id the rules lack would be dropped.
     assert_eq!(
-        playback.state.unknown_names,
+        session.commands.unknown_names,
         [],
         "{game}: orders naming unknown keys or templates"
     );
     if std::env::var("GAME_FRAMES_DUMP").is_ok() {
         eprintln!(
             "{game}: commands not carried out {:?}",
-            playback.state.not_carried_out
+            session.commands.not_carried_out
         );
-        eprintln!("{game}: unported computer player calls {unported:?}");
+        eprintln!(
+            "{game}: unported computer player calls {:?}",
+            session.frame_unported
+        );
         eprintln!(
             "{game}: unported conditions {:?} actions {:?} calls {:?}",
-            started.scripts.engine.unported_conditions,
-            started.scripts.engine.unported_actions,
-            started.scripts.unported
+            session.state.scripts.engine.unported_conditions,
+            session.state.scripts.engine.unported_actions,
+            session.state.scripts.unported
         );
     }
     // The last checkpoint is taken inside the frame after the last one compared.
-    let mut seams = Frame {
-        playback: &mut playback,
-        unported: &mut unported,
-        scripts: &mut started.scripts,
-        teams: &mut started.teams,
-        stores: &started.stores,
-        waypoints: &started.waypoints,
-        named_objects: &mut started.named_objects,
-        crc,
-    };
     assert_eq!(LAST, crc_support::LAST_CHECKPOINT);
-    run_frame(&mut started.sim, &mut seams);
+    session.step_observed(|sim| crc.observe(sim));
     Some(first)
 }
 
@@ -644,30 +550,15 @@ fn retail_probe_orders_match_the_reference() {
     };
     let bytes = std::fs::read(&replay).expect("replay");
     let rules = ReplayGameRules::new(&loader);
-    let mut playback = Playback {
-        commands: ReplayReader::open(&bytes, &rules).expect("replay"),
-        state: CommandState::default(),
-    };
-    let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
-    playback.state.select_at_start(&started.selections);
-    let mut unported = BTreeMap::new();
-    // The frame hookup records the game CRC; nothing is compared with it here.
+    let commands = ReplayReader::open(&bytes, &rules).expect("replay");
+    let mut session = GameSession::start(loader, parms, Some(commands)).expect("start");
+    // The CRC is taken as in the frame comparison; nothing is compared with it here.
     let mut crc = crc_support::CrcRun::new(ORDER_GAME);
     for _ in 0..ORDER_FRAMES {
-        let mut seams = Frame {
-            crc: &mut crc,
-            playback: &mut playback,
-            unported: &mut unported,
-            scripts: &mut started.scripts,
-            teams: &mut started.teams,
-            stores: &started.stores,
-            waypoints: &started.waypoints,
-            named_objects: &mut started.named_objects,
-        };
-        run_frame(&mut started.sim, &mut seams);
+        session.step_observed(|sim| crc.observe(sim));
     }
 
-    let sim = &mut started.sim;
+    let sim = &mut session.state.sim;
     let center = first_of(sim, KindOfType::CommandCenter, None).expect("command center");
     let (center_id, team, anchor) = sim
         .object(center)
@@ -686,9 +577,9 @@ fn retail_probe_orders_match_the_reference() {
             .with(ReplayArg::object_id(center_id.0 as u32))
             .with(ReplayArg::location(to.x, to.y, to.z));
         let game = CommandGame {
-            scripts: &mut started.scripts.engine,
+            scripts: &mut session.state.scripts.engine,
         };
-        dispatch_game_command(sim, game, &mut playback.state, &message);
+        dispatch_game_command(sim, game, &mut session.commands, &message);
         rally.push(format!(
             "rally\t{i}\t{}\t{:08x}",
             point_cells(sim.exit_rally_point(center)),

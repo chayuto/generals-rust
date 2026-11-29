@@ -1073,36 +1073,39 @@ struct Loader<'a> {
     named: &'a mut Vec<(String, ObjectId)>,
 }
 
+/// `(module, reason)` of the behavior modules of the object's template that the sim
+/// does not attach.
+pub(crate) fn skipped_modules(sim: &SimContext, slot: ObjectSlot) -> Vec<(String, &'static str)> {
+    let rules = &sim.rules;
+    let Some(template) = sim
+        .world
+        .objects
+        .get(slot)
+        .and_then(|o| o.thing.template_override().get_final(&rules.thing_factory))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for nugget in template.get_behavior_module_info().nuggets() {
+        let descriptor = rules
+            .module_registry
+            .find_descriptor(&nugget.name, ModuleType::Behavior);
+        let reason = match descriptor {
+            None => "not registered",
+            Some(d) if d.create_module.is_none() => "module not ported",
+            Some(_) if rules.module_data_store.get(nugget.data_id).is_none() => "no module data",
+            Some(_) => continue,
+        };
+        out.push((nugget.name.clone(), reason));
+    }
+    out
+}
+
 impl Loader<'_> {
     /// Counts the behavior modules of `template` that the sim will not attach.
     fn count_skipped_modules(&mut self, slot: ObjectSlot) {
-        let rules = &self.sim.rules;
-        let Some(template) = self
-            .sim
-            .world
-            .objects
-            .get(slot)
-            .and_then(|o| o.thing.template_override().get_final(&rules.thing_factory))
-        else {
-            return;
-        };
-        for nugget in template.get_behavior_module_info().nuggets() {
-            let descriptor = rules
-                .module_registry
-                .find_descriptor(&nugget.name, ModuleType::Behavior);
-            let reason = match descriptor {
-                None => "not registered",
-                Some(d) if d.create_module.is_none() => "module not ported",
-                Some(_) if rules.module_data_store.get(nugget.data_id).is_none() => {
-                    "no module data"
-                }
-                Some(_) => continue,
-            };
-            *self
-                .report
-                .skipped_modules
-                .entry((nugget.name.clone(), reason))
-                .or_insert(0) += 1;
+        for key in skipped_modules(self.sim, slot) {
+            *self.report.skipped_modules.entry(key).or_insert(0) += 1;
         }
     }
 

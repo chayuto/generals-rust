@@ -400,6 +400,8 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/command_target.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/frame.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/session.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/start_files.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/module_data.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/allies.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/update/ai_update/attack_path.rs` | `implemented` |
