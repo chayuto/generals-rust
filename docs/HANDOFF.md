@@ -392,6 +392,13 @@ replays run 3000 frames in `zh-sim` with exit 0 again. Not covered: evacuation, 
 building handover (a mutant survives), script conditions 43 to 45 and the game start wiring
 directly. The solo mission branch of `killPlayer` and the self-destruct message are unported.
 
+## Whole replays: 15 of 24 (2026-11-29)
+
+15 games match over the whole replay, including the `macos_2p_vanilla` and `linux_2p_vanilla`
+recordings. Fixed: contain exits use the exit bones, a dozer checks the place before building,
+area guards see the trigger frame. **None of the three has a focused test**: the long
+comparison is their only evidence. `exitObjectInAHurry` is still wrong.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
