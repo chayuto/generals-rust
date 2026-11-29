@@ -65,6 +65,7 @@ pub mod firestorm_dynamic_geometry_info_update;
 pub mod hack_internet_ai_update;
 pub mod hijacker_update;
 pub mod jet_ai_update;
+pub mod laser_update;
 pub mod missile_ai_update;
 pub mod mob_member_slaved_update;
 pub mod neutron_missile_slow_death_update;
