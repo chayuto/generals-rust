@@ -1,6 +1,9 @@
 //! The hunt, attack area and squad states have their own vectors
 //! (`tests/cpp_harness/gen_s14_hunt_states.cpp`), and so do the guard states of
 //! slice S18 (`tests/cpp_harness/gen_s18_guard_states.cpp`).
+//! The tunnel network guard (`tests/cpp_harness/gen_s18_tn_guard_states.cpp`)
+//! also compares, after every frame, each player's tunnel tracker and every
+//! unit's container.
 //! Slice S14 (first half) of `docs/AI_PORT_PLAN.md`: the attack states (attack,
 //! force attack and attack-position orders, their pursue, approach, aim and fire
 //! states, the weapon choice and the able-to-attack questions, and the attack
@@ -61,6 +64,7 @@ const PRIORITY_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Pr
 const SET_NAMES: [&str; 3] = ["PrioA", "PrioB", "PrioC"];
 const TURRET_VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_Turrets.json");
 const GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_GuardStates.json");
+const TN_GUARD_VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_TnGuardStates.json");
 
 const BUNKER: usize = 11;
 const TURRETLESS: usize = 12;
@@ -724,6 +728,7 @@ fn guard_order(sim: &mut SimContext, ids: &[ObjectId], f: &[&str]) {
     };
     let mode = number(f[3]) as Int;
     let parms = match f[0] {
+        "tn" => AiCommandParms::guard_tunnel_network(mode, source),
         "gpos" => {
             let to = coord(&f[4].split(',').collect::<Vec<_>>());
             AiCommandParms::guard_position(to, mode, source)
@@ -746,7 +751,7 @@ fn guard_order(sim: &mut SimContext, ids: &[ObjectId], f: &[&str]) {
 fn apply(sim: &mut SimContext, ids: &[ObjectId], op: &str, context_text: &str) {
     use AiCommandType as C;
     let f: Vec<&str> = op.split(' ').collect();
-    if matches!(f[0], "gpos" | "gobj" | "garea") {
+    if matches!(f[0], "gpos" | "gobj" | "garea" | "tn") {
         return guard_order(sim, ids, &f);
     }
     if f[0] == "shouldhunt" {
@@ -879,6 +884,43 @@ fn check_tape(tape: &SharedTape, context_text: &str) {
     assert_eq!(t.made, t.expected, "{context_text}: calls");
 }
 
+/// Each player's tunnel tracker, then the container of each unit.
+fn tunnel_text(sim: &SimContext, ids: &[ObjectId]) -> String {
+    let mut s = String::new();
+    for player in 1..=2 {
+        if let Some(t) = sim.tunnel_tracker(player) {
+            for id in &t.tunnel_ids {
+                write!(s, "{}.", id.0).expect("text");
+            }
+            s.push(',');
+            for id in &t.contain_list {
+                write!(s, "{}.", id.0).expect("text");
+            }
+            write!(
+                s,
+                ",{},{},{};",
+                t.contain_list_size, t.cur_nemesis_id.0, t.nemesis_timestamp
+            )
+            .expect("text");
+        } else {
+            s.push_str(",,0,0,0;");
+        }
+    }
+    let containers: Vec<String> = ids
+        .iter()
+        .map(|&id| match sim.find_object(id) {
+            Some(slot) => sim
+                .object(slot)
+                .and_then(|o| o.contained_by)
+                .and_then(|c| sim.object(c))
+                .map_or(0, |c| c.id.0)
+                .to_string(),
+            None => "-".to_owned(),
+        })
+        .collect();
+    s + &containers.join(".")
+}
+
 fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) {
     let index = get_u32(scene, "s").expect("scene");
     let tape: SharedTape = Arc::default();
@@ -938,6 +980,10 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         data.guard_enemy_return_scan_rate = v[6].parse().expect("rate");
     }
 
+    if let Some(capacity) = get_u32(scene, "tunnel") {
+        sim.rules.global_data.max_tunnel_capacity = capacity as Int;
+    }
+
     set_tape(&tape, get_str(scene, "tape").expect("tape"));
     let mut ids = Vec::new();
     for spawn in get_str(scene, "spawns").expect("spawns").split(';') {
@@ -956,7 +1002,7 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
         let slot = sim.spawn_object(template, team, Coord3D::default(), 0.0);
         sim.set_object_orientation(slot, real(f[5]));
         sim.set_object_position(slot, &coord(&f[2..5]));
-        if kind == BUNKER || kind == TURRETLESS || names[kind] == "T_Base" {
+        if kind == BUNKER || kind == TURRETLESS || matches!(names[kind], "T_Base" | "A_Tunnel") {
             sim.add_object_to_pathfind_map(slot);
         }
         if kind == HOVER {
@@ -1009,6 +1055,7 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
                 .iter()
                 .map(|team| {
                     let id = sim.world.team_common_targets.get(team);
+                    let id = id.or_else(|| sim.world.team_guard_targets.get(team));
                     id.map_or(0, |id| id.0).to_string()
                 })
                 .collect();
@@ -1032,6 +1079,13 @@ fn run(vectors: &str, scene: &str, frames: &[&str], names: &[&str], cells: Int) 
             }
             let (got, save) = observe(&mut sim, ids[i]);
             check(&context_text, i, &seen[i], &got, &save);
+        }
+        if let Some(want) = get_str(row, "tn") {
+            assert_eq!(
+                tunnel_text(&sim, &ids),
+                want,
+                "{context_text}: tunnel trackers and containers"
+            );
         }
         if let Some(want) = get_str(row, "launch") {
             assert_eq!(
@@ -1061,6 +1115,11 @@ fn priority_searches_match_the_reference() {
 #[test]
 fn guard_states_match_the_reference() {
     check_trace(GUARD_VECTORS);
+}
+
+#[test]
+fn tunnel_network_guard_matches_the_reference() {
+    check_trace(TN_GUARD_VECTORS);
 }
 
 #[test]

@@ -646,7 +646,7 @@ pub trait ContainBehavior: Any + Send {
     }
     /// `ExitInterface::exitObjectInAHurry`.
     fn exit_hurry(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, obj: ObjectSlot) {
-        exit_object_via_door(self, sim, ctx, obj);
+        exit_object_in_a_hurry(self, sim, ctx, obj);
     }
 
     fn add_to_list(&mut self, sim: &mut dyn SimApi, _ctx: ModuleContext, rider: ObjectSlot) {
@@ -1235,6 +1235,87 @@ pub fn exit_object_via_door<C: ContainBehavior + ?Sized>(
     }
     if has_physics {
         sim.set_physics_allow_to_fall(exit_obj, can_fall);
+    }
+}
+
+/// `OpenContain::exitObjectInAHurry`: the way out the tunnel network guard
+/// takes. Unlike the door exit it leaves the unit's AI state alone, follows the
+/// path as a temporary state, heads for the unadjusted end before the adjusted
+/// one, and does not stop the unit falling.
+pub fn exit_object_in_a_hurry<C: ContainBehavior + ?Sized>(
+    c: &mut C,
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    exit_obj: ObjectSlot,
+) {
+    c.remove_one(sim, ctx, exit_obj, FALSE);
+
+    let door_open_time = c.open_data().door_open_time;
+    c.open_core_mut().door_close_countdown = door_open_time;
+    if door_open_time > 0 {
+        let mut clear = ModelConditionFlags::new();
+        clear.set(ModelConditionFlagType::Door1Closing as Int, TRUE as Int);
+        let mut set = ModelConditionFlags::new();
+        set.set(ModelConditionFlagType::Door1Opening as Int, TRUE as Int);
+        sim.clear_and_set_model_condition_flags(ctx.owner_slot, &clear, &set);
+    }
+
+    let number_exits = c.open_data().number_of_exit_paths;
+    if number_exits <= 0 {
+        sim.pathfinder_add_object(exit_obj);
+        return;
+    }
+    let which = c.open_core().which_exit_path;
+    if number_exits > 1 {
+        c.open_core_mut().which_exit_path = (which % number_exits) + 1;
+    }
+    let (start_bone, end_bone) = exit_bone_names(number_exits, which);
+    let Some((me_angle, me_layer)) = sim
+        .object(ctx.owner_slot)
+        .map(|o| (o.thing.get_orientation(), o.layer))
+    else {
+        return;
+    };
+    let (_, start_position, _) = single_logical_bone(sim, ctx.owner_slot, &start_bone);
+    let (_, mut end_position, _) = single_logical_bone(sim, ctx.owner_slot, &end_bone);
+
+    sim.set_object_position(exit_obj, &start_position);
+    sim.set_object_orientation(exit_obj, me_angle);
+    sim.set_object_layer(exit_obj, me_layer);
+    let mut exit_path = vec![end_position];
+    sim.pathfinder_add_object(exit_obj);
+
+    let has_ai = sim.has_ai(exit_obj) != FALSE;
+    if has_ai {
+        if sim.has_ai(ctx.owner_slot) != FALSE
+            && sim.ai_is_idle(ctx.owner_slot) != FALSE
+            && sim.object_is_kind_of(ctx.owner_slot, KindOfType::Vehicle) != FALSE
+        {
+            sim.pathfinder_reseat_unit(ctx.owner_slot);
+        }
+        sim.ai_ignore_obstacle(exit_obj, ObjectId::INVALID);
+        crate::modules::update::ai_update::set_ignore_collision_time(
+            sim,
+            exit_obj,
+            zh_common::ini::LOGICFRAMES_PER_SECOND as UnsignedInt,
+        );
+        let _ = sim.pathfinder_adjust_to_possible_destination(exit_obj, &mut end_position);
+    }
+    exit_path.push(end_position);
+    if c.open_core().rally_point_exists != FALSE {
+        exit_path.push(c.open_core().rally_point);
+    }
+    if has_ai {
+        // `doQuickExit`.
+        if let Some(ai_ctx) = sim.ai_context(exit_obj) {
+            crate::modules::update::ai_update::execute(
+                sim,
+                ai_ctx,
+                &crate::modules::update::ai_update::AiCall::QuickExit(exit_path),
+            );
+        }
+        let layer = sim.get_layer_for_destination(&end_position);
+        sim.pathfinder_update_goal(exit_obj, &end_position, layer);
     }
 }
 

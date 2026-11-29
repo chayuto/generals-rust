@@ -1,8 +1,10 @@
 //! `PKT-430`: `AITNGuard` (`AITNGuard.h`, `AITNGuard.cpp`) with the
 //! `AITunnelNetworkGuardState` of `AIStates.cpp` that owns its machine.
-//! Reference: the stock engine's checkpoints of `chosen_spots.rep`
-//! (`tests/golden_game_crc_long.rs`); no C++ vector covers the machine, so the
-//! attack states of a tunnel guard and its save bytes are unverified.
+//! Reference: `tests/cpp_harness/gen_s18_tn_guard_states.cpp`, run by
+//! `tests/golden_s14_attack_states.rs` (AI save bytes and checksum included),
+//! and the stock engine's checkpoints of `chosen_spots.rep`
+//! (`tests/golden_game_crc_long.rs`). Unverified: a crate to pick up, loading a
+//! save.
 //!
 //! The machine is plain data inside the AI module, like [`super::ai_guard`]. Its
 //! attack states are [`attack`] with [`Host::TunnelGuard`], whose goal is this

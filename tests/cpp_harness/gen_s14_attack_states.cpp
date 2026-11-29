@@ -62,6 +62,10 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Scripts.h"
 #endif
+#ifdef S18_TUNNEL
+#include "Common/TunnelTracker.h"
+#include "GameLogic/Module/ContainModule.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -494,6 +498,9 @@ static const Kind kKinds[] = {
      "    Turret\n      TurretTurnRate = 180\n      ControlledWeaponSlots = PRIMARY\n      InitiallyDisabled = Yes\n"
      "      MinIdleScanInterval = 100\n      MaxIdleScanInterval = 200\n      MaxIdleScanAngle = 30\n    End\n"},
 #endif
+#ifdef S18_TUNNEL
+    {"A_Tunnel", "STRUCTURE IMMOBILE", "", 14, "", 400},
+#endif
 };
 static const int kKindCount = static_cast<int>(sizeof(kKinds) / sizeof(kKinds[0]));
 enum { K_RIFLE, K_TANK, K_KNIFE, K_SPLASH, K_LONG, K_LEECH, K_SPENT, K_CREEP, K_FLAK, K_HOVER, K_DUMMY, K_BUNKER,
@@ -522,10 +529,22 @@ static std::string objects_ini() {
         std::ostringstream o;
         o << "Object " << k.name << "\n  KindOf = PRELOAD " << k.kind_of << "\n  Geometry = CYLINDER\n"
           << "  GeometryMajorRadius = " << k.radius << "\n  GeometryHeight = 8\n  GeometryIsSmall = No\n"
-          << "  VisionRange = 120\n  ShroudClearingRange = " << (k.turrets ? 200 : 0) << "\n"
+          << "  VisionRange = 120\n  ShroudClearingRange = "
+#ifdef S18_TUNNEL
+          // A tunnel a human player cannot see cannot be entered.
+          << (k.locomotor[0] && k.locomotor[0] != '-' ? 150 : 0) << "\n"
+#else
+          << (k.turrets ? 200 : 0) << "\n"
+#endif
           << "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = " << k.health << "\n    InitialHealth = "
           << k.health << "\n  End\n"
           << "  Behavior = DestroyDie ModuleTag_Die\n  End\n";
+#ifdef S18_TUNNEL
+        if (std::strcmp(k.name, "A_Tunnel") == 0)
+            o << "  Behavior = TunnelContain ModuleTag_Contain\n    TimeForFullHeal = 3000\n  End\n";
+        else
+            o << "  TransportSlotCount = 1\n";
+#endif
         std::string ai_data =
             k.turrets ? std::string("    AutoAcquireEnemiesWhenIdle = Yes\n    MoodAttackCheckRate = 500\n") + k.turrets
                       : std::string();
@@ -688,6 +707,29 @@ static std::string cells_digest() {
     return hex64(fnv(s));
 }
 
+#ifdef S18_TUNNEL
+S10_TAG(NemesisTag, ObjectID, TunnelTracker, m_curNemesisID)
+S10_TAG(NemesisStampTag, UnsignedInt, TunnelTracker, m_nemesisTimestamp)
+
+// Each player's tunnel tracker, then the container of each unit.
+static std::string tunnel_text() {
+    std::string s;
+    for (int p = 1; p <= 2; ++p) {
+        TunnelTracker* t = ThePlayerList->getNthPlayer(p)->getTunnelSystem();
+        for (ObjectID id : *t->getContainerList()) s += num(static_cast<int>(id)) + ".";
+        s += ",";
+        for (Object* o : *t->getContainedItemsList()) s += num(static_cast<int>(o->getID())) + ".";
+        s += "," + num(t->getContainCount()) + "," + num(static_cast<int>(t->*access_member(NemesisTag()))) + "," +
+             num(t->*access_member(NemesisStampTag())) + ";";
+    }
+    for (size_t i = 0; i < g_ids.size(); ++i) {
+        Object* o = unit(static_cast<int>(i));
+        s += (i ? "." : "") + (o ? who(o->getContainedBy()) : std::string("-"));
+    }
+    return s;
+}
+#endif
+
 // --- operations -------------------------------------------------------------
 
 static Coord3D at(float x, float y) {
@@ -809,6 +851,13 @@ static void op_guard(int u, bool player) {
     const int mode = m < 66 ? GUARDMODE_NORMAL
                             : (m < 83 ? GUARDMODE_GUARD_WITHOUT_PURSUIT : GUARDMODE_GUARD_FLYING_UNITS_ONLY);
     const std::string head = num(u) + " " + num(player ? 1 : 0) + " " + num(mode) + " ";
+#ifdef S18_TUNNEL
+    if (chance(85)) {
+        g_ops.push_back("tn " + head + "-");
+        o->getAI()->aiGuardTunnelNetwork(static_cast<GuardMode>(mode), source);
+        return;
+    }
+#endif
     const uint32_t kind = pick(100);
     if (kind < 40) {
         const Coord3D to = chance(55) ? *o->getPosition() : some_point(o);
@@ -919,6 +968,20 @@ static void random_op(int units) {
     Object* o = unit(u);
     if (!o) return;
     AIUpdateInterface* ai = o->getAI();
+#ifdef S18_TUNNEL
+    // Tunnels only die; a unit inside one only takes orders.
+    if (!ai) {
+        if (o->getContain() && chance(7)) {
+            g_ops.push_back("kill " + num(u));
+            o->kill();
+        }
+        return;
+    }
+    if (o->getContainedBy()) {
+        if (chance(30)) give_order(u);
+        return;
+    }
+#endif
 #ifdef S14_PRIORITY
     if (chance(6)) return op_info(u);
 #endif
@@ -1075,6 +1138,9 @@ int main(int argc, char** argv) {
         data->m_guardEnemyReturnScanRate = 13;
     }
 #endif
+#ifdef S18_TUNNEL
+    TheWritableGlobalData->m_maxTunnelCapacity = 3;
+#endif
     w.load_ini(kArmorIni);
     w.load_ini(locomotors_ini());
     w.init_with_neutral_player();
@@ -1109,7 +1175,9 @@ int main(int argc, char** argv) {
 #else
     const int kScenarios = 80;
 #endif
-#ifdef S18_GUARD
+#ifdef S18_TUNNEL
+    const int kFrames = 110;
+#elif defined(S18_GUARD)
     const int kFrames = 78;
 #else
     const int kFrames = 150;
@@ -1203,6 +1271,21 @@ int main(int argc, char** argv) {
         for (size_t i = layout == 0 ? 1 : 0; i < spawns.size(); ++i) spawns[i].kind = turreted(spawns[i].kind);
 #endif
 
+#ifdef S18_TUNNEL
+        // One or two tunnels for a side and up to two for the other.
+        for (int side = 0; side < 2; ++side) {
+            const int count = side == 0 || pick(4) != 0 ? 1 + static_cast<int>(pick(2)) : 0;
+            for (int n = 0; n < count; ++n)
+                spawns.push_back({kKindCount - 1, side, side ? between(200.0f, 270.0f) : between(55.0f, 120.0f),
+                                  n ? between(180.0f, 260.0f) : between(70.0f, 150.0f), 0.0f});
+        }
+        for (int side = 0; side < 2; ++side) {
+            TunnelTracker* t = ThePlayerList->getNthPlayer(side + 1)->getTunnelSystem();
+            if (!t || t->getContainCount() != 0 || !t->getContainerList()->empty()) return 6;
+            t->*access_member(NemesisTag()) = INVALID_ID;
+            t->*access_member(NemesisStampTag()) = 0;
+        }
+#endif
         TheGameLogic->*access_member(Wp51GLFrameTag()) = frame;
         InitRandom(seed);
         TheGameLogic->setObjectIDCounter(static_cast<ObjectID>(1000));
@@ -1230,6 +1313,9 @@ int main(int argc, char** argv) {
             o->setOrientation(s.angle);
             o->setPosition(&p);
             if (s.kind == K_BUNKER || s.kind == K_TURRETLESS || s.kind == K_T_BASE) pf->addObjectToPathfindMap(o);
+#ifdef S18_TUNNEL
+            if (s.kind == kKindCount - 1) pf->addObjectToPathfindMap(o);
+#endif
             if (s.kind == K_HOVER) set_status_bit(o, OBJECT_STATUS_AIRBORNE_TARGET, true);
             g_ids.push_back(o->getID());
             g_teams.push_back(s.team);
@@ -1293,6 +1379,9 @@ int main(int argc, char** argv) {
             const UnsignedInt changed = chance(75) ? frame + pick(200) : 0;
             TheGameLogic->*access_member(TrigFrameTag()) = changed;
             extra += ",\"guard\":\"0.75,1.9,0.5,1.6,14,9,13\"";
+#ifdef S18_TUNNEL
+            extra += ",\"tunnel\":3";
+#endif
         }
 #endif
         std::fprintf(out, "%s{\"s\":%d,\"frame\":%u,\"seed\":%u,\"spawns\":\"%s\",\"cliff\":\"%s\",\"tape\":\"%s\",\"sight\":\"%s\"%s}",
@@ -1331,12 +1420,41 @@ int main(int argc, char** argv) {
 #ifdef S18_GUARD
                     // The target of the opening duel guards more often than not.
                     if (chance(layout == 0 && u != 0 ? 85 : 75)) op_guard(u, chance(60));
+#ifdef S18_TUNNEL
+                    // Some attack a tunnel of the other side.
+                    if (g_teams[u] != 2 && chance(g_teams[u] == 1 ? 25 : 12)) {
+                        for (int v = units - 1; v >= 0; --v) {
+                            if (unit(v) && unit(v)->getContain() && g_teams[v] == 1 - g_teams[u]) {
+                                op_order(u, "attack", AICMD_ATTACK_OBJECT, false, v, nullptr, NO_MAX_SHOTS_LIMIT);
+                                break;
+                            }
+                        }
+                    }
+#endif
 #endif
                 }
             } else if (f > 1) {
+#ifdef S18_TUNNEL
+                const int rate = layout == 0 ? 3 : 7;
+#else
                 const int rate = layout == 0 ? 3 : 14;
+#endif
                 const int count = chance(rate) ? 1 + static_cast<int>(pick(2)) : 0;
                 for (int n = 0; n < count; ++n) random_op(units);
+#ifdef S18_TUNNEL
+                // Late attacks, once guards are inside: on a tunnel, or on a unit.
+                if (chance(11)) {
+                    const int u = static_cast<int>(pick(units));
+                    Object* o = unit(u);
+                    if (o && o->getAI() && !o->getContainedBy() && g_teams[u] != 2) {
+                        int target = chance(70) ? -1 : some_other(u, true);
+                        for (int v = units - 1; v >= 0 && target < 0; --v)
+                            if (unit(v) && unit(v)->getContain() && g_teams[v] == 1 - g_teams[u]) target = v;
+                        if (target >= 0)
+                            op_order(u, "attack", AICMD_ATTACK_OBJECT, false, target, nullptr, NO_MAX_SHOTS_LIMIT);
+                    }
+                }
+#endif
             }
             g_dump_unit = -1;
 #ifdef S18_GUARD
@@ -1364,6 +1482,9 @@ int main(int argc, char** argv) {
 #endif
 #ifdef S18_GUARD
             row << ",\"tc\":" << changed_areas;
+#endif
+#ifdef S18_TUNNEL
+            row << ",\"tn\":\"" << tunnel_text() << "\"";
 #endif
 #ifdef S14_TURRETS
             if (f == kFrames - 1) row << ",\"launch\":\"" << launch_text(g_ids) << "\"";
