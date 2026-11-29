@@ -39,6 +39,8 @@ use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::load_game::{load_blocks, load_game, LoadError};
 use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::GameSession;
+use zh_logic::player::player::Player;
+use zh_logic::player::player_list::PlayerList;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SaveGame.json");
 const FRAME: u32 = 300;
@@ -246,8 +248,19 @@ fn retail_saves_load_and_save_again() {
             }
         }
         let file = file.expect("saved file");
+        // The players as their block leaves them, with no objects loaded.
+        let mut as_loaded = None;
+        with_started(&fs, name, options.as_deref(), dirs, |target| {
+            let map = target.map.clone();
+            let (sim, parts) = target.session.save_parts();
+            load_blocks(sim, parts, &without_logic(&file), &map, true).expect("load");
+            as_loaded = Some(sim.world.players.clone());
+        });
+        let Some(as_loaded) = as_loaded else {
+            return;
+        };
         let checked = with_started(&fs, name, options.as_deref(), dirs, |target| {
-            check(name, &file, target);
+            check(name, &file, &as_loaded, target);
             if reference.is_none() {
                 // The sets the searches for enemies read are filled again.
                 let (sim, _) = target.session.save_parts();
@@ -262,7 +275,48 @@ fn retail_saves_load_and_save_again() {
     }
 }
 
-fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
+/// The file without its objects: each block is its token with a length byte, the
+/// size and the payload.
+fn without_logic(file: &[u8]) -> Vec<u8> {
+    let blocks = read_blocks(file).expect("framing");
+    let (token, payload) = blocks
+        .iter()
+        .find(|b| b.0 == "CHUNK_GameLogic")
+        .expect("logic block");
+    let at = payload.as_ptr() as usize - file.as_ptr() as usize;
+    let start = at - 4 - token.len() - 1;
+    assert_eq!(&file[start + 1..at - 4], token.as_bytes());
+    [&file[..start], &file[at + payload.len()..]].concat()
+}
+
+/// What making the objects adds to the players as the file has them: warehouses
+/// and centres under the ids from the saved counter on, and upgrades granted to
+/// the neutral player.
+fn check_players_kept(name: &str, saved: &PlayerList, after: &PlayerList, counter: i32) {
+    let mut added = 0;
+    for i in 0..saved.player_count() {
+        let was = saved.player(i).expect("player");
+        let is = after.player(i).expect("player");
+        for (was, is) in [
+            (&was.supply_warehouses, &is.supply_warehouses),
+            (&was.supply_centers, &is.supply_centers),
+        ] {
+            assert_eq!(&is[..was.len()], &was[..], "{name} player {i}");
+            let new = &is[was.len()..];
+            assert!(new.iter().all(|id| id.0 >= counter), "{name}: {new:?}");
+            added += new.len();
+        }
+        let names = |p: &Player| p.upgrades.iter().map(|u| u.name.clone()).collect::<BTreeSet<_>>();
+        assert!(names(is).is_superset(&names(was)), "{name} player {i}");
+        if names(is) != names(was) {
+            assert_eq!(i, 0, "{name}: upgrades added to player {i}");
+        }
+    }
+    assert!(added > 0, "{name}: no warehouse listed again");
+    eprintln!("{name}: {added} resource entries added");
+}
+
+fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'_>) {
     let map = target.map.clone();
     let loaded = {
         let (sim, parts) = target.session.save_parts();
@@ -315,6 +369,20 @@ fn check(name: &str, file: &[u8], target: &mut Started<'_>) {
             assert_eq!(sorted(&team.members), sorted(members), "{name}");
         }
         team.members = members.clone();
+    }
+    // The players load before the objects, and keep what making the objects adds.
+    if loaded.logic.is_some() {
+        let (sim, _) = target.session.save_parts();
+        let counter = loaded.map.object_id_counter.0;
+        check_players_kept(name, as_loaded, &sim.world.players, counter);
+        // Saved again below as the players block left them, but for the power the
+        // objects bring, which no block holds.
+        let mut players = as_loaded.clone();
+        for i in 0..players.player_count() {
+            let from = sim.world.players.player(i).expect("player").energy.clone();
+            players.player_mut(i).expect("player").energy = from;
+        }
+        sim.world.players = players;
     }
     // `save_game` first brings the radar up to date with the objects, which here are
     // those of the game just started: the radar is written before that.

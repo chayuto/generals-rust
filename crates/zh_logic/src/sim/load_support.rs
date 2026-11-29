@@ -2,11 +2,12 @@
 //! `gamelogic::load_logic`).
 
 use zh_common::math::Coord3D;
-use zh_common::types::{ObjectId, TeamId, FALSE, TRUE};
+use zh_common::types::{Int, ObjectId, TeamId, FALSE, TRUE};
 
 use crate::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use crate::pathfinder::ai_pathfind::{Footprint, PathWorld};
-use crate::sim::SimContext;
+use crate::rules::kind_of::KindOfType;
+use crate::sim::{SimContext, SimView};
 
 /// The wall pieces of the started map, which are on it for the pathfinder's first
 /// `newMap` and are destroyed before the saved objects load.
@@ -26,7 +27,23 @@ impl SimContext {
     /// `GameLogic::prepareLogicForObjectLoad`: the started game is emptied of its
     /// objects, and the pathfinder is made as the reference's loader has it. (The
     /// reference resets the engine and starts the saved map without its objects.)
-    pub fn remove_all_objects_for_load(&mut self) {
+    /// Returns the number of objects that start makes all the same: bridges, their
+    /// towers and wall pieces, which take ids from the saved counter.
+    pub fn remove_all_objects_for_load(&mut self) -> Int {
+        let map_made = self
+            .world
+            .objects
+            .world_iter()
+            .filter(|&slot| {
+                [
+                    KindOfType::Bridge,
+                    KindOfType::BridgeTower,
+                    KindOfType::WalkOnTopOfWall,
+                ]
+                .into_iter()
+                .any(|kind| self.object_is_kind_of(slot, kind) != FALSE)
+            })
+            .count() as Int;
         let listed: Vec<ObjectId> = self
             .world
             .pathfinder
@@ -55,6 +72,7 @@ impl SimContext {
         }
         self.world.pending_team_member_moves.clear();
         self.new_pathfinder_for_load(&listed, &MapWalls(walls));
+        map_made
     }
 
     /// `Pathfinder::reset`, the bridges `TerrainLogic::newMap` adds, and the first
@@ -98,6 +116,33 @@ impl SimContext {
             pathfinder.remove_wall_piece(wall.id);
         }
         self.world.pathfinder = Some(pathfinder);
+    }
+
+    /// The length of every player's supply warehouse and centre lists.
+    pub fn resource_list_lengths(&self) -> Vec<(usize, usize)> {
+        let players = &self.world.players;
+        (0..players.player_count())
+            .map(|i| {
+                players.player(i).map_or((0, 0), |p| {
+                    (p.supply_warehouses.len(), p.supply_centers.len())
+                })
+            })
+            .collect()
+    }
+
+    /// An object loads over a new one, which its create modules listed under the
+    /// id it had then (`id`); the lists past `lengths` take that id.
+    pub fn rename_new_resource_entries(&mut self, lengths: &[(usize, usize)], id: ObjectId) {
+        for (i, &(warehouses, centers)) in (0..).zip(lengths) {
+            if let Some(player) = self.world.players.player_mut(i) {
+                for entry in player.supply_warehouses.iter_mut().skip(warehouses) {
+                    *entry = id;
+                }
+                for entry in player.supply_centers.iter_mut().skip(centers) {
+                    *entry = id;
+                }
+            }
+        }
     }
 
     /// `Object::setOrRestoreTeam` with `restoring`: the member lists and the power

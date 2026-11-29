@@ -208,9 +208,12 @@ pub fn load_blocks(
     let load_objects = blocks
         .iter()
         .any(|b| b.0 == "CHUNK_GameLogic" && b.1.first() == Some(&10));
-    if load_objects {
-        sim.remove_all_objects_for_load();
-    }
+    // The map start of a load makes some objects, which take the first ids.
+    let map_made = if load_objects {
+        sim.remove_all_objects_for_load()
+    } else {
+        0
+    };
     clear_for_load(sim, &mut parts);
 
     let mut logic = None;
@@ -243,7 +246,7 @@ pub fn load_blocks(
                 }
             }),
             "CHUNK_GameStateMap" => GameStateMapLoad::load(&mut x).map(|read| {
-                sim.world.next_object_id = read.object_id_counter.0;
+                sim.world.next_object_id = read.object_id_counter.0.wrapping_add(map_made);
                 loaded_map = Some(read);
             }),
             "CHUNK_TerrainLogic" => match sim.terrain.terrain_logic_mut() {
@@ -297,29 +300,15 @@ pub fn load_blocks(
             ),
             "CHUNK_Partition" => sim.world.partition.xfer(&mut x),
             "CHUNK_GameLogic" if load_objects => {
-                // Making the objects runs their create code, which writes to the
-                // players the file already gave: warehouses and centres are listed
-                // again, and the neutral player is granted upgrades. The players
-                // are put back as loaded, but for the power the objects bring.
-                // The reference, from reading, keeps such additions (its list
-                // entries name the ids the new objects first have).
-                let players = sim.world.players.clone();
-                let read = load_logic(sim, parts.teams, &mut logic_campaign, &mut x, wide_chars_32);
-                let mut made = std::mem::replace(&mut sim.world.players, players);
-                for i in 0..made.player_count() {
-                    if let (Some(from), Some(to)) =
-                        (made.player_mut(i), sim.world.players.player_mut(i))
-                    {
-                        std::mem::swap(&mut from.energy, &mut to.energy);
-                    }
-                }
-                read.map(|read| {
-                    logic = Some(read);
-                    not_loaded.push(NotLoaded {
-                        block: token.clone(),
-                        reason: "a loaded game does not yet play on as the saved one",
-                    });
-                })
+                load_logic(sim, parts.teams, &mut logic_campaign, &mut x, wide_chars_32).map(
+                    |read| {
+                        logic = Some(read);
+                        not_loaded.push(NotLoaded {
+                            block: token.clone(),
+                            reason: "a loaded game does not yet play on as the saved one",
+                        });
+                    },
+                )
             }
             _ => {
                 let reason = match token.as_str() {

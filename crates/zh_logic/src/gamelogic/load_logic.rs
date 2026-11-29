@@ -59,6 +59,8 @@ pub struct LoadedLogic {
     /// Module classes (also `object head` and `object tail`) that failed.
     pub failed: BTreeMap<String, ModuleFailure>,
     file: Vec<FileObject>,
+    /// `m_nextObjID` while the objects are made.
+    counter: Int,
 }
 
 impl LoadedLogic {
@@ -289,6 +291,9 @@ fn load_object(
     loaded: &mut LoadedLogic,
     contained: &mut Vec<(ObjectSlot, ObjectId)>,
 ) -> Result<(), XferError> {
+    // `newObject` gives the object the counter's id before its own is loaded.
+    let counter = ObjectId(loaded.counter);
+    loaded.counter = loaded.counter.wrapping_add(1);
     let mut x = reader(data, wide_chars_32);
     let mut version: XferVersion = 9;
     x.xfer_version(&mut version, 9)?;
@@ -305,6 +310,7 @@ fn load_object(
         .ok_or(XferError::InvalidData)?;
     sim.world.next_object_id = id.0;
     let neutral = sim.player_default_team(sim.world.neutral_team_id);
+    let listed = sim.resource_list_lengths();
     let slot = sim.spawn_object_with_status(
         template_id,
         neutral,
@@ -312,6 +318,7 @@ fn load_object(
         0.0,
         Default::default(),
     );
+    sim.rename_new_resource_entries(&listed, counter);
     // A constructor that makes further objects would take saved ids.
     require(sim.world.next_object_id == id.0.wrapping_add(1))?;
 
@@ -482,7 +489,10 @@ pub fn load_logic(
 
     let mut objects: UnsignedInt = 0;
     x.xfer_unsigned_int(&mut objects)?;
-    let mut loaded = LoadedLogic::default();
+    let mut loaded = LoadedLogic {
+        counter: sim.world.next_object_id,
+        ..LoadedLogic::default()
+    };
     let mut contained = Vec::new();
     for _ in 0..objects {
         let mut toc: UnsignedShort = 0;
