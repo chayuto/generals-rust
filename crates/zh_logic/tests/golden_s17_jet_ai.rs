@@ -153,7 +153,6 @@ fn world(vectors: &str, cells: Int) -> SimContext {
     sim.terrain = Box::new(Terrain { map, cells });
     sim.init_partition(20.0, extent(cells));
     let w = &mut sim.world;
-    w.ai_enable_repulsors = FALSE;
     for (player, team) in TEAMS.into_iter().enumerate() {
         w.team_players.insert(team, player as i32);
         w.player_default_teams.insert(player as i32, team);

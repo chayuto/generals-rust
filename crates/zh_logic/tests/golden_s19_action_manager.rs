@@ -173,7 +173,7 @@ fn reset(sim: &mut SimContext) {
     sim.world.frame = 100;
     sim.world.rng.init_random_with_seed(1);
     sim.world.next_object_id = 1000;
-    sim.world.ai_enable_repulsors = FALSE;
+    sim.rules.ai_data.enable_repulsors = FALSE;
     sim.init_partition(20.0, extent());
     let w = &mut sim.world;
     for (player, team) in TEAMS.into_iter().enumerate() {

@@ -370,7 +370,7 @@ fn world(vectors: &str, cells: Int) -> SimContext {
         cliff: vec![b'0'; (cells * cells) as usize],
         map: empty_map(cells),
     });
-    sim.world.ai_enable_repulsors = FALSE;
+    sim.rules.ai_data.enable_repulsors = FALSE;
     sim.init_partition(20.0, extent(cells));
     let w = &mut sim.world;
     for (player, team) in TEAMS.into_iter().enumerate() {

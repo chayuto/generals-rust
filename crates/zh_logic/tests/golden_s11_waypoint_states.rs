@@ -395,7 +395,7 @@ fn world(tape: &SharedTape, cells: Int, cliff: &str, ways: &str) -> SimContext {
     });
     sim.rules.ai_data.skirmish_group_fudge_value = 40.0;
     // The harness leaves `m_enableRepulsors` off: no repulsor helpers.
-    sim.world.ai_enable_repulsors = FALSE;
+    sim.rules.ai_data.enable_repulsors = FALSE;
     sim.init_partition(20.0, extent(cells));
     let w = &mut sim.world;
     for (player, team) in TEAMS.into_iter().enumerate() {

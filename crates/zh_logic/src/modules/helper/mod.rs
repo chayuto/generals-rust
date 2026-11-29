@@ -98,7 +98,7 @@ pub fn attach_object_helpers(sim: &mut SimContext, obj_slot: ObjectSlot) {
         }
     }
 
-    if sim.world.ai_enable_repulsors != FALSE && can_be_repulsed {
+    if sim.rules.ai_data.enable_repulsors != FALSE && can_be_repulsed {
         let rep_tag = sim.rules.name_keys.name_to_key("ModuleTag_RepulsorHelper");
         let rep_name = sim.rules.name_keys.name_to_key("ObjectRepulsorHelper");
         let rep_slot = sim.world.attach_module(

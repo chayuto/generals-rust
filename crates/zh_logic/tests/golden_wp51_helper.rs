@@ -151,7 +151,7 @@ End",
         let want_ws = get_i32_vec(line, "ws").unwrap();
 
         sim.world.frame = frame0;
-        sim.world.ai_enable_repulsors = if repulsors { TRUE } else { FALSE };
+        sim.rules.ai_data.enable_repulsors = if repulsors { TRUE } else { FALSE };
 
         let obj_name = format!("H51_Unit_{seed}");
         let kind_extra = format!(

@@ -70,7 +70,7 @@ fn world(tape: &Tape) -> SimContext {
     sim.rules.global_data.partition_cell_size = 20.0;
     sim.rules.ai_data.retaliate_friends_radius = 120.0;
     sim.rules.ai_data.max_retaliate_distance = 210.0;
-    sim.world.ai_enable_repulsors = 0;
+    sim.rules.ai_data.enable_repulsors = 0;
     sim.ai_seams = shared(Seams(tape.clone()));
     sim.init_partition(
         20.0,

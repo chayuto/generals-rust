@@ -2658,7 +2658,6 @@ pub struct SimWorld {
     pub sleepy_updates: SleepyUpdateHeap<ModuleSlot>,
     pub objects_to_destroy: Vec<(ObjectSlot, u32)>,
     pub next_object_id: Int,
-    pub ai_enable_repulsors: Bool,
     /// `ThePlayerList`.
     pub players: PlayerList,
     pub team_players: BTreeMap<TeamId, Int>,
@@ -2828,7 +2827,6 @@ impl SimWorld {
             sleepy_updates: SleepyUpdateHeap::new(),
             objects_to_destroy: Vec::new(),
             next_object_id: 1,
-            ai_enable_repulsors: TRUE,
             ai_groups: Default::default(),
             players: PlayerList::default(),
             team_players: BTreeMap::new(),
@@ -5915,7 +5913,7 @@ impl SimView for SimContext {
     }
 
     fn ai_enable_repulsors(&self) -> Bool {
-        self.world.ai_enable_repulsors
+        self.rules.ai_data.enable_repulsors
     }
 
     fn object_would_ignite(&self, owner: ObjectSlot) -> Bool {
