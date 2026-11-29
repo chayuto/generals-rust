@@ -82,6 +82,9 @@ pub struct MapSource {
     pub inis: Vec<(String, Vec<u8>)>,
 }
 
+/// The label of the name `Player::init` fetches for a general.
+pub const GENERAL_NAME_LABEL: &str = "SCIENCE:GeneralName";
+
 /// What `startNewGame` reads from outside the rule data.
 #[derive(Debug, Clone, Default)]
 pub struct StartParms {
@@ -94,6 +97,9 @@ pub struct StartParms {
     pub skirmish_scripts: Option<Vec<u8>>,
     /// `Data\Scripts\MultiplayerScripts.scb`, the victory and defeat scripts.
     pub multiplayer_scripts: Option<Vec<u8>>,
+    /// The game text of [`GENERAL_NAME_LABEL`], which every player keeps. `None`
+    /// keeps the label.
+    pub general_name: Option<Vec<u16>>,
     /// `Data\INI\ChallengeMode.ini`, for the generals that start locked.
     pub challenge_mode_ini: Vec<u8>,
     /// The models of the bridge definitions, for the bridges drawn into the map.
@@ -582,6 +588,7 @@ struct Env<'a> {
     waypoint_ids: &'a [UnsignedInt],
     starting_cash: UnsignedInt,
     occupied: [bool; MAX_SLOTS],
+    general_name: &'a [u16],
 }
 
 impl Env<'_> {
@@ -612,7 +619,7 @@ impl Env<'_> {
             frame: sim.world.frame,
             starting_cash: self.starting_cash,
             occupied: self.occupied,
-            general_name: "SCIENCE:GeneralName".encode_utf16().collect(),
+            general_name: self.general_name.to_vec(),
             waypoints: self.waypoints,
             waypoint_ids: self.waypoint_ids,
             upgrade_masks,
@@ -1795,8 +1802,13 @@ pub fn start_new_game_observed(
     sides.validate_sides(&keys);
 
     let waypoint_ids: Vec<UnsignedInt> = terrain.waypoints().map(|w| w.id).collect();
+    let general_name: Vec<u16> = parms
+        .general_name
+        .clone()
+        .unwrap_or_else(|| GENERAL_NAME_LABEL.encode_utf16().collect());
     let env = Env {
         sides_keys: keys,
+        general_name: &general_name,
         waypoints: &waypoints.clone(),
         waypoint_ids: &waypoint_ids,
         starting_cash: game.as_ref().map_or(

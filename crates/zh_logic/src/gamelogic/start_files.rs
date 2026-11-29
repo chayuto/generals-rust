@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
+use zh_common::io::game_text::csf_fetch;
 use zh_common::io::recorder::GameOptions;
 
 use crate::gamelogic::game_engine::GameDataLoader;
-use crate::gamelogic::game_logic::{MapSource, StartParms};
+use crate::gamelogic::game_logic::{MapSource, StartParms, GENERAL_NAME_LABEL};
 use crate::object::model_bones::ModelBoneCatalog;
 use crate::terrain::BridgeModels;
 
@@ -133,6 +134,9 @@ pub fn start_parms(
         game: Some(options),
         skirmish_scripts: read("Data\\Scripts\\SkirmishScripts.scb"),
         multiplayer_scripts: read("Data\\Scripts\\MultiplayerScripts.scb"),
+        // The reference takes the installed language's table; this reads English.
+        general_name: read("Data\\English\\Generals.csf")
+            .and_then(|table| csf_fetch(&table, GENERAL_NAME_LABEL)),
         challenge_mode_ini: read("Data\\INI\\ChallengeMode.ini").unwrap_or_default(),
         bridge_models: BridgeModels::load(loader.rules.terrain_roads.bridges.iter(), read),
         model_bones: None,
