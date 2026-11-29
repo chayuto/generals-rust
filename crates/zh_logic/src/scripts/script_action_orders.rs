@@ -80,6 +80,54 @@ impl ScriptEngine {
                     world.move_order(MoveOrder::TeamGuardArea(team, &area));
                 }
             }
+            at::NAMED_ENTER_NAMED => {
+                if let Some(unit) = self.unit_named(&first) {
+                    if let Some(target) = self.unit_named(&second) {
+                        world.move_order(MoveOrder::UnitEnter(unit, target));
+                    }
+                }
+            }
+            at::TEAM_ENTER_NAMED => {
+                if let Some(team) = self.team_named(world, &first) {
+                    if let Some(target) = self.unit_named(&second) {
+                        world.move_order(MoveOrder::TeamEnter(team, target));
+                    }
+                }
+            }
+            at::NAMED_EXIT_ALL => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitExitAll(unit));
+                }
+            }
+            at::TEAM_EXIT_ALL => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamExitAll(team));
+                }
+            }
+            at::TEAM_GARRISON_SPECIFIC_BUILDING => {
+                if let Some(team) = self.team_named(world, &first) {
+                    if let Some(building) = self.unit_named(&second) {
+                        world.move_order(MoveOrder::TeamGarrison(team, building));
+                    }
+                }
+            }
+            at::TEAM_EXIT_ALL_BUILDINGS => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamExitBuildings(team));
+                }
+            }
+            at::NAMED_SET_ATTITUDE => {
+                if let Some(unit) = self.unit_named(&first) {
+                    let attitude = parm(&a.parms, 1).int_val;
+                    world.move_order(MoveOrder::UnitAttitude(unit, attitude));
+                }
+            }
+            at::TEAM_SET_ATTITUDE => {
+                if let Some(team) = self.team_named(world, &first) {
+                    let attitude = parm(&a.parms, 1).int_val;
+                    world.move_order(MoveOrder::TeamAttitude(team, attitude));
+                }
+            }
             at::NAMED_STOP => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.move_order(MoveOrder::UnitStop(unit));

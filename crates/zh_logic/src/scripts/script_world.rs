@@ -20,7 +20,7 @@ use crate::ai::ai_group::send_order;
 use crate::ai::command_button_order::group_do_command_button;
 use crate::ai::ai_group::{
     add as add_to_group, create_group, group_attack_object, group_attack_team, group_hunt,
-    group_idle, group_order_on_area, leave_group, GroupId,
+    group_idle, group_order_on_area, is_ai_dead, is_idle, leave_group, GroupId,
 };
 use crate::combat::locomotor_set::LocomotorSetType;
 use crate::modules::module::CommandSourceType;
@@ -788,14 +788,14 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn team_group_is_idle(&mut self, _team: ScriptTeamId) -> bool {
-        self.missing("AIGroup::isIdle");
-        false
+    fn team_group_is_idle(&mut self, team: ScriptTeamId) -> bool {
+        let group = self.team_group(team);
+        is_idle(self.sim, group)
     }
 
-    fn team_group_is_ai_dead(&mut self, _team: ScriptTeamId) -> bool {
-        self.missing("AIGroup::isGroupAiDead");
-        false
+    fn team_group_is_ai_dead(&mut self, team: ScriptTeamId) -> bool {
+        let group = self.team_group(team);
+        is_ai_dead(self.sim, group)
     }
 
     fn attack_order(&mut self, order: AttackOrder<'_>) {

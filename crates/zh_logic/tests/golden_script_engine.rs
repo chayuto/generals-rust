@@ -1130,6 +1130,15 @@ fn script_engine_matches_the_reference() {
         at::TEAM_STOP_AND_DISBAND,
         // `command_button_order.rs`, and the game CRC in `golden_game_frames.rs`.
         at::TEAM_USE_COMMANDBUTTON_ABILITY,
+        // Entering, leaving, garrisoning and attitudes; `golden_script_orders.rs`.
+        at::NAMED_ENTER_NAMED,
+        at::TEAM_ENTER_NAMED,
+        at::NAMED_EXIT_ALL,
+        at::TEAM_EXIT_ALL,
+        at::TEAM_GARRISON_SPECIFIC_BUILDING,
+        at::TEAM_EXIT_ALL_BUILDINGS,
+        at::NAMED_SET_ATTITUDE,
+        at::TEAM_SET_ATTITUDE,
     ];
     for a in PORTED_ACTIONS {
         assert!(
@@ -1300,7 +1309,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 70);
-    assert_eq!(PORTED_ACTIONS.len(), 113);
+    assert_eq!(PORTED_ACTIONS.len(), 121);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

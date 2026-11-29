@@ -18,10 +18,12 @@ use zh_logic::ai::seams::{shared, AiSeams};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::locomotor_set::LocomotorSetType;
 use zh_logic::gamelogic::game_engine::{GameDataLoader, StartupStores};
+use zh_logic::modules::module::CommandSourceType;
 use zh_logic::modules::update::ai_update::{AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::player::player_list::PlayerList;
 use zh_logic::player::seams::PlayerEnv;
 use zh_logic::player::team::TeamFactory;
+use zh_logic::scripts::script_engine::ScriptTeamId;
 use zh_logic::scripts::{GameScripts, Parameter, ParameterType, ScriptAction, ScriptGame};
 use zh_logic::sim::{SimApi, SimContext, SimView};
 use zh_logic::spatial::sides_list::SidesList;
@@ -42,6 +44,11 @@ struct Log {
 type SharedLog = Arc<Mutex<Log>>; // determinism-ok: the harness log
 
 struct Recorder(SharedLog);
+
+/// Takes no order, so the unit's own AI carries it out.
+struct Through;
+
+impl AiSeams for Through {}
 
 fn hex(value: Real) -> String {
     format!("{:08x}", value.to_bits())
@@ -67,6 +74,10 @@ fn command_name(cmd: AiCommandType) -> String {
         C::GuardArea => "guardarea",
         C::Hunt => "hunt",
         C::AttackArea => "attackarea",
+        C::Enter => "enter",
+        C::Exit => "exit",
+        C::Evacuate => "evacuate",
+        C::MoveToPositionAndEvacuate => "moveevacuate",
         other => return format!("{other:?}"),
     }
     .to_owned()
@@ -297,6 +308,39 @@ impl Game {
             .and_then(|a| a.downcast_mut::<AiUpdate>())
     }
 
+    /// `idle <team> <isIdle> <isGroupAiDead>`: the sequential scripts' checks.
+    fn idle(&mut self, words: &[&str]) {
+        let want = (words[2] == "1", words[3] == "1");
+        let team = self.team_ids[TEAMS.iter().position(|&t| t == words[1]).expect("team")];
+        let Game {
+            sim,
+            stores,
+            teams,
+            scripts,
+            waypoints,
+            named,
+            ..
+        } = self;
+        let mut got = (false, false);
+        scripts.with_world(
+            sim,
+            ScriptGame {
+                teams,
+                stores,
+                waypoints,
+                named_objects: named,
+            },
+            |_, world| {
+                let id = team.0 as ScriptTeamId;
+                got = (
+                    world.team_group_is_idle(id),
+                    world.team_group_is_ai_dead(id),
+                );
+            },
+        );
+        assert_eq!(got, want, "{}", words[1]);
+    }
+
     /// `act <type> <first> <second> <third> = <orders> / <units>`.
     fn act(&mut self, line: &str) {
         let (head, answer) = line.split_once(" = ").expect("answer");
@@ -308,9 +352,12 @@ impl Game {
         };
         let mut third = Parameter::new(ParameterType::Int, 0);
         third.int_val = words[4].parse().expect("int");
+        // An attitude is the second parameter's integer.
+        let mut second = parm(3);
+        second.int_val = third.int_val;
         let mut action = ScriptAction {
             action_type: words[1].parse().expect("type"),
-            parms: vec![parm(2), parm(3), third],
+            parms: vec![parm(2), second, third],
             has_warnings: 0,
         };
         {
@@ -367,7 +414,10 @@ impl Game {
             let group = self.sim.object(self.objects[i]).expect("object").ai_group;
             got += &format!(" {}", group.map_or(0, |g| g - self.group_base));
             if let Some(ai) = self.ai(i) {
-                got += &format!(".{}.{}", ai.cur_locomotor_set as i32, ai.waypoint_count);
+                got += &format!(
+                    ".{}.{}.{}",
+                    ai.cur_locomotor_set as i32, ai.waypoint_count, ai.attitude as i32
+                );
             }
         }
         assert_eq!(got, format!("{want_orders} /{want_units}"), "{head}");
@@ -388,6 +438,7 @@ fn orders_match_the_reference() {
     let mut current: Option<Game> = None;
     let mut actions = 0;
     let mut probes = 0;
+    let mut idles = 0;
     for line in lines() {
         let words: Vec<&str> = line.split(' ').collect();
         match words[0] {
@@ -432,6 +483,39 @@ fn orders_match_the_reference() {
                 let at = Coord3D::new(float(words[2]), float(words[3]), 0.0);
                 g.sim.set_object_position(slot, &at);
             }
+            "busy" => {
+                let g = current.as_mut().expect("scene");
+                let slot = g.objects[number(words[1])];
+                let parms =
+                    AiCommandParms::new(AiCommandType::Busy, CommandSourceType::FromScript);
+                // Past the recorder, to the unit's own AI.
+                let recorder = std::mem::replace(&mut g.sim.ai_seams, shared(Through));
+                ai_group::send_order(&mut g.sim, slot, parms);
+                g.sim.ai_seams = recorder;
+            }
+            "dead" => {
+                let g = current.as_mut().expect("scene");
+                let slot = g.objects[number(words[1])];
+                let object = g.sim.world.objects.get_mut(slot).expect("object");
+                object.set_effectively_dead(TRUE);
+            }
+            "entered" => {
+                let g = current.as_mut().expect("scene");
+                let slot = g.objects[number(words[1])];
+                let mask = words[2].parse().expect("mask");
+                let module = g.sim.object(slot).and_then(|o| o.contain_slot);
+                g.sim
+                    .dispatch_module(module.expect("contain"), |m, _, _| {
+                        m.as_contain_mut()
+                            .expect("contain")
+                            .set_player_entered_mask(mask);
+                    })
+                    .expect("dispatch");
+            }
+            "idle" => {
+                current.as_mut().expect("scene").idle(&words);
+                idles += 1;
+            }
             "act" => {
                 current.as_mut().expect("scene").act(line);
                 actions += 1;
@@ -446,6 +530,7 @@ fn orders_match_the_reference() {
             other => panic!("unknown line {other}"),
         }
     }
-    assert_eq!(probes, 60);
-    assert!(actions > 1200, "{actions}");
+    assert_eq!(probes, 90);
+    assert!(actions > 2000, "{actions}");
+    assert!(idles > 300, "{idles}");
 }

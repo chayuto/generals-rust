@@ -811,8 +811,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         world.set_all_difficulty_bonuses(true);
         world.do_shroud_reveal(at_point(0.0, 0.0), 1.0, human);
         world.undo_shroud_reveal(at_point(0.0, 0.0), 1.0, human);
-        assert!(!world.team_group_is_idle(1));
-        assert!(!world.team_group_is_ai_dead(1));
         assert_eq!(world.audio_length_ms("x").to_bits(), 0);
         assert!(!world.music_track_completed("x", 1));
         let parameter = number(0);
@@ -830,8 +828,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
     assert_eq!(
         new,
         [
-            "AIGroup::isGroupAiDead",
-            "AIGroup::isIdle",
             "AudioManager::getAudioLengthMS",
             "AudioManager::hasMusicTrackCompleted",
             "Object::kill",

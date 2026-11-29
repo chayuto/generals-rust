@@ -6,8 +6,10 @@
 use super::*;
 use crate::ai::ai_group::{
     group_follow_waypoint_path, group_guard_object, group_guard_position, group_idle,
-    group_move_to_position, send_order,
+    group_evacuate, group_move_to_position, group_order_on_object, send_order, set_attitude,
 };
+use crate::modules::module::AttitudeType;
+use crate::rules::kind_of::KindOfType;
 use zh_common::types::Real;
 
 /// `GUARDMODE_NORMAL`.
@@ -37,6 +39,18 @@ pub enum MoveOrder<'a> {
     TeamGuardArea(ScriptTeamId, &'a str),
     UnitStop(ObjectId),
     TeamStop(ScriptTeamId),
+    /// The unit, then what it gets into.
+    UnitEnter(ObjectId, ObjectId),
+    TeamEnter(ScriptTeamId, ObjectId),
+    /// A transport puts everyone out.
+    UnitExitAll(ObjectId),
+    TeamExitAll(ScriptTeamId),
+    /// Only a structure nobody else has entered takes the team.
+    TeamGarrison(ScriptTeamId, ObjectId),
+    TeamExitBuildings(ScriptTeamId),
+    /// An `AttitudeType` value.
+    UnitAttitude(ObjectId, Int),
+    TeamAttitude(ScriptTeamId, Int),
 }
 
 impl LiveWorld<'_> {
@@ -159,7 +173,88 @@ impl LiveWorld<'_> {
                 let group = self.team_group(team);
                 group_idle(self.sim, group, source);
             }
+            MoveOrder::UnitEnter(unit, target) => {
+                if self.slot(target).is_none() {
+                    return;
+                }
+                let mut parms = AiCommandParms::new(AiCommandType::Enter, source);
+                parms.obj = Some(target);
+                self.order_unit(unit, parms, true);
+            }
+            MoveOrder::TeamEnter(team, target) => {
+                if self.slot(target).is_none() {
+                    return;
+                }
+                let group = self.team_group(team);
+                group_order_on_object(self.sim, group, AiCommandType::Enter, target, source);
+            }
+            MoveOrder::UnitExitAll(unit) => {
+                let parms = AiCommandParms::new(AiCommandType::Evacuate, source);
+                self.order_unit(unit, parms, true);
+            }
+            MoveOrder::TeamExitAll(team) => {
+                let group = self.team_group(team);
+                group_evacuate(self.sim, group, source);
+            }
+            MoveOrder::TeamGarrison(team, building) => {
+                if !self.may_garrison(team, building) {
+                    return;
+                }
+                let group = self.team_group(team);
+                group_order_on_object(self.sim, group, AiCommandType::Enter, building, source);
+            }
+            MoveOrder::TeamExitBuildings(team) => {
+                for id in self.team_members(team) {
+                    let parms = AiCommandParms::new(AiCommandType::Exit, source);
+                    self.order_unit(id, parms, false);
+                }
+            }
+            MoveOrder::UnitAttitude(unit, value) => {
+                let Some(module) = self.object(unit).and_then(|o| o.ai_slot) else {
+                    return;
+                };
+                let attitude = AttitudeType::from_dict_value(value);
+                if let Some(ai) = self
+                    .sim
+                    .resident_state_mut(module)
+                    .and_then(|a| a.downcast_mut::<AiUpdate>())
+                {
+                    ai.attitude = attitude;
+                } else {
+                    let _ = self.sim.dispatch_module(module, |m, _, _| {
+                        if let Some(ai) = m.as_ai_mut() {
+                            ai.set_attitude(attitude);
+                        }
+                    });
+                }
+            }
+            MoveOrder::TeamAttitude(team, value) => {
+                let group = self.team_group(team);
+                set_attitude(self.sim, group, AttitudeType::from_dict_value(value));
+            }
         }
+    }
+
+    /// The checks of `doTeamGarrisonSpecificBuilding`: a container that is a
+    /// structure and that no other player has entered.
+    fn may_garrison(&self, team: ScriptTeamId, building: ObjectId) -> bool {
+        let Some(slot) = self.slot(building) else {
+            return false;
+        };
+        let Some((module, _)) = self.sim.contain_module(slot) else {
+            return false;
+        };
+        let Some(contain) = module.as_contain() else {
+            return false;
+        };
+        let entered = contain.get_player_entered_mask();
+        if self.sim.object_is_kind_of(slot, KindOfType::Structure) == 0 {
+            return false;
+        }
+        entered == 0
+            || self
+                .team_controlling_player(team)
+                .is_some_and(|p| u32::from(entered) == 1u32.wrapping_shl(p as u32))
     }
 
     fn position_of_unit(&self, unit: ObjectId) -> Option<Coord3D> {
