@@ -707,18 +707,32 @@ fn wp52_collide_crates_module_registry_parity() {
     }
 }
 
+/// `SquishCollide` asks `geomCollidesWithGeom`, which tests the victim's 1.0 radius
+/// circle as a square. At 0.8 past the tank's corner on both axes the square
+/// reaches into the box although the circle itself misses it.
 #[test]
-fn wp52_collide_crates_golden_vectors() {
-    let json_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/golden_vectors/WP52_CollideCrates.json");
-    let json_text = std::fs::read_to_string(&json_path).expect("read WP52_CollideCrates.json");
-    let vec_idx = json_text.find("\"vectors\"").expect("vectors key");
-    verify_seed0_diagnostics(&json_text[..vec_idx]);
+fn squish_tests_the_victim_circle_as_a_square() {
+    let mut api = harness_world();
+    for (offset, crushed) in [(0.8, true), (1.2, false)] {
+        let at = Coord3D::new(100.0, 100.0, 0.0);
+        let victim = spawn(&mut api, "Cr52_Mod_Squish", TeamId(1), at, 0.0);
+        let from = Coord3D::new(at.x - 20.0 - offset, at.y - 10.0 - offset, 0.0);
+        let tank = spawn(&mut api, "Cr52_BoxTank", TeamId(2), from, 0.0);
+        add_velocity(&mut api, tank, Coord3D::new(8.0, 4.0, 0.0));
+        let module = first_collide_module(&api, victim);
+        collide_exec(&mut api, module, Some(tank), &at, &at);
+        let dead = api.object(victim).unwrap().is_effectively_dead() != FALSE;
+        assert_eq!(dead, crushed, "offset {offset}");
+        destroy_if_live(&mut api, victim);
+        destroy_if_live(&mut api, tank);
+        api.ctx.process_destroy_list();
+    }
+}
 
-    let lines = extract_vector_lines(&json_text);
-    assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
-
+/// The harness world: partition, rules, templates and three teams.
+fn harness_world() -> MockSimApi {
     let mut api = MockSimApi::new();
+
     // The harness world: 20-unit partition cells over its 1000 by 1000 terrain.
     api.ctx.init_partition(
         20.0,
@@ -782,6 +796,23 @@ fn wp52_collide_crates_golden_vectors() {
         .world.set_player_relation(0, 2, Relationship::Neutral);
     api.ctx
         .world.set_player_relation(2, 0, Relationship::Neutral);
+    api
+}
+
+#[test]
+fn wp52_collide_crates_golden_vectors() {
+    let json_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/golden_vectors/WP52_CollideCrates.json");
+    let json_text = std::fs::read_to_string(&json_path).expect("read WP52_CollideCrates.json");
+    let vec_idx = json_text.find("\"vectors\"").expect("vectors key");
+    verify_seed0_diagnostics(&json_text[..vec_idx]);
+
+    let lines = extract_vector_lines(&json_text);
+    assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
+
+    let mut api = harness_world();
+    let team_b = TeamId(1);
+    let team_c = TeamId(2);
 
     let upg_mask = api
         .ctx

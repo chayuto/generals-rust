@@ -10,11 +10,10 @@ use crate::modules::module::{BehaviorModule, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::combat_types::{DamageType, DeathType};
 use crate::sim::SimApi;
+use crate::spatial::partition_collide::{geom_collides_with_geom, CollideInfo};
 use zh_common::ini::{IniError, IniReader};
-use zh_common::math::gamemath::{gm_cosf, gm_sinf};
-use zh_common::math::geometry::{GeometryInfo, GeometryType};
 use zh_common::math::Coord3D;
-use zh_common::types::{Bool, NameKeyType, Real, Relationship, FALSE};
+use zh_common::types::{NameKeyType, Relationship, FALSE};
 
 pub type SquishCollideModuleData = CollideModuleData;
 
@@ -42,111 +41,6 @@ impl SquishCollide {
             base: CollideModule::new(typed.module_name_key),
         })
     }
-}
-
-#[inline]
-fn clamp_real(v: Real, lo: Real, hi: Real) -> Real {
-    if v < lo {
-        lo
-    } else if v > hi {
-        hi
-    } else {
-        v
-    }
-}
-
-fn circle_collides_box(
-    circle_pos: &Coord3D,
-    circle_r: Real,
-    box_pos: &Coord3D,
-    box_geom: &GeometryInfo,
-    box_angle: Real,
-) -> bool {
-    let c = gm_cosf(box_angle);
-    let s = gm_sinf(box_angle);
-    let dx = circle_pos.x - box_pos.x;
-    let dy = circle_pos.y - box_pos.y;
-    let lx = dx * c + dy * s;
-    let ly = -dx * s + dy * c;
-    let maj = box_geom.get_major_radius();
-    let min = box_geom.get_minor_radius();
-    let cx = clamp_real(lx, -maj, maj);
-    let cy = clamp_real(ly, -min, min);
-    let rx = lx - cx;
-    let ry = ly - cy;
-    (rx * rx + ry * ry) <= (circle_r * circle_r)
-}
-
-fn box_collides_box(
-    p1: &Coord3D,
-    g1: &GeometryInfo,
-    a1: Real,
-    p2: &Coord3D,
-    g2: &GeometryInfo,
-    a2: Real,
-) -> bool {
-    let (c1, s1) = (gm_cosf(a1), gm_sinf(a1));
-    let (c2, s2) = (gm_cosf(a2), gm_sinf(a2));
-    let axes = [(c1, s1), (-s1, c1), (c2, s2), (-s2, c2)];
-    let d_x = p2.x - p1.x;
-    let d_y = p2.y - p1.y;
-    let u1 = (c1, s1);
-    let v1 = (-s1, c1);
-    let u2 = (c2, s2);
-    let v2 = (-s2, c2);
-    for (ax, ay) in axes {
-        let dist = (d_x * ax + d_y * ay).abs();
-        let proj1 = g1.get_major_radius() * (u1.0 * ax + u1.1 * ay).abs()
-            + g1.get_minor_radius() * (v1.0 * ax + v1.1 * ay).abs();
-        let proj2 = g2.get_major_radius() * (u2.0 * ax + u2.1 * ay).abs()
-            + g2.get_minor_radius() * (v2.0 * ax + v2.1 * ay).abs();
-        if dist > proj1 + proj2 {
-            return false;
-        }
-    }
-    true
-}
-
-/// Evaluates `PartitionManager::geomCollidesWithGeom` in 3D/2D footprint space.
-fn geom_collides_with_geom(
-    pos1: &Coord3D,
-    geom1: &GeometryInfo,
-    angle1: Real,
-    pos2: &Coord3D,
-    geom2: &GeometryInfo,
-    angle2: Real,
-) -> Bool {
-    let z1_lo = pos1.z - geom1.get_max_height_below_position();
-    let z1_hi = pos1.z + geom1.get_max_height_above_position();
-    let z2_lo = pos2.z - geom2.get_max_height_below_position();
-    let z2_hi = pos2.z + geom2.get_max_height_above_position();
-    if z1_hi < z2_lo || z2_hi < z1_lo {
-        return FALSE;
-    }
-
-    let dx = pos2.x - pos1.x;
-    let dy = pos2.y - pos1.y;
-    let br_sum = geom1.get_bounding_circle_radius() + geom2.get_bounding_circle_radius();
-    if (dx * dx + dy * dy) > (br_sum * br_sum) {
-        return FALSE;
-    }
-
-    let hit = match (geom1.get_geom_type(), geom2.get_geom_type()) {
-        (GeometryType::Box, GeometryType::Box) => {
-            box_collides_box(pos1, geom1, angle1, pos2, geom2, angle2)
-        }
-        (GeometryType::Box, _) => {
-            circle_collides_box(pos2, geom2.get_major_radius(), pos1, geom1, angle1)
-        }
-        (_, GeometryType::Box) => {
-            circle_collides_box(pos1, geom1.get_major_radius(), pos2, geom2, angle2)
-        }
-        _ => {
-            let r_sum = geom1.get_major_radius() + geom2.get_major_radius();
-            (dx * dx + dy * dy) <= (r_sum * r_sum)
-        }
-    };
-    Bool::from(hit)
 }
 
 impl CollideBehaviorImpl for SquishCollide {
@@ -213,15 +107,17 @@ impl CollideBehaviorImpl for SquishCollide {
         let other_angle = other_obj.thing.get_orientation();
         let other_geom = other_obj.geometry.clone();
 
-        if geom_collides_with_geom(
-            &other_pos,
-            &other_geom,
-            other_angle,
-            &self_pos,
-            &my_geom,
-            self_angle,
-        ) == FALSE
-        {
+        let theirs = CollideInfo {
+            pos: other_pos,
+            geometry: other_geom,
+            angle: other_angle,
+        };
+        let mine = CollideInfo {
+            pos: self_pos,
+            geometry: my_geom,
+            angle: self_angle,
+        };
+        if !geom_collides_with_geom(&theirs, &mine) {
             return;
         }
 
