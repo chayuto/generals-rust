@@ -35,7 +35,7 @@ use zh_common::core::state_machine::{
 use zh_common::ini::LOGICFRAMES_PER_SECOND;
 use zh_common::math::ICoord3D;
 use zh_common::types::{Bool, Int, ObjectId, Real, UnsignedInt, XferVersion, FALSE, TRUE};
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 /// `ENEMY_SCAN_RATE`.
 const ENEMY_SCAN_RATE: Int = LOGICFRAMES_PER_SECOND as Int;
@@ -86,6 +86,9 @@ impl ThenIdle {
         xfer.xfer_version(&mut version, 1)?;
         let mut has_machine = Bool::from(self.machine.is_some());
         xfer.xfer_bool(&mut has_machine)?;
+        if xfer.mode() == XferMode::Load {
+            self.machine = (has_machine != FALSE).then(SubMachine::default);
+        }
         if let Some(m) = &mut self.machine {
             // `AIAttackThenIdleStateMachine::xfer`, then `StateMachine::xfer`.
             let mut machine_version: XferVersion = 1;
@@ -97,6 +100,7 @@ impl ThenIdle {
             xfer.xfer_unsigned_int(&mut default_state)?;
             let mut current = m.current;
             xfer.xfer_unsigned_int(&mut current)?;
+            m.current = current;
             let mut snapshot_all = FALSE;
             xfer.xfer_bool(&mut snapshot_all)?;
             if m.current == INVALID_STATE_ID {

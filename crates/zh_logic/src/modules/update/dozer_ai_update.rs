@@ -187,34 +187,36 @@ impl Default for DozerBrain {
 }
 
 /// `StateMachine::xfer` of a machine that never sleeps and is never locked, with
-/// `state` writing the current state.
+/// `state` transferring the state of the id it is given.
 pub(super) fn xfer_machine(
     xfer: &mut dyn Xfer,
     default_state: UnsignedInt,
-    current: UnsignedInt,
-    goal: (ObjectId, Coord3D),
-    state: impl FnOnce(&mut dyn Xfer) -> Result<(), XferError>,
+    current: &mut UnsignedInt,
+    goal: &mut (ObjectId, Coord3D),
+    state: impl FnOnce(&mut dyn Xfer, UnsignedInt) -> Result<(), XferError>,
 ) -> Result<(), XferError> {
     xfer_version_one(xfer)?;
     let mut sleep_till: UnsignedInt = 0;
     xfer.xfer_unsigned_int(&mut sleep_till)?;
-    let (mut default_id, mut current_id) = (default_state, current);
+    let mut default_id = default_state;
     xfer.xfer_unsigned_int(&mut default_id)?;
-    xfer.xfer_unsigned_int(&mut current_id)?;
+    xfer.xfer_unsigned_int(current)?;
     let mut all_states = FALSE;
     xfer.xfer_bool(&mut all_states)?;
-    state(xfer)?;
-    let (mut goal_object, mut goal_position) = goal;
-    xfer.xfer_object_id(&mut goal_object)?;
-    xfer.xfer_coord3d(&mut goal_position)?;
+    state(xfer, *current)?;
+    xfer.xfer_object_id(&mut goal.0)?;
+    xfer.xfer_coord3d(&mut goal.1)?;
     let (mut locked, mut default_inited) = (FALSE, TRUE);
     xfer.xfer_bool(&mut locked)?;
     xfer.xfer_bool(&mut default_inited)
 }
 
 /// `xferUser` of an enum.
-fn xfer_user_int(xfer: &mut dyn Xfer, value: Int) -> Result<(), XferError> {
-    xfer.xfer_user(&mut value.to_le_bytes())
+fn xfer_user_int(xfer: &mut dyn Xfer, value: &mut Int) -> Result<(), XferError> {
+    let mut bytes = value.to_le_bytes();
+    xfer.xfer_user(&mut bytes)?;
+    *value = Int::from_le_bytes(bytes);
+    Ok(())
 }
 
 /// A version that was never raised.
@@ -239,12 +241,11 @@ impl DozerBrain {
         if self.state == INVALID_STATE_ID {
             self.state = PRIMARY_IDLE;
         }
-        let state = self.state;
         let idle = &mut self.idle;
         let actions = &mut self.actions;
         xfer_version_one(xfer)?;
-        let no_goal = (ObjectId::INVALID, Coord3D::default());
-        xfer_machine(xfer, PRIMARY_IDLE, state, no_goal, |x| match state {
+        let mut no_goal = (ObjectId::INVALID, Coord3D::default());
+        xfer_machine(xfer, PRIMARY_IDLE, &mut self.state, &mut no_goal, |x, state| match state {
             PRIMARY_IDLE => {
                 xfer_version_one(x)?;
                 x.xfer_unsigned_int(&mut idle.idle_too_long_timestamp)?;
@@ -253,9 +254,9 @@ impl DozerBrain {
             }
             PRIMARY_GO_HOME => Ok(()),
             _ => {
-                let task = (state as usize - 1) % DOZER_NUM_TASKS;
+                let task = (state as usize).wrapping_sub(1) % DOZER_NUM_TASKS;
                 xfer_version_one(x)?;
-                xfer_user_int(x, task as Int)?;
+                xfer_user_int(x, &mut (task as Int))?;
                 xfer_action(x, &mut actions[task], task as Int, version)
             }
         })
@@ -273,10 +274,14 @@ impl DozerBrain {
         if xfer.mode() != XferMode::Crc {
             self.xfer_primary(xfer, version)?;
         }
-        xfer_user_int(xfer, self.current_task)?;
+        xfer_user_int(xfer, &mut self.current_task)?;
         if version >= 2 {
-            xfer_user_int(xfer, self.previous_task)?;
-            xfer.xfer_user(&mut self.previous_task_info.bytes())?;
+            xfer_user_int(xfer, &mut self.previous_task)?;
+            let mut info = self.previous_task_info.bytes();
+            xfer.xfer_user(&mut info)?;
+            let word = |i: usize| [info[i], info[i + 1], info[i + 2], info[i + 3]];
+            self.previous_task_info.target = ObjectId(Int::from_le_bytes(word(0)) as _);
+            self.previous_task_info.order_frame = UnsignedInt::from_le_bytes(word(4));
         }
         let mut points = DOZER_NUM_DOCK_POINTS as Int;
         xfer.xfer_int(&mut points)?;
@@ -284,7 +289,7 @@ impl DozerBrain {
             xfer.xfer_bool(&mut point.valid)?;
             xfer.xfer_coord3d(&mut point.location)?;
         }
-        xfer_user_int(xfer, self.build_sub_task)
+        xfer_user_int(xfer, &mut self.build_sub_task)
     }
 }
 
@@ -297,25 +302,33 @@ fn xfer_action(
 ) -> Result<(), XferError> {
     let mut written = version;
     xfer.xfer_version(&mut written, version)?;
-    xfer_user_int(xfer, task)?;
+    let mut task = task;
+    xfer_user_int(xfer, &mut task)?;
     if version < 2 {
         return Ok(());
     }
     if action.current == INVALID_STATE_ID {
         action.current = ACTION_PICK_POS;
     }
-    let a = *action;
-    let goal = (a.goal_object, a.goal_position);
-    xfer_machine(xfer, ACTION_PICK_POS, a.current, goal, |x| {
-        xfer_version_one(x)?;
-        xfer_user_int(x, task)?;
-        let (mut failed, mut entered) = (a.failed_attempts, a.enter_frame);
-        match a.current {
-            ACTION_PICK_POS => x.xfer_int(&mut failed),
-            ACTION_DO => x.xfer_unsigned_int(&mut entered),
-            _ => Ok(()),
-        }
-    })
+    let mut goal = (action.goal_object, action.goal_position);
+    let (failed, entered) = (&mut action.failed_attempts, &mut action.enter_frame);
+    xfer_machine(
+        xfer,
+        ACTION_PICK_POS,
+        &mut action.current,
+        &mut goal,
+        |x, current| {
+            xfer_version_one(x)?;
+            xfer_user_int(x, &mut task)?;
+            match current {
+                ACTION_PICK_POS => x.xfer_int(failed),
+                ACTION_DO => x.xfer_unsigned_int(entered),
+                _ => Ok(()),
+            }
+        },
+    )?;
+    (action.goal_object, action.goal_position) = goal;
+    Ok(())
 }
 
 // -----------------------------------------------------------------------------

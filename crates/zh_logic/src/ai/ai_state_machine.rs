@@ -261,20 +261,19 @@ impl AiStateMachine {
         self.current = INVALID_STATE_ID;
     }
 
-    /// `AIStateMachine::xfer` with `StateMachine::xfer`. Loading is not
-    /// supported. In CRC mode the reference's `crc` is empty, so nothing is
-    /// written.
+    /// `AIStateMachine::xfer` with `StateMachine::xfer`. A load leaves the id
+    /// of the goal waypoint to the caller, which has the map. In CRC mode the
+    /// reference's `crc` is empty, so nothing is written.
     pub fn xfer(
         &mut self,
         xfer: &mut dyn Xfer,
         owner: ObjectId,
         seams: &mut SeamsGuard,
     ) -> Result<(), XferError> {
-        match xfer.mode() {
-            XferMode::Crc => return Ok(()),
-            XferMode::Load => return Err(XferError::InvalidParameters),
-            XferMode::Save => {}
+        if xfer.mode() == XferMode::Crc {
+            return Ok(());
         }
+        let load = xfer.mode() == XferMode::Load;
         let mut version: XferVersion = 1;
         xfer.xfer_version(&mut version, 1)?;
         let mut base_version: XferVersion = 1;
@@ -283,12 +282,19 @@ impl AiStateMachine {
         xfer.xfer_unsigned_int(&mut self.sleep_till)?;
         xfer.xfer_unsigned_int(&mut self.default_state_id)?;
         xfer.xfer_unsigned_int(&mut current)?;
+        self.current = current;
         let mut snapshot_all = FALSE;
         xfer.xfer_bool(&mut snapshot_all)?;
+        if snapshot_all != FALSE {
+            return Err(XferError::InvalidData);
+        }
         if self.current == INVALID_STATE_ID {
             // The reference makes the default state current while saving; the
             // id written above is still the invalid one.
             self.current = self.default_state_id;
+        }
+        if load {
+            self.attacks.prepare_load(self.current);
         }
         self.xfer_state(self.current, xfer, owner, seams)?;
         xfer.xfer_object_id(&mut self.goal_object_id)?;
@@ -298,21 +304,38 @@ impl AiStateMachine {
 
         let mut count = self.goal_path.len() as Int;
         xfer.xfer_int(&mut count)?;
-        for point in &mut self.goal_path {
-            xfer.xfer_coord3d(point)?;
+        if load {
+            // The reference appends, to the new machine's empty path.
+            self.goal_path.clear();
+            for _ in 0..count {
+                let mut point = Coord3D::default();
+                xfer.xfer_coord3d(&mut point)?;
+                self.goal_path.push(point);
+            }
+        } else {
+            for point in &mut self.goal_path {
+                xfer.xfer_coord3d(point)?;
+            }
         }
         let mut waypoint = self
             .goal_waypoint
             .as_ref()
             .map_or_else(String::new, |(_, name)| name.clone());
         xfer.xfer_ascii_string(&mut waypoint)?;
+        if load {
+            self.goal_waypoint = Some((0, waypoint)).filter(|(_, name)| !name.is_empty());
+        }
         let mut has_squad = Bool::from(self.goal_squad.is_some());
         xfer.xfer_bool(&mut has_squad)?;
+        if load {
+            self.goal_squad = (has_squad != FALSE).then(Squad::default);
+        }
         if let Some(members) = &mut self.goal_squad {
             squad::xfer_squad(members, xfer)?;
         }
         let mut temporary = self.temporary;
         xfer.xfer_unsigned_int(&mut temporary)?;
+        self.temporary = temporary;
         if temporary != INVALID_STATE_ID {
             self.xfer_state(temporary, xfer, owner, seams)?;
         }

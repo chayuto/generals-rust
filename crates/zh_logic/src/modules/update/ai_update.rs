@@ -851,7 +851,7 @@ impl AiUpdate {
     }
 
     /// `AIUpdateInterface::xfer`, writing `version` 4 (retail layout) or 5.
-    /// Loading is not supported. In CRC mode the state machine, the path, the
+    /// Loads the base, transport, supply truck, dozer and worker. In CRC mode the state machine, the path, the
     /// locomotors and the turrets add nothing, as their `crc` functions are empty.
     pub fn xfer_as_version(
         &mut self,
@@ -860,7 +860,17 @@ impl AiUpdate {
         owner: ObjectId,
         version: XferVersion,
     ) -> Result<(), XferError> {
-        if xfer.mode() == XferMode::Load {
+        // The other derived classes' own members are written only.
+        if xfer.mode() == XferMode::Load
+            && !matches!(
+                self.derived,
+                DerivedAi::Base
+                    | DerivedAi::Transport
+                    | DerivedAi::SupplyTruck(_)
+                    | DerivedAi::Dozer(_)
+                    | DerivedAi::Worker(_)
+            )
+        {
             return Err(XferError::InvalidParameters);
         }
         if matches!(self.derived, DerivedAi::Base) {
@@ -967,16 +977,32 @@ impl AiUpdate {
         version: XferVersion,
     ) -> Result<(), XferError> {
         let crc = xfer.mode() == XferMode::Crc;
+        let load = xfer.mode() == XferMode::Load;
         let mut seams = ai_seams(sim);
         let mut written = version;
         xfer.xfer_version(&mut written, version)?;
+        // Only the layouts this build writes.
+        if load && written != version {
+            return Err(XferError::InvalidData);
+        }
         if let Some(live) = self.schedule.mod_slot.and_then(|s| sim.module_schedule(s)) {
             self.schedule.schedule = live;
         }
         self.schedule.xfer_update_header(xfer, sim)?;
         xfer.xfer_unsigned_int(&mut self.prior_waypoint_id)?;
         xfer.xfer_unsigned_int(&mut self.current_waypoint_id)?;
+        if load {
+            let slot = sim.find_object(owner).ok_or(XferError::InvalidData)?;
+            self.machine.attacks.load_chase = ai_states::attack::fixed_chase(|kind| {
+                sim.object_is_kind_of(slot, kind) != FALSE
+            });
+        }
         self.machine.xfer(xfer, owner, &mut seams)?;
+        if let Some((_, name)) = self.machine.goal_waypoint.take_if(|_| load) {
+            let terrain = sim.terrain().terrain_logic();
+            let found = terrain.and_then(|logic| logic.waypoint_by_name(&name));
+            self.machine.goal_waypoint = found.map(|w| (w.id, name));
+        }
         xfer.xfer_bool(&mut self.is_ai_dead)?;
         xfer.xfer_bool(&mut self.is_recruitable)?;
         xfer.xfer_unsigned_int(&mut self.next_enemy_scan_time)?;
@@ -984,6 +1010,16 @@ impl AiUpdate {
         xfer.xfer_real(&mut self.desired_speed)?;
         let mut source = self.last_command_source as Int;
         xfer.xfer_int(&mut source)?;
+        if load {
+            self.last_command_source = match source {
+                0 => CommandSourceType::FromPlayer,
+                1 => CommandSourceType::FromScript,
+                2 => CommandSourceType::FromAi,
+                3 => CommandSourceType::FromDozer,
+                4 => CommandSourceType::DefaultSwitchWeapon,
+                _ => return Err(XferError::InvalidData),
+            };
+        }
         let [mut first, mut second] = self.guard_target_type;
         xfer.xfer_int(&mut first)?;
         xfer.xfer_int(&mut second)?;
@@ -994,6 +1030,7 @@ impl AiUpdate {
             let mut x = self.location_to_guard.x;
             xfer.xfer_real(&mut x)?;
         }
+        self.guard_target_type = [first, second];
         xfer.xfer_coord3d(&mut self.location_to_guard)?;
         xfer.xfer_object_id(&mut self.object_to_guard)?;
         xfer.xfer_ascii_string(&mut self.area_to_guard)?;
@@ -1013,9 +1050,19 @@ impl AiUpdate {
         xfer.xfer_bool(&mut self.executing_waypoint_queue)?;
         let mut completed = self.completed_waypoint.unwrap_or(INVALID_WAYPOINT_ID);
         xfer.xfer_unsigned_int(&mut completed)?;
+        if load {
+            let terrain = sim.terrain().terrain_logic();
+            self.completed_waypoint = terrain
+                .and_then(|logic| logic.waypoint_by_id(completed))
+                .map(|_| completed);
+        }
         xfer.xfer_bool(&mut self.waiting_for_path)?;
         let mut got_path = self.has_path;
         xfer.xfer_bool(&mut got_path)?;
+        if load {
+            self.has_path = got_path;
+            self.path = (got_path != FALSE).then(Path::new);
+        }
         if got_path != FALSE && !crc {
             match self.path.as_mut() {
                 Some(path) => path.xfer(xfer)?,
@@ -1050,15 +1097,34 @@ impl AiUpdate {
         let current = self
             .cur_locomotor()
             .map(|l| l.get_template_name().to_owned());
-        self.locomotor_set.xfer_self_and_cur_loco_ptr(
-            xfer,
-            &sim.rules().locomotor_store,
-            current.as_deref(),
-        )?;
+        if load {
+            self.locomotor_set = LocomotorSet::default();
+            self.cur_locomotor = None;
+        }
+        let loaded_name = self
+            .locomotor_set
+            .xfer_self_and_cur_loco_ptr(xfer, &sim.rules().locomotor_store, current.as_deref())?
+            .map(|l| l.get_template_name().to_owned());
+        if load {
+            let named = |name: String| {
+                let all = self.locomotor_set.locomotors();
+                all.iter().position(|l| l.get_template_name() == name)
+            };
+            self.cur_locomotor = loaded_name.and_then(named);
+        }
         let mut set_type = self.cur_locomotor_set.as_i32();
         xfer.xfer_int(&mut set_type)?;
+        self.cur_locomotor_set =
+            LocomotorSetType::from_i32(set_type).ok_or(XferError::InvalidData)?;
         let mut goal_type = self.locomotor_goal_type as Int;
         xfer.xfer_int(&mut goal_type)?;
+        self.locomotor_goal_type = match goal_type {
+            0 => LocoGoalType::None,
+            1 => LocoGoalType::PositionOnPath,
+            2 => LocoGoalType::PositionExplicit,
+            3 => LocoGoalType::Angle,
+            _ => return Err(XferError::InvalidData),
+        };
         xfer.xfer_coord3d(&mut self.locomotor_goal_data)?;
         if !crc {
             // The turret machine's version follows the same switch as the base's.
@@ -1070,6 +1136,7 @@ impl AiUpdate {
         xfer.xfer_int(&mut self.turret_sync_flag)?;
         let mut attitude = self.attitude as Int;
         xfer.xfer_int(&mut attitude)?;
+        self.attitude = AttitudeType::from_dict_value(attitude);
         xfer.xfer_unsigned_int(&mut self.next_mood_check_time)?;
         xfer.xfer_object_id(&mut self.crate_created)
     }
@@ -2668,6 +2735,12 @@ impl BehaviorModule for AiUpdate {
             },
             do_pathfind,
         })
+    }
+
+    /// `UpdateModule::loadPostProcess`. What the AI adds needs the world with
+    /// the module in place: [`AiCall::LoadPostProcess`].
+    fn load_post_process(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
+        self.schedule.load_post_process(sim, ctx);
     }
 
     fn ai_call_entry(&self) -> Option<AiCallEntry> {

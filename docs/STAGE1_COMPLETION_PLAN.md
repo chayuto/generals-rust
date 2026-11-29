@@ -236,17 +236,21 @@ module blocks. Every object head saves again as loaded. What does not:
 
 | Class | alpine / defcon6 / macos | How it fails |
 |---|---|---|
-| `AIUpdateInterface` | 18 / 4 / 8 | the module refuses to load (`InvalidParameters`) |
-| `DozerAIUpdate` | 2 / 8 / 2 | same |
-| `WorkerAIUpdate` | 2 / 0 / 4 | same |
 | object tail (Chinese dozers) | 0 / 3 / 2 | saves 165 bytes where 83 were loaded: the weapons made with the new object stay where the file has none |
 
-The other module blocks and objects save again with the loaded bytes. That check cannot
-see a field a module drops when the new object already holds the saved value.
+Every module block and the other objects save again with the loaded bytes, including the
+unit AI modules (checked on the port's own saves; the reference's files were not rerun
+after the AI loading was added). That check cannot see a field a module drops when the new
+object already holds the saved value, and it covers only the AI states these games are in
+at frame 300. The AI loads as `AIUpdateInterface`, transport, supply truck, dozer and
+worker; the jet, chinook, hacker, missile, flight deck and payload classes still refuse.
 
 `load_game` still fails for every file. Not loaded or not ported:
 
-* The classes above, and any file whose version of `CHUNK_GameLogic` is not 10.
+* The tail above, the AI classes that refuse, and any file whose version of
+  `CHUNK_GameLogic` is not 10.
+* `AIUpdateInterface::loadPostProcess` (path goals and queued paths, `AiCall::LoadPostProcess`)
+  and `AIAttackState::loadPostProcess` (victim team, locked weapon) are not run.
 * The pathfind map is not rebuilt (`newMap`, wall pieces, footprints), and partition cells
   and off-map state were not checked after objects take their saved transforms.
 * Single use command buttons, custom indicator colours, a sell list, buildable and control
@@ -264,8 +268,8 @@ see a field a module drops when the new object already holds the saved value.
   world's target into `Team`; no test game has one), AI build queues and special power
   timers that are not empty.
 
-Next: the three AI classes, the dozer weapon set, the pathfind map; only then continue a
-loaded game and compare game CRCs.
+Next: the dozer weapon set, the order of players and objects, the pathfind map and the AI
+post process; only then continue a loaded game and compare game CRCs.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

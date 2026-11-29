@@ -38,7 +38,7 @@ use zh_common::math::{Coord3D, ICoord3D};
 use zh_common::types::{
     Bool, Int, ObjectId, Real, Relationship, UnsignedInt, XferVersion, FALSE, TRUE,
 };
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 /// The states of `AIGuardMachine`.
 pub mod guard_state {
@@ -213,7 +213,7 @@ impl Guard {
             .is_some_and(|m| m.current == guard_state::IDLE)
     }
 
-    /// `AIGuardState::xfer`, in save mode.
+    /// `AIGuardState::xfer`.
     pub fn xfer(
         &mut self,
         xfer: &mut dyn Xfer,
@@ -224,6 +224,11 @@ impl Guard {
         xfer.xfer_version(&mut version, 1)?;
         let mut has_machine = Bool::from(self.machine.is_some());
         xfer.xfer_bool(&mut has_machine)?;
+        let load = xfer.mode() == XferMode::Load;
+        if load {
+            self.generation = self.generation.wrapping_add(1);
+            self.machine = (has_machine != FALSE).then(Box::default);
+        }
         let Some(m) = &mut self.machine else {
             return Ok(());
         };
@@ -237,6 +242,7 @@ impl Guard {
         xfer.xfer_unsigned_int(&mut default_state)?;
         let mut current = m.current;
         xfer.xfer_unsigned_int(&mut current)?;
+        m.current = current;
         let mut snapshot_all = FALSE;
         xfer.xfer_bool(&mut snapshot_all)?;
         if m.current == INVALID_STATE_ID {
@@ -265,7 +271,11 @@ impl Guard {
         xfer.xfer_object_id(&mut m.nemesis)?;
         xfer.xfer_coord3d(&mut m.position_to_guard)?;
         let mut name = m.area.clone().unwrap_or_default();
-        xfer.xfer_ascii_string(&mut name)
+        xfer.xfer_ascii_string(&mut name)?;
+        if load {
+            m.area = Some(name).filter(|name| !name.is_empty());
+        }
+        Ok(())
     }
 }
 

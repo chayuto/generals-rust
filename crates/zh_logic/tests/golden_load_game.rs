@@ -56,12 +56,7 @@ const LOADED: [&str; 10] = [
 
 /// What still fails to load: the unit AI modules, which refuse to load, and the
 /// weapon part of the tail of the Chinese dozers.
-const NOT_LOADING: [&str; 4] = [
-    "AIUpdateInterface",
-    "DozerAIUpdate",
-    "WorkerAIUpdate",
-    "object tail",
-];
+const NOT_LOADING: [&str; 1] = ["object tail"];
 
 /// The games of the save vectors and the options of those that have a variant.
 fn games() -> BTreeMap<&'static str, Option<String>> {

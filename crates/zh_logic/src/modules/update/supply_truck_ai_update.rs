@@ -127,9 +127,8 @@ impl SupplyTruckAi {
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         if xfer.mode() != XferMode::Crc {
             xfer_version_one(xfer)?;
-            let state = self.state;
-            let no_goal = (ObjectId::INVALID, Coord3D::default());
-            xfer_machine(xfer, ST_BUSY, state, no_goal, |x| {
+            let mut no_goal = (ObjectId::INVALID, Coord3D::default());
+            xfer_machine(xfer, ST_BUSY, &mut self.state, &mut no_goal, |x, state| {
                 if matches!(state, ST_WANTING | ST_REGROUPING | ST_DOCKING) {
                     xfer_version_one(x)?;
                 }

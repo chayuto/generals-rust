@@ -19,7 +19,7 @@ use zh_common::core::state_machine::{StateId, StateReturnType, INVALID_STATE_ID}
 use zh_common::ini::LOGICFRAMES_PER_SECOND;
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, ObjectId, UnsignedInt, XferVersion, FALSE, TRUE};
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 pub const APPROACH: StateId = 0;
 pub const WAIT_FOR_CLEARANCE: StateId = 1;
@@ -106,6 +106,7 @@ impl DockMachine {
         xfer.xfer_unsigned_int(&mut default_state)?;
         let mut current = self.current;
         xfer.xfer_unsigned_int(&mut current)?;
+        self.current = current;
         let mut snapshot_all = FALSE;
         xfer.xfer_bool(&mut snapshot_all)?;
         if self.current == INVALID_STATE_ID {
@@ -142,6 +143,10 @@ pub fn xfer(machine: &mut Option<DockMachine>, xfer: &mut dyn Xfer) -> Result<()
     xfer.xfer_version(&mut version, 1)?;
     let mut has_machine = Bool::from(machine.is_some());
     xfer.xfer_bool(&mut has_machine)?;
+    if xfer.mode() == XferMode::Load {
+        let fresh = || DockMachine::new(ObjectId::INVALID, Coord3D::default());
+        *machine = (has_machine != FALSE).then(fresh);
+    }
     if let Some(machine) = machine {
         machine.xfer(xfer)?;
     }

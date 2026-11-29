@@ -105,6 +105,7 @@ impl InternalMove {
         // `xferUser` of the enum. Nothing changes it from `LAYER_INVALID`.
         let mut layer = self.goal_layer as Int;
         xfer.xfer_int(&mut layer)?;
+        self.goal_layer = PathfindLayerEnum::from_i32(layer).ok_or(XferError::InvalidData)?;
         xfer.xfer_bool(&mut self.waiting_for_path)?;
         xfer.xfer_coord3d(&mut self.path_goal_position)?;
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -345,6 +346,7 @@ impl MoveStates {
                 xfer.xfer_unsigned_int(&mut default_state)?;
                 let mut current = sub.current;
                 xfer.xfer_unsigned_int(&mut current)?;
+                sub.current = current;
                 let mut snapshot_all = FALSE;
                 xfer.xfer_bool(&mut snapshot_all)?;
                 if sub.current == INVALID_STATE_ID {

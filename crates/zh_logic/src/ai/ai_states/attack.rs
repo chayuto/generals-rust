@@ -46,7 +46,7 @@ use zh_common::math::{gm_fabsf, Coord3D};
 use zh_common::types::{
     Bool, ObjectId, Real, Relationship, TeamId, UnsignedInt, XferVersion, FALSE, TRUE,
 };
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 /// `AttackStateMachine::StateType`.
 pub const CHASE_TARGET: StateId = 0;
@@ -236,6 +236,7 @@ impl AttackMachine {
         xfer.xfer_unsigned_int(&mut default_state)?;
         let mut current = self.current;
         xfer.xfer_unsigned_int(&mut current)?;
+        self.current = current;
         let mut snapshot_all = FALSE;
         xfer.xfer_bool(&mut snapshot_all)?;
         if self.current == INVALID_STATE_ID {
@@ -272,7 +273,9 @@ impl AttackMachine {
         xfer.xfer_bool(&mut follow)?;
         xfer.xfer_bool(&mut attacking_object)?;
         xfer.xfer_bool(&mut data.stop_if_in_range)?;
-        xfer.xfer_bool(&mut data.is_initial_approach)
+        xfer.xfer_bool(&mut data.is_initial_approach)?;
+        (self.follow, self.attacking_object) = (follow, attacking_object);
+        Ok(())
     }
 }
 
@@ -286,6 +289,8 @@ pub struct AttackState {
     victim_team: Option<TeamId>,
     /// `m_lockedWeaponOnEnter`; not saved.
     locked_weapon_on_enter: Option<WeaponSlotType>,
+    /// The machine a load fills if the file has one.
+    load_machine: Option<Box<AttackMachine>>,
 }
 
 impl AttackState {
@@ -296,6 +301,10 @@ impl AttackState {
         let mut has_machine = Bool::from(self.machine.is_some());
         xfer.xfer_bool(&mut has_machine)?;
         xfer.xfer_coord3d(&mut self.original_victim_pos)?;
+        if xfer.mode() == XferMode::Load {
+            let fresh = self.load_machine.take().unwrap_or_default();
+            self.machine = (has_machine != FALSE).then_some(fresh);
+        }
         match &mut self.machine {
             Some(machine) => machine.xfer(xfer),
             None => Ok(()),
@@ -318,9 +327,25 @@ pub struct AttackStates {
     /// What a state whose machine was deleted under it works on.
     orphan: Box<AttackMachine>,
     generations: u32,
+    /// What the owner's kinds make of every attack machine, for a load.
+    pub(crate) load_chase: Option<Chase>,
 }
 
 impl AttackStates {
+    /// The machines the constructors would build, for a load of the AI's
+    /// machine whose current state is `main`.
+    pub(crate) fn prepare_load(&mut self, main: StateId) {
+        let fixed = self.load_chase;
+        for (state, id) in [
+            (&mut self.main, main),
+            (&mut self.attack_move, state_id::ATTACK_OBJECT),
+            (&mut self.then_idle, state_id::ATTACK_OBJECT),
+        ] {
+            self.generations = self.generations.wrapping_add(1);
+            state.load_machine = Some(skeleton(fixed, id, self.generations));
+        }
+    }
+
     pub fn state(&mut self, host: Host) -> &mut AttackState {
         match host {
             Host::Main => &mut self.main,
@@ -1848,20 +1873,30 @@ fn delete_machine(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) {
 /// The attack machine the constructor builds for this unit.
 fn new_machine(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Box<AttackMachine> {
     let owner = ctx.owner_slot;
-    let attacking_object = id != state_id::ATTACK_POSITION;
     let attacks = &mut ai(sim, ctx).machine.attacks;
     attacks.generations = attacks.generations.wrapping_add(1);
     let generation = attacks.generations;
-    let (chase, has_approach) = if is_kind(sim, owner, KindOfType::Immobile) {
-        (Chase::Failure, false)
-    } else if is_kind(sim, owner, KindOfType::PortableStructure)
-        && is_kind(sim, owner, KindOfType::CanAttack)
-    {
-        (Chase::Continue, false)
-    } else if attacking_object {
-        (Chase::Pursue, true)
+    let fixed = fixed_chase(|kind| is_kind(sim, owner, kind));
+    skeleton(fixed, id, generation)
+}
+
+/// What the owner's kinds make of its chase state.
+pub(crate) fn fixed_chase(is_kind: impl Fn(KindOfType) -> bool) -> Option<Chase> {
+    if is_kind(KindOfType::Immobile) {
+        Some(Chase::Failure)
+    } else if is_kind(KindOfType::PortableStructure) && is_kind(KindOfType::CanAttack) {
+        Some(Chase::Continue)
     } else {
-        (Chase::Approach, true)
+        None
+    }
+}
+
+fn skeleton(fixed: Option<Chase>, id: StateId, generation: u32) -> Box<AttackMachine> {
+    let attacking_object = id != state_id::ATTACK_POSITION;
+    let (chase, has_approach) = match fixed {
+        Some(chase) => (chase, false),
+        None if attacking_object => (Chase::Pursue, true),
+        None => (Chase::Approach, true),
     };
     Box::new(AttackMachine {
         generation,

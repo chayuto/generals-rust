@@ -81,12 +81,12 @@ impl WorkerAi {
     /// two machines here write nothing, and the machines' `crc` is empty.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
         let crc = xfer.mode() == XferMode::Crc;
-        let no_goal = (ObjectId::INVALID, Coord3D::default());
+        let mut no_goal = (ObjectId::INVALID, Coord3D::default());
         self.brain.xfer(xfer, version)?;
         self.supply.xfer(xfer)?;
         if !crc {
             xfer_version_one(xfer)?;
-            xfer_machine(xfer, AS_DOZER, self.state, no_goal, |_| Ok(()))?;
+            xfer_machine(xfer, AS_DOZER, &mut self.state, &mut no_goal, |_, _| Ok(()))?;
         }
         Ok(())
     }
