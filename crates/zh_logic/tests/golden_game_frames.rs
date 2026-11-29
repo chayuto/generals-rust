@@ -406,13 +406,21 @@ fn compare(
     let mut tags = BTreeMap::new();
     // The values of the block under way, by field.
     let mut block: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for frame in 1..=LAST {
+    // Dumps may go past the compared frames, to look into a later difference.
+    let end = dumps
+        .as_ref()
+        .and_then(|_| std::env::var("GAME_FRAMES_DUMP_LAST").ok()?.parse().ok())
+        .map_or(LAST, |last: u32| last.max(LAST));
+    for frame in 1..=end {
         session.step_observed(|sim| crc.observe(sim));
         assert_eq!(session.frame(), frame, "{game}");
         let rows = frame_rows(&session.state, &mut tags);
         if let Some(dir) = &dumps {
             std::fs::write(dir.join(format!("f{frame:04}.txt")), rows.join("\n") + "\n")
                 .expect("write dump");
+        }
+        if frame > LAST {
+            continue;
         }
         let mut differs = |field: &str, at: u32| {
             let first = first.get_mut(field).expect("field");

@@ -106,7 +106,8 @@ def replay_frames(replay: str, home: pathlib.Path | None) -> int:
 
 
 def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
-             out: pathlib.Path, home: pathlib.Path | None, long: bool = False) -> None:
+             out: pathlib.Path, home: pathlib.Path | None, long: bool = False,
+             stop: int | None = None) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     env = dict(os.environ)
@@ -125,7 +126,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {NO_LAST_FRAME if long else LAST_FRAME}",
+        f"zh_drive {stop or (NO_LAST_FRAME if long else LAST_FRAME)}",
         "kill",
         "quit",
     ]
@@ -140,7 +141,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
     frames = [int(line.split()[2]) for line in done.stdout.splitlines()
               if line.startswith("zh: crc ")]
     # A whole replay takes its last checkpoint less than an interval before its end.
-    wanted = replay_frames(replay, home) - 200 if long else LAST_FRAME
+    wanted = stop or (replay_frames(replay, home) - 200 if long else LAST_FRAME)
     if not frames or frames[-1] < wanted:
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
         raise SystemExit(f"{replay}: stopped before frame {wanted}")
@@ -227,7 +228,10 @@ def main() -> int:
     parser.add_argument("--long", action="store_true", help="each replay to its end")
     parser.add_argument("--no-run", action="store_true", help="summarize existing dumps")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--stop", type=int, help="end each named replay's run at this frame")
     args = parser.parse_args()
+    if args.stop and not args.replays:
+        parser.error("--stop cuts runs short, so it needs the replays named")
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     dylib = scratch / "zh_game_crc.dylib"
@@ -248,7 +252,7 @@ def main() -> int:
         replay, game_home = game
         out = scratch / replay.removesuffix(".rep")
         if not args.no_run:
-            run_game(dylib, driver, replay, out, game_home, args.long)
+            run_game(dylib, driver, replay, out, game_home, args.long, args.stop)
         frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))
         if not args.long:
             frames = [f for f in frames if f <= LAST_FRAME]

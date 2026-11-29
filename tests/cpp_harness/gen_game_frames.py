@@ -78,7 +78,7 @@ def drive(debugger, command, result, internal_dict):
 
 
 def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
-             out: pathlib.Path, home: pathlib.Path | None) -> None:
+             out: pathlib.Path, home: pathlib.Path | None, stop: int = LONG_FRAME) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     env = dict(os.environ)
@@ -97,7 +97,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {LONG_FRAME}",
+        f"zh_drive {stop}",
         "kill",
         "quit",
     ]
@@ -108,9 +108,9 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
              "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
     done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
                           text=True, errors="replace", timeout=4 * 3600)
-    if not (out / f"f{LONG_FRAME:04}.txt").exists():
+    if not (out / f"f{stop:04}.txt").exists():
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
-        raise SystemExit(f"{replay}: stopped before frame {LONG_FRAME}")
+        raise SystemExit(f"{replay}: stopped before frame {stop}")
 
 
 # `(field, row kind, 0-based tab fields)`, as `golden_game_frames.rs` reads them. An
@@ -206,7 +206,11 @@ def main() -> int:
     parser.add_argument("replays", nargs="*")
     parser.add_argument("--no-run", action="store_true", help="summarize existing dumps")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--stop", type=int,
+                        help="run the named replays to this frame and keep the dumps only")
     args = parser.parse_args()
+    if args.stop and not args.replays:
+        parser.error("--stop needs the replays named")
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     dylib = scratch / "zh_game_frames.dylib"
@@ -227,9 +231,10 @@ def main() -> int:
         replay, game_home = game
         out = scratch / replay.removesuffix(".rep")
         if not args.no_run:
-            run_game(dylib, driver, replay, out, game_home)
+            run_game(dylib, driver, replay, out, game_home, args.stop or LONG_FRAME)
         print(replay, flush=True)
-        return summarize(replay, out)
+        # A run stopped elsewhere only leaves its dumps.
+        return None if args.stop else summarize(replay, out)
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         summaries = list(pool.map(one, games))
