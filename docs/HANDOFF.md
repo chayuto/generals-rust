@@ -544,6 +544,13 @@ First differences: `defcon6` 8300 (MiG jets 213/215, AI state 17, from frame 821
 sloped ground, build variations, create actions, a rider the parachute refuses, later frames.
 Mutation left 3 of 37 mutants alive (32 caught, 2 did not build).
 
+## Aircraft attack destinations; superweapon restriction (2026-11-30)
+
+Aircraft now move their attack destination to a free pathfind cell (no new C++ oracle; the replay
+comparison is the evidence), and a new game takes the superweapon restriction from its options.
+20 of 24 match throughout: `dark_night` 8500, `chosen_spots` 9200, `defcon6` 10900, `linux_6p`
+12800. `ai_enable_repulsors` is never filled from `AIData`: audit mirrored rules fields.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
