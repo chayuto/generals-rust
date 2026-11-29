@@ -467,6 +467,7 @@ fn compare(
         state: CommandState::default(),
     };
     let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
+    playback.state.select_at_start(&started.selections);
 
     let dumps = std::env::var("GAME_FRAMES_DUMP")
         .ok()
@@ -646,6 +647,7 @@ fn retail_probe_orders_match_the_reference() {
         state: CommandState::default(),
     };
     let mut started = start_new_game_observed(loader, parms, |_, _, _, _| {}).expect("start");
+    playback.state.select_at_start(&started.selections);
     let mut unported = BTreeMap::new();
     // The frame hookup records the game CRC; nothing is compared with it here.
     let mut crc = crc_support::CrcRun::new(ORDER_GAME);

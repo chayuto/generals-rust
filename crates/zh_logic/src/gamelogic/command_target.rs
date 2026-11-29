@@ -95,6 +95,16 @@ impl Default for CommandState {
     }
 }
 
+impl CommandState {
+    /// The selections `startNewGame` made (`GameStart::selections`).
+    pub fn select_at_start(&mut self, selections: &[(Int, ObjectId)]) {
+        for &(player, object) in selections {
+            let selection = &mut self.squads.entry(player).or_default().selection;
+            selection.ids.push(object.0 as u32);
+        }
+    }
+}
+
 /// The parts of a game outside the sim that orders reach.
 pub struct CommandGame<'a> {
     pub scripts: &'a mut ScriptEngine,

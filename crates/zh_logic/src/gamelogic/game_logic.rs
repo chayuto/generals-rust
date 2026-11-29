@@ -43,6 +43,8 @@ use crate::object::object_script_status_bits::{
     OBJECT_STATUS_SCRIPT_DISABLED, OBJECT_STATUS_SCRIPT_TARGETABLE, OBJECT_STATUS_SCRIPT_UNPOWERED,
     OBJECT_STATUS_SCRIPT_UNSELLABLE,
 };
+use crate::ai::ai_group;
+use crate::player::player::MAX_PLAYER_COUNT;
 use crate::player::player_list::PlayerList;
 use crate::player::seams::{
     AiKind, PlayerEnv, PlayerIndex, PlayerPart, PlayerWorld, SkirmishScripts,
@@ -148,7 +150,44 @@ pub struct GameStart {
     pub named_objects: Vec<(String, ObjectId)>,
     /// `(name, location)` of the terrain's waypoints.
     pub waypoints: Vec<(String, Coord3D)>,
+    /// `(player index, object)` of each player's selection as the game starts.
+    pub selections: Vec<(Int, ObjectId)>,
     pub report: StartReport,
+}
+
+/// The end of `startNewGame` in a multiplayer game (the commands that follow
+/// take the selections through `CommandState::select_at_start`): `findAndSelectCommandCenter`
+/// over each active player's objects. `selectObject` forms a group for the
+/// command center and destroys it again, which uses up one group id per player.
+pub fn find_and_select_command_centers(sim: &mut SimContext) -> Vec<(Int, ObjectId)> {
+    let mut selections = Vec::new();
+    for index in 0..MAX_PLAYER_COUNT as Int {
+        let active = sim
+            .world
+            .players
+            .player(index)
+            .is_some_and(|p| !p.observer && !p.is_dead);
+        if !active {
+            continue;
+        }
+        let center = sim.player_object_slots(index).into_iter().find(|&slot| {
+            sim.object(slot).is_some_and(|o| {
+                o.thing
+                    .template_override()
+                    .get_final(&sim.rules.thing_factory)
+                    .is_some_and(|t| t.is_kind_of(KindOfType::CommandCenter) != FALSE)
+            })
+        });
+        let Some(id) = center.and_then(|slot| sim.object(slot)).map(|o| o.id) else {
+            continue;
+        };
+        let group = ai_group::create_group(sim);
+        ai_group::add(sim, group, id);
+        let members = ai_group::member_ids(sim, group);
+        selections.extend(members.into_iter().map(|member| (index, member)));
+        ai_group::destroy_group(sim, group);
+    }
+    selections
 }
 
 /// `ParseAsciiStringToGameInfo`'s outside answers for a game start.
@@ -1892,8 +1931,14 @@ pub fn start_new_game_observed(
     });
     sync_teams(&mut sim, &teams);
     sync_members(&sim, &mut teams);
+    // `TheRecorder->isMultiplayer()`: a game with slots, played or replayed.
+    let selections = match game {
+        Some(_) => find_and_select_command_centers(&mut sim),
+        None => Vec::new(),
+    };
     Ok(GameStart {
         sim,
+        selections,
         stores,
         sides,
         teams,
