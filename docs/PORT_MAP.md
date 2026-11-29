@@ -405,6 +405,7 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/frame.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_game.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/save_logic.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/session.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/start_files.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/modules/module_data.rs` | `implemented` |
@@ -451,6 +452,7 @@
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/production.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/radar_objects.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/script_queries.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/spatial/partition_collide.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/spatial/partition_grid.rs` | `implemented` |
