@@ -275,19 +275,29 @@ takes of each section every frame. Frames past the load that match:
 
 | Game | objects | seed | partition | players | ai |
 |---|---|---|---|---|---|
-| alpine_assault | all | all | 1 | all | 1 |
-| defcon6 | 1 | 2 | 1 | all | 1 |
-| macos_2p_vanilla_map | 1 | 2 | 1 | all | 1 |
+| alpine_assault | all | all | all | all | all |
+| defcon6 | 445 | all | all | all | 124 |
+| macos_2p_vanilla_map | 488 | all | 528 | all | 280 |
 
-("1" is the first frame that differs; frame 0, right after loading, matches everywhere.)
-Before comparing, the test takes from the original what no block holds, so the
-reference's loaded game would differ too (from reading, not run): the logic random seed,
-the pathfind queue's two ring positions, and, taken away from the loaded game, the mine
-clearing weapon a new dozer is made with.
+(A number is the first frame that differs; frame 0, right after loading, matches
+everywhere.) Before comparing, the test takes from the original what the reference's
+loader loses too (from reading, not run):
 
-First differences, not yet explained: partition, a cell's looker count (-2 where the
-original has -1) after one frame; ai, an int of the pathfinder (0 against 55 to 63) after
-one frame; objects, a moving unit's position after one frame.
+* the logic random seed: `GameLogic::xfer` and no other block holds it;
+* the pathfind queue's two ring positions, left out of the comparison:
+  `Pathfinder::xfer` writes only a version (`AIPathfind.cpp` 7513 to 7521);
+* taken away from the loaded game, the mine clearing weapon a new dozer is made with
+  (`DozerPrimaryIdleState::onEnter`; `WeaponSet::xfer` takes none away);
+* dozer and worker action machines: in a retail transfer build
+  `DozerActionStateMachine::xfer` writes only the task (`DozerAIUpdate.cpp` 842 to 853),
+  so a loaded dozer picks its dock position and orders the move again. This was the
+  pathfinder int, the unit positions and the seed at frames 1 and 2;
+* the cell each object was last filed in: `PartitionData::m_lastCell` has no `xfer`, so
+  every loaded object looks again at its first filing and the old look is undone later
+  (`PartitionManager.cpp` 2127 to 2133). This was the looker count.
+
+Not yet explained: the pathfinder's cell count differs at frame 124 (`defcon6`) and 280
+(`macos`); objects and partition differ only after that.
 
 Done since the list above, from reading: the five dozer tails are what the reference's
 loader leaves (`DozerPrimaryIdleState::onEnter` gives a new dozer the weapon and
@@ -296,9 +306,9 @@ the pathfind map is made again after the trigger areas; `AIUpdateInterface::load
 runs after the check that saves each object again. None of the test games shows a wall
 piece after loading, so that line has no check.
 
-Next: the three differences above, and the players put back after the objects are made
-(the blocks load in the file's order, as in the reference; only that is not the
-reference's).
+Next: the two differences above, `AIAttackState::loadPostProcess`, and the players put
+back after the objects are made (the blocks load in the file's order, as in the
+reference; only that is not the reference's).
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

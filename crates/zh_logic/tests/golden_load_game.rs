@@ -397,8 +397,9 @@ fn hashed(session: &mut GameSession<'_>) -> Hashed {
         out.entry(section).or_default().push((key, bytes));
     }
     // The pathfinder's ring positions, after its marker (two transfers), extent,
-    // two flags, an unused int, the ignored object and the queue: no block holds
-    // them, so a loaded game starts at zero. The queued ids are compared.
+    // two flags, an unused int, the ignored object and the queue:
+    // `Pathfinder::xfer` writes only a version (`AIPathfind.cpp` 7513 to 7521), so
+    // a loaded game starts at zero. The queued ids are compared.
     if let Some(ai) = out.get_mut("ai") {
         ai.drain(8..10);
     }
