@@ -10,6 +10,7 @@ use crate::ai::ai_group::{
 };
 use crate::modules::contain::transport_contain::transport_slot_count;
 use crate::modules::module::AttitudeType;
+use crate::player::team::estimate_team_position;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
@@ -21,6 +22,15 @@ const GUARD_NORMAL: Int = 0;
 /// at the point where the reference looks them up.
 pub enum MoveOrder<'a> {
     TeamMoveTo(ScriptTeamId, &'a str),
+    /// To the closest object of a type, or of an object type list, in the area
+    /// of the qualified name.
+    TeamMoveTowardsNearest {
+        team: ScriptTeamId,
+        object_type: &'a str,
+        /// The names of the object type list of that name, if there is one.
+        listed: Option<Vec<String>>,
+        area: String,
+    },
     UnitMoveTo(ObjectId, &'a str),
     TeamFollow {
         team: ScriptTeamId,
@@ -58,10 +68,80 @@ pub enum MoveOrder<'a> {
 }
 
 impl LiveWorld<'_> {
+    /// `doMoveTeamTowardsNearest`, once the team and the area are found.
+    fn move_towards_nearest(
+        &mut self,
+        team: ScriptTeamId,
+        object_type: &str,
+        listed: Option<&[String]>,
+        area: &str,
+    ) {
+        let members = self.team_members(team);
+        // The first member with AI, or the last one, stands for the team in the
+        // map status filter.
+        let has_ai = |world: &Self, id: ObjectId| {
+            world.object(id).is_some_and(|o| o.ai_slot.is_some())
+        };
+        let Some(&probe) = members
+            .iter()
+            .find(|&&id| has_ai(self, id))
+            .or(members.last())
+        else {
+            return;
+        };
+        let Some(from) = estimate_team_position(self.sim, team_id(team)) else {
+            return;
+        };
+        let nearest = |world: &Self, name: &str| {
+            world
+                .sim
+                .script_nearest_of_template(probe, &from, name, area)
+        };
+        let known = |name: &str| {
+            self.sim
+                .rules
+                .thing_factory
+                .find_template_id(name)
+                .is_some()
+        };
+        let best = if known(object_type) {
+            let Some((best, _)) = nearest(self, object_type) else {
+                return;
+            };
+            Some(best)
+        } else {
+            let mut best: Option<(ObjectId, Real)> = None;
+            for name in listed.unwrap_or_default() {
+                if let Some(found) = nearest(self, name) {
+                    if best.is_none_or(|(_, closest)| found.1 < closest) {
+                        best = Some(found);
+                    }
+                }
+            }
+            best.map(|(id, _)| id)
+        };
+        for id in members {
+            // A member without AI ends the loop.
+            if !has_ai(self, id) {
+                return;
+            }
+            let mut parms =
+                AiCommandParms::new(AiCommandType::MoveToObject, CommandSourceType::FromScript);
+            parms.obj = best;
+            self.order_unit(id, parms, false);
+        }
+    }
+
     pub(super) fn move_order_now(&mut self, order: MoveOrder<'_>) {
         let source = CommandSourceType::FromScript;
         match order {
             MoveOrder::TeamLoadTransports(team) => self.load_transports(team),
+            MoveOrder::TeamMoveTowardsNearest {
+                team,
+                object_type,
+                listed,
+                area,
+            } => self.move_towards_nearest(team, object_type, listed.as_deref(), &area),
             MoveOrder::TeamMoveTo(team, waypoint) => {
                 let group = self.team_group(team);
                 if let Some(to) = self.waypoint_location(waypoint) {

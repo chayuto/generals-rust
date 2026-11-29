@@ -7,6 +7,9 @@ use super::*;
 use crate::player::seams::PlayerIndex;
 use crate::scripts::script_area::{AreaUnit, PowerModuleState, UnitArea};
 
+/// `REALLY_FAR`.
+const REALLY_FAR: Real = 1_000_000.0;
+
 impl SimContext {
     /// The first trigger area of the name, and where it stands in the list.
     fn script_trigger(&self, name: &str) -> Option<(usize, &crate::spatial::PolygonTrigger)> {
@@ -130,6 +133,52 @@ impl SimContext {
             }
         }
         found
+    }
+
+    /// `getClosestObject` of `doMoveTeamTowardsNearest` for one template: the
+    /// closest equivalent object from `from` that is inside the area `name` and
+    /// shares the map status of `probe`, with its distance.
+    pub(crate) fn script_nearest_of_template(
+        &self,
+        probe: ObjectId,
+        from: &Coord3D,
+        template: &str,
+        name: &str,
+    ) -> Option<(ObjectId, Real)> {
+        let factory = &self.rules.thing_factory;
+        let wanted = factory.find_template(template)?;
+        let (_, trigger) = self.script_trigger(name)?;
+        let objects = &self.world.objects;
+        let status = |id| {
+            objects
+                .slot_by_id(id)
+                .and_then(|slot| objects.get(slot))
+                .map_or(0, |o| o.private_status & PRIVATE_STATUS_OFF_MAP)
+        };
+        let mine = status(probe);
+        let found = self.world.partition.get_closest_object(
+            QueryCenter::Position(*from),
+            REALLY_FAR,
+            DistanceCalculationType::FromCenter2d,
+            &|id| partition_object(objects, factory, id),
+            &mut |id| {
+                let Some(obj) = objects.slot_by_id(id).and_then(|slot| objects.get(slot)) else {
+                    return false;
+                };
+                let p = obj.thing.get_position();
+                obj.thing
+                    .template_override()
+                    .get_final(factory)
+                    .is_some_and(|t| wanted.is_equivalent_to(t) != 0)
+                    && trigger.contains_point(zh_common::math::ICoord3D {
+                        x: p.x as Int,
+                        y: p.y as Int,
+                        z: p.z as Int,
+                    }) != 0
+                    && status(id) == mine
+            },
+        );
+        found.id.map(|id| (id, found.dist))
     }
 
     /// `getClosestObject` from the area's centre with the filters of

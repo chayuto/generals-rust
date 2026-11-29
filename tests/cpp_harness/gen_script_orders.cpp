@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Golden vectors for the movement, guard, stop, hunt, attack-area, load
-// transports and team command button script actions (PKT-431): the unmodified reference ScriptActions::executeAction over
+// transports, team command button and move-towards-nearest script actions (PKT-431): the unmodified reference ScriptActions::executeAction over
 // real objects with real AI modules, teams, waypoints and polygon triggers.
 //
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_script_orders.cpp -o <bin>
@@ -38,6 +38,7 @@
 #include "Common/Team.h"
 #include "GameClient/CampaignManager.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/LocomotorSet.h"
@@ -117,6 +118,7 @@ Path* Pathfinder::findGroundPath(const Coord3D*, const Coord3D*, Int, Bool) { re
 static std::string command_name(AICommandType cmd) {
     switch (cmd) {
         case AICMD_MOVE_TO_POSITION: return "move";
+        case AICMD_MOVE_TO_OBJECT: return "moveobj";
         case AICMD_TIGHTEN_TO_POSITION: return "tighten";
         case AICMD_IDLE: return "idle";
         case AICMD_FOLLOW_PATH: return "path";
@@ -566,6 +568,72 @@ int main(int argc, char** argv) {
                             num(a->*access_member(SoQueueTag())) + "." + num(static_cast<int>(static_cast<AttitudeAccess*>(a)->getAttitude()));
             }
             line("act " + num(type) + " " + first + " " + second + " 0 = " +
+                 (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
+        }
+        AIGroupPtr last_probe = TheAI->createGroup();
+        line("probe " + num(last_probe->getID() - base));
+        TheAI->destroyGroup(last_probe);
+    }
+    // Moving a team towards the nearest object of a type or a type list inside an
+    // area, appended so that the rows above keep their draws.
+    static const char* kWanted[7] = {"SoInf", "SoHouse", "SoRock", "SoListA", "SoListB", "SoListC", "SoUnknown"};
+    static const char* kListed[6][2] = {{"SoListA", "SoHouse"},  {"SoListA", "SoRock"},    {"SoListB", "SoMissing"},
+                                        {"SoListB", "SoFixed"},  {"SoListB", "SoInf"},     {"SoListC", "SoMissing"}};
+    for (int scene = 0; scene < 40; ++scene) {
+        for (Object* o : g_objects) TheGameLogic->destroyObject(o);
+        g_objects.clear();
+        TheGameLogic->processDestroyList();
+        TheScriptEngine->reset();
+
+        AIGroupPtr first_probe = TheAI->createGroup();
+        const UnsignedInt base = first_probe->getID();
+        TheAI->destroyGroup(first_probe);
+
+        const int count = 5 + pick(10);
+        line("scene " + num(count));
+        for (int i = 0; i < count; ++i) {
+            const int team = pick(10) == 0 ? 0 : 1 + int(pick(2));
+            const int tmpl = pick(3) == 0 ? int(pick(4)) : 4 + int(pick(3));
+            const float x = 300.0f + static_cast<float>(pick(500)) + static_cast<float>(pick(8)) * 0.125f;
+            const float y = 300.0f + static_cast<float>(pick(400));
+            const Coord3D at = {x, y, 0.0f};
+            Object* obj = w.spawn_object(kTemplates[tmpl], teams[team], at);
+            if (!obj) return 3;
+            g_objects.push_back(obj);
+            if (obj->getAIUpdateInterface()) hook_orders(obj->getAIUpdateInterface());
+            line("obj " + num(team) + " " + kTemplates[tmpl] + " " + fx(x) + " " + fx(y) + " -");
+        }
+        for (int step = 0; step < 6 + 10; ++step) {
+            const bool listing = step < 6;
+            const int type = listing ? ScriptAction::OBJECTLIST_ADDOBJECTTYPE
+                                     : ScriptAction::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE;
+            const std::string first = listing ? kListed[step][0]
+                                              : (pick(12) == 0 ? "Nobody" : kTeams[pick(8) == 0 ? 0 : 1 + pick(2)]);
+            const std::string second = listing ? kListed[step][1] : kWanted[pick(7)];
+            const std::string third = listing ? "0" : (pick(10) == 0 ? "Missing" : kAreas[pick(2)]);
+            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+            const int params = action->getNumParameters();
+            if (params > 0) action->getParameter(0)->friend_setString(first.c_str());
+            if (params > 1) action->getParameter(1)->friend_setString(second.c_str());
+            if (params > 2) action->getParameter(2)->friend_setString(third.c_str());
+            g_tape.clear();
+            g_recording = true;
+            // The partition takes up spawns and moves in its update.
+            ThePartitionManager->update();
+            TheScriptActions->executeAction(action);
+            g_recording = false;
+            deleteInstance(action);
+
+            std::string seen;
+            for (Object* o : g_objects) {
+                AIGroup* g = o->getGroup();
+                AIUpdateInterface* a = o->getAIUpdateInterface();
+                seen += " " + num(g ? g->getID() - base : 0);
+                if (a)
+                    seen += "." + num(static_cast<int>(a->*access_member(SoSetTag()))) + "." +
+                            num(a->*access_member(SoQueueTag())) + "." + num(static_cast<int>(static_cast<AttitudeAccess*>(a)->getAttitude()));
+            }
+            line("act " + num(type) + " " + first + " " + second + " " + third + " = " +
                  (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
         }
         AIGroupPtr last_probe = TheAI->createGroup();

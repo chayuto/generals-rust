@@ -24,6 +24,24 @@ impl ScriptEngine {
                     world.team_use_command_button(team, &second);
                 }
             }
+            at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE => {
+                let area = parm(&a.parms, 2).string_val;
+                if let Some(team) = self.team_named(world, &first) {
+                    if let Some(area) = self.qualified_area(world, &area) {
+                        let listed = self.object_types(&second).map(|types| {
+                            (0..types.get_list_size())
+                                .map(|i| types.get_nth_in_list(i).to_owned())
+                                .collect()
+                        });
+                        world.move_order(MoveOrder::TeamMoveTowardsNearest {
+                            team,
+                            object_type: &second,
+                            listed,
+                            area,
+                        });
+                    }
+                }
+            }
             at::MOVE_TEAM_TO => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.move_order(MoveOrder::TeamMoveTo(team, &second));

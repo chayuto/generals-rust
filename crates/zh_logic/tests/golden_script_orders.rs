@@ -13,6 +13,7 @@ use zh_common::golden_json::get_str;
 use zh_common::ini::IniLoadType;
 use zh_common::math::{Coord3D, ICoord3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, TeamId, FALSE, TRUE};
+use zh_logic::scripts::script_types::action_type as at;
 use zh_logic::ai::ai_group;
 use zh_logic::ai::seams::{shared, AiSeams};
 use zh_logic::arena::ObjectSlot;
@@ -63,6 +64,7 @@ fn command_name(cmd: AiCommandType) -> String {
     use AiCommandType as C;
     match cmd {
         C::MoveToPosition => "move",
+        C::MoveToObject => "moveobj",
         C::TightenToPosition => "tighten",
         C::Idle => "idle",
         C::FollowPath => "path",
@@ -355,7 +357,12 @@ impl Game {
             p
         };
         let mut third = Parameter::new(ParameterType::Int, 0);
-        third.int_val = words[4].parse().expect("int");
+        // The third parameter is an integer, or the area of a move towards the
+        // nearest object.
+        match words[4].parse() {
+            Ok(value) => third.int_val = value,
+            Err(_) => third.string_val = words[4].to_owned(),
+        }
         // An attitude is the second parameter's integer.
         let mut second = parm(3);
         second.int_val = third.int_val;
@@ -364,6 +371,10 @@ impl Game {
             parms: vec![parm(2), second, third],
             has_warnings: 0,
         };
+        // As the reference does before its nearest object searches.
+        if action.action_type == at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE {
+            self.sim.update_partition();
+        }
         {
             let Game {
                 sim,
@@ -539,7 +550,7 @@ fn orders_match_the_reference() {
             other => panic!("unknown line {other}"),
         }
     }
-    assert_eq!(probes, 130);
+    assert_eq!(probes, 170);
     assert!(actions > 2000, "{actions}");
     assert!(idles > 300, "{idles}");
 }
