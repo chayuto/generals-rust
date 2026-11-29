@@ -9,5 +9,6 @@ pub mod game_logic;
 pub mod global_data;
 pub mod message_stream;
 pub mod save_game;
+pub mod save_logic;
 pub mod session;
 pub mod start_files;

@@ -12,6 +12,7 @@ holds one line per game, frame and block, in file order:
 
     <game> <frame> <index> <block> <size> <fnv64>
     <game> <frame> drawables <counter>
+    <game> <frame> part logic-header <size> <fnv64>
 
 and, for a game of `gen_game_start.VARIANTS`, its options string, percent-encoded:
 
@@ -157,6 +158,15 @@ def masked(token: str, payload: bytes) -> bytes:
     return payload[:date] + bytes(16) + payload[date + 16:]
 
 
+def logic_header(payload: bytes) -> bytes:
+    """`CHUNK_GameLogic` up to its first object: version, frame, table of contents
+    (a version, a count, then a name and an id each) and object count."""
+    position = 10
+    for _ in range(struct.unpack_from("<I", payload, 6)[0]):
+        position += 1 + payload[position] + 2
+    return payload[:position + 4]
+
+
 def lines_of(replay: str, out: pathlib.Path) -> list[str]:
     found = []
     for frame in FRAMES:
@@ -164,6 +174,10 @@ def lines_of(replay: str, out: pathlib.Path) -> list[str]:
         for index, (token, payload) in enumerate(blocks(data)):
             found.append(f"{replay} {frame} {index} {token} {len(payload)} "
                          f"{fnv(masked(token, payload)):016x}")
+            if token == "CHUNK_GameLogic":
+                header = logic_header(payload)
+                found.append(f"{replay} {frame} part logic-header {len(header)} "
+                             f"{fnv(header):016x}")
             if token == "CHUNK_GameStateMap":
                 # A client counter, which a port without a client has to be told. It
                 # ends the block of a game that is not a skirmish.

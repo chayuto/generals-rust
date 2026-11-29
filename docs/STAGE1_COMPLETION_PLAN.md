@@ -202,7 +202,7 @@ Saving only; nothing loads. The reference is built with `RETAIL_COMPATIBLE_XFER_
 | 4 | `CHUNK_TerrainLogic` | matches |
 | 5 | `CHUNK_TeamFactory` | matches at frames 0 and 300 (team generic scripts run) |
 | 6 | `CHUNK_Players` | matches at frames 0 and 300 (a default build after taking out the newer `Money` and `TunnelTracker` fields) |
-| 7 | `CHUNK_GameLogic` | not written: no `Object::xfer` or `GameLogic::xfer` |
+| 7 | `CHUNK_GameLogic` | not written. The header (version, frame, table of contents, object count: `gamelogic/save_logic.rs`) matches at frames 0 and 300, apart from the version of a default build. No `Object::xfer`, so no object or object module can be saved; the tail after the objects is unwritten |
 | 8 | `CHUNK_Radar` | matches at frames 0 and 300 (`sim/radar_objects.rs`). Not ported: the events, and the re-adds of car bombs, disguises and map boundary changes |
 | 9 | `CHUNK_ScriptEngine` | matches (in a default build after removing version 6's letter box flag) |
 | 10 | `CHUNK_SidesList` | matches |
@@ -215,7 +215,10 @@ the neutral side made after the map was read, and watches a replay as its observ
 unported `VictoryConditions` (`PKT-435`): `zh-sim` and the frame test now name them in
 every multiplayer game, and they answer false.
 
-Next: `Object::xfer` and `GameLogic::xfer`. Loading comes after saving matches.
+Next: `Object::xfer` with its module data, then the tail of `GameLogic::xfer`
+(campaign, cave system, scoring flag, polygon triggers, rank limit, sell list,
+buildable overrides, client flags, control bar overrides, rank points,
+superweapon restriction). Loading comes after saving matches.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 

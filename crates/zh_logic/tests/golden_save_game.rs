@@ -22,6 +22,7 @@ use zh_common::xfer::{Snapshot, XferSave};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::save_game::{save_game, SaveInputs, UNWRITTEN_BLOCKS};
+use zh_logic::gamelogic::save_logic::save_logic_header;
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::sim::SimContext;
 
@@ -40,6 +41,8 @@ struct Reference {
     /// By frame: `(block, size, digest)` in file order.
     blocks: BTreeMap<u32, Vec<(&'static str, usize, u64)>>,
     drawables: BTreeMap<u32, i32>,
+    /// By frame: size and digest of `CHUNK_GameLogic` before its first object.
+    logic_headers: BTreeMap<u32, (usize, u64)>,
 }
 
 fn reference() -> BTreeMap<&'static str, Reference> {
@@ -60,6 +63,12 @@ fn reference() -> BTreeMap<&'static str, Reference> {
         let frame: u32 = words[1].parse().expect("frame");
         match words[2] {
             "end" => {}
+            "part" => {
+                assert_eq!(words[3], "logic-header");
+                let size = words[4].parse().expect("size");
+                let digest = u64::from_str_radix(words[5], 16).expect("digest");
+                game.logic_headers.insert(frame, (size, digest));
+            }
             "drawables" => {
                 game.drawables
                     .insert(frame, words[3].parse().expect("counter"));
@@ -99,8 +108,8 @@ fn golden_lists_the_headless_blocks_in_order() {
 /// its tunnel count.
 type PlayerRecords = (Vec<u8>, Option<(Vec<u8>, u32)>);
 
-/// A save and the records of its players.
-type Saved = (Vec<u8>, Vec<PlayerRecords>);
+/// A save, the records of its players and the header of its `CHUNK_GameLogic`.
+type Saved = (Vec<u8>, Vec<PlayerRecords>, Vec<u8>);
 
 /// The port's files of one game at the recorded frames.
 fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Saved>> {
@@ -164,7 +173,9 @@ fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Saved>> {
                 wide_chars_32: true,
             };
             let file = save_game(sim, parts, &inputs).expect("save");
-            saves.insert(frame, (file, player_records(sim)));
+            let mut header = XferSave::new();
+            save_logic_header(sim, &mut header).expect("logic header");
+            saves.insert(frame, (file, player_records(sim), header.into_bytes()));
         });
         assert_ne!(session.frame(), before, "time is frozen at {before}");
     }
@@ -230,7 +241,22 @@ fn retail_saves_match_the_reference_block_by_block() {
             return;
         };
         for (&frame, blocks) in &game.blocks {
-            let (file, records) = &saves[&frame];
+            let (file, records, header) = &saves[&frame];
+            let mut header = header.clone();
+            if !cfg!(feature = "retail-xfer-save") {
+                // Version 11 differs from the reference's 10 in the order of the
+                // objects, which follow the header.
+                assert_eq!(header[0], 11);
+                header[0] = 10;
+            }
+            let (size, digest) = game.logic_headers[&frame];
+            if header.len() != size || fnv(&header) != digest {
+                different.push((name, frame, "logic-header"));
+                report.push(format!(
+                    "{name} {frame} logic-header: {} bytes, reference {size}",
+                    header.len()
+                ));
+            }
             if let Some(dir) = &dump {
                 let stem = name.trim_end_matches(".rep");
                 std::fs::write(format!("{dir}/{stem}.f{frame:04}.sav"), file).expect("dump");
