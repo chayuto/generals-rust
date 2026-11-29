@@ -669,6 +669,13 @@ vectors. Not exercised: the sale of one that produces, contains or parks. Left f
 waypoint-path, partial-team, search and most-valuable command button orders; attack priority for
 the four AI classes with no module; unported script conditions (about 866 retail uses).
 
+## Script conditions on object state (2026-11-30)
+
+15 conditions (602 retail uses) match 96,000 reference evaluations. Left (264 uses): discovered and
+sighted (need shroud and range search vectors), `CAMERA_MOVEMENT_FINISHED` and `NAMED_SELECTED`
+(client state). Mutation left parameter caching in destroyed-buildings and the missing-AI tally
+unheld. `docs/SCRIPT_USAGE_COUNTS.json` ported flags are stale.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
