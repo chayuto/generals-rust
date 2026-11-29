@@ -268,13 +268,14 @@ impl SpecialPowerModule {
             self.pause_countdown(sim, ctx, TRUE);
         }
 
+        // `InGameUI::addSuperweapon` takes no ready frame, and reading a shared
+        // one starts its timer: that argument is zero here and below.
         if self.paused_count == 0
             && shared_n_sync
             && has_public_timer
             && sim.object_is_kind_of(ctx.owner_slot, KindOfType::Structure) != FALSE
         {
-            let ready = self.get_ready_frame(sim, ctx);
-            sim.update_public_timer(ctx.owner_slot, tid, ready, TRUE);
+            sim.update_public_timer(ctx.owner_slot, tid, 0, TRUE);
         }
     }
 
@@ -298,8 +299,7 @@ impl SpecialPowerModule {
             if self.paused_count == 0
                 && sim.object_is_kind_of(ctx.owner_slot, KindOfType::Structure) != FALSE
             {
-                let ready = self.get_ready_frame(sim, ctx);
-                sim.update_public_timer(ctx.owner_slot, tid, ready, TRUE);
+                sim.update_public_timer(ctx.owner_slot, tid, 0, TRUE);
             }
         }
     }
@@ -638,8 +638,7 @@ impl SpecialPowerFacet for SpecialPowerModule {
 
         if has_public_timer && sim.object_is_kind_of(ctx.owner_slot, KindOfType::Structure) != FALSE
         {
-            let ready = self.get_ready_frame(sim, ctx);
-            sim.update_public_timer(ctx.owner_slot, tid, ready, TRUE);
+            sim.update_public_timer(ctx.owner_slot, tid, 0, TRUE);
         }
     }
 

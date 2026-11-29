@@ -75,7 +75,7 @@ use crate::player::team::{
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::{ScienceType, SCIENCE_INVALID};
-use crate::rules::upgrade::UpgradeMaskType;
+use crate::rules::upgrade::{UpgradeCenter, UpgradeMaskType};
 use crate::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
 use crate::spatial::sides_list::SidesList;
 
@@ -1819,7 +1819,7 @@ pub(crate) struct FramePlayers<'a> {
     /// them, which counts them as unported.
     pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
     /// What saving a player's AI and tunnels also reads; `None` outside a save.
-    pub(crate) save_sources: Option<(&'a ThingFactory, &'a TeamFactory)>,
+    pub(crate) save_sources: Option<(&'a ThingFactory, &'a TeamFactory, &'a UpgradeCenter)>,
 }
 
 impl FramePlayers<'_> {
@@ -1904,7 +1904,13 @@ impl PlayerWorld for FramePlayers<'_> {
         None
     }
     fn upgrade_masks(&self) -> Vec<(String, UpgradeMaskType)> {
-        Vec::new()
+        // Only a save asks, so nothing is listed outside one.
+        let templates = self.save_sources.map(|(_, _, center)| center.templates());
+        templates
+            .unwrap_or_default()
+            .iter()
+            .map(|u| (u.upgrade_name().to_owned(), u.upgrade_mask().clone()))
+            .collect()
     }
     fn notify_team_created(&mut self, players: &PlayerList, teams: &TeamFactory, team: TeamId) {
         sync_team_to_sim_world(self.world, players, teams, team);
@@ -1995,7 +2001,7 @@ impl PlayerWorld for FramePlayers<'_> {
         part: PlayerPart,
         xfer: &mut dyn Xfer,
     ) -> Result<(), XferError> {
-        let (thing_factory, teams) = self.save_sources.ok_or(XferError::InvalidData)?;
+        let (thing_factory, teams, _) = self.save_sources.ok_or(XferError::InvalidData)?;
         PlayerParts {
             ai_players: self.ai_players,
             tunnel_trackers: &mut self.world.tunnel_trackers,

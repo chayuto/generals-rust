@@ -18,10 +18,12 @@ use zh_common::io::recorder::ReplayReader;
 use zh_common::types::DrawableId;
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate, SAVE_LOAD_BLOCKS};
 use zh_common::xfer::game_state_map::MapDirs;
+use zh_common::xfer::{Snapshot, XferSave};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::save_game::{save_game, SaveInputs, UNWRITTEN_BLOCKS};
 use zh_logic::gamelogic::session::GameSession;
+use zh_logic::sim::SimContext;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SaveGame.json");
 
@@ -30,14 +32,7 @@ const GAME_REPLAY: i32 = 3;
 
 /// Blocks the port writes that still differ from the reference's: `(game, frame,
 /// block)`. The test fails when this list is wrong either way.
-const DIFFERENT: &[(&str, u32, &str)] = &[
-    ("alpine_assault.rep", 0, "CHUNK_Players"),
-    ("alpine_assault.rep", 300, "CHUNK_Players"),
-    ("defcon6.rep", 0, "CHUNK_Players"),
-    ("defcon6.rep", 300, "CHUNK_Players"),
-    ("macos_2p_vanilla_map.rep", 0, "CHUNK_Players"),
-    ("macos_2p_vanilla_map.rep", 300, "CHUNK_Players"),
-];
+const DIFFERENT: &[(&str, u32, &str)] = &[];
 
 #[derive(Default)]
 struct Reference {
@@ -100,8 +95,15 @@ fn golden_lists_the_headless_blocks_in_order() {
     }
 }
 
+/// A player's `Money` and `TunnelTracker` as the port writes them, the latter with
+/// its tunnel count.
+type PlayerRecords = (Vec<u8>, Option<(Vec<u8>, u32)>);
+
+/// A save and the records of its players.
+type Saved = (Vec<u8>, Vec<PlayerRecords>);
+
 /// The port's files of one game at the recorded frames.
-fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Vec<u8>>> {
+fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Saved>> {
     let (game_dir, user_dir) = retail_dirs()?;
     let replay_file = if game.options.is_some() {
         "macos_2p_vanilla_map.rep"
@@ -161,11 +163,58 @@ fn play(name: &str, game: &Reference) -> Option<BTreeMap<u32, Vec<u8>>> {
                 // The reference ran on macOS.
                 wide_chars_32: true,
             };
-            saves.insert(frame, save_game(sim, parts, &inputs).expect("save"));
+            let file = save_game(sim, parts, &inputs).expect("save");
+            saves.insert(frame, (file, player_records(sim)));
         });
         assert_ne!(session.frame(), before, "time is frozen at {before}");
     }
     Some(saves)
+}
+
+fn written(snapshot: &mut dyn Snapshot) -> Vec<u8> {
+    let mut xfer = XferSave::new();
+    snapshot.xfer(&mut xfer).expect("snapshot");
+    xfer.into_bytes()
+}
+
+fn player_records(sim: &SimContext) -> Vec<PlayerRecords> {
+    let world = &sim.world;
+    (0..world.players.player_count())
+        .map(|i| {
+            let player = world.players.player(i).expect("player");
+            let tracker = player.has_economy_trackers.then(|| {
+                let mut tracker = world.tunnel_trackers.get(&i).cloned().unwrap_or_default();
+                let count = tracker.tunnel_ids.len() as u32;
+                (written(&mut tracker), count)
+            });
+            (written(&mut player.money.clone()), tracker)
+        })
+        .collect()
+}
+
+/// Rewrites the two records of a player that a default build saves newer than the
+/// reference does. `Money` version 2 is version 1 (the version and the cash) and the
+/// income history; `TunnelTracker` version 2 is version 1 without its last field,
+/// the tunnel count.
+fn retail_players(payload: &mut Vec<u8>, players: &[PlayerRecords]) {
+    fn find(payload: &[u8], from: usize, record: &[u8]) -> usize {
+        assert_eq!(record[0], 2);
+        let found = payload[from..].windows(record.len()).position(|w| w == record);
+        from + found.expect("record")
+    }
+    let mut from = 0;
+    for (money, tracker) in players {
+        let at = find(payload, from, money);
+        payload.splice(at + 5..at + money.len(), []);
+        payload[at] = 1;
+        from = at + 5;
+        if let Some((tracker, count)) = tracker {
+            let at = find(payload, from, tracker);
+            payload[at] = 1;
+            from = at + tracker.len();
+            payload.splice(from..from, count.to_le_bytes());
+        }
+    }
 }
 
 #[test]
@@ -181,7 +230,7 @@ fn retail_saves_match_the_reference_block_by_block() {
             return;
         };
         for (&frame, blocks) in &game.blocks {
-            let file = &saves[&frame];
+            let (file, records) = &saves[&frame];
             if let Some(dir) = &dump {
                 let stem = name.trim_end_matches(".rep");
                 std::fs::write(format!("{dir}/{stem}.f{frame:04}.sav"), file).expect("dump");
@@ -210,6 +259,9 @@ fn retail_saves_match_the_reference_block_by_block() {
                     assert_eq!(payload[0], 6);
                     payload[0] = 5;
                     assert!(payload.pop().is_some_and(|flag| flag <= 1));
+                }
+                if token == "CHUNK_Players" && !cfg!(feature = "retail-xfer-save") {
+                    retail_players(&mut payload, records);
                 }
                 if payload.len() != size || fnv(&payload) != digest {
                     different.push((name, frame, token));

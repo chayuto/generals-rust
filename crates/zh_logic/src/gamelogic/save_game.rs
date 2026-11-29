@@ -113,7 +113,7 @@ fn with_player_world<R>(
         unported: &mut unported,
         destroyed_teams: &mut destroyed_teams,
         team_scripts: None,
-        save_sources: teams.map(|teams| (&rules.thing_factory, teams)),
+        save_sources: teams.map(|teams| (&rules.thing_factory, teams, &rules.upgrade_center)),
     };
     let mut env = PlayerEnv {
         templates: &stores.player_templates,
@@ -207,6 +207,13 @@ pub fn save_game(
         file.block("CHUNK_TeamFactory", |x| teams.xfer(x, env.world))
     })
     .map_err(within("CHUNK_TeamFactory"))?;
+    // The squads are `Player` members that the world holds beside the players.
+    let world = &mut sim.world;
+    for index in 0..world.players.player_count() {
+        if let Some(player) = world.players.player_mut(index) {
+            player.squads = world.player_squads.get(&index).cloned().unwrap_or_default();
+        }
+    }
     let teams_now = &*teams;
     with_player_world(sim, waypoints, stores, Some(teams_now), |players, env| {
         file.block("CHUNK_Players", |x| players.xfer(x, teams, env))

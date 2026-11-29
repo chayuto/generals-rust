@@ -453,6 +453,11 @@ impl UpgradeCenter {
         self.upgrades.first()
     }
 
+    /// Every template in `m_upgradeList` order, the order a mask is saved in.
+    pub fn templates(&self) -> &[UpgradeTemplate] {
+        &self.upgrades
+    }
+
     /// Looks up a template by its `NameKeyType`.
     pub fn find_upgrade_by_key(&self, key: NameKeyType) -> Option<&UpgradeTemplate> {
         self.upgrades.iter().find(|u| u.upgrade_name_key() == key)
