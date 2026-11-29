@@ -47,13 +47,15 @@ DRIVER = """\
 import lldb
 
 def drive(debugger, command, result, internal_dict):
-    last = int(command)
+    first, last = (int(word) for word in command.split())
     debugger.SetAsync(False)
     target = debugger.GetSelectedTarget()
     process = target.GetProcess()
     symbol = target.FindSymbols("zh_dump_frame")[0].symbol
     address = symbol.GetStartAddress().GetLoadAddress(target)
-    target.BreakpointCreateByName("GameLogic::update")
+    update = target.BreakpointCreateByName("GameLogic::update")
+    # The updates before the first wanted frame run without a dump.
+    update.SetIgnoreCount(max(first - 1, 0))
     options = lldb.SBExpressionOptions()
     # The dumper can need a lock another thread holds, and on a loaded machine a call
     # can overrun lldb's default limits: run one thread briefly, then all of them.
@@ -78,7 +80,8 @@ def drive(debugger, command, result, internal_dict):
 
 
 def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
-             out: pathlib.Path, home: pathlib.Path | None, stop: int = LONG_FRAME) -> None:
+             out: pathlib.Path, home: pathlib.Path | None, stop: int = LONG_FRAME,
+             first: int = 0) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     env = dict(os.environ)
@@ -97,7 +100,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {stop}",
+        f"zh_drive {first} {stop}",
         "kill",
         "quit",
     ]
@@ -208,7 +211,11 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--stop", type=int,
                         help="run the named replays to this frame and keep the dumps only")
+    parser.add_argument("--first", type=int, default=0,
+                        help="with --stop, dump only from about this frame on")
     args = parser.parse_args()
+    if args.first and not args.stop:
+        parser.error("--first needs --stop")
     if args.stop and not args.replays:
         parser.error("--stop needs the replays named")
     scratch = args.scratch.resolve()
@@ -231,7 +238,8 @@ def main() -> int:
         replay, game_home = game
         out = scratch / replay.removesuffix(".rep")
         if not args.no_run:
-            run_game(dylib, driver, replay, out, game_home, args.stop or LONG_FRAME)
+            run_game(dylib, driver, replay, out, game_home, args.stop or LONG_FRAME,
+                     args.first)
         print(replay, flush=True)
         # A run stopped elsewhere only leaves its dumps.
         return None if args.stop else summarize(replay, out)

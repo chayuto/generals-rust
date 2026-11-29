@@ -52,7 +52,7 @@ def main() -> int:
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {PROBE_FRAME}",
+        f"zh_drive 0 {PROBE_FRAME}",
         "kill",
         "quit",
     ]
