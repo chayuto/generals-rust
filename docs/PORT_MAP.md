@@ -4,7 +4,7 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`326` implemented, `8` data only, `0` seeded skeletons, `129` unported)
-- **Golden Vector Oracles:** `194` JSON suites (`docs/golden_vectors/`)
+- **Golden Vector Oracles:** `195` JSON suites (`docs/golden_vectors/`)
 - **Golden Test Suites:** `180` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
@@ -605,6 +605,7 @@
 | `docs/golden_vectors/S17_NeutronMissile.json` | 20 | no |
 | `docs/golden_vectors/S18_DeliverPayload.json` | 14 | no |
 | `docs/golden_vectors/S18_GuardStates.json` | 28 | no |
+| `docs/golden_vectors/S18_TnGuardStates.json` | 28 | no |
 | `docs/golden_vectors/S19_ActionManager.json` | 8124 | no |
 | `docs/golden_vectors/S1_Terrain.json` | - | no |
 | `docs/golden_vectors/S1_Terrain_Retail.json` | - | no |
