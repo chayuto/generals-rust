@@ -630,6 +630,13 @@ the active Tank Hunter TNT early return.
 checksum. Committed without any vector: entering or hijacking, crate pickup, the lost nemesis
 fallback, loading, and the `retail-crc` links. `loadPostProcess` is not ported.
 
+## Loaded units back on the pathfind map (2026-11-30)
+
+A loaded unit that stands is put back on the pathfind map; the loaded `macos` game now matches the
+unsaved run for 600 frames, as `alpine` does. `defcon6` still differs (AI +124, objects +445);
+whether the reference loses that pathfinder state is undetermined (lead: the port reuses the
+started game's pathfinder instead of a reset one). `load_game` still refuses.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
