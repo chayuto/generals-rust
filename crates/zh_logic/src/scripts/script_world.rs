@@ -15,7 +15,7 @@
 //!   `updateTeamStates` there; here they are counted as unported.
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
-use super::script_condition_state::{ConditionObject, ContainReading, LastDamage};
+use super::script_condition_state::{ConditionObject, ContainReading, LastDamage, Sighting};
 use super::script_engine::{AttackOrder, MapChange};
 use crate::gamelogic::global_data::PlayerType;
 use crate::ai::ai_group::send_order;
@@ -1651,6 +1651,14 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn player_from_mask(&self, mask: UnsignedShort) -> Option<ScriptPlayer> {
         self.sim.world.players.player_from_mask(mask)
+    }
+
+    fn object_is_discovered(&self, id: ObjectId, player: ScriptPlayer) -> bool {
+        self.sim.script_discovered(id, player)
+    }
+
+    fn object_sights(&self, id: ObjectId, player: ScriptPlayer, wanted: &Sighting<'_>) -> bool {
+        self.sim.script_sighted(id, player, wanted)
     }
 
     fn condition_object(&self, id: ObjectId) -> Option<ConditionObject> {

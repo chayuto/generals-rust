@@ -30,7 +30,7 @@ use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVers
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferMode};
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
-use super::script_condition_state::ConditionObject;
+use super::script_condition_state::{ConditionObject, Sighting};
 use super::script_world::MoveOrder;
 use super::script_types::{
     action_type as at, condition_type as ct, ACTION_TEMPLATES, CONDITION_TEMPLATES,
@@ -406,6 +406,16 @@ pub trait ScriptWorld {
     // that has none of it answers with nothing.
     fn trigger_area_exists(&self, _name: &str) -> bool {
         false
+    }
+    /// The object is not held and not hidden by stealth, and `player` sees one
+    /// of its cells clear (`evaluateNamedDiscovered`).
+    fn object_is_discovered(&self, _id: ObjectId, _player: ScriptPlayer) -> bool {
+        unimplemented!("no shroud in this world")
+    }
+    /// The range search of the sighted conditions: a live, not hidden object of
+    /// `player` that `wanted` accepts, within the vision range of `id`.
+    fn object_sights(&self, _id: ObjectId, _player: ScriptPlayer, _wanted: &Sighting<'_>) -> bool {
+        unimplemented!("no range search in this world")
     }
     /// One object as the state conditions see it.
     fn condition_object(&self, _id: ObjectId) -> Option<ConditionObject> {

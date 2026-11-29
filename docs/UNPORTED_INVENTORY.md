@@ -33,13 +33,18 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 
-Conditions with no port that retail maps use (6 types, 264 uses): `NAMED_DISCOVERED` 121,
-`TYPE_SIGHTED` 81, `TEAM_DISCOVERED` 20, `ENEMY_SIGHTED` 18 (all four ask the shroud or a
-range search with stealth, relationship and map status filters),
+Conditions with no port that retail maps use (2 types, 24 uses):
 `CAMERA_MOVEMENT_FINISHED` 14 (`TheTacticalView->isCameraMovementFinished()`) and
-`NAMED_SELECTED` 10 (the local player's selection; false in a multiplayer session). The
-last two read client state that scripts act on, so they are not client-only. They rank
-beside item 7: campaign progress depends on them.
+`NAMED_SELECTED` 10 (the local player's selection; false in a multiplayer session). Both
+read client state that scripts act on, so they are not client-only. They rank beside
+item 7: campaign progress depends on them.
+
+The discovered and sighted conditions (`NAMED_DISCOVERED` 121, `TYPE_SIGHTED` 81,
+`TEAM_DISCOVERED` 20, `ENEMY_SIGHTED` 18) are ported (`golden_script_sighted.rs`). Not
+exercised by its vectors: a team of several instances, a saved game, an alliance value
+other than the three, a condition saved without its player. The port asks the cells
+afresh and keeps no per-object shroud status, so the reference's side effects of asking
+(the status remembered for a player and "ever seen") are not made.
 
 The attacker, object status, container, completed waypoint path, garrison and destroyed
 buildings conditions are ported (`golden_script_conditions.rs`). Not exercised by its
@@ -606,6 +611,8 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - not-needed: comment: Condition type to the times it went to the host as unported.
 - client: comment: Left out because it is not game state: the debug window and particle editor hooks, debug messages, profiling, and `ScriptActions::update` and `ScriptC
 - unknown: comment: Not ported.
+- not-needed: macro: unimplemented!
+- not-needed: macro: unimplemented!
 - not-needed: macro: unimplemented!
 
 ### `crates/zh_logic/src/scripts/script_orders.rs`

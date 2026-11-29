@@ -19,6 +19,16 @@ pub struct LastDamage {
     pub source_player_mask: UnsignedShort,
 }
 
+/// What a sighted condition asks of the objects in range.
+#[derive(Debug, Clone, Copy)]
+pub enum Sighting<'a> {
+    /// `ENEMY_SIGHTED`: the `Parameter::REL_*` value the object answers to as
+    /// its relationship, seen from the looking object.
+    Alliance(Int),
+    /// `TYPE_SIGHTED`: the template names asked for.
+    Types(&'a [String]),
+}
+
 /// What `ContainModuleInterface` answers.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ContainReading {
@@ -185,6 +195,35 @@ impl ScriptEngine {
     ) -> Option<bool> {
         let first = parm(&c.parms, 0).string_val;
         let answer = match c.condition_type {
+            // The unit or team is looked up first, so that the player is not
+            // looked up (and kept in the parameter) without one.
+            ct::NAMED_DISCOVERED => self.unit_named(&first).is_some_and(|u| {
+                self.player_from_parm(world, &mut c.parms, 1)
+                    .is_some_and(|p| world.object_is_discovered(u, p))
+            }),
+            ct::TEAM_DISCOVERED => self.team_named(world, &first).is_some_and(|t| {
+                self.player_from_parm(world, &mut c.parms, 1)
+                    .is_some_and(|p| {
+                        world
+                            .team_members(t)
+                            .into_iter()
+                            .any(|m| world.object_is_discovered(m, p))
+                    })
+            }),
+            // A condition saved without the player is false, as in the reference:
+            // there is no parameter to look the player up in.
+            ct::ENEMY_SIGHTED => self.unit_named(&first).is_some_and(|u| {
+                let alliance = parm(&c.parms, 1).int_val;
+                self.player_from_parm(world, &mut c.parms, 2)
+                    .is_some_and(|p| world.object_sights(u, p, &Sighting::Alliance(alliance)))
+            }),
+            ct::TYPE_SIGHTED => self.unit_named(&first).is_some_and(|u| {
+                self.player_from_parm(world, &mut c.parms, 2)
+                    .is_some_and(|p| {
+                        let types = self.type_names(&parm(&c.parms, 1).string_val);
+                        world.object_sights(u, p, &Sighting::Types(&types))
+                    })
+            }),
             ct::NAMED_ATTACKED_BY_OBJECTTYPE => self
                 .condition_unit(world, &first)
                 .and_then(|o| o.damage)

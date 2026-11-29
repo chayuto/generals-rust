@@ -1066,6 +1066,11 @@ fn script_engine_matches_the_reference() {
                         | ct::NAMED_REACHED_WAYPOINTS_END
                         | ct::TEAM_REACHED_WAYPOINTS_END
                         | ct::PLAYER_DESTROYED_N_BUILDINGS_PLAYER
+                        // `golden_script_sighted.rs`.
+                        | ct::NAMED_DISCOVERED
+                        | ct::TEAM_DISCOVERED
+                        | ct::ENEMY_SIGHTED
+                        | ct::TYPE_SIGHTED
                         // `golden_script_areas.rs`.
                         | ct::TEAM_INSIDE_AREA_PARTIALLY
                         | ct::TEAM_INSIDE_AREA_ENTIRELY
@@ -1414,7 +1419,7 @@ fn every_type_is_ported_or_reaches_the_host() {
             assert_eq!(world.unported - before, 1, "action {kind}");
         }
     }
-    assert_eq!(PORTED_CONDITIONS.len(), 90);
+    assert_eq!(PORTED_CONDITIONS.len(), 94);
     assert_eq!(PORTED_ACTIONS.len(), 157);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());

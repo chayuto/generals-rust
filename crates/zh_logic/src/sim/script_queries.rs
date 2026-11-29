@@ -6,6 +6,7 @@
 use super::*;
 use crate::player::seams::PlayerIndex;
 use crate::scripts::script_area::{AreaUnit, PowerModuleState, UnitArea};
+use crate::scripts::script_condition_state::Sighting;
 
 /// `REALLY_FAR`.
 const REALLY_FAR: Real = 1_000_000.0;
@@ -239,6 +240,103 @@ impl SimContext {
             },
         );
         found.id.map(|id| (id, found.dist))
+    }
+
+    /// Stealthed, and neither detected nor disguised.
+    fn script_hidden(&self, status: &ObjectStatusMaskType) -> bool {
+        let has = |bit: ObjectStatusType| status.test(bit.as_i32()) != FALSE;
+        has(ObjectStatusType::Stealthed)
+            && !has(ObjectStatusType::Detected)
+            && !has(ObjectStatusType::Disguised)
+    }
+
+    /// The test of `evaluateNamedDiscovered`: not held, not hidden, and
+    /// `Object::getShroudedStatus` clear or partly clear.
+    pub(crate) fn script_discovered(&self, id: ObjectId, player: PlayerIndex) -> bool {
+        let Some(slot) = self.world.objects.slot_by_id(id) else {
+            return false;
+        };
+        let Some(obj) = self.world.objects.get(slot) else {
+            return false;
+        };
+        if obj.is_disabled_by_type(DisabledType::Held) != FALSE || self.script_hidden(&obj.status) {
+            return false;
+        }
+        let partition = &self.world.partition;
+        if self.object_is_kind_of(slot, KindOfType::AlwaysVisible) != FALSE
+            || !partition.is_registered(id)
+        {
+            return true;
+        }
+        // The status is invalid until the partition has been updated. Clear in
+        // any cell is clear or partly clear; no cell at all is shrouded.
+        partition.updated_since_last_reset()
+            && partition.object_cells(id).iter().any(|&cell| {
+                partition
+                    .shroud_cell(cell)
+                    .is_some_and(|c| c.status(player as usize) == CellShroudStatus::Clear)
+            })
+    }
+
+    /// The range search of `evaluateEnemySighted` and `evaluateTypeSighted`:
+    /// from the object, over its vision range, between centres in 2D.
+    pub(crate) fn script_sighted(
+        &self,
+        id: ObjectId,
+        player: PlayerIndex,
+        wanted: &Sighting<'_>,
+    ) -> bool {
+        let objects = &self.world.objects;
+        let factory = &self.rules.thing_factory;
+        let Some(slot) = objects.slot_by_id(id) else {
+            return false;
+        };
+        let Some(off_map) = objects
+            .get(slot)
+            .map(|o| o.private_status & PRIVATE_STATUS_OFF_MAP)
+        else {
+            return false;
+        };
+        let Some(center) = partition_object(objects, factory, id) else {
+            return false;
+        };
+        !self
+            .world
+            .partition
+            .iterate_objects_in_range(
+                QueryCenter::Object(&center),
+                self.object_vision_range(slot),
+                DistanceCalculationType::FromCenter2d,
+                IterOrderType::Fastest,
+                &|id| partition_object(objects, factory, id),
+                &mut |other| {
+                    let Some(them) = objects.slot_by_id(other) else {
+                        return false;
+                    };
+                    let Some(obj) = objects.get(them) else {
+                        return false;
+                    };
+                    // The filters in array order, then the player and the type.
+                    if let Sighting::Alliance(alliance) = *wanted {
+                        if self.player_relationship(slot, them) as Int != alliance {
+                            return false;
+                        }
+                    }
+                    obj.is_effectively_dead() == FALSE
+                        && !self.script_hidden(&obj.status)
+                        && obj.private_status & PRIVATE_STATUS_OFF_MAP == off_map
+                        && self.player_index_for_team(obj.team_id) == player
+                        && match *wanted {
+                            Sighting::Alliance(_) => true,
+                            Sighting::Types(types) => obj
+                                .thing
+                                .template_override()
+                                .get_final(factory)
+                                .is_some_and(|t| types.iter().any(|n| n == t.get_name())),
+                        }
+                },
+            )
+            .is_empty()
     }
 
     /// `getClosestObject` from the area's centre with the filters of
