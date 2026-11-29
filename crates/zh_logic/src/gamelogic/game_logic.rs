@@ -417,8 +417,6 @@ impl PlayerWorld for StartWorld<'_> {
     fn becoming_local_player(&mut self, _player: PlayerIndex, _yes: bool) {}
     fn local_player_update(&mut self, _player: PlayerIndex) {}
     fn create_ai(&mut self, player: PlayerIndex, kind: AiKind) {
-        // Its frame updates are not ported.
-        self.report.unported("AIPlayer::update");
         let difficulty = self.global_difficulty();
         let frame = self.frame as Int;
         let ai = AiPlayer::new(kind, player, frame, difficulty, self.team_seconds);
@@ -1221,9 +1219,11 @@ impl Loader<'_> {
         if exists != FALSE && flag == FALSE {
             self.report.unported("AIUpdateInterface::setIsRecruitable");
         }
-        let _ = d.get_bool(selectable_key, Some(&mut exists));
+        let flag = d.get_bool(selectable_key, Some(&mut exists));
         if exists != FALSE {
-            self.report.unported("Object::setSelectable");
+            if let Some(o) = self.sim.world.objects.get_mut(slot) {
+                o.selectable = Some(flag);
+            }
         }
         let distance = d.get_real(stopping_key, Some(&mut exists));
         if exists != FALSE && distance >= 0.5 {

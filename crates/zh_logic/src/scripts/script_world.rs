@@ -1196,8 +1196,8 @@ impl ScriptWorld for LiveWorld<'_> {
     }
 
     fn music_track_completed(&self, _track: &str, _times: Int) -> bool {
-        // No music plays without a client.
-        self.missing("AudioManager::hasMusicTrackCompleted");
+        // The reference build's `MiniAudioManager` answers FALSE whatever plays,
+        // as does the `MilesAudioManagerDummy` of a Windows headless game.
         false
     }
 

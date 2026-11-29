@@ -15,8 +15,8 @@ use zh_common::xfer::{Xfer, XferError, XferMode};
 
 pub use zh_common::runtime::game_logic_dispatch::{PlayerSquads, Squad};
 
-/// `Object::isSelectable`. `Object::setSelectable` is not ported, so the
-/// object's own flag is its template's `SELECTABLE`.
+/// `Object::isSelectable`. The object's own flag is its template's `SELECTABLE`
+/// until `setSelectable` (a map property) sets it.
 pub fn is_selectable(sim: &dyn SimView, id: ObjectId) -> bool {
     use crate::rules::kind_of::KindOfType;
     use crate::rules::object_status_types::ObjectStatusType;
@@ -30,7 +30,9 @@ pub fn is_selectable(sim: &dyn SimView, id: ObjectId) -> bool {
     let Some(object) = sim.object(slot) else {
         return false;
     };
-    kind(KindOfType::Selectable)
+    object
+        .selectable
+        .map_or_else(|| kind(KindOfType::Selectable), |own| own != 0)
         && object.status.test(ObjectStatusType::Unselectable.as_i32()) == 0
         && object.is_effectively_dead() == 0
         && (cfg!(feature = "retail-crc") || !kind(KindOfType::NoSelect))
@@ -110,4 +112,34 @@ pub fn xfer_squad(squad: &mut Squad, xfer: &mut dyn Xfer) -> Result<(), XferErro
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod selectable_tests {
+    use super::*;
+    use crate::sim::SimApi;
+    use zh_common::ini::{IniLoadType, IniReader};
+
+    /// A map's `objectSelectable` replaces the template's `SELECTABLE` both ways.
+    #[test]
+    fn a_map_property_replaces_the_template_flag() {
+        let mut sim = SimContext::new();
+        let ini = "Object Pickable\n  KindOf = SELECTABLE\nEnd\n\
+                   Object Scenery\n  KindOf = IMMOBILE\nEnd\n";
+        let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
+        sim.rules
+            .load_thing_templates_from_ini(&mut reader)
+            .expect("templates");
+        for (name, from_template) in [("Pickable", true), ("Scenery", false)] {
+            let slot = sim
+                .new_object_from_template(name, TeamId(0))
+                .expect("object");
+            let id = sim.object(slot).expect("object").id;
+            assert_eq!(is_selectable(&sim, id), from_template, "{name}");
+            for flag in [0, 1] {
+                sim.world.objects.get_mut(slot).expect("object").selectable = Some(flag);
+                assert_eq!(is_selectable(&sim, id), flag != 0, "{name} {flag}");
+            }
+        }
+    }
 }

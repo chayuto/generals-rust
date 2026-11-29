@@ -818,6 +818,9 @@ pub struct ObjectRecord {
     pub body_last_damage_type: Option<DamageType>,
     /// `Object::m_triggerInfo` and what goes with it.
     pub trigger_state: crate::object::trigger_areas::TriggerState,
+    /// `Object::m_isSelectable` once `setSelectable` has set it; until then it is
+    /// the template's `SELECTABLE`.
+    pub selectable: Option<Bool>,
 }
 
 impl ObjectRecord {
@@ -835,6 +838,7 @@ impl ObjectRecord {
             private_status: 0,
             script_status: 0,
             trigger_state: Default::default(),
+            selectable: None,
             geometry,
             disabled_mask: DisabledMaskType::new(),
             disabled_till_frame: [0; DISABLED_COUNT],
