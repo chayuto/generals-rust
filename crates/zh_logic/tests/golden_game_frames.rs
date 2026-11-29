@@ -42,6 +42,10 @@ use zh_logic::sim::SimContext;
 #[path = "game_start_support/mod.rs"]
 mod support;
 
+// `getCRC` at its checkpoints, compared over the same games.
+#[path = "game_crc_support/mod.rs"]
+mod crc_support;
+
 use support::{dump, options_parms, percent_decode, replay_parms, retail_dirs};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GameFrames.json");
@@ -239,9 +243,14 @@ struct Frame<'p, 'a, 'g> {
     stores: &'g StartupStores,
     waypoints: &'g [(String, Coord3D)],
     named_objects: &'g mut Vec<(String, ObjectId)>,
+    crc: &'p mut crc_support::CrcRun,
 }
 
 impl FrameSeams for Frame<'_, '_, '_> {
+    fn logic_crc(&mut self, sim: &mut SimContext) {
+        self.crc.observe(sim);
+    }
+
     fn script_engine(&mut self, sim: &mut SimContext) {
         let game = ScriptGame {
             teams: self.teams,
@@ -436,6 +445,7 @@ fn compare(
     options: Option<&str>,
     (game_dir, user_dir): (&str, &str),
     reference: &Reference,
+    crc: &mut crc_support::CrcRun,
 ) -> Option<BTreeMap<String, u32>> {
     let fs = mount_game_archives(&OsDiskFileHost, game_dir);
     let mut loader = GameDataLoader::new();
@@ -475,6 +485,7 @@ fn compare(
             stores: &started.stores,
             waypoints: &started.waypoints,
             named_objects: &mut started.named_objects,
+            crc: &mut *crc,
         };
         run_frame(&mut started.sim, &mut seams);
         assert_eq!(started.sim.world.frame, frame, "{game}");
@@ -536,6 +547,19 @@ fn compare(
             started.scripts.unported
         );
     }
+    // The last checkpoint is taken inside the frame after the last one compared.
+    let mut seams = Frame {
+        playback: &mut playback,
+        unported: &mut unported,
+        scripts: &mut started.scripts,
+        teams: &mut started.teams,
+        stores: &started.stores,
+        waypoints: &started.waypoints,
+        named_objects: &mut started.named_objects,
+        crc,
+    };
+    assert_eq!(LAST, crc_support::LAST_CHECKPOINT);
+    run_frame(&mut started.sim, &mut seams);
     Some(first)
 }
 
@@ -551,12 +575,14 @@ fn retail_game_frames_match_the_ratchet() {
     let mut worse = Vec::new();
     let mut better = Vec::new();
     let mut lines = Vec::new();
+    let mut crcs = Vec::new();
     for (game, options) in games() {
         if only.as_ref().is_some_and(|o| o != &game) {
             continue;
         }
         let dirs = (game_dir.as_str(), user_dir.as_str());
-        let Some(first) = compare(&game, options.as_deref(), dirs, &reference) else {
+        let mut crc = crc_support::CrcRun::new(&game);
+        let Some(first) = compare(&game, options.as_deref(), dirs, &reference, &mut crc) else {
             eprintln!("skipped: {game} is not installed");
             continue;
         };
@@ -574,8 +600,10 @@ fn retail_game_frames_match_the_ratchet() {
             }
         }
         lines.push(agreement_line(&game, &first));
+        crcs.push(crc);
     }
     eprintln!("compared {} games", lines.len());
+    crc_support::check(&crcs);
     if std::env::var("GAME_FRAMES_RATCHET").is_ok_and(|v| v == "write") {
         assert!(
             lines.len() == GAMES,
