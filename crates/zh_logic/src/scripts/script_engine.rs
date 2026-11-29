@@ -141,6 +141,42 @@ pub enum MapChange {
     UndoRevealAllPermanently,
 }
 
+/// How `doTeamUseCommandButtonOn...` and its kin choose what to press on.
+pub enum ButtonSearch<'a> {
+    /// `...OnNamed`; the group is formed even when there is no such unit.
+    Named(Option<ObjectId>),
+    NearestEnemy,
+    Garrisoned,
+    Kind(Int),
+    Building,
+    BuildingClass(Int),
+    /// A template's name, or an object type list's name with its `list`.
+    ObjectTypes { name: &'a str, list: Vec<String> },
+    /// `doSkirmishCommandButtonOnMostValuable`, within this range.
+    MostValuable(Real),
+}
+
+/// The button orders that are not pressed on what the script names.
+pub enum ButtonOrder<'a> {
+    /// `doNamedUseCommandButtonAbilityUsingWaypointPath`.
+    Path {
+        unit: ObjectId,
+        ability: &'a str,
+        path: &'a str,
+    },
+    /// `doTeamPartialUseCommandButton`.
+    Partial {
+        team: ScriptTeamId,
+        percentage: Real,
+        ability: &'a str,
+    },
+    Search {
+        team: ScriptTeamId,
+        ability: &'a str,
+        search: ButtonSearch<'a>,
+    },
+}
+
 /// What the script engine needs from the rest of the game. No method has a
 /// default: a host must say what it does with each.
 pub trait ScriptWorld {
@@ -157,6 +193,8 @@ pub trait ScriptWorld {
     fn named_use_command_button(&mut self, _unit: ObjectId, _ability: &str, _aim: Option<ScriptAim>) {}
     /// `doNamedFireSpecialPowerAtWaypoint` and `...AtNamed`.
     fn named_fire_special_power(&mut self, _unit: ObjectId, _power: &str, _aim: ScriptAim) {}
+    /// The button orders that choose their own targets or members.
+    fn button_order(&mut self, _order: ButtonOrder<'_>) {}
     /// `TeamFactory::createTeam`.
     fn create_team(&mut self, _name: &str) -> Option<ScriptTeamId> {
         None

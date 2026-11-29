@@ -14,8 +14,8 @@
 //! its last member through `remove` destroys itself.
 //!
 //! Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here),
-//! `groupSetEmoticon` (client), `getCommandButtonSourceObject` (command sets), and
-//! the surrender orders (not compiled in the reference).
+//! `groupSetEmoticon` (client), and the surrender orders (not compiled in the
+//! reference). `getCommandButtonSourceObject` is in `command_button_target.rs`.
 
 use zh_common::types::TeamId;
 use crate::ai::seams::ai_seams;

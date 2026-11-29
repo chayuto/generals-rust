@@ -63,6 +63,15 @@ struct SnLocoVectorTag { using type = std::vector<Locomotor*> LocomotorSet::*; }
 template struct MemberAccess<SnLocoVectorTag, &LocomotorSet::m_locomotors>;
 SnLocoVectorTag::type access_member(SnLocoVectorTag);
 
+// The template of TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED declares no unit parameter
+// though the action reads one, so an action as a map would carry it gets a third.
+struct SnParmsTag { using type = Parameter* (ScriptAction::*)[MAX_PARMS]; };
+template struct MemberAccess<SnParmsTag, &ScriptAction::m_parms>;
+SnParmsTag::type access_member(SnParmsTag);
+struct SnNumParmsTag { using type = Int ScriptAction::*; };
+template struct MemberAccess<SnNumParmsTag, &ScriptAction::m_numParms>;
+SnNumParmsTag::type access_member(SnNumParmsTag);
+
 static uint32_t g_state = 0x51a7c0deu;
 static uint32_t pick(uint32_t n) {
     g_state ^= g_state << 13;
@@ -147,9 +156,9 @@ static void hook_orders(AIUpdateInterface* ai) {
 
 class OrderTerrain : public oracle_wp51::OracleTerrainLogic {
 public:
-    void addPoint(int id, const char* name, float x, float y) {
+    void addPoint(int id, const char* name, float x, float y, const char* path) {
         Coord3D loc = {x, y, 0.0f};
-        Waypoint* way = newInstance(Waypoint)(static_cast<WaypointID>(id), name, &loc, "", "", "", false);
+        Waypoint* way = newInstance(Waypoint)(static_cast<WaypointID>(id), name, &loc, path, "", "", false);
         way->setNext(m_waypointListHead);
         m_waypointListHead = way;
     }
@@ -164,11 +173,14 @@ static std::string escaped(const std::string& s) {
     return out;
 }
 
-static const char* kTemplates[6] = {"NoTank", "NoBot", "NoCaster", "NoTower", "NoRock", "NoPlain"};
-static const char* kButtons[18] = {"NoStop", "NoHack", "NoFire", "NoFireThrice", "NoFireAt", "NoFireOn",
+static const char* kTemplates[7] = {"NoTank", "NoBot", "NoCaster", "NoTower", "NoRock", "NoPlain", "NoHouse"};
+static const int kButtonCount = 21;
+static const char* kButtons[kButtonCount] = {"NoStop", "NoHack", "NoFire", "NoFireThrice", "NoFireAt", "NoFireOn",
                                    "NoFireOnAny", "NoFireOnSpot", "NoSwitch", "NoGuard", "NoAttackMove",
                                    "NoPowerA", "NoPowerB", "NoBomb", "NoHijack", "NoSabotage", "NoDrop",
-                                   "NoSwitchB"};
+                                   "NoSwitchB", "NoGrab", "NoPlans", "NoMarch"};
+// The buttons a script that chooses its own target can find something to press on.
+static const char* kSearchButtons[6] = {"NoPowerB", "NoGrab", "NoPlans", "NoMarch", "NoFireOn", "NoPowerA"};
 
 static std::string button_ini_text() {
     auto b = [](const char* name, const std::string& body) {
@@ -191,17 +203,22 @@ static std::string button_ini_text() {
            b("NoHijack", "  Command = HIJACK_VEHICLE\n" + enemy) +
            b("NoSabotage", "  Command = SABOTAGE_BUILDING\n" + enemy) +
            b("NoDrop", "  Command = COMBATDROP\n  Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_POS\n") +
-           b("NoSwitchB", "  Command = SWITCH_WEAPON\n  WeaponSlot = SECONDARY\n");
+           b("NoSwitchB", "  Command = SWITCH_WEAPON\n  WeaponSlot = SECONDARY\n") +
+           b("NoGrab", "  Command = SPECIAL_POWER\n  SpecialPower = NoPowA\n  Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT NEED_TARGET_ALLY_OBJECT\n") +
+           b("NoPlans", "  Command = SPECIAL_POWER\n  SpecialPower = NoPowC\n") +
+           b("NoMarch", "  Command = SPECIAL_POWER\n  SpecialPower = NoPowC\n  Options = CAN_USE_WAYPOINTS\n");
 }
 
 // NoSetA holds every button in order; NoSetB every other one backwards, with one twice.
 static std::string set_ini_text() {
     std::string a = "CommandSet NoSetA\n", b = "CommandSet NoSetB\n";
+    // A set holds at most 18 buttons: NoSetC is the three newest and the powers.
     for (int i = 0; i < 18; ++i) {
         a += "  " + num(i + 1) + " = " + kButtons[i] + "\n";
         if (i < 9) b += "  " + num(i + 1) + " = " + kButtons[17 - 2 * i] + "\n";
     }
-    b += "  10 = NoPowerA\n  11 = NoPowerA\n  12 = NoStop\nEnd\n";
+    b += "  10 = NoPowerA\n  11 = NoPowerA\n  12 = NoStop\n  13 = NoMarch\n  14 = NoPlans\n  15 = NoGrab\nEnd\n"
+         "CommandSet NoSetC\n  1 = NoGrab\n  2 = NoPowerB\n  3 = NoMarch\n  4 = NoPlans\n  5 = NoMarch\n  6 = NoFireOn\nEnd\n";
     return a + "End\n" + b;
 }
 
@@ -210,25 +227,29 @@ static std::string fixture_ini() {
         "Weapon NoGun\n  PrimaryDamage = 5\n  AttackRange = 100\nEnd\n"
         "Weapon NoCannon\n  PrimaryDamage = 9\n  AttackRange = 150\nEnd\n"
         "SpecialPower NoPowA\n  Enum = SPECIAL_CASH_HACK\n  ReloadTime = 3000\nEnd\n"
-        "SpecialPower NoPowB\n  Enum = SPECIAL_DAISY_CUTTER\n  ReloadTime = 12000\nEnd\n";
-    auto object = [&](const char* name, const char* kind, bool ai, bool arms, int powers, const char* set) {
-        s += std::string("Object ") + name + "\n  KindOf = " + kind +
+        "SpecialPower NoPowB\n  Enum = SPECIAL_DAISY_CUTTER\n  ReloadTime = 12000\nEnd\n"
+        "SpecialPower NoPowC\n  Enum = SPECIAL_CHANGE_BATTLE_PLANS\n  ReloadTime = 6000\nEnd\n";
+    auto object = [&](const char* name, const char* kind, bool ai, bool arms, int powers, const char* set, int cost) {
+        s += std::string("Object ") + name + "\n  BuildCost = " + num(cost) + "\n  KindOf = " + kind +
              "\n  Geometry = CYLINDER\n  GeometryMajorRadius = 10\n  GeometryHeight = 8\n  GeometryIsSmall = No\n"
              "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
         if (ai) s += "  Behavior = AIUpdateInterface ModuleTag_AI\n  End\n";
         if (powers & 1) s += "  Behavior = SpecialAbility ModuleTag_A\n    SpecialPowerTemplate = NoPowA\n  End\n";
         if (powers & 2) s += "  Behavior = SpecialAbility ModuleTag_B\n    SpecialPowerTemplate = NoPowB\n  End\n";
+        if (powers & 4) s += "  Behavior = SpecialAbility ModuleTag_C\n    SpecialPowerTemplate = NoPowC\n  End\n";
+        if (powers & 8) s += "  Behavior = GarrisonContain ModuleTag_G\n    ContainMax = 5\n  End\n";
         if (arms) s += "  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY NoGun\n    Weapon = SECONDARY NoCannon\n  End\n";
         if (ai) s += "  Locomotor = SET_NORMAL SoFoot\n";
         if (set) s += std::string("  CommandSet = ") + set + "\n";
         s += "End\n";
     };
-    object("NoTank", "SELECTABLE VEHICLE", true, true, 0, "NoSetA");
-    object("NoBot", "SELECTABLE INFANTRY", true, true, 3, "NoSetB");
-    object("NoCaster", "SELECTABLE INFANTRY", true, false, 3, "NoSetA");
-    object("NoTower", "STRUCTURE IMMOBILE", false, true, 1, "NoSetA");
-    object("NoRock", "SHRUBBERY", false, false, 0, nullptr);
-    object("NoPlain", "SELECTABLE INFANTRY", true, true, 2, nullptr);
+    object("NoTank", "SELECTABLE VEHICLE", true, true, 0, "NoSetA", 800);
+    object("NoBot", "SELECTABLE INFANTRY", true, true, 7, "NoSetB", 300);
+    object("NoCaster", "SELECTABLE INFANTRY", true, false, 7, "NoSetC", 500);
+    object("NoTower", "STRUCTURE IMMOBILE", false, true, 1, "NoSetA", 1200);
+    object("NoRock", "SHRUBBERY", false, false, 0, nullptr, 0);
+    object("NoPlain", "SELECTABLE INFANTRY", true, true, 2, nullptr, 300);
+    object("NoHouse", "STRUCTURE IMMOBILE", false, false, 8, nullptr, 2000);
     return s;
 }
 
@@ -259,8 +280,9 @@ int main(int argc, char** argv) {
         const std::string name = "WP" + num(i);
         const float x = static_cast<float>(pick(900)) + static_cast<float>(pick(8)) * 0.125f;
         const float y = static_cast<float>(pick(900));
-        terrain->addPoint(i, name.c_str(), x, y);
-        line("way " + num(i) + " " + name + " " + fx(x) + " " + fx(y));
+        const char* path = i <= 2 ? "PathA" : (i == 3 ? "PathB" : "");
+        terrain->addPoint(i, name.c_str(), x, y, path);
+        line("way " + num(i) + " " + name + " " + fx(x) + " " + fx(y) + " " + (*path ? path : "-"));
     }
 
     TheCampaignManager = new CampaignManager;
@@ -287,7 +309,17 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 3; ++k)
             ThePlayerList->getNthPlayer(i)->setPlayerRelationship(ThePlayerList->getNthPlayer(k), kRelations[i][k]);
 
-    static const int kActions[8] = {
+    static const int kActions[18] = {
+        ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH,
+        ScriptAction::TEAM_PARTIAL_USE_COMMANDBUTTON,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_GARRISONED_BUILDING,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS,
+        ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE,
+        ScriptAction::SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT,
         ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY,
         ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED,
         ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT,
@@ -313,7 +345,7 @@ int main(int argc, char** argv) {
         line("scene " + num(count));
         for (int i = 0; i < count; ++i) {
             const int team = pick(8) == 0 ? 0 : 1 + int(pick(2));
-            const int tmpl = pick(6);
+            const int tmpl = pick(7);
             const float x = 100.0f + static_cast<float>(pick(700)) + static_cast<float>(pick(8)) * 0.125f;
             const float y = 100.0f + static_cast<float>(pick(700));
             const Coord3D at = {x, y, 0.0f};
@@ -327,43 +359,8 @@ int main(int argc, char** argv) {
             line("obj " + num(team) + " " + kTemplates[tmpl] + " " + fx(x) + " " + fx(y) + " " + name);
         }
 
-        for (int step = 0; step < 24; ++step) {
-            if (pick(14) == 0) {
-                const int i = pick(count);
-                g_objects[i]->setDisabled(DISABLED_HACKED);
-                line("disable " + num(i));
-            }
-            frame += 1 + pick(5);
-            w.set_frame(frame);
-            line("frame " + num(frame));
-
-            const int type = kActions[pick(8)];
-            const bool team_action = type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
-                                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
-                                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY;
-            const bool power = type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT ||
-                               type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_NAMED;
-            const std::string unit = pick(20) == 0 ? "Nobody" : "U" + num(pick(count));
-            const std::string first = team_action ? std::string(kTeams[1 + pick(2)]) : unit;
-            std::string second;
-            if (power)
-                second = pick(8) == 0 ? "NoPowNone" : (pick(2) ? "NoPowA" : "NoPowB");
-            else
-                second = pick(20) == 0 ? "NoMissing" : kButtons[pick(18)];
-            std::string third = "-";
-            if (type == ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
-                type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
-                type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_NAMED)
-                third = pick(12) == 0 ? std::string("Nobody") : "U" + num(pick(count));
-            else if (type == ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
-                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
-                     type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT)
-                third = pick(8) == 0 ? std::string("WPnone") : "WP" + num(1 + pick(4));
-
-            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
-            action->getParameter(0)->friend_setString(first.c_str());
-            action->getParameter(1)->friend_setString(second.c_str());
-            if (third != "-") action->getParameter(2)->friend_setString(third.c_str());
+        // Runs the action and writes what the units saw.
+        auto run_action = [&](ScriptAction* action, int type, const std::vector<std::string>& words) {
             g_tape.clear();
             g_recording = true;
             TheScriptActions->executeAction(action);
@@ -381,8 +378,115 @@ int main(int argc, char** argv) {
                     if (SpecialPowerModuleInterface* mod = (*b)->getSpecialPower())
                         seen += "," + num(mod->getReadyFrame());
             }
-            line("act " + num(type) + " " + first + " " + second + " " + third + " = " +
-                 (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
+            std::string head = "act " + num(type);
+            for (const std::string& word : words) head += " " + word;
+            line(head + " = " + (g_tape.empty() ? std::string("-") : g_tape) + " /" + seen);
+        };
+
+        // The object type list the searches read, made by the script engine itself.
+        for (const char* type_name : {"NoTank", "NoTower", "NoPlain"}) {
+            ScriptAction* add = newInstance(ScriptAction)(ScriptAction::OBJECTLIST_ADDOBJECTTYPE);
+            add->getParameter(0)->friend_setString("NoList");
+            add->getParameter(1)->friend_setString(type_name);
+            TheScriptActions->executeAction(add);
+            deleteInstance(add);
+            line(std::string("list ") + num(ScriptAction::OBJECTLIST_ADDOBJECTTYPE) + " NoList " + type_name);
+        }
+
+        for (int step = 0; step < 72; ++step) {
+            // Rare enough that most units still act late in a long scene.
+            if (pick(60) == 0) {
+                const int i = pick(count);
+                g_objects[i]->setDisabled(DISABLED_HACKED);
+                line("disable " + num(i));
+            }
+            frame += 1 + pick(5);
+            w.set_frame(frame);
+            line("frame " + num(frame));
+
+            const int type = kActions[pick(18)];
+            const bool partial = type == ScriptAction::TEAM_PARTIAL_USE_COMMANDBUTTON;
+            const bool search = (type >= ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED &&
+                                 type <= ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE) ||
+                                type == ScriptAction::SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT;
+            if (partial || search || type == ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH) {
+                const std::string team_name = kTeams[1 + pick(2)];
+                const std::string button = pick(6) == 0 ? std::string(kButtons[pick(kButtonCount)])
+                                                        : std::string(kSearchButtons[pick(6)]);
+                ScriptAction* chosen = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+                std::vector<std::string> words;
+                if (partial) {
+                    const int percentage = static_cast<int>(pick(14)) * 10;
+                    chosen->getParameter(0)->friend_setReal(static_cast<float>(percentage));
+                    chosen->getParameter(1)->friend_setString(team_name.c_str());
+                    chosen->getParameter(2)->friend_setString(button.c_str());
+                    words = {num(percentage), team_name, button};
+                } else if (!search) {
+                    const std::string unit = "U" + num(pick(count));
+                    const std::string path = pick(6) == 0 ? "PathNone" : (pick(2) ? "PathA" : "pathb");
+                    const std::string pressed = pick(4) == 0 ? button : std::string("NoMarch");
+                    chosen->getParameter(0)->friend_setString(unit.c_str());
+                    chosen->getParameter(1)->friend_setString(pressed.c_str());
+                    chosen->getParameter(2)->friend_setString(path.c_str());
+                    words = {unit, pressed, path};
+                } else {
+                    chosen->getParameter(0)->friend_setString(team_name.c_str());
+                    chosen->getParameter(1)->friend_setString(button.c_str());
+                    words = {team_name, button};
+                    if (type == ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED) {
+                        words.push_back(pick(10) == 0 ? std::string("Nobody") : "U" + num(pick(count)));
+                        if (!chosen->getParameter(2)) {
+                            (chosen->*access_member(SnParmsTag()))[2] = newInstance(Parameter)(Parameter::UNIT);
+                            chosen->*access_member(SnNumParmsTag()) = 3;
+                        }
+                        chosen->getParameter(2)->friend_setString(words.back().c_str());
+                    } else if (type == ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF ||
+                               type == ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS) {
+                        static const int kinds[4] = {KINDOF_STRUCTURE, KINDOF_VEHICLE, KINDOF_INFANTRY, KINDOF_IMMOBILE};
+                        const int kind = kinds[pick(4)];
+                        chosen->getParameter(2)->friend_setInt(kind);
+                        words.push_back(num(kind));
+                    } else if (type == ScriptAction::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE) {
+                        static const char* names[4] = {"NoList", "NoList", "NoBot", "NoHouse"};
+                        words.push_back(names[pick(4)]);
+                        chosen->getParameter(2)->friend_setString(words.back().c_str());
+                    } else if (type == ScriptAction::SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT) {
+                        const int range = 50 + static_cast<int>(pick(8)) * 150;
+                        chosen->getParameter(2)->friend_setReal(static_cast<float>(range));
+                        chosen->getParameter(3)->friend_setInt(1);
+                        words.push_back(num(range));
+                    }
+                }
+                run_action(chosen, type, words);
+                continue;
+            }
+            const bool team_action = type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
+                                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
+                                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY;
+            const bool power = type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT ||
+                               type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_NAMED;
+            const std::string unit = pick(20) == 0 ? "Nobody" : "U" + num(pick(count));
+            const std::string first = team_action ? std::string(kTeams[1 + pick(2)]) : unit;
+            std::string second;
+            if (power)
+                second = pick(8) == 0 ? "NoPowNone" : (pick(2) ? "NoPowA" : "NoPowB");
+            else
+                second = pick(20) == 0 ? "NoMissing" : kButtons[pick(kButtonCount)];
+            std::string third = "-";
+            if (type == ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
+                type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED ||
+                type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_NAMED)
+                third = pick(12) == 0 ? std::string("Nobody") : "U" + num(pick(count));
+            else if (type == ScriptAction::NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
+                     type == ScriptAction::TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT ||
+                     type == ScriptAction::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT)
+                third = pick(8) == 0 ? std::string("WPnone") : "WP" + num(1 + pick(4));
+
+            ScriptAction* action = newInstance(ScriptAction)(static_cast<ScriptAction::ScriptActionType>(type));
+            action->getParameter(0)->friend_setString(first.c_str());
+            action->getParameter(1)->friend_setString(second.c_str());
+            if (third != "-") action->getParameter(2)->friend_setString(third.c_str());
+            run_action(action, type, {first, second, third});
         }
         AIGroupPtr last_probe = TheAI->createGroup();
         line("probe " + num(last_probe->getID() - base));

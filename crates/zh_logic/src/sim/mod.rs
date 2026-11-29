@@ -2625,6 +2625,32 @@ const TRANSFORM_THRESHOLD: Real = 0.01;
 /// `PartitionCellSize` in the retail `GameData.ini`.
 pub const DEFAULT_PARTITION_CELL_SIZE: Real = 40.0;
 
+impl SimContext {
+    /// `getClosestObject` from a position, 2D centres, with the distance found.
+    pub fn closest_object_and_distance(&self, pos: &Coord3D, radius: Real, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<(ObjectSlot, Real)> {
+        let objects = &self.world.objects;
+        let factory = &self.rules.thing_factory;
+        let lookup = |id| partition_object(objects, factory, id);
+        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
+        let found = self.world.partition.get_closest_object(QueryCenter::Position(*pos), radius, DistanceCalculationType::FromCenter2d, &lookup, &mut allow);
+        found.id.and_then(|id| objects.slot_by_id(id)).map(|slot| (slot, found.dist))
+    }
+
+    /// `iterateObjectsInRange` with `ITER_SORTED_EXPENSIVE_TO_CHEAP`, 2D centres.
+    pub fn objects_expensive_to_cheap(&self, pos: &Coord3D, radius: Real, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        let objects = &self.world.objects;
+        let factory = &self.rules.thing_factory;
+        let lookup = |id| partition_object(objects, factory, id);
+        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
+        self.world
+            .partition
+            .iterate_objects_in_range(QueryCenter::Position(*pos), radius, DistanceCalculationType::FromCenter2d, IterOrderType::SortedExpensiveToCheap, &lookup, &mut allow)
+            .into_iter()
+            .filter_map(|(id, _)| objects.slot_by_id(id))
+            .collect()
+    }
+}
+
 /// What the partition grid reads from the object `id`.
 fn partition_object(
     objects: &ObjectArena<ObjectRecord>,

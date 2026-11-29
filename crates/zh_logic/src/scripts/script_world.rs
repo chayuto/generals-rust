@@ -40,7 +40,7 @@ use zh_common::types::{
 };
 use zh_common::xfer::{Xfer, XferError};
 
-use super::script_engine::{ScriptAim, 
+use super::script_engine::{ButtonOrder, ScriptAim, 
     PowerReading, ScriptEngine, ScriptPlayer, ScriptTeamId, ScriptUiCommand, ScriptWorld,
     AttackPriorityInfo, TeamPrototypeInfo,
 };
@@ -324,6 +324,8 @@ struct LiveWorld<'a> {
 
 #[path = "script_world_actions.rs"]
 mod actions;
+#[path = "script_button_search.rs"]
+mod button_search;
 #[path = "script_orders.rs"]
 mod orders;
 #[path = "script_reinforce.rs"]
@@ -1182,6 +1184,10 @@ impl ScriptWorld for LiveWorld<'_> {
 
     fn named_fire_special_power(&mut self, unit: ObjectId, power: &str, aim: ScriptAim) {
         self.named_power(unit, power, aim);
+    }
+
+    fn button_order(&mut self, order: ButtonOrder<'_>) {
+        self.button_order_now(order);
     }
 
     fn team_group_idle(&mut self, team: ScriptTeamId) {

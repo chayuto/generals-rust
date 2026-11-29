@@ -1222,6 +1222,17 @@ fn script_engine_matches_the_reference() {
         // Sciences: `golden_script_science.rs`.
         at::PLAYER_PURCHASE_SCIENCE,
         at::PLAYER_SCIENCE_AVAILABILITY,
+        // Button orders that choose a target: `golden_script_named_orders.rs`.
+        at::NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH,
+        at::TEAM_PARTIAL_USE_COMMANDBUTTON,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_GARRISONED_BUILDING,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS,
+        at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE,
+        at::SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT,
         // Audio only; `sound_effects_leave_the_simulation_alone`.
         at::PLAY_SOUND_EFFECT,
         at::PLAY_SOUND_EFFECT_AT,
@@ -1420,7 +1431,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 157);
+    assert_eq!(PORTED_ACTIONS.len(), 167);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

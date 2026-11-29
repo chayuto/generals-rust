@@ -41,6 +41,7 @@ pub mod ai_tn_guard;
 pub mod ai_guard_retaliate;
 pub mod ai_team_queue;
 pub mod command_button_order;
+pub mod command_button_target;
 pub mod mood;
 pub mod seams;
 

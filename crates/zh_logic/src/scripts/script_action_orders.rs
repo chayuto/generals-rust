@@ -2,7 +2,7 @@
 //! are resolved here, in the order of the reference's `do...` functions.
 //! Golden test: `tests/golden_script_orders.rs`.
 
-use super::script_engine::{parm, ScriptAim, ScriptEngine, ScriptWorld};
+use super::script_engine::{parm, ButtonOrder, ButtonSearch, ScriptAim, ScriptEngine, ScriptWorld};
 use super::script_types::action_type as at;
 use super::script_world::MoveOrder;
 use super::scripts::ScriptAction;
@@ -56,6 +56,74 @@ impl ScriptEngine {
                 if let Some(team) = self.team_named(world, &first) {
                     world.team_use_command_button_at(team, &second, ScriptAim::Waypoint(&way));
                 }
+            }
+            at::NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH => {
+                let path = parm(&a.parms, 2).string_val;
+                if let Some(unit) = self.unit_named(&first) {
+                    world.button_order(ButtonOrder::Path {
+                        unit,
+                        ability: &second,
+                        path: &path,
+                    });
+                }
+            }
+            at::TEAM_PARTIAL_USE_COMMANDBUTTON => {
+                let percentage = parm(&a.parms, 0).real_val;
+                let ability = parm(&a.parms, 2).string_val;
+                if let Some(team) = self.team_named(world, &second) {
+                    world.button_order(ButtonOrder::Partial {
+                        team,
+                        percentage,
+                        ability: &ability,
+                    });
+                }
+            }
+            at::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_GARRISONED_BUILDING
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS
+            | at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE
+            | at::SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT => {
+                let name = parm(&a.parms, 2).string_val;
+                let Some(team) = self.team_named(world, &first) else {
+                    return true;
+                };
+                let search = match kind {
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED => {
+                        ButtonSearch::Named(self.unit_named(&name))
+                    }
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT => {
+                        ButtonSearch::NearestEnemy
+                    }
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_GARRISONED_BUILDING => {
+                        ButtonSearch::Garrisoned
+                    }
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF => ButtonSearch::Kind(third),
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING => {
+                        ButtonSearch::Building
+                    }
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS => {
+                        ButtonSearch::BuildingClass(third)
+                    }
+                    at::TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE => {
+                        ButtonSearch::ObjectTypes {
+                            name: &name,
+                            list: self.object_types(&name).map_or_else(Vec::new, |types| {
+                                (0..types.get_list_size())
+                                    .map(|i| types.get_nth_in_list(i).to_owned())
+                                    .collect()
+                            }),
+                        }
+                    }
+                    _ => ButtonSearch::MostValuable(parm(&a.parms, 2).real_val),
+                };
+                world.button_order(ButtonOrder::Search {
+                    team,
+                    ability: &second,
+                    search,
+                });
             }
             at::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT => {
                 let way = parm(&a.parms, 2).string_val;

@@ -401,6 +401,7 @@
 | `zh_logic` | `crates/zh_logic/src/ai/ai_team_queue.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/ai_tn_guard.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/command_button_order.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/ai/command_button_target.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/mood.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/ai/seams.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/client_name_keys.rs` | `implemented` |
@@ -449,6 +450,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_action_create.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_action_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_area.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/scripts/script_button_search.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_condition_state.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_orders.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_reinforce.rs` | `implemented` |

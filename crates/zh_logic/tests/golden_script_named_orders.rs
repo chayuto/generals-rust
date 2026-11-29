@@ -114,7 +114,7 @@ struct Game {
     group_base: u32,
 }
 
-fn game(waypoints: &[(String, Coord3D)]) -> Game {
+fn game(waypoints: &[(String, Coord3D)], labels: &[String]) -> Game {
     let mut loader = GameDataLoader::new();
     let ini = text("objects") + &text("commands");
     loader.load_bytes("no.ini", ini.as_bytes(), IniLoadType::Overwrite);
@@ -133,6 +133,12 @@ fn game(waypoints: &[(String, Coord3D)]) -> Game {
 
     let mut terrain = TerrainLogic::new();
     terrain.set_synthetic_bounds(100, 100, 100.0);
+    // `waypoints` is in list order and the terrain lists the last pushed first.
+    for (i, ((name, at), label)) in waypoints.iter().zip(labels).enumerate().rev() {
+        let id = (waypoints.len() - i) as u32;
+        let paths = [label.clone(), String::new(), String::new()];
+        terrain.push_waypoint_for_test(id, name, *at, paths);
+    }
     let extent = terrain.extent();
     let mut sim = SimContext {
         rules: loader.rules,
@@ -276,18 +282,25 @@ impl Game {
     fn act(&mut self, line: &str) {
         let (head, answer) = line.split_once(" = ").expect("answer");
         let words: Vec<&str> = head.split(' ').collect();
-        let parms = words[2..]
+        self.run(words[1], &words[2..]);
+        self.check(head, answer);
+    }
+
+    fn run(&mut self, action_type: &str, words: &[&str]) {
+        let parms = words
             .iter()
             .map(|&word| {
                 let mut p = Parameter::new(ParameterType::Int, 0);
                 if word != "-" {
                     p.string_val = word.to_owned();
+                    p.int_val = word.parse().unwrap_or(0);
+                    p.real_val = word.parse().unwrap_or(0.0);
                 }
                 p
             })
             .collect();
         let mut action = ScriptAction {
-            action_type: words[1].parse().expect("type"),
+            action_type: action_type.parse().expect("type"),
             parms,
             has_warnings: 0,
         };
@@ -313,6 +326,9 @@ impl Game {
                 engine.execute_action(world, &mut action);
             },
         );
+    }
+
+    fn check(&mut self, head: &str, answer: &str) {
         let orders = std::mem::take(&mut self.log.lock().expect("log").orders);
         let mut got = if orders.is_empty() {
             "-".to_owned()
@@ -342,6 +358,7 @@ fn named_orders_match_the_reference() {
         .skip(1)
         .filter_map(|l| l.strip_prefix('"')?.strip_suffix("\",")); // the end marker has no comma
     let mut waypoints: Vec<(String, Coord3D)> = Vec::new();
+    let mut labels: Vec<String> = Vec::new();
     let mut current: Option<Game> = None;
     let (mut actions, mut orders) = (0, 0);
     let mut last_frame = SimContext::new().world.frame;
@@ -349,15 +366,18 @@ fn named_orders_match_the_reference() {
         let words: Vec<&str> = line.split(' ').collect();
         match words[0] {
             // The reference's list is built at its head.
-            "way" => waypoints.insert(
-                0,
-                (
-                    words[2].to_owned(),
-                    Coord3D::new(float(words[3]), float(words[4]), 0.0),
-                ),
-            ),
+            "way" => {
+                let at = Coord3D::new(float(words[3]), float(words[4]), 0.0);
+                waypoints.insert(0, (words[2].to_owned(), at));
+                labels.insert(0, words[5].trim_start_matches('-').to_owned());
+            }
+            // The object type list, which the script engine itself fills.
+            "list" => current
+                .as_mut()
+                .expect("scene")
+                .run(words[1], &words[2..]),
             "scene" => {
-                let mut g = game(&waypoints);
+                let mut g = game(&waypoints, &labels);
                 // The reference keeps its frame from scene to scene.
                 g.sim.world.frame = last_frame;
                 current = Some(g);
@@ -387,6 +407,6 @@ fn named_orders_match_the_reference() {
             _ => panic!("unknown line {line}"),
         }
     }
-    assert_eq!(actions, 2880);
-    assert_eq!(orders, 260);
+    assert_eq!(actions, 8640);
+    assert_eq!(orders, 270);
 }

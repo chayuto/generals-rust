@@ -23,7 +23,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `DeployStyle`, `AssaultTransport`, `RailedTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
-| 7 | Partly ported (`golden_script_named_orders.rs`): command buttons pressed by script on a unit or team, alone, on a named object or at a waypoint, and a named unit's special power at a waypoint or object. Left: `doNamedUseCommandButtonAbilityUsingWaypointPath` (19), `doTeamPartialUseCommandButton` (61), the `doTeamUseCommandButtonOn...` searches (121 and others), `doSkirmishCommandButtonOnMostValuable`, a dozer button at a position (reported as missing). Not exercised by the vectors: where a fired power lands (only its recharge is seen), control bar overrides, team override relationships (the lookup itself is held by item 9) | `Object::doCommandButton*`, `ScriptActions` | ported 449, 288, 137, 49, 16, 16, 13 |
+| 7 | Partly ported (`golden_script_named_orders.rs`): command buttons pressed by script on a unit or team, alone, on a named object or at a waypoint, and a named unit's special power at a waypoint or object. Also ported: a button along a waypoint path, part of a team, the `doTeamUseCommandButtonOn...` searches and the most valuable object. Left: `isValidToUseOn` of an upgrade button and `canDoSpecialPowerAtLocation` (a button with a position option only), both reported as missing where a search or a partial team asks them; a dozer button at a position (reported as missing); a path power hands the module no waypoint, so an update module that follows the path (particle cannon) does not. `TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED` reads a third parameter its reference template does not declare; the vectors add one as a map would carry it. Not exercised by the vectors: equal distances or build costs, a button source off the map, a reskinned template, upgrade buttons in a search, where a fired power lands (only its recharge is seen), control bar overrides, team override relationships (the lookup itself is held by item 9) | `Object::doCommandButton*`, `ScriptActions` | ported 449, 288, 137, 49, 16, 16, 13 |
 | 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Which `getRelationship` is asked by the stealth filter (targeting and the command button hunt, disguise included) and the booby trap is held by `golden_relation_filters.rs`. `canGarrison` and `canPlayerGarrison` ask the player about the target's own team (`golden_garrison_relations.rs`; no game code calls them yet). `TransportContain::onCapture` reads the old player's entry for the new player's default team and then its player entries, as the reference does (read, no vector). The other calls found in the packets ask at the same level here. Left: the other places that read `m_playerRelations` directly (`SimWorld::player_relation`), which do not see `Player::setTeamRelationship`, and the calls in reference files that have no packet (not checked). Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
@@ -118,7 +118,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/ai/ai_group.rs`
 
-- state: comment: Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here), `groupSetEmoticon` (client), `getCommandButtonSourceObject` (command se
+- state: comment: Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here), `groupSetEmoticon` (client), and the surrender orders (not compiled in
 - not-needed: comment: The resident AI module; `None` for a module stand-in.
 - unknown: comment: What the groups ask of code that is not ported is behind [`crate::ai::seams::AiSeams`].
 
@@ -165,6 +165,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/ai/command_button_order.rs`
 
 - not-needed: comment: Returns one entry for each press that reached an unported call.
+
+### `crates/zh_logic/src/ai/command_button_target.rs`
+
+- not-needed: comment: The error names the call that has no port.
+- state: comment: `m_upgradeTemplate` is set for the buttons that name an upgrade; its question (the production queue and the object's upgrades) has no port.
 
 ### `crates/zh_logic/src/ai/seams.rs`
 
@@ -598,6 +603,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: [`PORTED_ACTIONS`] lists both; any other type goes to the host as unported.
 - not-needed: comment: `ScriptActions::executeAction`; `false` if the type is not ported.
+
+### `crates/zh_logic/src/scripts/script_button_search.rs`
+
+- not-needed: comment: Asks `isValidToUseOn`, counting a question that has no port as a refusal.
 
 ### `crates/zh_logic/src/scripts/script_conditions.rs`
 
