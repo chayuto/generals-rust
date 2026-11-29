@@ -429,6 +429,15 @@ events, a script's indicator colour, and re-adding objects for car bombs, disgui
 changes. Only the `GameLogic` header matches, with the version byte patched in the test; the
 block is not in the file yet, because `Object::xfer` is not ported.
 
+## Attack priorities and approach paths (2026-11-29)
+
+Hunt, area and mood searches follow attack priority sets, script actions 42, 245 and 249 are
+ported, all against reference vectors. The priority fix moved `bitter_winter` to 7200 and
+`macos_2p_custom` to 13000; 245 and 249 moved no replay. Unverified: idle mood priority wiring
+(a test passes with no set), approach path `checkBridges`, the computer player's current enemy
+choice, the challenge campaign. From reading only: loading a save does not refill
+`world.attack_priorities`. 17 of 24 games match throughout.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
