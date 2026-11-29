@@ -617,6 +617,13 @@ hurried exit from a tunnel fixed. `team_guard_targets` save placement is checked
 `Team::xfer` only. Unverified: crate pickup, loading a save, caves. `AIGuardRetaliate` is not
 ported. `chosen_spots` now first differs at 9300; 22 of 24 match throughout.
 
+## Crush geometry, hunt priorities, clear path: 23 of 24 (2026-11-30)
+
+Crushing uses the partition geometry, hunts rank by attack priority, and `CLEAR_PATH` uses the UI
+zone check (the dozer warp stays strict). 23 games match throughout. `chosen_spots` first differs
+at 10100 (`Demo_GLAInfantryWorker` 846 and the logic seed). From reading: `SquishCollide` lacks
+the active Tank Hunter TNT early return.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
