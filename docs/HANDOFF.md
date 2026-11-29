@@ -312,6 +312,13 @@ reference vectors; sell is reported unported.
 The frame test peaks at 4.5 to 5.9 GB of memory; fewer threads did not reduce it. Do not
 run several at once on a 16 GB machine.
 
+## Particle uplink cannon (2026-11-29)
+
+`ParticleUplinkCannonUpdate` is ported. Its oracle stands in for the display and laser draw,
+writes drawable ids as 1 and appends the beam radius (the reference saves version 3). Not
+ported: waypoint launch, client bone positions, loading saves below version 4. No vectors for
+the shroud reveal or outer node bones; no mutation run.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
