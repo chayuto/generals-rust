@@ -538,6 +538,12 @@ Check for other world copies of loaded data that nothing fills. 20 games match t
 First differences: `defcon6` 8300 (MiG jets 213/215, AI state 17, from frame 8217),
 `dark_night` 8500, `chosen_spots` 9200, `linux_6p` 12800.
 
+## Reinforcement teams (2026-11-29)
+
+`CREATE_REINFORCEMENT_TEAM` matches the reference over 90 actions and 728 objects. Not exercised:
+sloped ground, build variations, create actions, a rider the parachute refuses, later frames.
+Mutation left 3 of 37 mutants alive (32 caught, 2 did not build).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
