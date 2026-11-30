@@ -99,6 +99,19 @@ there; the change arose in the 100 frames before it.
 - Write a focused vector only where the game cannot say why, or for a save format.
 - Merging is unchanged: local checks decide, CI is advisory (`AGENTS.md` §4.4).
 
+The best signature turned out not to be the field but the unported code a game reaches just
+before its first difference (`crc_diff.py` reports it): the field is usually a knock-on
+effect, such as a unit's position. Group by that first, by field only for games that reach
+no unported code.
+
+Round 1 (2026-11-30, three workers in parallel, about 600k tokens in all): ported
+`AssaultTransportAIUpdate`, `AnimationSteeringUpdate`, `WanderAIUpdate`, script actions
+`TEAM_GARRISON_NEAREST_BUILDING`, `TEAM_INCREASE_PRIORITY` and `TEAM_DECREASE_PRIORITY`, and
+the upgrade branch of `CommandButton::isValidToUseOn`. Joined, 8 of 40 games match (3
+before), 15 differ later, none earlier, and the 24 corpus games still match
+(`generated/RESULTS.txt`). Each worker went over the 150k target (170k to 250k), largely
+waiting on the shared game lock and rerunning the 40 games.
+
 ## Step 4: saved games from the same games
 
 The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`
