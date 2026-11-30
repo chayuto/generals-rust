@@ -2,7 +2,7 @@
 
 pub const USAGE: &str = "\
 usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
-              [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID]]
+              [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID] [--trace-rng]]
 
   <replay>             a replay file, or the name of one in the user data
                        directory's Replays folder
@@ -15,6 +15,9 @@ usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
                        are laid out; a build with --features call-sites also names the
                        line of the port that made each (scripts/crc_diff.py,
                        scripts/obj_trace.py)
+  --trace-rng          with --trace-crc, also write every logic random draw between two
+                       frames' CRC points (range, result, calling line) to fFFFF.rng;
+                       needs --features call-sites (scripts/rng_trace.py)
 
 The installed game is read from $ZH_DIR (default ~/Games/generalszh), the user data
 from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
@@ -32,6 +35,7 @@ pub struct Args {
     /// First and last frame traced (a checkpoint only, if it is one, when a single frame).
     pub trace_frame: Option<(u32, u32)>,
     pub trace_objects: Vec<u32>,
+    pub trace_rng: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +60,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
             }
             "--dump-crc-sections" => args.dump_crc_sections = true,
             "--keep-going" => args.keep_going = true,
+            "--trace-rng" => args.trace_rng = true,
             "--trace-crc" => {
                 args.trace_crc = Some(words.next().ok_or("--trace-crc needs a directory")?);
             }
@@ -85,8 +90,8 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
         }
     }
     args.replay = replay.ok_or("no replay named")?;
-    if (args.trace_frame.is_some() || !args.trace_objects.is_empty()) && args.trace_crc.is_none() {
-        return Err("--trace-frame and --trace-objects need --trace-crc".to_owned());
+    if (args.trace_frame.is_some() || !args.trace_objects.is_empty() || args.trace_rng) && args.trace_crc.is_none() {
+        return Err("--trace-frame, --trace-objects and --trace-rng need --trace-crc".to_owned());
     }
     Ok(Command::Play(args))
 }
@@ -137,6 +142,15 @@ mod tests {
         assert!(run(&["a.rep", "--trace-crc", "o", "--trace-frame", "9:3"]).is_err());
         assert!(run(&["a.rep", "--trace-crc", "o", "--trace-objects", "x"]).is_err());
         assert!(run(&["a.rep", "--trace-objects", "5"]).is_err());
+    }
+
+    #[test]
+    fn rng_draws_are_traced_into_the_trace_directory() {
+        let Ok(Command::Play(args)) = run(&["a.rep", "--trace-crc", "out", "--trace-rng"]) else {
+            panic!("not parsed");
+        };
+        assert!(args.trace_rng);
+        assert!(run(&["a.rep", "--trace-rng"]).is_err());
     }
 
     #[test]

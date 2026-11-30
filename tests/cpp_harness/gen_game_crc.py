@@ -38,6 +38,7 @@ library, so there is no `-O0` or sanitizer build to compare.
 
 usage: gen_game_crc.py <scratch dir> [--long] [--no-run] [--jobs N] [replay.rep ...]
        gen_game_crc.py <scratch dir> --window A:B [--objects 519,520] replay.rep
+       gen_game_crc.py <scratch dir> --window A:B --rng replay.rep
 
 `--window` leaves the objects' transfers at every frame of A..B (the point of the frame
 where `getCRC` would run), for `scripts/obj_trace.py`; `ZH_WINDOW`/`ZH_OBJECTS` carry the
@@ -100,12 +101,103 @@ def drive(debugger, command, result, internal_dict):
             return
 
 
+RNG = None
+
+
+def _bits(frame, name, real):
+    # The 32 bits of an argument or result: a float register's, or the low half of x.
+    import lldb
+    if real:
+        err = lldb.SBError()
+        return frame.FindRegister("v" + name).GetData().GetUnsignedInt32(err, 0)
+    return frame.FindRegister("x" + name).GetValueAsUnsigned() & 0xffffffff
+
+
+def _where(frame):
+    name = frame.GetFunctionName() or frame.GetSymbol().GetName() or "?"
+    name = name.split("(")[0]
+    line = frame.GetLineEntry().GetLine()
+    return "%s:%d" % (name, line) if line else name
+
+
+def rng_enter(frame, real):
+    # At the first instruction of GetGameLogicRandomValue[Real]: the arguments are in
+    # their registers, `lr` is the return address and frames 1 to 3 the callers.
+    import lldb
+    lr = frame.FindRegister("lr").GetValueAsUnsigned()
+    thread = frame.GetThread()
+    where = []
+    if not real:
+        pointer = frame.FindRegister("x2").GetValueAsUnsigned()
+        err = lldb.SBError()
+        text = RNG.target.GetProcess().ReadCStringFromMemory(pointer, 200, err) if pointer else ""
+        where.append("%s:%d" % (text.rsplit("/", 1)[-1], frame.FindRegister("x3").GetValueAsUnsigned() & 0xffffffff))
+    else:
+        pointer = frame.FindRegister("x0").GetValueAsUnsigned()
+        err = lldb.SBError()
+        text = RNG.target.GetProcess().ReadCStringFromMemory(pointer, 200, err) if pointer else ""
+        where.append("%s:%d" % (text.rsplit("/", 1)[-1], frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff))
+    for i in (1, 2, 3):
+        caller = thread.GetFrameAtIndex(i)
+        pc = caller.GetPC()
+        if pc not in RNG.sites:
+            RNG.sites[pc] = _where(caller)
+        where.append(RNG.sites[pc])
+    RNG.pending[lr] = ["r" if real else "i", _bits(frame, "0", real), _bits(frame, "1", real),
+                       " < ".join(where)]
+    if lr not in RNG.returns:
+        bp = RNG.target.BreakpointCreateByAddress(lr)
+        bp.SetScriptCallbackFunction(__name__ + ".rng_return")
+        RNG.returns[lr] = bp
+    return False
+
+
+def rng_enter_int(frame, location, internal_dict):
+    return rng_enter(frame, False)
+
+
+def rng_enter_real(frame, location, internal_dict):
+    return rng_enter(frame, True)
+
+
+def rng_return(frame, location, internal_dict):
+    entry = RNG.pending.pop(frame.GetPC(), None)
+    if entry is not None:
+        RNG.log.append(entry + [_bits(frame, "0", entry[0] == "r")])
+    return False
+
+
+class RngLog:
+    def __init__(self, debugger, target):
+        self.target, self.pending, self.returns, self.sites, self.log = target, {}, {}, {}, []
+        for name, callback in (("GetGameLogicRandomValue", "rng_enter_int"),
+                               ("GetGameLogicRandomValueReal", "rng_enter_real")):
+            debugger.HandleCommand("breakpoint set --name %s --skip-prologue false" % name)
+            target.GetBreakpointAtIndex(target.GetNumBreakpoints() - 1).SetScriptCallbackFunction(
+                __name__ + "." + callback)
+
+    def flush(self, frame, seed):
+        # Writes the draws since the last stop as `f<frame>.rng`, in the port's layout.
+        import os
+        lines = ["seed\\t%08x" % seed]
+        for n, (kind, lo, hi, where, result) in enumerate(self.log):
+            lines.append("draw\\t%d\\t%s\\t%08x\\t%08x\\t%08x\\t%s" % (n, kind, lo, hi, result, where))
+        with open(os.path.join(os.environ["ZH_CRC_DIR"], "f%04d.rng" % frame), "w") as out:
+            out.write("\\n".join(lines) + "\\n")
+        self.log = []
+
+
+
 def window(debugger, command, result, internal_dict):
     # `lo hi line`: dumps the objects at the CRC point of every frame in lo..hi. Runs to
     # the checkpoint `getCRC` takes in the last hundred frames before `lo` (the
     # breakpoint there costs one stop in a hundred frames), then stops at `line` of
     # `GameLogic::update`, where it works out whether a CRC is due, once per frame.
     lo, hi, line = (int(word) for word in command.split())
+    global RNG
+    import os
+    rng = os.environ.get("ZH_RNG")
+    dump = "zh_frame" if rng else "zh_dump_objects"
     debugger.SetAsync(False)
     target = debugger.GetSelectedTarget()
     process = target.GetProcess()
@@ -150,19 +242,27 @@ def window(debugger, command, result, internal_dict):
     if lo > 99:
         # Stopped where `getCRC` is entered: the state of this frame's CRC point.
         debugger.HandleCommand("breakpoint delete")
-        frame = call("zh_dump_objects")
+        frame = call(dump)
         print("zh: obj %s" % frame)
         if frame is None or frame >= hi:
             return
+        if rng:
+            # The draws are logged from here on; this stop only gives the seed.
+            RNG = RngLog(debugger, target)
+            RNG.flush(frame, call("zh_seed"))
+    if rng and RNG is None:
+        RNG = RngLog(debugger, target)
     debugger.HandleCommand("breakpoint set --file GameLogic.cpp --line %d" % line)
     while True:
         process.Continue()
         if not stopped():
             print("zh: stopped early")
             return
-        frame = call("zh_dump_objects")
+        frame = call(dump)
         if frame is None:
             return
+        if rng:
+            RNG.flush(frame, call("zh_seed"))
         print("zh: obj %d" % frame)
         if frame >= hi:
             return
@@ -231,7 +331,8 @@ def checkpoint_line() -> int:
 
 
 def run_window(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: pathlib.Path,
-               home: pathlib.Path | None, lo: int, hi: int, objects: list[int]) -> list[int]:
+               home: pathlib.Path | None, lo: int, hi: int, objects: list[int],
+               rng: bool = False) -> list[int]:
     """Plays one game to frame `hi`, dumping `objects` (all if empty) at every frame of
     `lo..hi` into `out`, in the layout of the checkpoint dumps. Returns the frames."""
     env = fresh_run(out, home)
@@ -239,9 +340,11 @@ def run_window(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: path
     env["ZH_OBJECTS"] = ",".join(map(str, objects))
     if not objects:
         env.pop("ZH_OBJECTS")
+    if rng:
+        env["ZH_RNG"] = "1"
     done = lldb_play(dylib, driver, replay, out, env,
                      f"zh_window {lo} {hi} {checkpoint_line()}")
-    frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))
+    frames = sorted(int(p.stem[1:]) for p in out.glob("f*.rng" if rng else "f*.txt"))
     if not frames or frames[-1] < hi:
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
         raise SystemExit(f"{replay}: stopped before frame {hi}")
@@ -354,6 +457,8 @@ def main() -> int:
                         "rows) into <scratch>/<replay>.win, instead of the checkpoints")
     parser.add_argument("--objects", default="", help="with --window, the object ids "
                         "(comma separated; default every object)")
+    parser.add_argument("--rng", action="store_true", help="with --window, log the logic "
+                        "random draws (not the objects) into <scratch>/<replay>.rng")
     parser.add_argument("--stop", type=int, help="end each named replay's run at this frame")
     args = parser.parse_args()
     if args.window and not args.replays:
@@ -386,10 +491,10 @@ def main() -> int:
         out = scratch / replay.removesuffix(".rep")
         if args.window:
             lo, hi = (int(n) for n in args.window.split(":"))
-            out = out.with_name(out.name + ".win")
+            out = out.with_name(out.name + (".rng" if args.rng else ".win"))
             if not args.no_run:
                 run_window(dylib, driver, replay, out, game_home, lo, hi,
-                           [int(n) for n in args.objects.split(",") if n])
+                           [int(n) for n in args.objects.split(",") if n], args.rng)
             print(replay, "frames", lo, "to", hi, "in", out, flush=True)
             return []
         if not args.no_run:

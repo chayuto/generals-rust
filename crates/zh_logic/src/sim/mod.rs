@@ -1749,7 +1749,9 @@ pub trait SimApi: SimView {
     fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str);
     /// Applies a shared reload time to every weapon in the owner's weapon set.
     fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus);
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_int(&mut self, lo: Int, hi: Int) -> Int;
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_real(&mut self, lo: Real, hi: Real) -> Real;
     fn object_mut(&mut self, slot: ObjectSlot) -> Option<&mut ObjectRecord>;
     fn set_module_sidecar(&mut self, slot: ModuleSlot, sidecar: ModuleSidecar);
@@ -2429,6 +2431,7 @@ pub trait SimApi: SimView {
     fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool);
     fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real);
     fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool);
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn find_position_around(
         &mut self,
         center: &Coord3D,
@@ -8244,10 +8247,12 @@ impl SimApi for SimContext {
         }
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_int(&mut self, lo: Int, hi: Int) -> Int {
         self.world.rng.get_game_logic_random_value(lo, hi)
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_real(&mut self, lo: Real, hi: Real) -> Real {
         self.world.rng.get_game_logic_random_value_real(lo, hi)
     }
@@ -12320,6 +12325,7 @@ impl SimApi for SimContext {
         }
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn find_position_around(
         &mut self,
         center: &Coord3D,
@@ -14431,10 +14437,12 @@ impl SimApi for MockSimApi {
         self.ctx.share_weapon_reload(owner, when, status);
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_int(&mut self, lo: Int, hi: Int) -> Int {
         self.ctx.rng_logic_int(lo, hi)
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn rng_logic_real(&mut self, lo: Real, hi: Real) -> Real {
         self.ctx.rng_logic_real(lo, hi)
     }
@@ -15750,6 +15758,7 @@ impl SimApi for MockSimApi {
         self.ctx.set_locomotor_close_enough_dist_3d(owner, is_3d);
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn find_position_around(
         &mut self,
         center: &Coord3D,
