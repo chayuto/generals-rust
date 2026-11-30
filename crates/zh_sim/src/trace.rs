@@ -54,9 +54,15 @@ pub fn write_heap(sim: &SimContext, frame: u32, dir: &Path) -> Result<(), String
     let mut text = String::new();
     for (i, slot) in sim.world.sleepy_updates.as_slice().iter().enumerate() {
         let meta = sim.world.modules.meta(*slot);
+        // The module's type is only the port's own note, as a last column.
+        let kind = sim
+            .world
+            .modules
+            .payload(*slot)
+            .map_or("?", |m| sim.rules.name_keys.key_to_name(m.module_name_key()));
         let _ = writeln!(
             text,
-            "heap\t{i}\t{}\t{}\t{}\t{}",
+            "heap\t{i}\t{}\t{}\t{}\t{}\t{kind}",
             meta.owner_id.0,
             sim.rules.name_keys.key_to_name(meta.tag_key),
             meta.schedule.next_call_frame(),

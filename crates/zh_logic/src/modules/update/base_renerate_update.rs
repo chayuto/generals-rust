@@ -10,11 +10,12 @@ use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateSched
 use crate::modules::module::{BehaviorModule, DamageFacet, ModuleData, UpdateFacet};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::combat_types::{DamageType, DeathType};
+use crate::rules::disabled_types::{DisabledMaskType, DisabledType};
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{SimApi, SimView};
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader};
-use zh_common::types::{Int, NameKeyType, Real, UpdateSleepTime, FALSE};
+use zh_common::types::{Int, NameKeyType, Real, UpdateSleepTime, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferError};
 
 const HEAL_RATE: u32 = 3;
@@ -70,6 +71,15 @@ impl BaseRegenerateUpdate {
 }
 
 impl UpdateFacet for BaseRegenerateUpdate {
+    /// `BaseRegenerateUpdate.h`: `MAKE_DISABLED_MASK( DISABLED_UNDERPOWERED )`. A building
+    /// that is out of power still regenerates, and `GameLogic::update` skips (and so
+    /// re-schedules for the next frame) a module whose owner is disabled otherwise.
+    fn disabled_types_to_process(&self) -> DisabledMaskType {
+        let mut mask = DisabledMaskType::new();
+        mask.set(DisabledType::Underpowered as Int, TRUE as Int);
+        mask
+    }
+
     fn update(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
         let owner = ctx.owner_slot;
         let Some((under_construction, sold, source_id)) = sim.object(owner).map(|o| {
@@ -189,4 +199,27 @@ pub fn create_base_regenerate_update(
         .expect("BaseRegenerateUpdate data type mismatch")
         .clone();
     Box::new(BaseRegenerateUpdate::new(typed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scheduler::should_process_disabled_update;
+
+    /// `BaseRegenerateUpdate.h` processes `DISABLED_UNDERPOWERED` and nothing else: the
+    /// reference's update loop runs it in a brown out, which sets when it next sleeps
+    /// (generated game g1_000, frame 7001: heap entry 309 of frame 7002).
+    #[test]
+    fn it_runs_while_underpowered_and_not_while_otherwise_disabled() {
+        let module = BaseRegenerateUpdate::new(BaseRegenerateUpdateModuleData::new(
+            NameKeyType::INVALID,
+            NameKeyType::INVALID,
+        ));
+        let process = module.disabled_types_to_process().to_unsigned_int() as u64;
+        let underpowered = 1u64 << DisabledType::Underpowered as u32;
+        let held = 1u64 << DisabledType::Held as u32;
+        assert!(should_process_disabled_update(0, process));
+        assert!(should_process_disabled_update(underpowered, process));
+        assert!(!should_process_disabled_update(held, process));
+    }
 }

@@ -103,6 +103,22 @@ def drive(debugger, command, result, internal_dict):
 
 
 RNG = None
+ORDER = []
+
+
+def order_hit(frame, location, internal_dict):
+    # Logs which function was entered, the owner of an update module, or the callers of the
+    # power change: the order in which these happen within the frame (`ZH_ORDER`).
+    name = frame.GetFunctionName() or "?"
+    text = name
+    if "update" in name:
+        owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
+        text += " object %d" % owner.GetValueAsSigned()
+    else:
+        text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
+                                     for i in range(1, 5))
+    ORDER.append(text)
+    return False
 
 
 def _bits(frame, name, real):
@@ -189,6 +205,20 @@ class RngLog:
 
 
 
+def trace_order(debugger, process, target, line):
+    # From the stop before the frame's module updates to the same stop of the next frame,
+    # logs (into `order.log`) the entries of the functions in `ZH_ORDER` (comma separated).
+    import os
+    debugger.HandleCommand("breakpoint delete")
+    for name in os.environ["ZH_ORDER"].split(","):
+        bp = target.BreakpointCreateByName(name)
+        bp.SetScriptCallbackFunction(__name__ + ".order_hit")
+    debugger.HandleCommand("breakpoint set --file GameLogic.cpp --line %d" % line)
+    process.Continue()
+    with open(os.path.join(os.environ["ZH_CRC_DIR"], "order.log"), "w") as out:
+        out.write("\\n".join(ORDER) + "\\n")
+
+
 def window(debugger, command, result, internal_dict):
     # `lo hi line`: dumps the objects at the CRC point of every frame in lo..hi. Runs to
     # the checkpoint `getCRC` takes in the last hundred frames before `lo` (the
@@ -248,6 +278,8 @@ def window(debugger, command, result, internal_dict):
         frame = call(dump)
         print("zh: obj %s" % frame)
         if frame is None or frame >= hi:
+            if os.environ.get("ZH_ORDER") and frame is not None:
+                trace_order(debugger, process, target, line)
             return
         if rng:
             # The draws are logged from here on; this stop only gives the seed.
@@ -268,6 +300,8 @@ def window(debugger, command, result, internal_dict):
             RNG.flush(frame, call("zh_seed"))
         print("zh: obj %d" % frame)
         if frame >= hi:
+            if os.environ.get("ZH_ORDER"):
+                trace_order(debugger, process, target, line)
             return
 """
 
