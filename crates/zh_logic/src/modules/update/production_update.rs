@@ -459,6 +459,14 @@ impl ProductionFacet for ProductionUpdate {
         )
     }
 
+    fn any_entry_has_production_upgrade(&self) -> Bool {
+        Bool::from(
+            self.queue
+                .iter()
+                .any(|e| e.object.is_some() || e.upgrade.is_some()),
+        )
+    }
+
     fn special_power_construction_template(&self) -> Option<ThingTemplateId> {
         self.special_power_construction_template
     }

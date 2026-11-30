@@ -1485,6 +1485,10 @@ pub trait ProductionFacet {
     fn production_count(&self) -> UnsignedInt;
     fn count_unit_type_in_queue(&self, tmpl: ThingTemplateId) -> UnsignedInt;
     fn is_upgrade_in_queue(&self, upgrade: NameKeyType) -> Bool;
+    /// Whether some entry's `getProductionUpgrade()` is non-null. The pointer
+    /// shares a union with `m_objectToProduce`, so every entry of the queue,
+    /// unit or upgrade, answers yes.
+    fn any_entry_has_production_upgrade(&self) -> Bool;
     /// The thing template of `getSpecialPowerConstructionCommandButton`.
     fn special_power_construction_template(&self) -> Option<ThingTemplateId>;
     fn set_special_power_construction_template(&mut self, tmpl: Option<ThingTemplateId>);
