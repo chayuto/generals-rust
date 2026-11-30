@@ -16,8 +16,14 @@ use zh_logic::gamelogic::game_crc::{game_crc_sites, CrcChunk, CrcSite, CrcString
 use zh_logic::gamelogic::session::Checkpoint;
 use zh_logic::sim::SimContext;
 
-/// The checkpoint of `sim`, with its transfers written into `dir`.
-pub fn capture(sim: &SimContext, frame: u32, dir: &Path) -> Result<Checkpoint, String> {
+/// The checkpoint of `sim`, with its transfers written into `dir`. With `objects`, only
+/// those objects' transfers and rows are written (nothing of the other sections).
+pub fn capture(
+    sim: &SimContext,
+    frame: u32,
+    dir: &Path,
+    objects: &[u32],
+) -> Result<Checkpoint, String> {
     let mut chunks: Vec<CrcChunk> = Vec::new();
     let mut sites: Vec<CrcSite> = Vec::new();
     let deep = game_crc_sites(
@@ -32,6 +38,9 @@ pub fn capture(sim: &SimContext, frame: u32, dir: &Path) -> Result<Checkpoint, S
 
     let mut rows = String::new();
     for (id, crc) in &deep.objects {
+        if !objects.is_empty() && !objects.contains(&(id.0 as u32)) {
+            continue;
+        }
         let template = sim
             .world
             .objects
@@ -55,6 +64,9 @@ pub fn capture(sim: &SimContext, frame: u32, dir: &Path) -> Result<Checkpoint, S
     let mut data = String::new();
     let mut places = String::new();
     for ((section, key, bytes), site) in chunks.iter().zip(&sites) {
+        if !objects.is_empty() && (*section != "objects" || !objects.contains(key)) {
+            continue;
+        }
         let _ = write!(data, "{section}\t{key}\t");
         for byte in bytes {
             let _ = write!(data, "{byte:02x}");

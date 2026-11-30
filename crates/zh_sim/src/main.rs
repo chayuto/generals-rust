@@ -113,17 +113,24 @@ fn print_checkpoint(checkpoint: &Checkpoint, sections: bool) {
     }
 }
 
-/// `GameSession::step`, writing the transfers of the checkpoint if this frame has one.
+/// `GameSession::step`, writing the transfers of this frame's CRC point if the frame is
+/// in `window` (or, with none, is a checkpoint). `objects` keeps only those objects'.
 fn step_traced(
     session: &mut GameSession<'_>,
     dir: &Path,
+    window: Option<(u32, u32)>,
+    objects: &[u32],
 ) -> Result<Option<Checkpoint>, String> {
     let cadence = session.cadence();
     let mut taken = None;
     session.step_observed(|sim| {
         let frame = sim.world.frame;
-        if cadence.is_due(frame) {
-            taken = Some(trace::capture(sim, frame, dir));
+        let wanted = match window {
+            Some((first, last)) => (first..=last).contains(&frame),
+            None => cadence.is_due(frame),
+        };
+        if wanted {
+            taken = Some(trace::capture(sim, frame, dir, objects));
         }
     });
     taken.transpose()
@@ -171,12 +178,13 @@ fn play(args: &Args) -> Result<bool, String> {
     let mut frozen = 0;
     while session.frame() < frames && (args.keep_going || !reached) {
         let frame = session.frame();
-        let traced = args
-            .trace_crc
-            .as_deref()
-            .filter(|_| args.trace_frame.is_none_or(|f| f == frame));
-        let checkpoint = match traced {
-            Some(dir) => step_traced(&mut session, Path::new(dir))?,
+        let checkpoint = match args.trace_crc.as_deref() {
+            Some(dir) => step_traced(
+                &mut session,
+                Path::new(dir),
+                args.trace_frame,
+                &args.trace_objects,
+            )?,
             None => session
                 .step()
                 .map_err(|e| format!("frame {frame}: {e:?}"))?,
@@ -185,7 +193,8 @@ fn play(args: &Args) -> Result<bool, String> {
         reached |= new;
         // A checkpoint of the frame that first reached unported code is already
         // suspect, and without `--keep-going` it is not printed.
-        if let Some(checkpoint) = checkpoint {
+        // A frame traced for its objects is not necessarily a checkpoint.
+        if let Some(checkpoint) = checkpoint.filter(|c| session.cadence().is_due(c.frame)) {
             if args.keep_going || !reached {
                 print_checkpoint(&checkpoint, args.dump_crc_sections);
             }

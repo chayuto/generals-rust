@@ -87,6 +87,18 @@ into a module and field name. Without the feature nothing is compiled in. The fi
 differing frame is a checkpoint (every 100 frames), because the stock engine hashes only
 there; the change arose in the 100 frames before it.
 
+Per-frame trace: `python3 scripts/obj_trace.py <replay> --frames A:B [--objects 519,520]`
+(self-test `scripts/test_obj_trace.py`) narrows that to the frame. Give it the checkpoint's
+window (`8601:8700` for a difference at checkpoint 8700). It records the stock engine's
+transfers of the chosen objects (all if none) at every frame of the window, by running
+`gen_game_crc.py --window A:B` (lldb stops once a frame where `GameLogic::update` decides
+whether a CRC is due, and `zh_dump_objects` in `gen_game_crc.cpp` writes them), and the
+port's with `zh-sim --trace-crc DIR --trace-frame A:B --trace-objects IDS`. It prints the
+first differing frame, the object, module and field with both values (a transform's
+differing words by row and column), and the frame at which each other object first
+differs. A 100-frame window takes about 30 seconds; `--no-stock` / `--no-port` reuse the
+dumps in `<scratch>/{stock,port}/<replay>.win`.
+
 ## Step 3: fix by signature, largest group first
 
 - Give each worker one signature, its report, the failing games and the C++ function. Do not
