@@ -158,6 +158,31 @@ class Digests(unittest.TestCase):
         self.assertEqual(got["g.rep"][100][1][0], "p0")
 
 
+class Replays(unittest.TestCase):
+    def test_a_directory_of_golden_files_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a", "b"):
+                (pathlib.Path(tmp) / f"{name}.json").write_text(json.dumps({"frames": [
+                    f"{name}.rep 0 " + " ".join(str(i) for i in range(10))]}))
+            got = cd.load_golden([tmp])
+        self.assertEqual(sorted(got), ["a.rep", "b.rep"])
+
+    def test_names_and_paths_of_replays(self):
+        names, paths = cd.replay_names(["x", "y.rep", "/some/dir/z.rep"], "/user")
+        self.assertEqual(names, ["x.rep", "y.rep", "z.rep"])
+        self.assertEqual(paths["x.rep"], "/user/Replays/x.rep")
+        self.assertEqual(paths["z.rep"], "/some/dir/z.rep")
+
+    def test_a_replay_that_does_not_exist_is_a_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = subprocess.run(
+                [sys.executable, str(HERE / "crc_diff.py"), "--bin", "/none", "--user-dir", tmp,
+                 "--scratch", tmp, "--golden", tmp, "no_such_game", f"{tmp}/dir/other.rep"],
+                capture_output=True, text=True)
+        self.assertEqual(out.stdout.count("] missing-file / - / - / "), 2, out.stdout)
+        self.assertNotIn("no-stock-digests", out.stdout)
+
+
 class Output(unittest.TestCase):
     def result(self, game, field, frame=100, template="T"):
         finding = {"section": "objects", "template": template, "module": "weapon::crc",

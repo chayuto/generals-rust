@@ -252,6 +252,11 @@ def main() -> int:
         start.write_variant(home, name, start.variant_options(map_name, seed, slots))
         games.append((f"{name}.rep", home))
     if args.replays:
+        # A replay already in the scratch home (`gen_games.py triage` puts generated
+        # games there) is played from it.
+        folder = home / start.REPLAYS.relative_to(pathlib.Path.home())
+        games += [(r, home) for r in args.replays
+                  if (folder / r).is_file() and r not in [g[0] for g in games]]
         games = [g for g in games if g[0] in args.replays]
 
     def one(game):

@@ -55,7 +55,14 @@ STOCK_LOCK = threading.Lock()
 def load_golden(paths):
     """{game: {frame: (deep running values [5], plain running values [5])}}."""
     games = {}
+    files = []
     for path in paths:
+        # A directory is every `*.json` in it (`docs/golden_vectors/generated`).
+        if pathlib.Path(path).is_dir():
+            files.extend(sorted(pathlib.Path(path).glob("*.json")))
+        else:
+            files.append(path)
+    for path in files:
         if not pathlib.Path(path).is_file():
             continue
         for line in json.loads(pathlib.Path(path).read_text())["frames"]:
@@ -106,12 +113,13 @@ def run_port(binary, replay, golden, user_dir):
     if user_dir:
         env["ZH_USER_DIR"] = str(user_dir)
     env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    err_path = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / f"crc_diff_{os.getpid()}_{replay}.err"
+    err_path = (pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
+                / f"crc_diff_{os.getpid()}_{pathlib.Path(replay).name}.err")
     result = {"status": "agree", "frame": None, "kind": None, "section": None,
               "unported": [], "played": 0, "checkpoints": 0}
     with open(err_path, "w") as err:
         proc = subprocess.Popen(
-            [str(binary), replay, "--dump-crc-sections", "--keep-going"],
+            [str(binary), str(replay), "--dump-crc-sections", "--keep-going"],
             stdout=subprocess.PIPE, stderr=err, text=True, env=env, start_new_session=True)
         state = {}
         for line in proc.stdout:
@@ -410,7 +418,7 @@ def run_trace(args, game, frame, directory):
     if args.user_dir:
         env["ZH_USER_DIR"] = str(args.user_dir)
     env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    subprocess.run([str(args.bin), game, "--frames", str(frame + 1), "--keep-going",
+    subprocess.run([str(args.bin), str(args.paths.get(game, game)), "--frames", str(frame + 1), "--keep-going",
                     "--trace-crc", str(directory), "--trace-frame", str(frame)],
                    env=env, check=False, capture_output=True, text=True)
 
@@ -484,17 +492,34 @@ def render(results, total):
     return lines[:MAX_LINES]
 
 
+def replay_names(replays, user_dir=None):
+    """`(names, paths)`: each argument's game name (a `.rep` file name) and where the port
+    finds its replay: a path the argument gives (`paths[name]`), or else the file in the
+    user directory's `Replays`, which is where a bare name is looked for."""
+    home = pathlib.Path(user_dir or os.environ.get("ZH_USER_DIR") or pathlib.Path.home()
+                        / "Library/Application Support/GeneralsX/GeneralsZH")
+    names, paths = [], {}
+    for arg in replays:
+        arg = arg if arg.endswith(".rep") else arg + ".rep"
+        name = pathlib.Path(arg).name
+        names.append(name)
+        paths[name] = arg if os.sep in arg else str(home / "Replays" / name)
+    return names, paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("replays", nargs="+", help="replay names (as in the golden files)")
+    parser.add_argument("replays", nargs="+",
+                        help="replay names (as in the golden files), or paths of replay files")
     parser.add_argument("--scratch", default=str(ROOT / "target/crc_diff"))
     parser.add_argument("--user-dir", help="$ZH_USER_DIR for the port (variants' replays)")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--no-stock", action="store_true",
                         help="do not run the stock engine; use dumps already there")
     parser.add_argument("--bin", help="zh-sim built with --features call-sites")
-    parser.add_argument("--golden", action="append", help="stock digest file (repeatable)")
+    parser.add_argument("--golden", action="append",
+                        help="stock digest file, or a directory of them (repeatable)")
     parser.add_argument("--root", default=str(ROOT), help="where the port's sources are")
     args = parser.parse_args()
     pathlib.Path(args.scratch).mkdir(parents=True, exist_ok=True)
@@ -505,13 +530,17 @@ def main():
             return 1
         args.bin = ROOT / "target/release/zh-sim"
     golden = load_golden(args.golden or GOLDENS)
-    names = [r if r.endswith(".rep") else r + ".rep" for r in args.replays]
+    names, args.paths = replay_names(args.replays, args.user_dir)
 
     def one(game):
+        missing = args.paths.get(game)
+        if missing is not None and not pathlib.Path(missing).is_file():
+            return {"game": game, "status": "missing-file", "detail": str(missing)}
         known = golden.get(game)
         if not known:
             return {"game": game, "status": "no-stock-digests", "detail": game}
-        return analyse(args, game, known, run_port(args.bin, game, known, args.user_dir))
+        return analyse(args, game, known,
+                       run_port(args.bin, args.paths.get(game, game), known, args.user_dir))
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(one, names))

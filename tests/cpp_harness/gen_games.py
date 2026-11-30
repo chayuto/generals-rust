@@ -25,6 +25,7 @@ What a seed chooses, for each game (`make_games`):
 usage: gen_games.py list    --count N --seed S
        gen_games.py record  --count N --seed S <scratch dir> [--jobs J] [--only a,b]
        gen_games.py compare --count N --seed S [--only a,b] [--jobs J]
+       gen_games.py triage  --count N --seed S [--only a,b] [--jobs J] [--scratch DIR]
        gen_games.py maps [--check]     (the table `MAPS`, from the retail archive)
        gen_games.py self-test
 
@@ -32,6 +33,13 @@ usage: gen_games.py list    --count N --seed S
 engine's digests are the rows of `gen_game_crc.py --long` (see its header). `compare`
 runs `golden_game_crc_long.rs` on them (`ZH_GEN_CRC`) and prints the table. Run with
 `SDL_VIDEODRIVER=dummy`; the engine is always started `-headless`.
+
+`triage` writes the games' replays to `<scratch>/stock/home` (default `target/triage`,
+the home `gen_game_crc.py` plays from) and runs `scripts/crc_diff.py` on them with the
+recorded digests as its `--golden`: it names, for each game that differs, the first
+differing checkpoint down to section, object, module and field, and groups the games.
+The stock engine is run again for each differing game (to its first differing
+checkpoint); the full findings are in `<scratch>/crc_diff_report.json`.
 """
 
 from __future__ import annotations
@@ -67,6 +75,7 @@ BASE_END = 11026
 # Game lengths, in frames: most games are the replay's own length, the rest run longer
 # so that hard players reach superweapons (0 means the replay's own end).
 LENGTHS = [0, 0, 18000, 27000, 36000, 45000]
+REPLAYS_UNDER_HOME = pathlib.Path("Library/Application Support/GeneralsX/GeneralsZH/Replays")
 HUMAN_SHARE = 15  # percent of games the human slot plays
 
 # Multiplayer maps of `MapsZH.big` and their start positions (`maps --check` rebuilds it).
@@ -309,6 +318,33 @@ def compare(args) -> int:
     return 0
 
 
+def triage_replays(scratch: pathlib.Path, games: list[Game]) -> list[pathlib.Path]:
+    """Writes the recorded games' replays where `crc_diff.py` and `gen_game_crc.py` find
+    them (the stock run's home, under `scratch`); returns their paths."""
+    home = scratch / "stock/home"
+    found = []
+    for game in games:
+        if not game_file(game).is_file():
+            print(f"skipped: {game.name} is not recorded", file=sys.stderr)
+            continue
+        write_replay(home, game)
+        found.append(home / REPLAYS_UNDER_HOME / f"{game.name}.rep")
+    return found
+
+
+def triage_command(games: list[Game], scratch: pathlib.Path, jobs: int, replays: list[pathlib.Path]) -> list[str]:
+    return [sys.executable, str(ROOT / "scripts/crc_diff.py"), "--scratch", str(scratch),
+            "--golden", str(OUT_DIR), "--jobs", str(jobs), *map(str, replays)]
+
+
+def triage(args) -> int:
+    scratch = pathlib.Path(args.scratch).resolve()
+    replays = triage_replays(scratch, select(args))
+    if not replays:
+        raise SystemExit("no recorded game selected")
+    return subprocess.run(triage_command([], scratch, args.jobs, replays)).returncode
+
+
 def sides(game: Game) -> str:
     """The computer players' factions and difficulties, such as `GLA/H,ChinaTankGeneral/E`."""
     names = dict(FACTIONS)
@@ -458,13 +494,27 @@ def self_test() -> None:
     else:
         raise AssertionError("a replay with another ending must be refused")
     assert Rng(1).next() == 0x910A2DEC89025CC1, "splitmix64"
+    # `triage`: replays go where the stock run's home looks for them, and crc_diff gets
+    # them by path with the recorded digests (no engine and no retail data needed).
+    import tempfile
+    import types
+    import gen_game_start as start
+    assert start.REPLAYS.relative_to(pathlib.Path.home()) == REPLAYS_UNDER_HOME
+    scratch = pathlib.Path(tempfile.gettempdir()) / "triage"
+    path = scratch / "stock/home" / REPLAYS_UNDER_HOME / "g1_000.rep"
+    command = triage_command([], scratch, 3, [path])
+    assert command[1].endswith("scripts/crc_diff.py"), command
+    assert command[command.index("--golden") + 1] == str(OUT_DIR)
+    assert command[command.index("--jobs") + 1] == "3" and command[-1] == str(path)
+    unrecorded = types.SimpleNamespace(name="no_such_game")
+    assert triage_replays(scratch, [unrecorded]) == [], "an unrecorded game has no replay"
     print("gen_games self-test: ok")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("list", "record", "compare"):
+    for name in ("list", "record", "compare", "triage"):
         p = sub.add_parser(name)
         p.add_argument("--count", type=int, required=True)
         p.add_argument("--seed", type=int, required=True)
@@ -473,6 +523,8 @@ def main() -> int:
             p.add_argument("scratch")
         if name != "list":
             p.add_argument("--jobs", type=int, default=1)
+        if name == "triage":
+            p.add_argument("--scratch", default=str(ROOT / "target/triage"))
         if name == "compare":
             p.add_argument("--log", help="write the test's whole output to this file")
     maps = sub.add_parser("maps")
@@ -489,6 +541,8 @@ def main() -> int:
         return record(args)
     elif args.command == "compare":
         return compare(args)
+    elif args.command == "triage":
+        return triage(args)
     elif args.command == "maps":
         found = retail_maps()
         if args.check:
