@@ -91,10 +91,17 @@ impl GameCrc {
 /// One transfer of the hashed stream: what it belongs to, and its bytes.
 pub type CrcChunk = (&'static str, u32, Vec<u8>);
 
+/// The line of the port that made a transfer. Only meaningful in a build with the
+/// `call-sites` feature; without it every transfer reports the line in `Xfer` that
+/// made it.
+pub type CrcSite = &'static std::panic::Location<'static>;
+
 /// `XferCRC`, keeping the transfers when asked to, for finding a difference.
 struct SectionXfer<'a> {
     crc: XferCrc,
     trace: Option<&'a mut Vec<CrcChunk>>,
+    /// One entry per entry of `trace`: the line that transferred it.
+    sites: Option<&'a mut Vec<CrcSite>>,
     section: &'static str,
     key: u32,
     strings: CrcStrings,
@@ -116,14 +123,19 @@ impl Xfer for SectionXfer<'_> {
         XferMode::Crc
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_bytes(&mut self, buf: &mut [u8]) -> Result<(), XferError> {
         if let Some(trace) = self.trace.as_deref_mut() {
             trace.push((self.section, self.key, buf.to_vec()));
+            if let Some(sites) = self.sites.as_deref_mut() {
+                sites.push(std::panic::Location::caller());
+            }
         }
         self.crc.xfer_implementation(buf);
         Ok(())
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_ascii_string(&mut self, s: &mut String) -> Result<(), XferError> {
         if self.strings == CrcStrings::LengthPrefixed {
             let mut length = u16::try_from(s.len()).map_err(|_| XferError::InvalidData)?;
@@ -213,10 +225,22 @@ pub fn game_crc(
     strings: CrcStrings,
     trace: Option<&mut Vec<CrcChunk>>,
 ) -> Result<GameCrc, GameCrcError> {
+    game_crc_sites(sim, strings, trace, None)
+}
+
+/// `game_crc`, also keeping the line that made each transfer in `trace`, in the same
+/// order (`sites` is only filled when `trace` is given).
+pub fn game_crc_sites(
+    sim: &SimContext,
+    strings: CrcStrings,
+    trace: Option<&mut Vec<CrcChunk>>,
+    sites: Option<&mut Vec<CrcSite>>,
+) -> Result<GameCrc, GameCrcError> {
     let mut out = GameCrc::default();
     let mut xfer = SectionXfer {
         crc: XferCrc::new(),
         trace,
+        sites,
         section: "objects",
         key: 0,
         strings,

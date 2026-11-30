@@ -14,6 +14,8 @@ path = "src/main.rs"
 default = []
 retail-crc = ["zh_common/retail-crc", "zh_logic/retail-crc"]
 retail-xfer-save = ["zh_common/retail-xfer-save", "zh_logic/retail-xfer-save"]
+# Needed by `--trace-crc`: names the line that transferred each byte.
+call-sites = ["zh_common/call-sites", "zh_logic/call-sites"]
 
 [dependencies]
 zh_common = { path = "../zh_common" }

@@ -10,3 +10,6 @@ description = "Deterministic foundation types, CRC, PRNG, Xfer, and math primiti
 default = []
 retail-crc = []
 retail-xfer-save = []
+# Every `Xfer` method passes its caller's place on, so that a recording `Xfer` can name
+# the line that transferred each byte (`scripts/crc_diff.py`). Off: no change at all.
+call-sites = []

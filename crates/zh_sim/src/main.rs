@@ -4,6 +4,7 @@
 //! `zh_logic::gamelogic::session`.
 
 mod args;
+mod trace;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -112,6 +113,22 @@ fn print_checkpoint(checkpoint: &Checkpoint, sections: bool) {
     }
 }
 
+/// `GameSession::step`, writing the transfers of the checkpoint if this frame has one.
+fn step_traced(
+    session: &mut GameSession<'_>,
+    dir: &Path,
+) -> Result<Option<Checkpoint>, String> {
+    let cadence = session.cadence();
+    let mut taken = None;
+    session.step_observed(|sim| {
+        let frame = sim.world.frame;
+        if cadence.is_due(frame) {
+            taken = Some(trace::capture(sim, frame, dir));
+        }
+    });
+    taken.transpose()
+}
+
 /// Plays the replay. `Ok(true)` when it reached unported code.
 fn play(args: &Args) -> Result<bool, String> {
     let (game_dir, user_dir) = install_dirs()?;
@@ -154,9 +171,16 @@ fn play(args: &Args) -> Result<bool, String> {
     let mut frozen = 0;
     while session.frame() < frames && (args.keep_going || !reached) {
         let frame = session.frame();
-        let checkpoint = session
-            .step()
-            .map_err(|e| format!("frame {frame}: {e:?}"))?;
+        let traced = args
+            .trace_crc
+            .as_deref()
+            .filter(|_| args.trace_frame.is_none_or(|f| f == frame));
+        let checkpoint = match traced {
+            Some(dir) => step_traced(&mut session, Path::new(dir))?,
+            None => session
+                .step()
+                .map_err(|e| format!("frame {frame}: {e:?}"))?,
+        };
         let new = unported.report(&format!("frame {frame}"), &session.unported());
         reached |= new;
         // A checkpoint of the frame that first reached unported code is already

@@ -10,6 +10,7 @@ description = "Deterministic 30 Hz GameLogic simulation engine and Object/Module
 default = []
 retail-crc = ["zh_common/retail-crc"]
 retail-xfer-save = ["zh_common/retail-xfer-save"]
+call-sites = ["zh_common/call-sites"]
 
 [dependencies]
 zh_assets = { path = "../zh_assets" }

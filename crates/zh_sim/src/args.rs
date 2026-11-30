@@ -2,12 +2,17 @@
 
 pub const USAGE: &str = "\
 usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
+              [--trace-crc DIR [--trace-frame N]]
 
   <replay>             a replay file, or the name of one in the user data
                        directory's Replays folder
   --frames N           logic frames to play (default: the replay's frame count)
   --dump-crc-sections  print the running CRC after each section at every checkpoint
   --keep-going         play on past unported code instead of stopping at the first
+  --trace-crc DIR      write every transfer of the checkpoints (of frame N only, with
+                       --trace-frame) into DIR, as the reference's dumps are laid out;
+                       a build with --features call-sites also names the line of the
+                       port that made each (scripts/crc_diff.py)
 
 The installed game is read from $ZH_DIR (default ~/Games/generalszh), the user data
 from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
@@ -21,6 +26,8 @@ pub struct Args {
     pub frames: Option<u32>,
     pub dump_crc_sections: bool,
     pub keep_going: bool,
+    pub trace_crc: Option<String>,
+    pub trace_frame: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,12 +52,25 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
             }
             "--dump-crc-sections" => args.dump_crc_sections = true,
             "--keep-going" => args.keep_going = true,
+            "--trace-crc" => {
+                args.trace_crc = Some(words.next().ok_or("--trace-crc needs a directory")?);
+            }
+            "--trace-frame" => {
+                let value = words.next().ok_or("--trace-frame needs a number")?;
+                let frame = value
+                    .parse()
+                    .map_err(|_| format!("--trace-frame: `{value}` is not a frame"))?;
+                args.trace_frame = Some(frame);
+            }
             option if option.starts_with('-') => return Err(format!("unknown option {option}")),
             _ if replay.is_some() => return Err(format!("unexpected argument {word}")),
             _ => replay = Some(word),
         }
     }
     args.replay = replay.ok_or("no replay named")?;
+    if args.trace_frame.is_some() && args.trace_crc.is_none() {
+        return Err("--trace-frame needs --trace-crc".to_owned());
+    }
     Ok(Command::Play(args))
 }
 

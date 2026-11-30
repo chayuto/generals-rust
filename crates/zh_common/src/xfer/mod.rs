@@ -35,6 +35,10 @@ pub enum XferError {
 /// Core bidirectional snapshot/CRC stream abstraction matching C++ `Xfer` (`Xfer.h` / `Xfer.cpp`).
 pub trait Xfer {
     fn mode(&self) -> XferMode;
+    // With the `call-sites` feature every transfer method passes its caller's place on
+    // (`track_caller`), so that an `Xfer` which records them can name the line that
+    // transferred each byte. Without the feature nothing changes.
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_bytes(&mut self, buf: &mut [u8]) -> Result<(), XferError>;
 
     fn begin_block(&mut self) -> Result<Int, XferError> {
@@ -55,6 +59,7 @@ pub trait Xfer {
     fn xfer_marker_label(&mut self, _label: &str) {}
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_version(
         &mut self,
         version: &mut XferVersion,
@@ -73,6 +78,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_bool(&mut self, v: &mut Bool) -> Result<(), XferError> {
         let mut b = [*v];
         self.xfer_bytes(&mut b)?;
@@ -81,6 +87,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_byte(&mut self, v: &mut i8) -> Result<(), XferError> {
         let mut b = [*v as u8];
         self.xfer_bytes(&mut b)?;
@@ -89,6 +96,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_unsigned_byte(&mut self, v: &mut UnsignedByte) -> Result<(), XferError> {
         let mut b = [*v];
         self.xfer_bytes(&mut b)?;
@@ -97,6 +105,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_short(&mut self, v: &mut i16) -> Result<(), XferError> {
         let mut b = v.to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -105,6 +114,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_unsigned_short(&mut self, v: &mut UnsignedShort) -> Result<(), XferError> {
         let mut b = v.to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -113,6 +123,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_int(&mut self, v: &mut Int) -> Result<(), XferError> {
         let mut b = v.to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -121,6 +132,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_int64(&mut self, v: &mut i64) -> Result<(), XferError> {
         let mut b = v.to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -129,6 +141,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_unsigned_int(&mut self, v: &mut UnsignedInt) -> Result<(), XferError> {
         let mut b = v.to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -137,6 +150,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_real(&mut self, v: &mut Real) -> Result<(), XferError> {
         let mut b = v.to_bits().to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -145,6 +159,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_double(&mut self, v: &mut f64) -> Result<(), XferError> {
         let mut b = v.to_bits().to_le_bytes();
         self.xfer_bytes(&mut b)?;
@@ -153,6 +168,7 @@ pub trait Xfer {
     }
 
     /// Base `Xfer::xferAsciiString`: feeds raw string bytes with no length prefix (used by `XferCrc`).
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_ascii_string(&mut self, s: &mut String) -> Result<(), XferError> {
         if !s.is_empty() {
             let mut copy = s.as_bytes().to_vec();
@@ -162,6 +178,7 @@ pub trait Xfer {
     }
 
     /// Base `Xfer::xferUnicodeString`: feeds all `u16` LE bytes in a single contiguous call (no length prefix, used by `XferCrc`).
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_unicode_string(&mut self, s: &mut Vec<u16>) -> Result<(), XferError> {
         if !s.is_empty() {
             let mut buf = Vec::with_capacity(s.len() * 2);
@@ -174,30 +191,35 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_coord2d(&mut self, c: &mut Coord2D) -> Result<(), XferError> {
         self.xfer_real(&mut c.x)?;
         self.xfer_real(&mut c.y)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_icoord2d(&mut self, c: &mut ICoord2D) -> Result<(), XferError> {
         self.xfer_int(&mut c.x)?;
         self.xfer_int(&mut c.y)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_region2d(&mut self, r: &mut Region2D) -> Result<(), XferError> {
         self.xfer_coord2d(&mut r.lo)?;
         self.xfer_coord2d(&mut r.hi)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_iregion2d(&mut self, r: &mut IRegion2D) -> Result<(), XferError> {
         self.xfer_icoord2d(&mut r.lo)?;
         self.xfer_icoord2d(&mut r.hi)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_coord3d(&mut self, c: &mut Coord3D) -> Result<(), XferError> {
         self.xfer_real(&mut c.x)?;
         self.xfer_real(&mut c.y)?;
@@ -205,6 +227,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_icoord3d(&mut self, c: &mut ICoord3D) -> Result<(), XferError> {
         self.xfer_int(&mut c.x)?;
         self.xfer_int(&mut c.y)?;
@@ -212,29 +235,34 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_region3d(&mut self, r: &mut Region3D) -> Result<(), XferError> {
         self.xfer_coord3d(&mut r.lo)?;
         self.xfer_coord3d(&mut r.hi)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_iregion3d(&mut self, r: &mut IRegion3D) -> Result<(), XferError> {
         self.xfer_icoord3d(&mut r.lo)?;
         self.xfer_icoord3d(&mut r.hi)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_real_range(&mut self, r: &mut RealRange) -> Result<(), XferError> {
         self.xfer_real(&mut r.lo)?;
         self.xfer_real(&mut r.hi)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_color(&mut self, c: &mut Int) -> Result<(), XferError> {
         self.xfer_int(c)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_rgb_color(&mut self, c: &mut RGBColor) -> Result<(), XferError> {
         self.xfer_real(&mut c.red)?;
         self.xfer_real(&mut c.green)?;
@@ -242,6 +270,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_rgba_color_real(&mut self, c: &mut RGBAColorReal) -> Result<(), XferError> {
         self.xfer_real(&mut c.red)?;
         self.xfer_real(&mut c.green)?;
@@ -250,6 +279,7 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_rgba_color_int(&mut self, c: &mut RGBAColorInt) -> Result<(), XferError> {
         self.xfer_unsigned_int(&mut c.red)?;
         self.xfer_unsigned_int(&mut c.green)?;
@@ -258,15 +288,18 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_object_id(&mut self, v: &mut ObjectId) -> Result<(), XferError> {
         self.xfer_int(&mut v.0)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_drawable_id(&mut self, v: &mut DrawableId) -> Result<(), XferError> {
         self.xfer_int(&mut v.0)
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_stl_object_id_vec(&mut self, vec: &mut Vec<ObjectId>) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
         self.xfer_version(&mut version, 1)?;
@@ -292,6 +325,7 @@ pub trait Xfer {
         Ok(())
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_stl_int_list(&mut self, list: &mut Vec<Int>) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
         self.xfer_version(&mut version, 1)?;
@@ -317,6 +351,7 @@ pub trait Xfer {
         Ok(())
     }
 
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_matrix3d(&mut self, mtx: &mut Matrix3D) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
         self.xfer_version(&mut version, 1)?;
@@ -329,11 +364,13 @@ pub trait Xfer {
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_user(&mut self, data: &mut [u8]) -> Result<(), XferError> {
         self.xfer_bytes(data)
     }
 
     #[inline]
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn xfer_enum_i32(&mut self, v: &mut i32) -> Result<(), XferError> {
         self.xfer_int(v)
     }
