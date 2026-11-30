@@ -13,13 +13,19 @@ use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::modules::update::dozer_ai_update::DozerActionMachine;
 use zh_logic::sim::SimContext;
 
+/// `reader_effects` also does to the game that wrote the file what reading it does,
+/// the port's own AI post-process included, so such a comparison cannot catch a
+/// defect in that step. Leave it off wherever the games agree without it.
 pub fn set_what_the_file_does_not_hold(
     original: &mut GameSession<'_>,
     loaded: &mut GameSession<'_>,
+    reader_effects: bool,
 ) {
     let (from, _) = original.save_parts();
     let (to, _) = loaded.save_parts();
-    do_what_the_reader_does(from);
+    if reader_effects {
+        do_what_the_reader_does(from);
+    }
     give_what_no_block_holds(from, to);
 }
 

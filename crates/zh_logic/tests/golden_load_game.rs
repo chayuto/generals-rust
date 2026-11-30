@@ -557,7 +557,11 @@ fn retail_loaded_games_play_on() {
                 }
                 loaded.session.skip_replay_to(FRAME);
                 assert_eq!(loaded.session.frame(), FRAME, "{name}");
-                set_what_the_file_does_not_hold(&mut original.session, &mut loaded.session);
+                set_what_the_file_does_not_hold(
+                    &mut original.session,
+                    &mut loaded.session,
+                    false,
+                );
                 play_beside(name, &mut original.session, &mut loaded.session);
             })
             .expect("the same game again");
@@ -647,7 +651,7 @@ fn retail_loaded_later_games_play_on() {
                 load_blocks(sim, parts, &file, &map, true).expect("load");
             }
             loaded.session.skip_replay_to(frame);
-            set_what_the_file_does_not_hold(&mut original.session, &mut loaded.session);
+            set_what_the_file_does_not_hold(&mut original.session, &mut loaded.session, true);
             let context = format!("{name} {frame}");
             play_beside(&context, &mut original.session, &mut loaded.session);
         })
