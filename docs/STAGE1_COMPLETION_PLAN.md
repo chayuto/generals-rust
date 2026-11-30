@@ -334,11 +334,15 @@ of the replay games):
 
 * Playing on from `defcon6` frame 9000: `ai` differs at once, `objects` and the seed
   after 1 frame, `partition` after 6, `players` after 35.
-* Object heads that do not save again: Laser Crusader (`dark_night`), a gattling
-  cannon (`linux_6p` 6000), Mini Gunners (`linux_6p` 13500 on); one
-  `PropagandaTowerBehavior` (`linux_6p` 24000).
-* Files that fail to load: `chosen_spots` 12000 (`CHUNK_Players`), `defcon6` 12000
-  (`CHUNK_TeamFactory`), `dark_night` 12000 (`CHUNK_GameLogic`).
+* `golden_save_late` saves every game at frames 9000 and 12000 and, in a retail
+  transfer build, loads each file again; all pass. It compares nothing with the
+  reference. Fixed for it: stale team member lists in the save, tunnels with units,
+  a constructor's payload (Avenger turret), and power going to no player for teams
+  made in play (the Laser Crusader heads).
+* Not rechecked since: the `linux_6p` gattling cannon (6000) and Mini Gunner (13500
+  on) heads. The `PropagandaTowerBehavior` difference (24000) is the reference's
+  loader turning the list around, read from source; the check now allows for it,
+  but no run reached that frame.
 * No file at a `CHUNK_GameLogic` version other than 10 exists from the reference, so
   those still do not load.
 

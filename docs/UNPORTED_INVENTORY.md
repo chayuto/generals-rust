@@ -595,7 +595,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/player/player_snapshots.rs`
 
-- state: comment: `TunnelTracker::loadPostProcess` puts the objects back into the tunnel: not ported.
 - state: comment: `onUpgradeRemoved` is not ported.
 
 ### `crates/zh_logic/src/player/seams.rs`

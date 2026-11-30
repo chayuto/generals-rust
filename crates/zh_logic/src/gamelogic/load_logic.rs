@@ -11,15 +11,16 @@ use std::collections::BTreeMap;
 
 use zh_common::math::Coord3D;
 use zh_common::types::{
-    Bool, DrawableId, Int, ObjectId, TeamId, UnsignedInt, UnsignedShort, XferVersion,
+    Bool, DrawableId, Int, ObjectId, TeamId, UnsignedInt, UnsignedShort, XferVersion, FALSE,
 };
 use zh_common::xfer::bit_flags::BitFlags;
 use zh_common::xfer::game_state::CampaignState;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
 use crate::player::build_assistant::ObjectSellInfo;
-use crate::arena::ObjectSlot;
+use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::gamelogic::save_object::{module_list, save_object, ObjectSaveEnv};
+use crate::modules::behavior::propaganda_tower_behavior::PropagandaTowerBehavior;
 use crate::modules::update::ai_update::AiCall;
 use crate::object::weapon_set::WeaponSetConditionType;
 use crate::rules::kind_of::KindOfType;
@@ -42,6 +43,8 @@ struct FileObject {
     tail: Vec<u8>,
     /// Weapon slots the new object filled and the file has empty.
     kept_weapons: Vec<usize>,
+    /// `m_containedByFrame` as the file has it.
+    contained_by_frame: UnsignedInt,
 }
 
 /// Why modules of one class did not load.
@@ -63,6 +66,8 @@ pub struct LoadedLogic {
     file: Vec<FileObject>,
     /// `m_nextObjID` while the objects are made.
     counter: Int,
+    /// The highest id of an object a constructor made while loading.
+    highest_extra: Int,
     /// Weapons the reference's loader leaves too, which its next save would write.
     pub kept_weapons: usize,
 }
@@ -330,6 +335,7 @@ fn load_object(
         .find_template_id(template)
         .ok_or(XferError::InvalidData)?;
     sim.world.next_object_id = id.0;
+    sim.world.counter_after_loaded_object = Some(loaded.counter);
     let neutral = sim.player_default_team(sim.world.neutral_team_id);
     let listed = sim.resource_list_lengths();
     let slot = sim.spawn_object_with_status(
@@ -340,8 +346,18 @@ fn load_object(
         Default::default(),
     );
     sim.rename_new_resource_entries(&listed, counter);
-    // A constructor that makes further objects would take saved ids.
-    require(sim.world.next_object_id == id.0.wrapping_add(1))?;
+    // What the constructor made besides (an Avenger's turret) took counter ids.
+    let mut extras = Vec::new();
+    for extra in loaded.counter..sim.world.next_object_id {
+        let extra = sim.find_object(ObjectId(extra));
+        let extra = extra.ok_or(XferError::InvalidData)?;
+        // `OpenContain::xfer` destroys what a new container already holds. Any
+        // other further object is not handled.
+        let holder = sim.world.objects.get(extra).and_then(|o| o.contained_by);
+        require(holder == Some(slot))?;
+        extras.push(extra);
+    }
+    loaded.counter = sim.world.next_object_id;
 
     let head = load_head(sim, slot, teams, &mut x)?;
     require(teams.team(head.team).is_some())?;
@@ -349,6 +365,11 @@ fn load_object(
     contained.push((slot, head.contained_by));
     loaded.drawable_ids.insert(id, head.drawable);
     let head_end = x.position();
+    let contained_by_frame = sim
+        .world
+        .objects
+        .get(slot)
+        .map_or(0, |o| o.contained_by_frame);
 
     let list = module_list(sim, slot);
     let mut modules = Vec::new();
@@ -377,6 +398,15 @@ fn load_object(
         }
         modules.push((tag, block));
     }
+    // The destroyed ones stay in the object list until the next frame's destroy
+    // list. The cleared contain list no longer knows them.
+    for extra in extras {
+        loaded.highest_extra = loaded.highest_extra.max(
+            sim.world.objects.id_of(extra).map_or(0, |id| id.0),
+        );
+        sim.set_contained_by(extra, None);
+        sim.destroy_object(extra);
+    }
     let tail_start = x.position();
     let kept_weapons = load_tail(sim, slot, &mut x)?;
     require(x.position() == data.len())?;
@@ -401,6 +431,7 @@ fn load_object(
         modules,
         tail: data[tail_start..].to_vec(),
         kept_weapons,
+        contained_by_frame,
     });
     Ok(())
 }
@@ -481,6 +512,32 @@ fn load_tail_of_logic(
     x.xfer_unsigned_short(&mut sim.world.superweapon_restriction)
 }
 
+/// `TunnelTracker::loadPostProcess` of every player: the ids the players block left
+/// go into the tunnel again, in order, and their objects out of the world. It runs
+/// before the modules' own post processing, as the players block comes first.
+fn restore_tunnel_contents(sim: &mut SimContext) -> Result<(), XferError> {
+    let players: Vec<_> = sim.world.tunnel_trackers.keys().copied().collect();
+    for player in players {
+        let Some(tracker) = sim.world.tunnel_trackers.get_mut(&player) else {
+            continue;
+        };
+        let ids = std::mem::take(&mut tracker.contain_list);
+        tracker.contain_list_size = 0;
+        tracker.hero_units_contained = 0;
+        for id in ids {
+            let slot = sim.find_object(id).ok_or(XferError::InvalidData)?;
+            let hero = sim.object_is_kind_of(slot, KindOfType::Hero);
+            if let Some(tracker) = sim.world.tunnel_trackers.get_mut(&player) {
+                tracker.add_to_contain_list(id, hero);
+            }
+            sim.leave_ai_group(slot);
+            sim.set_in_partition(slot, FALSE);
+            sim.pathfinder_remove_object(slot);
+        }
+    }
+    Ok(())
+}
+
 /// `GameLogic::xfer` in `XFER_LOAD`, into a world without objects. Version 10 only:
 /// what a retail transfer build writes.
 pub fn load_logic(
@@ -542,6 +599,7 @@ pub fn load_logic(
             object.contained_by = container;
         }
     }
+    restore_tunnel_contents(sim)?;
     let modules: Vec<_> = sim
         .world
         .objects
@@ -554,7 +612,7 @@ pub fn load_logic(
     }
     // `GameLogic::loadPostProcess`.
     let highest = loaded.file.iter().map(|o| o.id.0).max().unwrap_or(0);
-    sim.world.next_object_id = highest.wrapping_add(1);
+    sim.world.next_object_id = highest.max(loaded.highest_extra).wrapping_add(1);
     sim.rebuild_sleepy_updates_after_load();
     Ok(loaded)
 }
@@ -566,6 +624,23 @@ pub fn post_process_ai(sim: &mut SimContext) {
     let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
     for slot in slots {
         sim.call_ai(slot, &AiCall::LoadPostProcess);
+    }
+}
+
+/// `PropagandaTowerBehavior::xfer` puts each loaded id at the head of
+/// `m_insideList`, so a loaded tower holds the list turned around and the
+/// reference's next save writes it so. This turns it for the comparison with the
+/// file, and back.
+fn reverse_tower_lists(sim: &mut SimContext, list: &[(String, String, Option<ModuleSlot>)]) {
+    for ms in list.iter().filter_map(|m| m.2) {
+        let _ = sim.dispatch_module(ms, |module, _, _| {
+            let tower = module
+                .as_any_mut()
+                .and_then(|any| any.downcast_mut::<PropagandaTowerBehavior>());
+            if let Some(tower) = tower {
+                tower.inside_list.reverse();
+            }
+        });
     }
 }
 
@@ -587,8 +662,23 @@ pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mu
             }
         }
         loaded.kept_weapons += kept.len();
-        let saved = save_object(sim, env, slot);
+        // `OpenContain::loadPostProcess` records each rider again with
+        // `friend_setContainedBy`, which takes the frame of the load.
+        let frame = sim.world.frame;
+        let mut recorded_again = false;
         if let Some(object) = sim.world.objects.get_mut(slot) {
+            if object.contained_by.is_some() && object.contained_by_frame == frame {
+                object.contained_by_frame = expected.contained_by_frame;
+                recorded_again = true;
+            }
+        }
+        reverse_tower_lists(sim, &classes);
+        let saved = save_object(sim, env, slot);
+        reverse_tower_lists(sim, &classes);
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            if recorded_again {
+                object.contained_by_frame = frame;
+            }
             for (at, weapon) in kept {
                 object.weapon_set.weapons[at] = weapon;
             }

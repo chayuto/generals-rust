@@ -301,6 +301,12 @@ pub fn load_blocks(
             ),
             "CHUNK_Partition" => sim.world.partition.xfer(&mut x),
             "CHUNK_GameLogic" if load_objects => {
+                // An object joins its team as it loads and brings its power to that
+                // team's player, so the teams the file made must name theirs by now.
+                let players = sim.world.players.clone();
+                for team in team_ids(parts.teams) {
+                    sync_team_to_sim_world(&mut sim.world, &players, parts.teams, team);
+                }
                 load_logic(sim, parts.teams, &mut logic_campaign, &mut x, wide_chars_32).map(
                     |read| {
                         logic = Some(read);

@@ -138,14 +138,9 @@ impl PlayerParts<'_> {
                 .xfer_with(xfer, self.thing_factory, self.teams),
             PlayerPart::TunnelTracker => {
                 if xfer.mode() == XferMode::Load {
-                    let tracker = self.tunnel_trackers.entry(player).or_default();
-                    tracker.xfer(xfer)?;
-                    // `TunnelTracker::loadPostProcess` puts the objects back
-                    // into the tunnel: not ported.
-                    if !tracker.contain_list.is_empty() {
-                        return Err(XferError::InvalidData);
-                    }
-                    return Ok(());
+                    // The ids wait for the objects: `load_logic` runs
+                    // `TunnelTracker::loadPostProcess` over them.
+                    return self.tunnel_trackers.entry(player).or_default().xfer(xfer);
                 }
                 match self.tunnel_trackers.get_mut(&player) {
                     Some(tracker) => tracker.xfer(xfer),

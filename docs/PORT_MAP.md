@@ -5,7 +5,7 @@
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`328` implemented, `7` data only, `0` seeded skeletons, `128` unported)
 - **Golden Vector Oracles:** `202` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `186` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Test Suites:** `187` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -823,6 +823,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_s8_ai_orders.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_s9_path_follow.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_save_game.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_save_late.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_science_purchase.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_areas.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_script_conditions.rs` | `active` |

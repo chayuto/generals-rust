@@ -222,6 +222,27 @@ pub fn save_game(
         .ok_or_else(|| within("CHUNK_TerrainLogic")(XferError::InvalidData))?;
     file.block("CHUNK_TerrainLogic", |x| terrain.xfer(x))
         .map_err(within("CHUNK_TerrainLogic"))?;
+    // So is the member list (`m_dlinkhead_TeamMemberList`): the factory's copy is
+    // only brought up to date where the frame reads it.
+    let listed: Vec<_> = teams
+        .listed_prototypes()
+        .flat_map(|p| teams.instance_ids(p))
+        .collect();
+    // A load without the objects leaves the file's ids pending, and the world then
+    // has no members to read: the factory's lists stand.
+    let pending = listed
+        .iter()
+        .any(|&id| teams.team(id).is_some_and(|t| !t.xfer_member_ids.is_empty()));
+    for id in listed.into_iter().filter(|_| !pending) {
+        let members = sim.world.team_members.get(&id).map_or_else(Vec::new, |m| {
+            m.iter()
+                .filter_map(|&slot| sim.world.objects.id_of(slot))
+                .collect()
+        });
+        if let Some(team) = teams.team_mut(id) {
+            team.members = members;
+        }
+    }
     // The common attack target is a `Team` member that the world keeps current.
     let targets = sim.world.team_common_targets.iter();
     for (&id, &target) in targets.chain(&sim.world.team_guard_targets) {

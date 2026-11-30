@@ -556,6 +556,11 @@ fn a_part_the_sim_does_not_hold_is_refused() {
         .expect("save");
     let bytes = x.into_bytes();
     let mut loaded = cleared(1, false, &mut host);
-    let refused = loaded.xfer(&mut XferLoad::new(&bytes), &teams, env!(rules, &mut host));
-    assert_eq!(refused, Err(XferError::InvalidData), "contained object");
+    host.tunnels.clear();
+    loaded
+        .xfer(&mut XferLoad::new(&bytes), &teams, env!(rules, &mut host))
+        .expect("load");
+    // The ids wait for `TunnelTracker::loadPostProcess`, which follows the objects.
+    let tracker = host.tunnels.get(&1).expect("tracker");
+    assert_eq!(tracker.contain_list, [ObjectId(7)]);
 }

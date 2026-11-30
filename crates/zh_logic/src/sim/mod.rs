@@ -2716,6 +2716,9 @@ pub struct SimWorld {
     pub sleepy_updates: SleepyUpdateHeap<ModuleSlot>,
     pub objects_to_destroy: Vec<(ObjectSlot, u32)>,
     pub next_object_id: Int,
+    /// Only while a saved object is made: the counter after its id is taken, so that
+    /// what its constructor makes gets counter ids, as in the reference.
+    pub counter_after_loaded_object: Option<Int>,
     /// `ThePlayerList`.
     pub players: PlayerList,
     pub team_players: BTreeMap<TeamId, Int>,
@@ -2894,6 +2897,7 @@ impl SimWorld {
             sleepy_updates: SleepyUpdateHeap::new(),
             objects_to_destroy: Vec::new(),
             next_object_id: 1,
+            counter_after_loaded_object: None,
             ai_groups: Default::default(),
             players: PlayerList::default(),
             team_players: BTreeMap::new(),
@@ -3007,6 +3011,9 @@ impl SimWorld {
         self.next_object_id = self.next_object_id.wrapping_add(1);
         if self.next_object_id <= 0 {
             self.next_object_id = 1;
+        }
+        if let Some(next) = self.counter_after_loaded_object.take() {
+            self.next_object_id = next;
         }
         id
     }

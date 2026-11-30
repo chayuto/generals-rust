@@ -65,12 +65,10 @@ const LOADED: [&str; 10] = [
 
 /// The save vectors of later frames, with units whose derived AI classes the three
 /// games at frame 300 lack: jets and chinooks, jets under an order to guard an area,
-/// missiles in flight. With each, the classes that do not save again as loaded:
-/// the `dark_night` head is a defect that no derived AI causes (five Laser Crusader
-/// heads save 22 bytes longer).
+/// missiles in flight. With each, the classes that do not save again as loaded.
 const LATER: [(&str, u32, &[&str]); 3] = [
     ("defcon6.rep", 9000, &[]),
-    ("dark_night.rep", 9000, &["object head"]),
+    ("dark_night.rep", 9000, &[]),
     ("bitter_winter.rep", 9000, &[]),
 ];
 const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
@@ -382,11 +380,18 @@ fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'
     // The objects join their teams in the order they load, which the reference
     // leaves as it is: put the saved order back to compare.
     for (team, members) in &loaded.team_members {
-        let (_, parts) = target.session.save_parts();
-        let team = parts.teams.team_mut(*team).expect("loaded team");
+        let (sim, parts) = target.session.save_parts();
+        let id = *team;
+        let team = parts.teams.team_mut(id).expect("loaded team");
         if loaded.logic.is_some() {
             let sorted = |ids: &[ObjectId]| ids.iter().copied().collect::<BTreeSet<_>>();
             assert_eq!(sorted(&team.members), sorted(members), "{name}");
+            // A save takes the member list from the world.
+            let slots = members
+                .iter()
+                .map(|&m| sim.world.objects.slot_by_id(m).expect("member"))
+                .collect();
+            sim.world.team_members.insert(id, slots);
         }
         team.members = members.clone();
     }
