@@ -90,15 +90,20 @@ path does this for frame 300). The port compares the file block by block, then l
 stock file and plays on beside the stock engine. Group and fix by signature as in step 3.
 This is how the open load defects and `load_game`'s refusals get closed.
 
-## Step 5: the owner's recordings
+## Step 5: games with scripted human orders
 
-Generated games cannot exercise human orders: building placement, special powers chosen by
-a player, selection groups, garrisons ordered by hand. 8 to 12 recorded games cover these
-and cost no tokens to check. This also closes Gate 0's corpus item.
+Computer-only games cannot exercise human orders: building placement, special powers chosen
+by a player, selection groups, garrisons ordered by hand. The owner will not record games
+(2026-11-30), so the generator writes them: a first run of the stock engine lists the
+objects and their ids, then the generator adds the human player's commands to the replay
+(build, attack, garrison, special power, group), with the message shapes taken from the six
+real recordings. No game window is used. Check that each scripted game runs to its end and that its
+orders took effect (the object list changes as ordered). 8 to 12 such scripts, each run
+over several maps and seeds, close Gate 0's corpus item.
 
 ## When Stage 1 is done
 
-- At least 200 generated games and every owner recording match the stock CRC over their
+- At least 200 generated games and every scripted-order game match the stock CRC over their
   whole length, run by `zh-sim`.
 - Saves at three checkpoints per game compare block by block, load, and play on matching.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
@@ -128,10 +133,12 @@ tokens per C++ line ported, the client is about three quarters of what remains.
 | 6. Network | about 20,700 lines (LAN and lockstep) | Rust against Rust under loss, and the game CRC | After Stage 1. |
 | 3–5. Renderer, interface, audio, video | `GameClient` about 88,600 lines; the device layer is rewritten, not translated | screenshots against the stock engine at the same replay frame | Build a thin path first: a replay viewer with terrain and plain shapes, then models. After that, each slice is checked by watching a replay instead of a hand-built harness. Needs decision #12 (client crates) before `R2`. |
 
-## Decisions for the owner
+## Owner decisions (answered 2026-11-30)
 
-1. Overnight engine runs for steps 1 and 4 keep the Mac busy for hours.
-2. Record 8 to 12 games (step 5).
-3. A read-only copy of the reference under a folder name without `Source/`, so workers stop
-   tripping the isolation check.
-4. Client crates (decision #12) before Stage 3.
+1. Overnight engine runs for steps 1 and 4 may keep the Mac busy for hours: yes.
+2. Record games by hand: no. Agents script the human orders instead (step 5).
+3. A read-only copy of the reference without `Source/` in its paths: yes. It is
+   `vendor/ref`, made by `scripts/make_ref_copy.py`; `Source` becomes `src`, and
+   everything else, line numbers included, is unchanged. Search it from the shell; cite the
+   `vendor/GeneralsX` path.
+4. Client crates (decision #12): they wait until Stage 3.

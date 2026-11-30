@@ -748,6 +748,10 @@ engine, report each first difference down to the field, then fix by signature. T
 below is from before all 24 games matched. Several items are done or no longer show; check
 each against the code before starting it.
 
+To search the reference C++ from the shell, use `vendor/ref` (made by
+`scripts/make_ref_copy.py`): the same files with each `Source` directory named `src`, so the
+worktree isolation check does not refuse the command. Cite `vendor/GeneralsX` paths.
+
 Open from the last round: `defcon6` loaded at frame 9000 differs from its first frame, and
 that comparison applies the reader's effects to the saved game too; loaded at frame 300 it
 differs after 124 frames (AI +124, objects +445); debris 519 dies again after loading
