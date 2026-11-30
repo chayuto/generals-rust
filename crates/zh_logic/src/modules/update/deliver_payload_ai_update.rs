@@ -202,6 +202,9 @@ impl DeliverPayloadAi {
         xfer.xfer_real(&mut d.delivery_decal_radius)?;
         let mut has_machine = Bool::from(self.machine.is_some());
         xfer.xfer_bool(&mut has_machine)?;
+        if xfer.mode() == XferMode::Load {
+            self.machine = (has_machine != FALSE).then(DeliverMachine::default);
+        }
         // The machine's `crc` adds nothing. `RadiusDecal::xferRadiusDecal`
         // writes nothing.
         if let Some(machine) = &mut self.machine {

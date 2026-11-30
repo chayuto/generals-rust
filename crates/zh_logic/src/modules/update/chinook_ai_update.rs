@@ -239,11 +239,7 @@ pub struct ChinookAi {
 impl ChinookAi {
     /// What `ChinookAIUpdate::xfer` writes after the supply truck.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut has_pending = Bool::from(self.pending.is_some());
-        xfer.xfer_bool(&mut has_pending)?;
-        if let Some(parms) = &self.pending {
-            hack_internet_ai_update::xfer_command(parms, xfer)?;
-        }
+        hack_internet_ai_update::xfer_pending_command(&mut self.pending, xfer)?;
         xfer.xfer_int(&mut self.flight_status)?;
         xfer.xfer_object_id(&mut self.airfield_for_healing)?;
         xfer.xfer_coord3d(&mut self.original_pos)

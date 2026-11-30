@@ -863,8 +863,8 @@ impl AiUpdate {
     }
 
     /// `AIUpdateInterface::xfer`, writing `version` 4 (retail layout) or 5.
-    /// Loads the base, transport, supply truck, dozer and worker. In CRC mode the state machine, the path, the
-    /// locomotors and the turrets add nothing, as their `crc` functions are empty.
+    /// Loads every class but the flight deck. In CRC mode the state machine, the path,
+    /// the locomotors and the turrets add nothing, as their `crc` functions are empty.
     pub fn xfer_as_version(
         &mut self,
         xfer: &mut dyn Xfer,
@@ -872,17 +872,9 @@ impl AiUpdate {
         owner: ObjectId,
         version: XferVersion,
     ) -> Result<(), XferError> {
-        // The other derived classes' own members are written only.
-        if xfer.mode() == XferMode::Load
-            && !matches!(
-                self.derived,
-                DerivedAi::Base
-                    | DerivedAi::Transport
-                    | DerivedAi::SupplyTruck(_)
-                    | DerivedAi::Dozer(_)
-                    | DerivedAi::Worker(_)
-            )
-        {
+        // The flight deck builds its spaces and runways before it loads over them,
+        // which has no port: its members are written only.
+        if xfer.mode() == XferMode::Load && matches!(self.derived, DerivedAi::FlightDeck(_)) {
             return Err(XferError::InvalidParameters);
         }
         if matches!(self.derived, DerivedAi::Base) {
@@ -912,7 +904,11 @@ impl AiUpdate {
                 return Ok(());
             };
             chinook.supply.xfer(xfer)?;
-            return chinook.xfer(xfer);
+            chinook.xfer(xfer)?;
+            if let Some(parms) = &mut chinook.pending {
+                hack_internet_ai_update::find_area_centre(parms, sim);
+            }
+            return Ok(());
         }
         if let DerivedAi::HackInternet(_) = self.derived {
             HackInternetAi::xfer_version(xfer)?;
@@ -920,7 +916,11 @@ impl AiUpdate {
             let DerivedAi::HackInternet(hacker) = &mut self.derived else {
                 return Ok(());
             };
-            return hacker.xfer(xfer);
+            hacker.xfer(xfer)?;
+            if let Some(parms) = &mut hacker.pending {
+                hack_internet_ai_update::find_area_centre(parms, sim);
+            }
+            return Ok(());
         }
         if let DerivedAi::Jet(_) = self.derived {
             let current: XferVersion = if version < 5 { 2 } else { 3 };
@@ -931,7 +931,9 @@ impl AiUpdate {
             let DerivedAi::Jet(jet) = &mut self.derived else {
                 return Ok(());
             };
-            return jet.xfer(xfer, current);
+            jet.xfer(xfer, current)?;
+            hack_internet_ai_update::find_area_centre(&mut jet.most_recent_command, sim);
+            return Ok(());
         }
         if let DerivedAi::Missile(_) = self.derived {
             let mut written: XferVersion = 6;

@@ -29,13 +29,14 @@ use crate::modules::update::ai_update::{
 };
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
-use crate::sim::SimApi;
+use crate::sim::{SimApi, SimView};
 use zh_common::core::state_machine::{StateId, StateReturnType};
 use zh_common::types::{
     Bool, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, VeterancyLevel, XferVersion, FALSE,
     TRUE,
 };
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::math::Coord3D;
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 module_data! {
     /// `HackInternetAIUpdateModuleData`.
@@ -337,12 +338,7 @@ impl HackInternetAi {
     /// What `HackInternetAIUpdate::xfer` writes after the base: the flag, then
     /// `AICommandParmsStorage::doXfer`.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut flag = Bool::from(self.pending.is_some());
-        xfer.xfer_bool(&mut flag)?;
-        match &self.pending {
-            Some(parms) => xfer_command(parms, xfer),
-            None => Ok(()),
-        }
+        xfer_pending_command(&mut self.pending, xfer)
     }
 
     /// The derived class's version byte.
@@ -352,39 +348,158 @@ impl HackInternetAi {
     }
 }
 
-/// `AICommandParmsStorage::doXfer`.
-pub(super) fn xfer_command(parms: &AiCommandParms, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        // The reference writes the command twice; the source is not written.
-        let mut command = command_number(parms.cmd);
-        xfer.xfer_int(&mut command)?;
-        xfer.xfer_int(&mut command)?;
-        let mut pos = parms.pos;
-        xfer.xfer_coord3d(&mut pos)?;
-        let mut object = parms.obj.unwrap_or(ObjectId::INVALID);
-        xfer.xfer_object_id(&mut object)?;
-        let mut other = ObjectId::INVALID;
-        xfer.xfer_object_id(&mut other)?;
-        xfer.xfer_ascii_string(&mut String::new())?;
-        let mut count = parms.coords.len() as Int;
-        xfer.xfer_int(&mut count)?;
-        for point in &parms.coords {
-            let mut point = *point;
+/// The inverse of [`command_number`].
+fn command_from_number(number: Int) -> Option<AiCommandType> {
+    use AiCommandType as C;
+    const COMMANDS: [C; 49] = [
+        C::MoveToPosition,
+        C::MoveToObject,
+        C::TightenToPosition,
+        C::MoveToPositionAndEvacuate,
+        C::MoveToPositionAndEvacuateAndExit,
+        C::Idle,
+        C::FollowWaypointPath,
+        C::FollowWaypointPathAsTeam,
+        C::FollowPath,
+        C::FollowExitProductionPath,
+        C::AttackObject,
+        C::ForceAttackObject,
+        C::AttackTeam,
+        C::AttackPosition,
+        C::AttackMoveToPosition,
+        C::AttackFollowWaypointPath,
+        C::AttackFollowWaypointPathAsTeam,
+        C::Hunt,
+        C::Repair,
+        C::ResumeConstruction,
+        C::GetHealed,
+        C::GetRepaired,
+        C::Enter,
+        C::Dock,
+        C::Exit,
+        C::Evacuate,
+        C::ExecuteRailedTransport,
+        C::GuardPosition,
+        C::GuardObject,
+        C::GuardArea,
+        C::AttackArea,
+        C::HackInternet,
+        C::FaceObject,
+        C::FacePosition,
+        C::RappelInto,
+        C::CombatDrop,
+        C::Wander,
+        C::WanderInPlace,
+        C::Panic,
+        C::Busy,
+        C::FollowWaypointPathExact,
+        C::FollowWaypointPathAsTeamExact,
+        C::MoveAwayFromUnit,
+        C::FollowPathAppend,
+        C::MoveToPositionEvenIfSleeping,
+        C::GuardTunnelNetwork,
+        C::EvacuateInstantly,
+        C::ExitInstantly,
+        C::GuardRetaliate,
+    ];
+    COMMANDS.into_iter().find(|&c| command_number(c) == number)
+}
+
+/// The centre point of a loaded command's area, which a guard order reads.
+pub(super) fn find_area_centre(parms: &mut AiCommandParms, sim: &dyn SimView) {
+    let Some((name, centre)) = &mut parms.area else {
+        return;
+    };
+    let terrain = sim.terrain();
+    if let Some(mut area) = terrain.trigger_area(name).cloned() {
+        *centre = area.get_center_point(|x, y| terrain.get_ground_height(x, y, None));
+    }
+}
+
+/// A flag and, if it is set, the pending command.
+pub(super) fn xfer_pending_command(
+    pending: &mut Option<AiCommandParms>,
+    xfer: &mut dyn Xfer,
+) -> Result<(), XferError> {
+    let mut flag = Bool::from(pending.is_some());
+    xfer.xfer_bool(&mut flag)?;
+    if xfer.mode() == XferMode::Load {
+        // The source is not saved: the reference's storage keeps what its zeroed
+        // pool left there.
+        *pending = (flag != FALSE).then(|| {
+            AiCommandParms::new(AiCommandType::MoveToPosition, CommandSourceType::FromPlayer)
+        });
+    }
+    match pending {
+        Some(parms) => xfer_command(parms, xfer),
+        None => Ok(()),
+    }
+}
+
+/// `AICommandParmsStorage::doXfer`. What the port does not keep (the other object,
+/// the team name, the damage and the command button) is read and dropped, which
+/// saving the object again shows.
+pub(super) fn xfer_command(
+    parms: &mut AiCommandParms,
+    xfer: &mut dyn Xfer,
+) -> Result<(), XferError> {
+    let load = xfer.mode() == XferMode::Load;
+    // The reference writes the command twice; the source is not written.
+    let mut command = command_number(parms.cmd);
+    xfer.xfer_int(&mut command)?;
+    xfer.xfer_int(&mut command)?;
+    if load {
+        parms.cmd = command_from_number(command).ok_or(XferError::InvalidData)?;
+    }
+    xfer.xfer_coord3d(&mut parms.pos)?;
+    let mut object = parms.obj.unwrap_or(ObjectId::INVALID);
+    xfer.xfer_object_id(&mut object)?;
+    if load {
+        parms.obj = Some(object).filter(|&id| id != ObjectId::INVALID);
+    }
+    let mut other = ObjectId::INVALID;
+    xfer.xfer_object_id(&mut other)?;
+    xfer.xfer_ascii_string(&mut String::new())?;
+    let mut count = parms.coords.len() as Int;
+    xfer.xfer_int(&mut count)?;
+    if load {
+        let count = usize::try_from(count).map_err(|_| XferError::InvalidData)?;
+        parms.coords.clear();
+        for _ in 0..count {
+            let mut point = Coord3D::default();
             xfer.xfer_coord3d(&mut point)?;
+            parms.coords.push(point);
         }
-        let mut waypoint = parms.waypoint.as_ref().map_or(0x7fff_ffff, |(id, _)| *id);
-        xfer.xfer_unsigned_int(&mut waypoint)?;
-        let mut trigger = parms
-            .area
-            .as_ref()
-            .map_or_else(String::new, |(name, _)| name.clone());
-        xfer.xfer_ascii_string(&mut trigger)?;
-        let mut int_value = parms.int_value;
-        xfer.xfer_int(&mut int_value)?;
-        xfer.xfer_snapshot(&mut DamageInfo::default())?;
-        // No command button and no path.
-        xfer.xfer_ascii_string(&mut String::new())?;
-        let mut has_path = FALSE;
-        xfer.xfer_bool(&mut has_path)
+    } else {
+        for point in &mut parms.coords {
+            xfer.xfer_coord3d(point)?;
+        }
+    }
+    let mut waypoint = parms.waypoint.as_ref().map_or(0x7fff_ffff, |(id, _)| *id);
+    xfer.xfer_unsigned_int(&mut waypoint)?;
+    let mut trigger = parms
+        .area
+        .as_ref()
+        .map_or_else(String::new, |(name, _)| name.clone());
+    xfer.xfer_ascii_string(&mut trigger)?;
+    if load {
+        // Finding the waypoint again has no port. The area's centre follows in
+        // [`find_area_centre`].
+        if waypoint != 0x7fff_ffff {
+            return Err(XferError::InvalidData);
+        }
+        parms.area = Some((trigger, Coord3D::default())).filter(|(name, _)| !name.is_empty());
+    }
+    xfer.xfer_int(&mut parms.int_value)?;
+    xfer.xfer_snapshot(&mut DamageInfo::default())?;
+    // No command button and no path.
+    xfer.xfer_ascii_string(&mut String::new())?;
+    let mut has_path = FALSE;
+    xfer.xfer_bool(&mut has_path)?;
+    if has_path != FALSE {
+        return Err(XferError::InvalidData);
+    }
+    Ok(())
 }
 
 pub fn create_hack_internet_ai_update(

@@ -459,6 +459,9 @@ impl OpenContainCore {
         ctx: ModuleContext,
     ) {
         self.schedule.load_post_process(sim, ctx);
+        // The port mirrors the loaded wanters into a chinook's AI, which asks the
+        // contain module itself in the reference.
+        report_wanters(self, sim, ctx.owner_slot);
         if !self.contain_list.is_empty() {
             return;
         }

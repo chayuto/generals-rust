@@ -161,8 +161,10 @@ impl MissileAi {
         xfer.xfer_real(&mut self.max_accel)?;
         let mut weapon = self.detonation_weapon.clone().unwrap_or_default();
         xfer.xfer_ascii_string(&mut weapon)?;
-        let mut exhaust = self.exhaust_name.clone();
-        xfer.xfer_ascii_string(&mut exhaust)?;
+        if xfer.mode() == zh_common::xfer::XferMode::Load {
+            self.detonation_weapon = Some(weapon).filter(|name| !name.is_empty());
+        }
+        xfer.xfer_ascii_string(&mut self.exhaust_name)?;
         xfer.xfer_bool(&mut self.is_tracking_target)?;
         xfer.xfer_coord3d(&mut self.prev_pos)?;
         xfer.xfer_unsigned_int(&mut self.extra_bonus_flags)?;

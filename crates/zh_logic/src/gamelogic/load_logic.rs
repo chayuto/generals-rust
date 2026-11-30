@@ -40,6 +40,8 @@ struct FileObject {
     /// Tag and block of each module.
     modules: Vec<(String, Vec<u8>)>,
     tail: Vec<u8>,
+    /// Weapon slots the new object filled and the file has empty.
+    kept_weapons: Vec<usize>,
 }
 
 /// Why modules of one class did not load.
@@ -61,6 +63,8 @@ pub struct LoadedLogic {
     file: Vec<FileObject>,
     /// `m_nextObjID` while the objects are made.
     counter: Int,
+    /// Weapons the reference's loader leaves too, which its next save would write.
+    pub kept_weapons: usize,
 }
 
 impl LoadedLogic {
@@ -227,7 +231,7 @@ fn load_tail(
     sim: &mut SimContext,
     slot: ObjectSlot,
     x: &mut XferLoad<'_>,
-) -> Result<(), XferError> {
+) -> Result<Vec<usize>, XferError> {
     let template = sim.object_template_id(slot);
     let mut object = sim
         .world
@@ -263,7 +267,24 @@ fn load_tail(
         })
         .and_then(|t| t.find_weapon_template_set(&flags));
     object.weapon_set.cur_weapon_template_set = set.cloned();
+    // `WeaponSet::xfer` asks whether a slot holds a weapon, reads the file's answer
+    // over that and does nothing on "no" (`WeaponSet.cpp` 268 to 284): a weapon the
+    // new object was made with stays. A set without weapons finds which those are.
+    let mut file_set = object.weapon_set.clone();
+    for weapon in &mut file_set.weapons {
+        *weapon = None;
+    }
+    file_set.xfer(&mut x.clone())?;
     object.weapon_set.xfer(x)?;
+    let kept = object
+        .weapon_set
+        .weapons
+        .iter()
+        .zip(&file_set.weapons)
+        .enumerate()
+        .filter(|(_, (now, file))| now.is_some() && file.is_none())
+        .map(|(slot, _)| slot)
+        .collect();
     // The power bits follow from the modules; saving again checks them.
     let mut powers = BitFlags::<SPECIALPOWER_COUNT>::new();
     powers.xfer_named(x, &SPECIAL_POWER_NAMES)?;
@@ -278,7 +299,7 @@ fn load_tail(
         .objects
         .get_mut(slot)
         .ok_or(XferError::InvalidData)? = object;
-    Ok(())
+    Ok(kept)
 }
 
 /// One object block: `TheThingFactory->newObject` and `Object::xfer`.
@@ -357,7 +378,7 @@ fn load_object(
         modules.push((tag, block));
     }
     let tail_start = x.position();
-    load_tail(sim, slot, &mut x)?;
+    let kept_weapons = load_tail(sim, slot, &mut x)?;
     require(x.position() == data.len())?;
 
     // `GameLogic::xfer` lists a loaded wall piece with the pathfinder.
@@ -379,6 +400,7 @@ fn load_object(
         head: data[..head_end].to_vec(),
         modules,
         tail: data[tail_start..].to_vec(),
+        kept_weapons,
     });
     Ok(())
 }
@@ -557,7 +579,21 @@ pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mu
             continue;
         };
         let classes = module_list(sim, slot);
-        let saved = match save_object(sim, env, slot) {
+        // The weapons the loader leaves are taken away while the object is saved.
+        let mut kept = Vec::new();
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            for &at in &expected.kept_weapons {
+                kept.push((at, object.weapon_set.weapons[at].take()));
+            }
+        }
+        loaded.kept_weapons += kept.len();
+        let saved = save_object(sim, env, slot);
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            for (at, weapon) in kept {
+                object.weapon_set.weapons[at] = weapon;
+            }
+        }
+        let saved = match saved {
             Ok(saved) => saved,
             Err(error) => {
                 loaded.fail("object", || format!("{}: {error:?}", expected.template));

@@ -285,7 +285,7 @@ impl JetAi {
     /// What `JetAIUpdate::xfer` writes after its base.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
         xfer.xfer_coord3d(&mut self.producer_location)?;
-        hack_internet_ai_update::xfer_command(&self.most_recent_command, xfer)?;
+        hack_internet_ai_update::xfer_command(&mut self.most_recent_command, xfer)?;
         xfer.xfer_unsigned_int(&mut self.attack_loco_expire_frame)?;
         xfer.xfer_unsigned_int(&mut self.attackers_miss_expire_frame)?;
         xfer.xfer_unsigned_int(&mut self.return_to_base_frame)?;

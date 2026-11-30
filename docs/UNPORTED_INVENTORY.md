@@ -18,7 +18,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | # | Gap | C++ | Reach |
 |---|---|---|---|
 | 1 | Ported (`sell_list.rs`, the replays, and `golden_script_team_transfer.rs` for the sale a skirmish computer player makes of a faction building it captures): selling a structure, the sell list and its save bytes, `PLAYER_SELL_EVERYTHING`. Not exercised: production refunds, containers, parked units, mines, a saved game with a sale under way | `BuildAssistant::sellObject`, `Object::onCapture` | captures by computer players |
-| 2 | Behaviours with module data only | `AssaultTransportAIUpdate`, `MobMemberSlavedUpdate`. `DeployStyleAIUpdate` is ported (`golden_s18_deploy_style.rs`); not done: loading its saved module (an error), and not exercised by its vectors: the sounds, the drawable frame of manual animations, a `retail-crc` build, a deployer under construction, the Nuke Cannon's own retail data | Troop Crawler, Angry Mob |
+| 2 | Behaviours with module data only | `AssaultTransportAIUpdate`, `MobMemberSlavedUpdate`. `DeployStyleAIUpdate` is ported (`golden_s18_deploy_style.rs`); its saved module loads (no saved file with a deployer has checked it); not exercised by its vectors: the sounds, the drawable frame of manual animations, a `retail-crc` build, a deployer under construction, the Nuke Cannon's own retail data | Troop Crawler, Angry Mob |
 | 3 | The Chinook combat drop (`DO_COMBAT_DROP` fails on entering; it needs the `RopeStart` and `RopeEnd` bones and the ropes, saved with drawable ids) | `ChinookCombatDropState`. The rappel state it orders is ported (`rappel.rs`, `golden_s11_container_states.rs`); not ported: the score and experience for the enemies killed inside (`scoreTheKill`; the vectors' sides are not playable, so nothing held it); not exercised: bridges, stealthed enemies inside, garrison and tunnel targets, loading a save. Get-repaired needs no state: no machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`, and the order docks (`privateGetRepaired`; jets and Chinooks have their own). Guard-retaliate is ported (`S18_RetaliateStates.json`); its enter and hijack paths still reach the seams. Killing loaded holders is held by the rappel and wreck scenes (a rider thrown out of a dead transport now ignores it as an obstacle) | Chinook drops |
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `AssaultTransport`, `RailedTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this (`DeployStyle` takes it: `golden_s18_deploy_style.rs` holds the saved name and the targets that follow) | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
@@ -360,6 +360,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/modules/update/ai_update.rs`
 
 - state: comment: Not here: mood targets (S12); the derived AI classes (S15, S17, S18; the dozer and worker are in `dozer_ai_update.rs` and `worker_ai_update.rs`, see [
+- state: comment: The flight deck builds its spaces and runways before it loads over them, which has no port: its members are written only.
 - state: comment: `AIUpdateInterface` itself, which also stands in for the unported classes.
 
 ### `crates/zh_logic/src/modules/update/ai_update/allies.rs`
@@ -426,6 +427,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/modules/update/hack_internet_ai_update.rs`
 
+- state: comment: Finding the waypoint again has no port.
 - client: comment: Left out: the sounds, the animation durations and the floating cash text.
 
 ### `crates/zh_logic/src/modules/update/helicopter_slow_death_update.rs`

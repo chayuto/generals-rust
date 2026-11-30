@@ -63,11 +63,29 @@ const LOADED: [&str; 10] = [
     "CHUNK_Partition",
 ];
 
-/// What does not save again as loaded: the tail of the Chinese dozers. A new dozer
-/// is made with its mine clearing weapon (`DozerPrimaryIdleState::onEnter`), and
-/// `WeaponSet::xfer` does not take away a weapon the file lacks, so from reading
-/// the reference's loaded dozers keep it too.
-const NOT_LOADING: [&str; 1] = ["object tail"];
+/// The save vectors of later frames, with units whose derived AI classes the three
+/// games at frame 300 lack: jets and chinooks, jets under an order to guard an area,
+/// missiles in flight. With each, the classes that do not save again as loaded:
+/// the `dark_night` head is a defect that no derived AI causes (five Laser Crusader
+/// heads save 22 bytes longer).
+const LATER: [(&str, u32, &[&str]); 3] = [
+    ("defcon6.rep", 9000, &[]),
+    ("dark_night.rep", 9000, &["object head"]),
+    ("bitter_winter.rep", 9000, &[]),
+];
+const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
+
+/// The options of a variant game of `GameStart.json`.
+fn variant_options(name: &str) -> String {
+    STARTS
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix('"'))
+        .map(|line| line.split(' ').collect::<Vec<_>>())
+        .filter(|words| words[0] == name && words.get(1) == Some(&"stage=end"))
+        .find_map(|words| words.iter().find_map(|w| w.strip_prefix("options=")))
+        .map(percent_decode)
+        .expect("a variant game")
+}
 
 /// The games of the save vectors and the options of those that have a variant.
 fn games() -> BTreeMap<&'static str, Option<String>> {
@@ -355,10 +373,10 @@ fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'
         for (class, failure) in &logic.failed {
             eprintln!("  {class}: {} ({})", failure.count, failure.first);
         }
-        // Every other class saves again with the bytes it loaded.
-        for class in logic.failed.keys() {
-            assert!(NOT_LOADING.contains(&class.as_str()), "{name}: {class}");
-        }
+        // Every class saves again with the bytes it loaded, but for the weapons the
+        // reference's loader leaves on a new dozer (`LoadedLogic::kept_weapons`).
+        assert!(logic.failed.is_empty(), "{name}: {:?}", logic.failed);
+        eprintln!("{name}: {} weapons kept", logic.kept_weapons);
         assert!(logic.objects > 100 && logic.modules > 1000, "{name}");
     }
     // The objects join their teams in the order they load, which the reference
@@ -544,9 +562,52 @@ fn retail_loaded_games_play_on() {
     }
 }
 
+/// The later saves of [`LATER`]: loaded, and saved again by the loader's own check.
+/// They are not played on here: `defcon6` loaded at 9000 differs from the saved
+/// game at once (see the plan's loading section).
+#[test]
+fn retail_loaded_later_games_have_their_units() {
+    if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {
+        return;
+    }
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    for (name, frame, not_loading) in LATER {
+        let options = variant_options(name);
+        let ran = with_started(&fs, name, Some(&options), dirs, |original| {
+            while original.session.frame() < frame {
+                original.session.step().expect("step");
+            }
+            let path = original.map_path.clone();
+            let file = original.save(
+                &path,
+                DrawableId(4321),
+                SaveDate::default(),
+                &[],
+                &CampaignState::default(),
+            );
+            with_started(&fs, name, Some(&options), dirs, |loaded| {
+                let map = loaded.map.clone();
+                let (sim, parts) = loaded.session.save_parts();
+                let read = load_blocks(sim, parts, &file, &map, true).expect("load");
+                let logic = read.logic.expect("objects");
+                let failed: Vec<&str> = logic.failed.keys().map(String::as_str).collect();
+                assert_eq!(failed, not_loading, "{name}: {:?}", logic.failed);
+            })
+            .expect("the same game again");
+        });
+        if ran.is_none() {
+            return;
+        }
+    }
+}
+
 /// `AIAttackState::loadPostProcess`: the victim's team and the locked weapon of
-/// every entered attack state come back. Jets are attacking too, and their AI
-/// does not load.
+/// every entered attack state come back. Only the attack states of the machines
+/// named in [`attack_unsaved`] are compared, not a jet's own.
 #[test]
 fn retail_loaded_attack_states_have_their_victims() {
     if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {

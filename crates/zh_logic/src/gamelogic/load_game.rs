@@ -3,9 +3,10 @@
 //! `crates/zh_logic/tests/golden_load_game.rs`).
 //!
 //! The client blocks are not loaded, and `CHUNK_GameLogic` only in the version a
-//! retail transfer build writes (`load_logic`), where some module classes still
-//! fail. [`load_blocks`] lists what is missing, and [`load_game`] fails while
-//! anything is. A game loaded this far must not be continued.
+//! retail transfer build writes (`load_logic`); a flight deck, and some files of
+//! later frames, still fail. [`load_blocks`] lists what is missing, and
+//! [`load_game`] fails while anything is. A game loaded this far must not be
+//! continued.
 //!
 //! The reference resets the engine and starts the saved map without its objects.
 //! Here the caller starts a game on the same map; its objects are removed, and what

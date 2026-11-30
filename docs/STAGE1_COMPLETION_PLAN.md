@@ -315,8 +315,35 @@ the pathfind map is made again after the trigger areas; `AIUpdateInterface::load
 runs after the check that saves each object again. None of the test games shows a wall
 piece after loading, so that line has no check.
 
-Next: the `defcon6` object difference, the AI classes that refuse (jets first), and a
-check that guard states and team guard targets load.
+Since then (this replaces the table and the class list above):
+
+* Every derived AI class but the flight deck loads. At frame 300 of the three games no
+  class fails. The dozer tails are settled as reference behaviour: `WeaponSet::xfer`
+  does nothing for a slot the file has empty (`WeaponSet.cpp` 268 to 284), and a new
+  dozer holds the weapon from its constructor (`DozerAIUpdate.cpp` 1485, 1517, 1052).
+  The check takes such weapons away while it saves, and counts them.
+* `retail_loaded_later_games_have_their_units`: `defcon6` and `bitter_winter` at frame
+  9000 load without a failed class (jets, chinooks, missiles). `dark_night` at 9000
+  fails only in five Laser Crusader object heads, which save 22 bytes longer.
+* No file held a deploy style or delivery unit; a hacker was only in a file that does
+  not load. Those three classes have no load check.
+* A loaded command with a waypoint, a path, or an unknown number is refused.
+
+**Differences from the reference, open** (seen in the port's own saves at later frames
+of the replay games):
+
+* Playing on from `defcon6` frame 9000: `ai` differs at once, `objects` and the seed
+  after 1 frame, `partition` after 6, `players` after 35.
+* Object heads that do not save again: Laser Crusader (`dark_night`), a gattling
+  cannon (`linux_6p` 6000), Mini Gunners (`linux_6p` 13500 on); one
+  `PropagandaTowerBehavior` (`linux_6p` 24000).
+* Files that fail to load: `chosen_spots` 12000 (`CHUNK_Players`), `defcon6` 12000
+  (`CHUNK_TeamFactory`), `dark_night` 12000 (`CHUNK_GameLogic`).
+* No file at a `CHUNK_GameLogic` version other than 10 exists from the reference, so
+  those still do not load.
+
+Next: the files that fail to load, the object heads, the later play-on difference, and
+a check that guard states and team guard targets load.
 
 **Stage 1 Total Remaining Estimate:** ~44–49 worker slices (~15–24M tokens at empirically observed 300k–500k tokens/slice), executable across ~8–10 parallelized coordinator waves.
 
