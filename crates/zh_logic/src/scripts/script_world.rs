@@ -986,6 +986,13 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
+    fn take_destroyed_teams(&mut self) -> Vec<ScriptTeamId> {
+        std::mem::take(&mut self.destroyed_teams)
+            .into_iter()
+            .map(|team| team.0 as ScriptTeamId)
+            .collect()
+    }
+
     fn team_group_is_idle(&mut self, team: ScriptTeamId) -> bool {
         let group = self.team_group(team);
         is_idle(self.sim, group)

@@ -53,8 +53,12 @@ fn mask_object(sim: &mut dyn SimApi, owner: ObjectSlot, mask: Bool) {
     let bits = ObjectStatusType::Masked;
     if mask != FALSE {
         sim.set_status(owner, bits);
-        // `PLAYERMASK_ALL`.
-        sim.deselect_object(owner, 0xffff, TRUE);
+        // `~getControllingPlayer()->getPlayerMask()`: every player but the owner's,
+        // so one group fewer than `PLAYERMASK_ALL` makes.
+        let owner_mask = sim
+            .object(owner)
+            .map_or(0, |o| sim.player_mask(o.team_id));
+        sim.deselect_object(owner, !owner_mask, TRUE);
     } else {
         sim.clear_status(owner, bits);
     }
