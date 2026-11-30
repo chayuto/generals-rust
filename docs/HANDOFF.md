@@ -730,6 +730,17 @@ All derived AI classes but the flight deck now load; frame 9000 saves with jets,
 missiles save again byte for byte (hacker, delivery and deploy unverified). The dozer tails are
 reference behaviour. `load_game` still refuses.
 
+## Loading: guard states enter again; late loads still diverge (2026-11-30)
+
+Guard, retaliation and tunnel guard states that attack enter again on load (only plain guard has a
+check). Frame 300 loads against the untouched original: `alpine` and `macos` match 600 frames,
+`defcon6` AI +124, objects +445.
+
+**Open:** `defcon6` loaded at 9000 matches at frame 0 but differs at frame 1 (objects, seed, AI),
+6 (partition) and 33 (players). That comparison also does the reader's effects to the original
+(read from the C++, no reference run), the port's AI post-process included, so it cannot catch a
+defect there. Debris 519 dies again: `InactiveBody::xfer` omits `m_dieCalled` (`PKT-175`).
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
