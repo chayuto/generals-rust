@@ -130,8 +130,25 @@ impl GameScripts {
         engine.new_map(&mut world, sides);
     }
 
+    /// `ScriptEngine::notifyOfTriggeredSpecialPower` and `notifyOfCompletedUpgrade`.
+    /// The reference tells the engine at once (`SpecialPowerModule.cpp:562`); the sim
+    /// records what happened, and the engine is told before it next looks.
+    fn deliver_events(&mut self, sim: &mut SimContext) {
+        for (team, name, source) in std::mem::take(&mut sim.world.special_power_triggered_events) {
+            if let Some(player) = sim.controlling_player(team) {
+                self.engine
+                    .notify_of_triggered_special_power(player, &name, source);
+            }
+        }
+        for (player, name, source) in std::mem::take(&mut sim.world.completed_upgrades) {
+            self.engine
+                .notify_of_completed_upgrade(player, &name, source);
+        }
+    }
+
     /// `TheScriptEngine->UPDATE()`.
     pub fn update(&mut self, sim: &mut SimContext, game: ScriptGame<'_>) {
+        self.deliver_events(sim);
         flush_pending_team_member_moves(sim, game.teams);
         self.notify_object_changes(sim, game.named_objects);
         let Self {
@@ -153,6 +170,7 @@ impl GameScripts {
     /// `Team::updateGenericScripts` for every team of the player, in the order
     /// `Player::update` takes them.
     pub fn update_generic_scripts(&mut self, sim: &mut SimContext, game: ScriptGame<'_>, player: Int) {
+        self.deliver_events(sim);
         let Some(prototypes) = sim
             .world
             .players
@@ -227,6 +245,7 @@ impl GameScripts {
         game: ScriptGame<'_>,
         f: impl FnOnce(&mut ScriptEngine, &mut dyn ScriptWorld) -> R,
     ) -> R {
+        self.deliver_events(sim);
         let Self {
             engine,
             unported,
