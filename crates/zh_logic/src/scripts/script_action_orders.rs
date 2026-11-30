@@ -260,6 +260,11 @@ impl ScriptEngine {
                     }
                 }
             }
+            at::TEAM_GARRISON_NEAREST_BUILDING => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamGarrisonNearest(team));
+                }
+            }
             at::TEAM_EXIT_ALL_BUILDINGS => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.move_order(MoveOrder::TeamExitBuildings(team));

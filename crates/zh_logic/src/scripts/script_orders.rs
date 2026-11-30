@@ -11,11 +11,17 @@ use crate::ai::ai_group::{
 use crate::modules::contain::transport_contain::transport_slot_count;
 use crate::modules::module::AttitudeType;
 use crate::ai::ai_player_ops::check_bridges;
+use crate::player::action_manager::can_player_garrison;
+use crate::sim::PRIVATE_STATUS_OFF_MAP;
+use crate::spatial::DistanceCalculationType;
 use crate::player::team::estimate_team_position;
 use super::super::script_engine::skirmish_enemy_of;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
+
+/// `REALLY_FAR`.
+const REALLY_FAR: Real = 1_000_000.0;
 
 /// `GUARDMODE_NORMAL`.
 const GUARD_NORMAL: Int = 0;
@@ -77,6 +83,9 @@ pub enum MoveOrder<'a> {
     TeamAttitude(ScriptTeamId, Int),
     /// The team's units are told to enter its transports.
     TeamLoadTransports(ScriptTeamId),
+    /// `doTeamGarrisonNearestBuilding`: the infantry fill the buildings near the
+    /// first member, nearest first.
+    TeamGarrisonNearest(ScriptTeamId),
 }
 
 impl LiveWorld<'_> {
@@ -148,6 +157,7 @@ impl LiveWorld<'_> {
         let source = CommandSourceType::FromScript;
         match order {
             MoveOrder::TeamLoadTransports(team) => self.load_transports(team),
+            MoveOrder::TeamGarrisonNearest(team) => self.garrison_nearest(team),
             MoveOrder::TeamMoveTowardsNearest {
                 team,
                 object_type,
@@ -473,6 +483,76 @@ impl LiveWorld<'_> {
 
     /// `ScriptActions::doLoadAllTransports`: the members that are not transports
     /// are shared out over those that are, by the fast partition.
+    /// `ScriptActions::doTeamGarrisonNearestBuilding`. The buildings are those
+    /// the team's controlling player may garrison (or an internet center, for a
+    /// money hacker leader) that share the leader's map status, nearest first.
+    /// The members are dealt out in team order: each building takes as many
+    /// infantry as it has room for, and a member that is not infantry is passed
+    /// over without taking a place.
+    fn garrison_nearest(&mut self, team: ScriptTeamId) {
+        let members = self.team_members(team);
+        let Some(&leader) = members.first() else {
+            return;
+        };
+        let Some(leader_slot) = self.slot(leader) else {
+            return;
+        };
+        let hacker = self.sim.object_is_kind_of(leader_slot, KindOfType::MoneyHacker) != 0;
+        let off_map = |sim: &SimContext, slot: ObjectSlot| {
+            sim.object(slot)
+                .map_or(0, |o| o.private_status & PRIVATE_STATUS_OFF_MAP)
+        };
+        let mine = off_map(self.sim, leader_slot);
+        let player_team = team_id(team);
+        let buildings = self.sim.objects_from_near_to_far(
+            leader_slot,
+            REALLY_FAR,
+            DistanceCalculationType::FromCenter3d,
+            &mut |other| {
+                let wanted = if hacker {
+                    self.sim
+                        .object_is_kind_of(other, KindOfType::FsInternetCenter)
+                        != 0
+                } else {
+                    can_player_garrison(&*self.sim, player_team, other)
+                };
+                wanted && off_map(self.sim, other) == mine
+            },
+        );
+        let source = CommandSourceType::FromScript;
+        let mut next = 0;
+        for building in buildings {
+            if self.sim.object_has_contain(building) == FALSE {
+                continue;
+            }
+            // `Int slotsAvailable = getContainMax() - getContainCount()`, the
+            // count being unsigned.
+            let room = (self.sim.contain_max(building) as UnsignedInt)
+                .wrapping_sub(self.sim.contain_count(building)) as Int;
+            let Some(target) = self.sim.object(building).map(|o| o.id) else {
+                continue;
+            };
+            let mut placed: Int = 0;
+            while placed < room {
+                let Some(&id) = members.get(next) else {
+                    return;
+                };
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                let infantry = self.sim.object_is_kind_of(slot, KindOfType::Infantry) != 0
+                    && self.sim.object_is_kind_of(slot, KindOfType::NoGarrison) == 0;
+                if self.object(id).is_some_and(|o| o.ai_slot.is_some()) && infantry {
+                    let mut parms = AiCommandParms::new(AiCommandType::Enter, source);
+                    parms.obj = Some(target);
+                    send_order(self.sim, slot, parms);
+                    placed += 1;
+                }
+                next += 1;
+            }
+        }
+    }
+
     fn load_transports(&mut self, team: ScriptTeamId) {
         let mut units = Vec::new();
         let mut transports = Vec::new();

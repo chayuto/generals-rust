@@ -212,6 +212,9 @@ pub trait ScriptWorld {
     fn transfer_team_to_player(&mut self, _team: ScriptTeamId, _player: ScriptPlayer) {}
     /// `Team::setActive`.
     fn set_team_active(&mut self, _team: ScriptTeamId) {}
+    /// `TeamPrototype::increaseAIPriorityForSuccess` (`true`) or
+    /// `decreaseAIPriorityForFailure` (`false`) on the team's prototype.
+    fn adjust_team_ai_priority(&mut self, _team: ScriptTeamId, _success: bool) {}
     /// `ThingFactory::newObject` on a team, for a template that exists.
     fn create_object(&mut self, _template: &str, _team: ScriptTeamId) -> Option<ObjectId> {
         None

@@ -1140,6 +1140,19 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
+    fn adjust_team_ai_priority(&mut self, team: ScriptTeamId, success: bool) {
+        let Some(prototype) = self.game.teams.team(team_id(team)).map(|t| t.prototype) else {
+            return;
+        };
+        if let Some(proto) = self.game.teams.prototype_mut(prototype) {
+            if success {
+                proto.increase_ai_priority_for_success();
+            } else {
+                proto.decrease_ai_priority_for_failure();
+            }
+        }
+    }
+
     fn create_object(&mut self, template: &str, team: ScriptTeamId) -> Option<ObjectId> {
         let template = self.sim.rules.thing_factory.find_template_id(template)?;
         let slot = self

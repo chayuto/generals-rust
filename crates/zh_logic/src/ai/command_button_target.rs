@@ -56,10 +56,31 @@ pub fn is_valid_to_use_on(
         return Ok(false);
     };
     let (options, power) = (b.options, b.special_power_id);
-    // `m_upgradeTemplate` is set for the buttons that name an upgrade; its
-    // question (the production queue and the object's upgrades) has no port.
+    // `m_upgradeTemplate` is set for the buttons that name an upgrade (the name
+    // is looked up when the button is read, so an unknown one is a null template).
     if !b.upgrade.is_empty() {
-        return Err("CommandButton::isValidToUseOn of an upgrade button");
+        let key = sim.rules.name_keys.lookup_key(&b.upgrade);
+        if let Some(key) = key.filter(|&k| sim.rules.upgrade_center.find_upgrade_by_key(k).is_some())
+        {
+            // No production interface means the button cannot be used. Any entry
+            // in the queue refuses it (`getProductionUpgrade()` shares a union
+            // with the unit an entry makes).
+            let Some(queue) = sim.production_module(source) else {
+                return Ok(false);
+            };
+            if queue.any_entry_has_production_upgrade() != FALSE {
+                return Ok(false);
+            }
+            let has = sim
+                .rules
+                .upgrade_center
+                .find_upgrade_by_key(key)
+                .zip(sim.object(source))
+                .is_some_and(|(template, o)| {
+                    o.upgrades_completed.test_for_all(template.upgrade_mask()) != FALSE
+                });
+            return Ok(sim.affected_by_upgrade(source, key) != FALSE && !has);
+        }
     }
     if options & COMMAND_OPTION_NEED_OBJECT_TARGET != 0 {
         let Some(target) = target else {

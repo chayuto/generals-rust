@@ -183,6 +183,9 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_EXIT_ALL,
     at::TEAM_EXIT_ALL,
     at::TEAM_GARRISON_SPECIFIC_BUILDING,
+    at::TEAM_GARRISON_NEAREST_BUILDING,
+    at::TEAM_INCREASE_PRIORITY,
+    at::TEAM_DECREASE_PRIORITY,
     at::TEAM_EXIT_ALL_BUILDINGS,
     at::NAMED_SET_ATTITUDE,
     at::TEAM_SET_ATTITUDE,
@@ -244,6 +247,13 @@ impl ScriptEngine {
             }
             at::CREATE_REINFORCEMENT_TEAM => {
                 world.create_reinforcement_team(&first, &second.string_val);
+            }
+            // `doTeamIncreasePriority` and `doTeamDecreasePriority`; the debug
+            // message they append changes nothing in the simulation.
+            at::TEAM_INCREASE_PRIORITY | at::TEAM_DECREASE_PRIORITY => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.adjust_team_ai_priority(team, a.action_type == at::TEAM_INCREASE_PRIORITY);
+                }
             }
             at::TEAM_MERGE_INTO_TEAM => self.merge_team_into(world, &first, &second.string_val),
             at::NAMED_TRANSFER_OWNERSHIP_PLAYER => {
