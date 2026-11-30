@@ -428,8 +428,9 @@ def detail_lines(result):
     if not f:
         extra = f" ({result['detail']})" if result.get("detail") else ""
         return [f"  {game}: {result['status']}{extra}"]
-    out = [f"  {game}: checkpoint frame {frame} (the change is in frames "
-           f"{max(frame - CRC_INTERVAL + 1, 0)}..{frame})"]
+    arose = ("already at the start" if frame == 0 else
+             f"in frames {max(frame - CRC_INTERVAL + 1, 0)}..{frame}")
+    out = [f"  {game}: first differing checkpoint is frame {frame} (arose {arose})"]
     if f.get("identity"):
         out.append(f"  object {f['object']} {f['template']} {f['identity']} at list position "
                    f"{f['position']} of {f['count']}")

@@ -71,6 +71,14 @@ engine's per-object dumps. The work is the port side, the comparison and the gro
 
 Cost: about 200k to 400k tokens, once. It should halve the reading each fix needs.
 
+Built: `python3 scripts/crc_diff.py <replay>...` (self-test `scripts/test_crc_diff.py`). The
+port side is `zh-sim --trace-crc DIR --trace-frame N`, built with `--features call-sites`:
+under that feature every `Xfer` method is `#[track_caller]`, so the recording `Xfer` in
+`game_crc.rs` knows the source line that made each transfer, and the script turns the line
+into a module and field name. Without the feature nothing is compiled in. The first
+differing frame is a checkpoint (every 100 frames), because the stock engine hashes only
+there; the change arose in the 100 frames before it.
+
 ## Step 3: fix by signature, largest group first
 
 - Give each worker one signature, its report, the failing games and the C++ function. Do not

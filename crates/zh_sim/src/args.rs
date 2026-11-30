@@ -92,12 +92,24 @@ mod tests {
     }
 
     #[test]
+    fn a_trace_names_a_directory_and_may_name_a_frame() {
+        let Ok(Command::Play(args)) = run(&["a.rep", "--trace-crc", "out", "--trace-frame", "300"])
+        else {
+            panic!("not parsed");
+        };
+        assert_eq!(args.trace_crc.as_deref(), Some("out"));
+        assert_eq!(args.trace_frame, Some(300));
+        assert!(run(&["a.rep", "--trace-frame", "300"]).is_err());
+    }
+
+    #[test]
     fn options_come_before_or_after_the_replay() {
         let expected = Args {
             replay: "a b.rep".to_owned(),
             frames: Some(3000),
             dump_crc_sections: true,
             keep_going: true,
+            ..Args::default()
         };
         let words = [
             "--frames",

@@ -477,6 +477,7 @@
 | `zh_logic` | `crates/zh_logic/src/terrain/height_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/terrain/terrain_logic.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
+| `zh_sim` | `crates/zh_sim/src/trace.rs` | `implemented` |
 
 ## Golden Vector Oracles
 
