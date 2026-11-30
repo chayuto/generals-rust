@@ -141,6 +141,9 @@ impl SimView for EngineSim<'_> {
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
         not_wired("ai_is_moving")
     }
+    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
+        not_wired("ai_current_state_id")
+    }
     fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
         not_wired("ai_attack_priority")
     }
@@ -1565,6 +1568,15 @@ impl SimApi for EngineSim<'_> {
     }
     fn ai_attack_position( &mut self, owner: ObjectSlot, pos: &Coord3D, max_shots_to_fire: Int, cmd_source: CommandSourceType, ) {
         not_wired("ai_attack_position")
+    }
+    fn ai_attack_move_to_position( &mut self, owner: ObjectSlot, pos: &Coord3D, max_shots_to_fire: Int, cmd_source: CommandSourceType, ) {
+        not_wired("ai_attack_move_to_position")
+    }
+    fn ai_set_allowed_to_chase(&mut self, owner: ObjectSlot, allow: Bool) {
+        not_wired("ai_set_allowed_to_chase")
+    }
+    fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>) {
+        not_wired("ai_begin_assault")
     }
     fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, cmd_source: CommandSourceType) {
         not_wired("ai_go_prone")

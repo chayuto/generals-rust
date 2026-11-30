@@ -371,10 +371,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - state: comment: The behaviour is not ported.
 
-### `crates/zh_logic/src/modules/update/assault_transport_ai_update.rs`
-
-- state: comment: The behaviour is not ported.
-
 ### `crates/zh_logic/src/modules/update/assisted_targeting_update.rs`
 
 - state: comment: The caller is the assistance request weapon firing makes (`Weapon.cpp`, unported); it reaches this module through `SimApi::request_assist_from`.

@@ -864,7 +864,8 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
         | DerivedAi::Missile(_)
         | DerivedAi::FlightDeck(_)
         | DerivedAi::DeliverPayload(_)
-        | DerivedAi::DeployStyle(_) => return None,
+        | DerivedAi::DeployStyle(_)
+        | DerivedAi::AssaultTransport(_) => return None,
     };
     Some(DozerState {
         any_task_pending: (0..brain.tasks.len() as Int).any(|t| is_task_pending(brain, t)),
