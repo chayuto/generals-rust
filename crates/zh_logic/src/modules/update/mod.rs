@@ -156,6 +156,18 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "AnimationSteeringUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<
+            animation_steering_update::AnimationSteeringUpdateModuleData,
+        >,
+        animation_steering_update::create_animation_steering_update,
+    );
+    reg.register_module(
+        nk,
         "EnemyNearUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),
@@ -224,7 +236,7 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         parse_data::<crate::modules::behavior::flight_deck_behavior::FlightDeckBehaviorModuleData>,
         crate::modules::behavior::flight_deck_behavior::create_flight_deck_behavior,
     );
-    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 9] = [
+    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 10] = [
         (
             "DozerAIUpdate",
             parse_data::<dozer_ai_update::DozerAIUpdateModuleData>,
@@ -249,6 +261,11 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
             "JetAIUpdate",
             parse_data::<jet_ai_update::JetAIUpdateModuleData>,
             jet_ai_update::create_jet_ai_update,
+        ),
+        (
+            "WanderAIUpdate",
+            parse_data::<wander_ai_update::WanderAIUpdateModuleData>,
+            wander_ai_update::create_wander_ai_update,
         ),
         (
             "TransportAIUpdate",

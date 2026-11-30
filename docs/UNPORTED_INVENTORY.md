@@ -366,10 +366,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - state: comment: The search for the way aside, `getMoveAwayFromPath`, is not ported (S6) and is asked through [`crate::ai::seams::AiSeams`].
 
-### `crates/zh_logic/src/modules/update/animation_steering_update.rs`
-
-- state: comment: The behaviour is not ported.
-
 ### `crates/zh_logic/src/modules/update/assault_transport_ai_update.rs`
 
 - state: comment: The behaviour is not ported.
@@ -540,10 +536,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/modules/update/topple_update.rs`
 
 - client: comment: Client-only calls of the reference are not modelled: `SwayClientUpdate::stopSway` and `Drawable::setShadowsEnabled`.
-
-### `crates/zh_logic/src/modules/update/wander_ai_update.rs`
-
-- state: comment: The behaviour is not ported.
 
 ### `crates/zh_logic/src/modules/update/wave_guide_update.rs`
 

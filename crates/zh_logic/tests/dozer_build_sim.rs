@@ -115,6 +115,7 @@ fn brain(sim: &mut SimContext, ms: ModuleSlot) -> DozerBrain {
         DerivedAi::Worker(w) => w.brain.clone(),
         DerivedAi::Base
         | DerivedAi::Transport
+        | DerivedAi::Wander
         | DerivedAi::SupplyTruck(_)
         | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) => {
             panic!("not a builder")

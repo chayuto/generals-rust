@@ -857,6 +857,7 @@ fn dozer_state(sim: &SimContext, slot: ObjectSlot) -> Option<DozerState> {
         DerivedAi::Worker(w) => (&w.brain, kept_for_supplies(&w.supply)),
         DerivedAi::Base
         | DerivedAi::Transport
+        | DerivedAi::Wander
         | DerivedAi::SupplyTruck(_)
         | DerivedAi::Chinook(_)
         | DerivedAi::Jet(_)

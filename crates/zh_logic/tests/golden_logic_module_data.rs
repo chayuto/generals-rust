@@ -147,6 +147,8 @@ fn registered_as_data_only() {
         // full, the others their AI (`golden_s16_dozer_worker`, `golden_s15_supply_gather`, `golden_s17_missile_ai`).
         let created = [
             "BoneFXUpdate",
+            // Checked by the generated games (`gen_games.py compare`).
+            "AnimationSteeringUpdate",
             "BridgeBehavior",
             "ChinookAIUpdate",
             // `golden_checkpoint_update`.
@@ -197,6 +199,7 @@ fn registered_as_data_only() {
             "StructureCollapseUpdate",
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",
+            "WanderAIUpdate",
             "WorkerAIUpdate",
         ]
         .contains(&module.name);
