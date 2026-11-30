@@ -133,6 +133,11 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_frame() {
     return static_cast<unsigned>(TheGameLogic->getFrame());
 }
 
+// The logic seed's CRC, as the `seed` section hashes it: `--rng` of `gen_game_crc.py`.
+extern "C" __attribute__((visibility("default"), used)) unsigned zh_seed() {
+    return static_cast<unsigned>(GetGameLogicRandomSeedCRC());
+}
+
 // `$ZH_WINDOW` is `lo:hi`; `$ZH_OBJECTS` the object ids to dump, comma separated (every
 // object if unset). Writes `$ZH_CRC_DIR/f<frame>.chunks` and `.txt` for a frame in the
 // window, holding only those objects' transfers (what the `objects` section of

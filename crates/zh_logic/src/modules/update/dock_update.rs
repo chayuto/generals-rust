@@ -185,6 +185,7 @@ impl DockUpdateState {
     }
 
     /// `computeApproachPosition`. The search draws from the logic PRNG.
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn compute_approach_position(
         &mut self,
         sim: &mut dyn SimApi,

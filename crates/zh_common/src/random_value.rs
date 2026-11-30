@@ -160,7 +160,17 @@ impl PrngState {
         c.get()
     }
 
+    /// `GetGameLogicRandomValue`. With `--features call-sites` it takes its caller's place
+    /// (`track_caller`) and, if `draw_log::enable` was called, notes the draw there.
+    #[cfg_attr(feature = "call-sites", track_caller)]
     pub fn get_game_logic_random_value(&mut self, lo: Int, hi: Int) -> Int {
+        let rval = self.logic_value(lo, hi);
+        #[cfg(feature = "call-sites")]
+        draw_log::note(false, lo as u32, hi as u32, rval as u32);
+        rval
+    }
+
+    fn logic_value(&mut self, lo: Int, hi: Int) -> Int {
         #[cfg(feature = "retail-crc")]
         {
             let delta = hi.wrapping_sub(lo).wrapping_add(1) as UnsignedInt;
@@ -181,7 +191,16 @@ impl PrngState {
         }
     }
 
+    /// `GetGameLogicRandomValueReal`; see `get_game_logic_random_value`.
+    #[cfg_attr(feature = "call-sites", track_caller)]
     pub fn get_game_logic_random_value_real(&mut self, lo: Real, hi: Real) -> Real {
+        let rval = self.logic_value_real(lo, hi);
+        #[cfg(feature = "call-sites")]
+        draw_log::note(true, lo.to_bits(), hi.to_bits(), rval.to_bits());
+        rval
+    }
+
+    fn logic_value_real(&mut self, lo: Real, hi: Real) -> Real {
         #[cfg(feature = "retail-crc")]
         {
             let delta = hi - lo;
@@ -275,6 +294,48 @@ impl PrngState {
     }
 }
 
+/// A log of the logic stream's draws, for `zh-sim --trace-rng`: each draw's range, its
+/// result and the place of the caller, so that the first draw that differs from the
+/// reference's (`GetGameLogicRandomValue`'s `file`/`line`, or its caller) can be named.
+/// Only in builds with `--features call-sites`; off until `enable`.
+#[cfg(feature = "call-sites")]
+pub mod draw_log {
+    use core::panic::Location;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// One draw. For a real draw `lo`, `hi` and `result` are the `f32` bits.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Draw {
+        pub real: bool,
+        pub lo: u32,
+        pub hi: u32,
+        pub result: u32,
+        pub place: &'static Location<'static>,
+    }
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    // The simulation is single threaded, as with `GLOBAL_PRNG`.
+    static mut LOG: Vec<Draw> = Vec::new();
+
+    pub fn enable() {
+        ON.store(true, Ordering::Relaxed);
+    }
+
+    /// Notes a draw, at the place of the outermost `track_caller` caller.
+    #[track_caller]
+    pub fn note(real: bool, lo: u32, hi: u32, result: u32) {
+        if ON.load(Ordering::Relaxed) {
+            let draw = Draw { real, lo, hi, result, place: Location::caller() };
+            unsafe { (*core::ptr::addr_of_mut!(LOG)).push(draw) };
+        }
+    }
+
+    /// The draws noted since the last `take`.
+    pub fn take() -> Vec<Draw> {
+        unsafe { core::mem::take(&mut *core::ptr::addr_of_mut!(LOG)) }
+    }
+}
+
 static mut GLOBAL_PRNG: PrngState = PrngState::new();
 
 pub fn init_random_time() {
@@ -297,10 +358,12 @@ pub fn get_game_logic_random_seed_crc() -> UnsignedInt {
     unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).get_game_logic_random_seed_crc() }
 }
 
+#[cfg_attr(feature = "call-sites", track_caller)]
 pub fn get_game_logic_random_value(lo: Int, hi: Int) -> Int {
     unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_logic_random_value(lo, hi) }
 }
 
+#[cfg_attr(feature = "call-sites", track_caller)]
 pub fn get_game_logic_random_value_real(lo: Real, hi: Real) -> Real {
     unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_logic_random_value_real(lo, hi) }
 }
