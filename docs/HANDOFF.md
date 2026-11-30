@@ -718,6 +718,16 @@ Frames now run the academy statistics update and the local player posts its reta
 income bucket were already ported. Left: several academy `record*` calls and the dozer supply cost
 (advice screen only), and two `ScriptWorld` stubs on a path the frame does not call.
 
+## Loading derived AI; OPEN DEFECTS in saved games (2026-11-30)
+
+**Defects, open:** saving the port's game fails at frame 12000 of `defcon6`, `dark_night` and
+`chosen_spots` (saves had only been checked at frames 0 and 300); some object heads and one
+PropagandaTower save again differently; a `defcon6` game loaded at frame 9000 diverges at once.
+
+All derived AI classes but the flight deck now load; frame 9000 saves with jets, chinooks and
+missiles save again byte for byte (hacker, delivery and deploy unverified). The dozer tails are
+reference behaviour. `load_game` still refuses.
+
 ## What to do next
 
 In order of what the comparison shows. Rerun it after each merge; the list moves.
