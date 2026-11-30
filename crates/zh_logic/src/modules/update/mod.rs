@@ -397,6 +397,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "MobMemberSlavedUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001 | FacetMask::SLAVED_UPDATE.0),
+        SleepyUpdatePhase::Normal,
+        false,
+        parse_data::<mob_member_slaved_update::MobMemberSlavedUpdateModuleData>,
+        mob_member_slaved_update::create_mob_member_slaved_update,
+    );
+    reg.register_module(
+        nk,
         "SpecialAbilityUpdate",
         ModuleType::Behavior,
         FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0),

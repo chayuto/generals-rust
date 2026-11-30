@@ -141,6 +141,9 @@ impl SimView for EngineSim<'_> {
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
         not_wired("ai_is_moving")
     }
+    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
+        not_wired("spawn_may_self_task_ai")
+    }
     fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
         not_wired("ai_current_state_id")
     }
@@ -1802,6 +1805,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
         not_wired("ai_choose_locomotor_set")
+    }
+    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
+        not_wired("ai_locomotor_distance_to_goal")
+    }
+    fn ai_next_mood_target( &mut self, owner: ObjectSlot, called_by_ai: Bool, called_during_idle: Bool, ) -> Option<ObjectSlot> {
+        not_wired("ai_next_mood_target")
     }
     fn client(&mut self) -> &mut dyn ClientSink {
         not_wired("client")

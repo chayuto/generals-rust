@@ -9,6 +9,7 @@ use crate::ai::ai_group::{
     group_evacuate, group_move_to_position, group_order_on_object, send_order, set_attitude,
 };
 use crate::modules::contain::transport_contain::transport_slot_count;
+use crate::combat::locomotor_set::LocomotorSetType;
 use crate::modules::module::AttitudeType;
 use crate::ai::ai_player_ops::check_bridges;
 use crate::player::action_manager::can_player_garrison;
@@ -51,6 +52,9 @@ pub enum MoveOrder<'a> {
         label: &'a str,
         exact: bool,
     },
+    /// `doTeamWander`: each member wanders along the path of the label, from the
+    /// closest waypoint; one member without a waypoint ends the order.
+    TeamWander(ScriptTeamId, &'a str),
     UnitGuard(ObjectId),
     /// The approach path to the enemy of the script's current player: the label
     /// gets that enemy's start position number.
@@ -199,6 +203,27 @@ impl LiveWorld<'_> {
                     (true, true) => AiCommandType::FollowWaypointPathAsTeamExact,
                 };
                 group_follow_waypoint_path(self.sim, group, cmd, way, source);
+            }
+            MoveOrder::TeamWander(team, label) => {
+                for id in self.team_members(team) {
+                    let Some(slot) = self.slot(id) else {
+                        continue;
+                    };
+                    if self.sim.object(slot).is_none_or(|o| o.ai_slot.is_none()) {
+                        continue;
+                    }
+                    let Some(at) = self.position_of_unit(id) else {
+                        continue;
+                    };
+                    let Some(way) = self.waypoint_on_path(&at, label) else {
+                        return;
+                    };
+                    self.sim
+                        .ai_choose_locomotor_set(slot, LocomotorSetType::Wander);
+                    let mut parms = AiCommandParms::new(AiCommandType::Wander, source);
+                    parms.waypoint = Some(way);
+                    send_order(self.sim, slot, parms);
+                }
             }
             MoveOrder::UnitFollow { unit, label, exact } => {
                 let Some(at) = self.position_of_unit(unit) else {

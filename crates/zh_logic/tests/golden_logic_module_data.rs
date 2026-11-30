@@ -151,6 +151,7 @@ fn registered_as_data_only() {
             "BoneFXUpdate",
             // Checked by the generated games (`gen_games.py compare`).
             "AnimationSteeringUpdate",
+            "MobMemberSlavedUpdate",
             "BridgeBehavior",
             "ChinookAIUpdate",
             // `golden_checkpoint_update`.

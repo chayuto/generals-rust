@@ -177,6 +177,11 @@ impl ScriptEngine {
                     });
                 }
             }
+            at::TEAM_WANDER => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamWander(team, &second));
+                }
+            }
             at::NAMED_FOLLOW_WAYPOINTS | at::NAMED_FOLLOW_WAYPOINTS_EXACT => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.move_order(MoveOrder::UnitFollow {
