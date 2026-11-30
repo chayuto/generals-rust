@@ -94,23 +94,49 @@ fn lines(text: &str) -> impl Iterator<Item = Vec<&str>> {
     })
 }
 
+/// A recorded line: `<game> <frame>` and the fields of [`Row`].
+fn row_of(words: &[&str]) -> (u32, Row) {
+    assert_eq!(words.len(), 21, "{words:?}");
+    let row = Row {
+        deep: std::array::from_fn(|i| hex(words[2 + i])),
+        plain: std::array::from_fn(|i| hex(words[7 + i])),
+        count: words[12].parse().expect("count"),
+        ids: hex(words[13]),
+        objects: hex(words[14]),
+        own: std::array::from_fn(|i| hex(words[15 + i])),
+    };
+    (words[1].parse().expect("frame"), row)
+}
+
 fn reference() -> BTreeMap<String, BTreeMap<u32, Row>> {
     let mut out: BTreeMap<String, BTreeMap<u32, Row>> = BTreeMap::new();
     for words in lines(GOLDEN) {
-        assert_eq!(words.len(), 21, "{words:?}");
-        let row = Row {
-            deep: std::array::from_fn(|i| hex(words[2 + i])),
-            plain: std::array::from_fn(|i| hex(words[7 + i])),
-            count: words[12].parse().expect("count"),
-            ids: hex(words[13]),
-            objects: hex(words[14]),
-            own: std::array::from_fn(|i| hex(words[15 + i])),
-        };
-        let frame: u32 = words[1].parse().expect("frame");
+        let (frame, row) = row_of(&words);
         let game = out.entry(words[0].to_owned()).or_default();
         assert!(game.insert(frame, row).is_none(), "{words:?}");
     }
     out
+}
+
+/// The games `tests/cpp_harness/gen_games.py record` wrote, one file each.
+fn generated_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/golden_vectors/generated")
+}
+
+/// `(options string, checkpoints)` of a generated game's file.
+fn generated_game(name: &str) -> Option<(String, BTreeMap<u32, Row>)> {
+    let text = std::fs::read_to_string(generated_dir().join(format!("{name}.json"))).ok()?;
+    let options = text.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("\"options\": \"")?
+            .strip_suffix("\",")
+            .map(str::to_owned)
+    })?;
+    let rows = lines(&text)
+        .filter(|words| words[0].ends_with(".rep"))
+        .map(|words| row_of(&words))
+        .collect();
+    Some((options, rows))
 }
 
 /// The low half of FNV-1a.
@@ -205,6 +231,28 @@ fn differences(port: &Row, theirs: &Row) -> [bool; 9] {
     ]
 }
 
+/// The replay with its last command, `MSG_CLEAR_GAME_DATA`, and the header's frame
+/// count moved to `end` when that is later, as `gen_games.py` does for the engine.
+/// The recorded games end before `end`, so nothing else changes.
+fn extend_replay(mut bytes: Vec<u8>, end: u32) -> Vec<u8> {
+    let frames = u32::from_le_bytes(bytes[14..18].try_into().expect("header"));
+    // The recorded games stop at or before the replay's own end, and are not touched.
+    if end <= frames + 200 {
+        return bytes;
+    }
+    // frame, type 27, player 2, no argument types.
+    let mut tail = Vec::new();
+    for word in [frames, 27, 2] {
+        tail.extend(word.to_le_bytes());
+    }
+    tail.push(0);
+    assert!(bytes.ends_with(&tail), "the replay does not end as expected");
+    let at = bytes.len() - tail.len();
+    bytes[at..at + 4].copy_from_slice(&end.to_le_bytes());
+    bytes[14..18].copy_from_slice(&end.to_le_bytes());
+    bytes
+}
+
 /// One game's result.
 struct Found {
     /// The first differing checkpoint of each of [`FIELDS`].
@@ -231,6 +279,9 @@ fn compare(
     }?;
     let commands = options.map_or(game, |_| VARIANT_COMMANDS);
     let bytes = std::fs::read(replays.join(commands)).ok()?;
+    let last = *reference.keys().next_back().expect("checkpoints");
+    // A generated game may play on past the commands' end (see `extend_replay`).
+    let bytes = extend_replay(bytes, last + 200);
     let rules = ReplayGameRules::new(&loader);
     let commands = ReplayReader::open(&bytes, &rules).expect("replay");
     let mut session = GameSession::start(loader, parms, Some(commands)).expect("start");
@@ -241,7 +292,6 @@ fn compare(
     if let Some(dir) = &dump {
         std::fs::create_dir_all(dir).expect("dump directory");
     }
-    let last = *reference.keys().next_back().expect("checkpoints");
     let mut first = [None; 9];
     let mut equal = 0;
     let mut seen = 0;
@@ -400,6 +450,29 @@ fn golden_long_crc_lists_every_game_and_checkpoint() {
     assert_eq!(checked, GAMES * 31);
 }
 
+/// One game's line of the report (`gen_games.py compare` reads it).
+fn summary(game: &str, rows: &BTreeMap<u32, Row>, found: &Found) -> String {
+    let last = *rows.keys().next_back().expect("checkpoints");
+    // The last checkpoint before the first difference of any field.
+    let through = found
+        .first
+        .iter()
+        .flatten()
+        .min()
+        .map_or(Some(last), |f| f.checked_sub(100));
+    format!(
+        "long crc {}; through {} of {last}, {} of {} checkpoints equal{}",
+        line(game, &found.first),
+        through.map_or_else(|| "none".to_owned(), |f| f.to_string()),
+        found.equal,
+        rows.len(),
+        found
+            .stopped
+            .as_ref()
+            .map_or_else(String::new, |why| format!("; stopped: {why}")),
+    )
+}
+
 /// A whole game needs up to 2.5 GB, so this takes the frame comparison's turn.
 fn machine_lock() -> std::fs::File {
     let path = std::env::temp_dir().join("zh_game_frames.lock");
@@ -465,24 +538,7 @@ fn retail_whole_replays_match_the_ratchet() {
             continue;
         };
         let rows = &reference[game];
-        let last = *rows.keys().next_back().expect("checkpoints");
-        // The last checkpoint before the first difference of any field.
-        let through = found
-            .first
-            .iter()
-            .flatten()
-            .min()
-            .map_or(Some(last), |f| f.checked_sub(100));
-        eprintln!(
-            "long crc {}; through {} of {last}, {} of {} checkpoints equal{}",
-            line(game, &found.first),
-            through.map_or_else(|| "none".to_owned(), |f| f.to_string()),
-            found.equal,
-            rows.len(),
-            found
-                .stopped
-                .map_or_else(String::new, |why| format!("; stopped: {why}")),
-        );
+        eprintln!("{}", summary(game, rows, &found));
         let current = line(game, &found.first);
         for (field, found) in values(&current) {
             let expected = AGREEMENT
@@ -523,4 +579,68 @@ fn retail_whole_replays_match_the_ratchet() {
         "CRC agreement got worse:\n{}",
         worse.join("\n")
     );
+}
+
+/// The generated games (`tests/cpp_harness/gen_games.py`), compared and reported but
+/// not ratcheted: `ZH_GEN_CRC=1` takes every file of `docs/golden_vectors/generated`,
+/// `ZH_GEN_CRC=g1_000,g1_001` those named. `gen_games.py compare` runs this and
+/// prints the table.
+#[test]
+fn generated_games_are_reported() {
+    let Ok(wanted) = std::env::var("ZH_GEN_CRC") else {
+        eprintln!("skipped: set ZH_GEN_CRC=1 to compare the generated games");
+        return;
+    };
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let names: Vec<String> = if wanted == "1" {
+        let mut all: Vec<String> = std::fs::read_dir(generated_dir())
+            .expect("no generated games recorded")
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().into_string().ok()?;
+                name.strip_suffix(".json").map(str::to_owned)
+            })
+            .collect();
+        all.sort();
+        all
+    } else {
+        wanted.split(',').map(str::to_owned).collect()
+    };
+    let games: Vec<(String, String, BTreeMap<u32, Row>)> = names
+        .iter()
+        .filter_map(|name| {
+            let found = generated_game(name);
+            if found.is_none() {
+                eprintln!("skipped: {name} is not recorded");
+            }
+            found.map(|(options, rows)| (format!("{name}.rep"), options, rows))
+        })
+        .collect();
+    assert!(!games.is_empty(), "ZH_GEN_CRC names no recorded game");
+    let _turn = machine_lock();
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let jobs = std::env::var("ZH_LONG_CRC_JOBS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2)
+        .max(1);
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let work = || loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some((game, options, rows)) = games.get(at) else {
+                return;
+            };
+            match compare(game, Some(options), dirs, rows) {
+                Some(found) => eprintln!("{}", summary(game, rows, &found)),
+                None => eprintln!("skipped: {game} could not be started"),
+            }
+        };
+        let workers: Vec<_> = (0..jobs).map(|_| scope.spawn(work)).collect();
+        for worker in workers {
+            worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        }
+    });
 }

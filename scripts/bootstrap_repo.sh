@@ -55,6 +55,7 @@ python3 scripts/test_unported_inventory.py
 python3 scripts/test_build_oracle.py
 python3 scripts/test_pack_wave.py
 python3 scripts/test_check_replays.py
+python3 scripts/test_gen_games.py
 python3 scripts/test_build_rust_engine.py
 python3 scripts/test_gen_engine_sim.py
 python3 scripts/test_module_census.py

@@ -107,7 +107,9 @@ def replay_frames(replay: str, home: pathlib.Path | None) -> int:
 
 def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
              out: pathlib.Path, home: pathlib.Path | None, long: bool = False,
-             stop: int | None = None) -> None:
+             stop: int | None = None, allow_short: bool = False) -> int | None:
+    """Plays one game. A game that ends before its replay's end (a side won, say) is an
+    error unless `allow_short`, which returns its last checkpoint instead."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     env = dict(os.environ)
@@ -142,9 +144,12 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
               if line.startswith("zh: crc ")]
     # A whole replay takes its last checkpoint less than an interval before its end.
     wanted = stop or (replay_frames(replay, home) - 200 if long else LAST_FRAME)
+    short = None
     if not frames or frames[-1] < wanted:
-        sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
-        raise SystemExit(f"{replay}: stopped before frame {wanted}")
+        if not (allow_short and frames):
+            sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
+            raise SystemExit(f"{replay}: stopped before frame {wanted}")
+        short = frames[-1]
     for frame in frames:
         rows = dict(row.split(b"\t")[:2] for row in
                     (out / f"f{frame:04}.txt").read_bytes().split(b"\n")[:-1]
@@ -152,6 +157,7 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         if rows[b"deep.ai"] != rows[b"engine"]:
             raise SystemExit(f"{replay} frame {frame}: the dumper has {rows[b'deep.ai']}, "
                              f"the engine {rows[b'engine']}")
+    return short
 
 
 def fnv(data: bytes) -> int:
