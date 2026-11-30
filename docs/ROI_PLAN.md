@@ -112,6 +112,17 @@ before), 15 differ later, none earlier, and the 24 corpus games still match
 (`generated/RESULTS.txt`). Each worker went over the 150k target (170k to 250k), largely
 waiting on the shared game lock and rerunning the 40 games.
 
+Round 2 (2026-11-30, about 870k tokens): no unported code was the cause this time. The
+script engine was never told of special powers triggered or upgrades completed, so the
+skirmish scripts that wait on them never built demo traps and units; a destroyed team's
+sequential scripts ran once more and made AI groups the stock engine never makes; the
+rebuild hole masked the object for 16 players, not 15; the port drew random numbers for
+EMP sparks that the headless stock engine, which has no particle systems, never draws.
+Joined, 13 of 40 games match, 19 differ later, none earlier. A physics difference in
+sliding debris (g1_002, g1_005) was traced to physics but not fixed: the stock engine hashes
+only every 100 frames, so a cheap per-frame trace of chosen objects in the stock engine
+should come before the next physics fix.
+
 ## Step 4: saved games from the same games
 
 The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`
