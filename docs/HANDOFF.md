@@ -720,9 +720,11 @@ income bucket were already ported. Left: several academy `record*` calls and the
 
 ## Loading derived AI; OPEN DEFECTS in saved games (2026-11-30)
 
-**Defects, open:** saving the port's game fails at frame 12000 of `defcon6`, `dark_night` and
-`chosen_spots` (saves had only been checked at frames 0 and 300); some object heads and one
-PropagandaTower save again differently; a `defcon6` game loaded at frame 9000 diverges at once.
+**Correction and fix:** saving did not fail; loading the port's own frame 12000 saves did
+(`defcon6`, `chosen_spots`, `dark_night`). Fixed. `golden_save_late` saves every game at 9000 and
+12000 and, in a `retail-xfer-save` build, loads each file: **run it with that feature**, as a
+default build only saves. It compares with no reference. Open: a `defcon6` game loaded at frame
+9000 diverges at once; gattling and Mini Gunner heads and frame 24000 were not rechecked.
 
 All derived AI classes but the flight deck now load; frame 9000 saves with jets, chinooks and
 missiles save again byte for byte (hacker, delivery and deploy unverified). The dozer tails are
