@@ -8002,6 +8002,35 @@ impl SimContext {
 
         Some(pos)
     }
+
+    /// The end of `Object::onDie` (C++ `Object.cpp` ~4817): a building a rebuild hole
+    /// was reconstructing has died, so the hole (its producer) starts over, and every
+    /// unit attacking the building attacks the hole instead.
+    fn reconstruction_lost(&mut self, owner: ObjectSlot) {
+        let Some((id, producer_id, reconstructing)) = self.world.objects.get(owner).map(|o| {
+            let bit = o.status.test(ObjectStatusType::Reconstructing.as_i32()) != FALSE;
+            (o.id, o.producer_id, bit)
+        }) else {
+            return;
+        };
+        if !reconstructing {
+            return;
+        }
+        let Some(hole) = self.find_object(producer_id) else {
+            return;
+        };
+        let Some(hole_id) = self.world.objects.id_of(hole) else {
+            return;
+        };
+        if let Some(tmpl) = self.object_template_id(owner) {
+            self.start_rebuild_hole(hole, tmpl, id);
+        }
+        for slot in self.world_object_slots() {
+            if self.object_has_ai(slot) != FALSE {
+                self.ai_transfer_attack(slot, id, hole_id);
+            }
+        }
+    }
 }
 
 impl CollisionHost for SimContext {
@@ -8608,6 +8637,7 @@ impl SimApi for SimContext {
             }
         }
         self.handle_partition_cell_maintenance(owner);
+        self.reconstruction_lost(owner);
     }
 
     fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
