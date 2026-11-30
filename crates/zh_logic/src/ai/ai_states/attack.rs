@@ -1066,6 +1066,7 @@ fn approach_on_enter(
             if is_human(sim, owner) {
                 // `isAllowedToChase` is only set by the assault transport.
                 if ai(sim, ctx).last_command_source == CommandSourceType::FromAi
+                    && ai(sim, ctx).allowed_to_chase == FALSE
                     && weapon.template.is_contact_weapon() == FALSE
                 {
                     return StateReturnType::Failure;

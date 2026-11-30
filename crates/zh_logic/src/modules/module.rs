@@ -2041,6 +2041,11 @@ pub trait AiUpdateFacet {
     fn is_moving(&self) -> Bool {
         FALSE
     }
+    /// `AIUpdateInterface::getAIStateType`: the id of the current state; `-1` for
+    /// a module without a machine.
+    fn current_state_id(&self) -> Int {
+        -1
+    }
     fn is_attacking(&self) -> Bool {
         FALSE
     }

@@ -1167,6 +1167,8 @@ pub trait SimView {
     fn contain_apparent_controlling_player(&self, container: ObjectSlot, observer: Int) -> Option<Int>;
     /// `AIUpdateInterface::isMoving`.
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool;
+    /// `AIUpdateInterface::getAIStateType`; `-1` without an AI.
+    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int;
     /// The owner's `getAttackInfo()->getPriority(victim)`; `None` without attack info.
     fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int>;
     /// The answers of the owner's `JetAIUpdate`.
@@ -2324,6 +2326,19 @@ pub trait SimApi: SimView {
         max_shots_to_fire: Int,
         cmd_source: CommandSourceType,
     );
+    /// `AIUpdateInterface::aiAttackMoveToPosition`.
+    fn ai_attack_move_to_position(
+        &mut self,
+        owner: ObjectSlot,
+        pos: &Coord3D,
+        max_shots_to_fire: Int,
+        cmd_source: CommandSourceType,
+    );
+    /// `AIUpdateInterface::setAllowedToChase`.
+    fn ai_set_allowed_to_chase(&mut self, owner: ObjectSlot, allow: Bool);
+    /// `AssaultTransportAIInterface::beginAssault` of the owner's AI, if it is
+    /// an assault transport.
+    fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>);
     /// `AIUpdateInterface::aiGoProne`.
     fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, cmd_source: CommandSourceType);
     /// `Locomotor::setUsePreciseZPos` on the owner's current locomotor.
@@ -5566,6 +5581,16 @@ impl SimView for SimContext {
             .and_then(|ms| self.world.modules.payload(ms))
             .and_then(|m| m.as_ai())
             .map_or(FALSE, |ai| ai.is_moving())
+    }
+
+    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
+        self.world
+            .objects
+            .get(owner)
+            .and_then(|o| o.ai_slot)
+            .and_then(|ms| self.world.modules.payload(ms))
+            .and_then(|m| m.as_ai())
+            .map_or(-1, |ai| ai.current_state_id())
     }
 
     fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
@@ -11593,6 +11618,27 @@ impl SimApi for SimContext {
         });
     }
 
+    fn ai_attack_move_to_position(
+        &mut self,
+        owner: ObjectSlot,
+        pos: &Coord3D,
+        max_shots_to_fire: Int,
+        cmd_source: CommandSourceType,
+    ) {
+        let _ = self.resident_order(owner, "aiAttackMoveToPosition", AiCommandType::AttackMoveToPosition, cmd_source, |_, p| {
+            p.pos = *pos;
+            p.int_value = max_shots_to_fire;
+        });
+    }
+
+    fn ai_set_allowed_to_chase(&mut self, owner: ObjectSlot, allow: Bool) {
+        let _ = self.call_ai(owner, &AiCall::SetAllowedToChase(allow));
+    }
+
+    fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>) {
+        let _ = self.call_ai(owner, &AiCall::BeginAssault(designated_target));
+    }
+
     fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, _cmd_source: CommandSourceType) {
         if self.world.objects.get(owner).is_none_or(|o| o.ai_slot.is_none()) {
             return;
@@ -13151,6 +13197,10 @@ impl SimView for MockSimApi {
         self.ctx.ai_is_moving(owner)
     }
 
+    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
+        self.ctx.ai_current_state_id(owner)
+    }
+
     fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
         self.ctx.ai_attack_priority(owner, victim)
     }
@@ -14355,6 +14405,18 @@ impl SimApi for MockSimApi {
 
     fn ai_attack_position(&mut self, owner: ObjectSlot, pos: &Coord3D, max_shots_to_fire: Int, cmd_source: CommandSourceType) {
         self.ctx.ai_attack_position(owner, pos, max_shots_to_fire, cmd_source);
+    }
+
+    fn ai_attack_move_to_position(&mut self, owner: ObjectSlot, pos: &Coord3D, max_shots_to_fire: Int, cmd_source: CommandSourceType) {
+        self.ctx.ai_attack_move_to_position(owner, pos, max_shots_to_fire, cmd_source);
+    }
+
+    fn ai_set_allowed_to_chase(&mut self, owner: ObjectSlot, allow: Bool) {
+        self.ctx.ai_set_allowed_to_chase(owner, allow);
+    }
+
+    fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>) {
+        self.ctx.ai_begin_assault(owner, designated_target);
     }
 
     fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, cmd_source: CommandSourceType) {

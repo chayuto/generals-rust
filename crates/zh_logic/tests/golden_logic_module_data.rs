@@ -146,6 +146,8 @@ fn registered_as_data_only() {
         // These have been given behaviour since: the bridge and the bone effects in
         // full, the others their AI (`golden_s16_dozer_worker`, `golden_s15_supply_gather`, `golden_s17_missile_ai`).
         let created = [
+            // The generated games of `golden_game_crc_long`.
+            "AssaultTransportAIUpdate",
             "BoneFXUpdate",
             // Checked by the generated games (`gen_games.py compare`).
             "AnimationSteeringUpdate",

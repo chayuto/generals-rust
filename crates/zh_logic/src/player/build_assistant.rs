@@ -356,7 +356,7 @@ pub(crate) fn dozer_construct(
         match &mut ai.derived {
             DerivedAi::Dozer(d) => d.brain.is_rebuild = Bool::from(is_rebuild),
             DerivedAi::Worker(w) => w.brain.is_rebuild = Bool::from(is_rebuild),
-            DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) => return None,
+            DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => return None,
         }
     }
     let human = sim.player_is_human(team) != FALSE;

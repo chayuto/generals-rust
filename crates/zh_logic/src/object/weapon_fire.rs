@@ -187,6 +187,8 @@ fn private_fire_weapon(
         let victim_id = victim.and_then(|v| sim.object(v)).map(|o| o.id);
         if let Some((id, true)) = sim.object(owner).map(|o| (o.id, o.ai_slot.is_some())) {
             ai_seams(sim).begin_assault(id, victim_id);
+            // An assault transport in the port takes the order itself.
+            sim.ai_begin_assault(owner, victim_id);
         }
     }
 

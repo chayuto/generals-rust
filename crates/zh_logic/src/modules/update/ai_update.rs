@@ -42,6 +42,7 @@ use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
 use crate::modules::update::wander_ai_update;
 use crate::modules::update::deploy_style_ai_update::{self, DeployStyleAi};
+use crate::modules::update::assault_transport_ai_update::{self, AssaultTransportAi};
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
 use crate::modules::behavior::flight_deck_behavior;
@@ -367,6 +368,10 @@ pub enum AiCall {
     DisabledEdge(Bool),
     /// `onDelete`, which only the dozer and the worker override.
     Delete,
+    /// `setAllowedToChase`.
+    SetAllowedToChase(Bool),
+    /// `AssaultTransportAIInterface::beginAssault`; nothing for any other unit.
+    BeginAssault(Option<ObjectId>),
 }
 
 /// The command entry of a resident AI module.
@@ -449,6 +454,9 @@ pub struct AiUpdate {
     pub crate_created: ObjectId,
 
     // Not saved.
+    /// `m_allowedToChase`: set by an assault transport for its members. The
+    /// reference never sets it anywhere else, and its constructor leaves it unset.
+    pub allowed_to_chase: Bool,
     pub blocked_frames: UnsignedInt,
     pub cur_max_blocked_speed: Real,
     pub bump_speed_limit: Real,
@@ -493,6 +501,8 @@ pub enum DerivedAi {
     DeliverPayload(Box<DeliverPayloadAi>),
     /// `DeployStyleAIUpdate`.
     DeployStyle(Box<DeployStyleAi>),
+    /// `AssaultTransportAIUpdate`.
+    AssaultTransport(Box<AssaultTransportAi>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -634,6 +644,7 @@ impl AiUpdate {
             attitude: AttitudeType::Normal,
             next_mood_check_time: 0,
             crate_created: ObjectId::INVALID,
+            allowed_to_chase: FALSE,
             blocked_frames: 0,
             cur_max_blocked_speed: 0.0,
             bump_speed_limit: FAST_AS_POSSIBLE,
@@ -664,6 +675,7 @@ impl AiUpdate {
             | DerivedAi::HackInternet(_)
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
+            | DerivedAi::AssaultTransport(_)
             | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
@@ -974,6 +986,14 @@ impl AiUpdate {
             };
             return deploy.xfer(xfer);
         }
+        if let DerivedAi::AssaultTransport(_) = self.derived {
+            let derived_version = AssaultTransportAi::xfer_version(xfer)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::AssaultTransport(assault) = &mut self.derived else {
+                return Ok(());
+            };
+            return assault.xfer(xfer, derived_version);
+        }
         // The dozer and worker versions follow the same switch as the base's.
         let derived_version: XferVersion = if version < 5 { 1 } else { 2 };
         let mut written = derived_version;
@@ -990,6 +1010,7 @@ impl AiUpdate {
             | DerivedAi::Missile(_)
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
+            | DerivedAi::AssaultTransport(_)
             | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
@@ -1956,6 +1977,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Chinook(_) => chinook_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Jet(_) => jet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::AssaultTransport(_) => assault_transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::FlightDeck(_) => flight_deck_behavior::do_command(sim, ctx, parms),
     }
@@ -2735,6 +2757,8 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
                 dozer_ai_update::on_delete(sim, ctx);
             }
         }
+        AiCall::SetAllowedToChase(allow) => ai(sim, ctx).allowed_to_chase = *allow,
+        AiCall::BeginAssault(target) => assault_transport_ai_update::begin_assault(sim, ctx, *target),
         AiCall::QuickExit(path) => {
             let locked = ai(sim, ctx).machine.locked;
             ai(sim, ctx).machine.unlock();
@@ -2779,6 +2803,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::FlightDeck(_) => flight_deck_behavior::update,
                 DerivedAi::DeliverPayload(_) => deliver_payload_ai_update::update,
                 DerivedAi::DeployStyle(_) => deploy_style_ai_update::update,
+                DerivedAi::AssaultTransport(_) => assault_transport_ai_update::update,
             },
             do_pathfind,
         })
@@ -2915,6 +2940,10 @@ impl AiUpdateFacet for AiUpdate {
 
     fn is_moving(&self) -> Bool {
         AiUpdate::is_moving(self)
+    }
+
+    fn current_state_id(&self) -> Int {
+        self.machine.current_state_id() as Int
     }
 
     fn is_attacking(&self) -> Bool {

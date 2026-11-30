@@ -236,7 +236,7 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         parse_data::<crate::modules::behavior::flight_deck_behavior::FlightDeckBehaviorModuleData>,
         crate::modules::behavior::flight_deck_behavior::create_flight_deck_behavior,
     );
-    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 10] = [
+    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 11] = [
         (
             "DozerAIUpdate",
             parse_data::<dozer_ai_update::DozerAIUpdateModuleData>,
@@ -286,6 +286,11 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
             "DeployStyleAIUpdate",
             parse_data::<deploy_style_ai_update::DeployStyleAIUpdateModuleData>,
             deploy_style_ai_update::create_deploy_style_ai_update,
+        ),
+        (
+            "AssaultTransportAIUpdate",
+            parse_data::<assault_transport_ai_update::AssaultTransportAIUpdateModuleData>,
+            assault_transport_ai_update::create_assault_transport_ai_update,
         ),
     ];
     for (name, parse, create) in derived_ai {
