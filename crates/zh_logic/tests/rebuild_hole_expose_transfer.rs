@@ -1,5 +1,7 @@
 //! `RebuildHoleExposeDie::onDie` hands the dying building's attackers over to the
-//! hole it leaves (`TransferAttackers`, on unless the template says otherwise).
+//! hole it leaves (`TransferAttackers`, on unless the template says otherwise), and
+//! `Object::onDie` hands the attackers of a building a hole was reconstructing back to
+//! that hole.
 
 use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::Coord3D;
@@ -7,6 +9,7 @@ use zh_common::types::{ObjectId, TeamId, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_logic::rules::ObjectStatusType;
 use zh_logic::sim::{SimApi, SimContext, SimView};
 
 const OBJECTS: &str = "\
@@ -32,6 +35,16 @@ Object T_House
   Behavior = RebuildHoleExposeDie ModuleTag_Die
     HoleName = T_Hole
     HoleMaxHealth = 50
+  End
+End
+Object T_Site
+  KindOf = STRUCTURE IMMOBILE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 12
+  GeometryHeight = 20
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
   End
 End
 Object T_Shooter
@@ -112,6 +125,30 @@ fn attackers_of_a_building_switch_to_its_hole() {
         .find(|&slot| sim.object_template_id(slot) == hole_template)
         .expect("a hole");
     let hole_id = id(&sim, hole);
+    let state = ai(&mut sim, shooter);
+    assert_eq!(state.current_victim_id, hole_id);
+    assert_eq!(state.machine.goal_object_id, hole_id);
+}
+
+#[test]
+fn attackers_of_a_lost_reconstruction_switch_back_to_the_hole() {
+    let mut sim = world();
+    let hole = spawn(&mut sim, "T_Hole", 100.0);
+    let site = spawn(&mut sim, "T_Site", 100.0);
+    let shooter = spawn(&mut sim, "T_Shooter", 300.0);
+    let hole_id = id(&sim, hole);
+    let site_id = id(&sim, site);
+    sim.set_status(site, ObjectStatusType::Reconstructing);
+    sim.object_mut(site).expect("site").producer_id = hole_id;
+    let position = *sim.object(site).expect("site").thing.get_position();
+    let state = ai(&mut sim, shooter);
+    state.current_victim_id = site_id;
+    state.machine.set_goal_object(Some((site_id, position)));
+
+    let mut damage = DamageInfo::default();
+    damage.input.amount = 1000.0;
+    sim.attempt_damage(site, &mut damage);
+
     let state = ai(&mut sim, shooter);
     assert_eq!(state.current_victim_id, hole_id);
     assert_eq!(state.machine.goal_object_id, hole_id);
