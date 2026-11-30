@@ -40,6 +40,7 @@ use crate::modules::update::chinook_ai_update::{self, ChinookAi};
 use crate::modules::update::deliver_payload_ai_update::{self, DeliverPayloadAi};
 use crate::modules::update::jet_ai_update::{self, JetAi};
 use crate::modules::update::transport_ai_update;
+use crate::modules::update::wander_ai_update;
 use crate::modules::update::deploy_style_ai_update::{self, DeployStyleAi};
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
@@ -480,6 +481,8 @@ pub enum DerivedAi {
     Jet(Box<JetAi>),
     /// `TransportAIUpdate`.
     Transport,
+    /// `WanderAIUpdate`.
+    Wander,
     /// `HackInternetAIUpdate`.
     HackInternet(Box<HackInternetAi>),
     /// `MissileAIUpdate`, also its object's projectile interface.
@@ -657,6 +660,7 @@ impl AiUpdate {
             DerivedAi::SupplyTruck(_)
             | DerivedAi::Chinook(_)
             | DerivedAi::Transport
+            | DerivedAi::Wander
             | DerivedAi::HackInternet(_)
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
@@ -880,7 +884,7 @@ impl AiUpdate {
         if matches!(self.derived, DerivedAi::Base) {
             return self.xfer_base(xfer, sim, owner, version);
         }
-        if matches!(self.derived, DerivedAi::Transport) {
+        if matches!(self.derived, DerivedAi::Transport | DerivedAi::Wander) {
             let mut written: XferVersion = 1;
             xfer.xfer_version(&mut written, 1)?;
             return self.xfer_base(xfer, sim, owner, version);
@@ -978,6 +982,7 @@ impl AiUpdate {
         match &mut self.derived {
             DerivedAi::Base
             | DerivedAi::Transport
+            | DerivedAi::Wander
             | DerivedAi::SupplyTruck(_)
             | DerivedAi::Chinook(_)
             | DerivedAi::Jet(_)
@@ -1941,6 +1946,7 @@ pub(crate) fn supply_action_delay(
 pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
     match ai(sim, ctx).derived {
         DerivedAi::Base
+        | DerivedAi::Wander
         | DerivedAi::Missile(_)
         | DerivedAi::DeliverPayload(_)
         | DerivedAi::DeployStyle(_) => base_command(sim, ctx, parms),
@@ -2762,6 +2768,7 @@ impl BehaviorModule for AiUpdate {
             disabled_types_to_process: held,
             update: match self.derived {
                 DerivedAi::Base | DerivedAi::Transport => update,
+                DerivedAi::Wander => wander_ai_update::update,
                 DerivedAi::Dozer(_) => dozer_ai_update::update,
                 DerivedAi::Worker(_) => worker_ai_update::update,
                 DerivedAi::SupplyTruck(_) => supply_truck_ai_update::update,
