@@ -223,6 +223,7 @@ pub trait ScriptWorld {
     fn place_object(&mut self, _id: ObjectId, _angle: Option<Real>, _at: &Coord3D) {}
     fn frame(&self) -> UnsignedInt;
     /// `GameLogicRandomValue(lo, hi)`.
+    #[cfg_attr(feature = "call-sites", track_caller)]
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int;
 
     // Players. Indices are those of `ThePlayerList`.

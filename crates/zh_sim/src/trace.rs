@@ -16,6 +16,37 @@ use zh_logic::gamelogic::game_crc::{game_crc_sites, CrcChunk, CrcSite, CrcString
 use zh_logic::gamelogic::session::Checkpoint;
 use zh_logic::sim::SimContext;
 
+/// `--trace-rng`: writes the logic random draws made since the last call into
+/// `<dir>/f<frame>.rng` (`seed TAB crc`, then `draw TAB n TAB i|r TAB lo TAB hi TAB result
+/// TAB file:line`; a real's three numbers are `f32` bits in hex), or, with `write` false,
+/// only drops them. Without `--features call-sites` there are no draws to write.
+#[cfg(feature = "call-sites")]
+pub fn write_draws(sim: &SimContext, frame: u32, dir: &Path, write: bool) -> Result<(), String> {
+    let draws = zh_common::random_value::draw_log::take();
+    if !write {
+        return Ok(());
+    }
+    let mut text = format!(
+        "seed\t{:08x}\n",
+        sim.world.rng.get_game_logic_random_seed_crc()
+    );
+    for (n, d) in draws.iter().enumerate() {
+        let kind = if d.real { 'r' } else { 'i' };
+        let _ = writeln!(
+            text,
+            "draw\t{n}\t{kind}\t{:08x}\t{:08x}\t{:08x}\t{}:{}",
+            d.lo,
+            d.hi,
+            d.result,
+            d.place.file(),
+            d.place.line()
+        );
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("f{frame:04}.rng"));
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The checkpoint of `sim`, with its transfers written into `dir`. With `objects`, only
 /// those objects' transfers and rows are written (nothing of the other sections).
 pub fn capture(

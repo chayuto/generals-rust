@@ -120,19 +120,28 @@ fn step_traced(
     dir: &Path,
     window: Option<(u32, u32)>,
     objects: &[u32],
+    rng: bool,
 ) -> Result<Option<Checkpoint>, String> {
     let cadence = session.cadence();
     let mut taken = None;
+    let mut drawn: Result<(), String> = Ok(());
     session.step_observed(|sim| {
         let frame = sim.world.frame;
         let wanted = match window {
             Some((first, last)) => (first..=last).contains(&frame),
             None => cadence.is_due(frame),
         };
+        #[cfg(feature = "call-sites")]
+        if rng {
+            drawn = trace::write_draws(sim, frame, dir, wanted);
+        }
+        #[cfg(not(feature = "call-sites"))]
+        let _ = (rng, &mut drawn);
         if wanted {
             taken = Some(trace::capture(sim, frame, dir, objects));
         }
     });
+    drawn?;
     taken.transpose()
 }
 
@@ -164,6 +173,12 @@ fn play(args: &Args) -> Result<bool, String> {
     let mut parms = start_parms(&fs, &loader, options, &game_dir, &user_dir)
         .ok_or("the replay's map is not installed")?;
     parms.model_bones = Some(load_model_bones(&fs, &loader, &game_dir));
+    if args.trace_rng {
+        #[cfg(feature = "call-sites")]
+        zh_common::random_value::draw_log::enable();
+        #[cfg(not(feature = "call-sites"))]
+        return Err("--trace-rng needs a build with --features call-sites".to_owned());
+    }
     let mut session = GameSession::start(loader, parms, Some(replay))
         .map_err(|e| format!("the game did not start: {e:?}"))?;
 
@@ -184,6 +199,7 @@ fn play(args: &Args) -> Result<bool, String> {
                 Path::new(dir),
                 args.trace_frame,
                 &args.trace_objects,
+                args.trace_rng,
             )?,
             None => session
                 .step()

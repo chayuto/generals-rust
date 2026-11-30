@@ -99,6 +99,24 @@ differing words by row and column), and the frame at which each other object fir
 differs. A 100-frame window takes about 30 seconds; `--no-stock` / `--no-port` reuse the
 dumps in `<scratch>/{stock,port}/<replay>.win`.
 
+Random draws: when only the `seed` section differs (every object's transfers agree), the
+logic generator was called a different number of times or with other ranges. `python3
+scripts/rng_trace.py <replay> --frames A:B` (self-test `scripts/test_rng_trace.py`) logs
+every `GetGameLogicRandomValue[Real]` call of the window on both sides and prints the first
+frame whose seed or draws differ, the index of the first differing draw, the caller on each
+side and five draws of context. The stock side is `gen_game_crc.py --window A:B --rng`: lldb
+breakpoints on the two functions record the range, the result (at the return address), the
+`file`/`line` arguments and three frames of callers, and the engine's per-frame stop writes
+`<scratch>/stock/<replay>.rng/f<frame>.rng`. The port side is `zh-sim --trace-crc DIR
+--trace-frame A:B --trace-rng` (build with `--features call-sites`: the logic random
+functions, `rng_logic_int`/`rng_logic_real`, `logic_random`, `find_position_around` and
+`compute_approach_position` are `#[track_caller]`; a draw reports the outermost such caller,
+so a draw named after a wrapper means the next function up needs the attribute). Draws are
+those made between one frame's CRC point and the next, labelled with the frame they lead to;
+a 100-frame window takes about 15 seconds. Draws are compared by range and result, not by
+caller (C++ names functions, the port lines), so compare the callers of the draws just
+before the difference by eye: a draw that matches in value may come from another call site.
+
 ## Step 3: fix by signature, largest group first
 
 - Give each worker one signature, its report, the failing games and the C++ function. Do not
