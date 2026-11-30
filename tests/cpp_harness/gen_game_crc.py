@@ -39,6 +39,7 @@ library, so there is no `-O0` or sanitizer build to compare.
 usage: gen_game_crc.py <scratch dir> [--long] [--no-run] [--jobs N] [replay.rep ...]
        gen_game_crc.py <scratch dir> --window A:B [--objects 519,520] replay.rep
        gen_game_crc.py <scratch dir> --window A:B --rng replay.rep
+       gen_game_crc.py <scratch dir> --window A:B --heap replay.rep
 
 `--window` leaves the objects' transfers at every frame of A..B (the point of the frame
 where `getCRC` would run), for `scripts/obj_trace.py`; `ZH_WINDOW`/`ZH_OBJECTS` carry the
@@ -102,6 +103,22 @@ def drive(debugger, command, result, internal_dict):
 
 
 RNG = None
+ORDER = []
+
+
+def order_hit(frame, location, internal_dict):
+    # Logs which function was entered, the owner of an update module, or the callers of the
+    # power change: the order in which these happen within the frame (`ZH_ORDER`).
+    name = frame.GetFunctionName() or "?"
+    text = name
+    if "update" in name:
+        owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
+        text += " object %d" % owner.GetValueAsSigned()
+    else:
+        text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
+                                     for i in range(1, 5))
+    ORDER.append(text)
+    return False
 
 
 def _bits(frame, name, real):
@@ -188,6 +205,20 @@ class RngLog:
 
 
 
+def trace_order(debugger, process, target, line):
+    # From the stop before the frame's module updates to the same stop of the next frame,
+    # logs (into `order.log`) the entries of the functions in `ZH_ORDER` (comma separated).
+    import os
+    debugger.HandleCommand("breakpoint delete")
+    for name in os.environ["ZH_ORDER"].split(","):
+        bp = target.BreakpointCreateByName(name)
+        bp.SetScriptCallbackFunction(__name__ + ".order_hit")
+    debugger.HandleCommand("breakpoint set --file GameLogic.cpp --line %d" % line)
+    process.Continue()
+    with open(os.path.join(os.environ["ZH_CRC_DIR"], "order.log"), "w") as out:
+        out.write("\\n".join(ORDER) + "\\n")
+
+
 def window(debugger, command, result, internal_dict):
     # `lo hi line`: dumps the objects at the CRC point of every frame in lo..hi. Runs to
     # the checkpoint `getCRC` takes in the last hundred frames before `lo` (the
@@ -198,6 +229,8 @@ def window(debugger, command, result, internal_dict):
     import os
     rng = os.environ.get("ZH_RNG")
     dump = "zh_frame" if rng else "zh_dump_objects"
+    if os.environ.get("ZH_HEAP"):
+        dump = "zh_dump_heap"
     debugger.SetAsync(False)
     target = debugger.GetSelectedTarget()
     process = target.GetProcess()
@@ -245,6 +278,8 @@ def window(debugger, command, result, internal_dict):
         frame = call(dump)
         print("zh: obj %s" % frame)
         if frame is None or frame >= hi:
+            if os.environ.get("ZH_ORDER") and frame is not None:
+                trace_order(debugger, process, target, line)
             return
         if rng:
             # The draws are logged from here on; this stop only gives the seed.
@@ -265,6 +300,8 @@ def window(debugger, command, result, internal_dict):
             RNG.flush(frame, call("zh_seed"))
         print("zh: obj %d" % frame)
         if frame >= hi:
+            if os.environ.get("ZH_ORDER"):
+                trace_order(debugger, process, target, line)
             return
 """
 
@@ -332,7 +369,7 @@ def checkpoint_line() -> int:
 
 def run_window(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: pathlib.Path,
                home: pathlib.Path | None, lo: int, hi: int, objects: list[int],
-               rng: bool = False) -> list[int]:
+               rng: bool = False, heap: bool = False) -> list[int]:
     """Plays one game to frame `hi`, dumping `objects` (all if empty) at every frame of
     `lo..hi` into `out`, in the layout of the checkpoint dumps. Returns the frames."""
     env = fresh_run(out, home)
@@ -342,9 +379,11 @@ def run_window(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: path
         env.pop("ZH_OBJECTS")
     if rng:
         env["ZH_RNG"] = "1"
+    if heap:
+        env["ZH_HEAP"] = "1"
     done = lldb_play(dylib, driver, replay, out, env,
                      f"zh_window {lo} {hi} {checkpoint_line()}")
-    frames = sorted(int(p.stem[1:]) for p in out.glob("f*.rng" if rng else "f*.txt"))
+    frames = sorted(int(p.stem[1:]) for p in out.glob("f*.rng" if rng else "f*.heap" if heap else "f*.txt"))
     if not frames or frames[-1] < hi:
         sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
         raise SystemExit(f"{replay}: stopped before frame {hi}")
@@ -459,6 +498,8 @@ def main() -> int:
                         "(comma separated; default every object)")
     parser.add_argument("--rng", action="store_true", help="with --window, log the logic "
                         "random draws (not the objects) into <scratch>/<replay>.rng")
+    parser.add_argument("--heap", action="store_true", help="with --window, dump the sleepy "
+                        "update heap (not the objects) into <scratch>/<replay>.heap")
     parser.add_argument("--stop", type=int, help="end each named replay's run at this frame")
     args = parser.parse_args()
     if args.window and not args.replays:
@@ -491,10 +532,10 @@ def main() -> int:
         out = scratch / replay.removesuffix(".rep")
         if args.window:
             lo, hi = (int(n) for n in args.window.split(":"))
-            out = out.with_name(out.name + (".rng" if args.rng else ".win"))
+            out = out.with_name(out.name + (".rng" if args.rng else ".heap" if args.heap else ".win"))
             if not args.no_run:
                 run_window(dylib, driver, replay, out, game_home, lo, hi,
-                           [int(n) for n in args.objects.split(",") if n], args.rng)
+                           [int(n) for n in args.objects.split(",") if n], args.rng, args.heap)
             print(replay, "frames", lo, "to", hi, "in", out, flush=True)
             return []
         if not args.no_run:

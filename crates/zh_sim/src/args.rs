@@ -2,7 +2,8 @@
 
 pub const USAGE: &str = "\
 usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
-              [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID] [--trace-rng]]
+              [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID] [--trace-rng]
+                           [--trace-heap]]
 
   <replay>             a replay file, or the name of one in the user data
                        directory's Replays folder
@@ -18,6 +19,9 @@ usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
   --trace-rng          with --trace-crc, also write every logic random draw between two
                        frames' CRC points (range, result, calling line) to fFFFF.rng;
                        needs --features call-sites (scripts/rng_trace.py)
+  --trace-heap         with --trace-crc, also write the sleepy update heap, entry by
+                       entry in array order, at each traced frame to fFFFF.heap
+                       (scripts/heap_trace.py)
 
 The installed game is read from $ZH_DIR (default ~/Games/generalszh), the user data
 from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
@@ -36,6 +40,7 @@ pub struct Args {
     pub trace_frame: Option<(u32, u32)>,
     pub trace_objects: Vec<u32>,
     pub trace_rng: bool,
+    pub trace_heap: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +66,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
             "--dump-crc-sections" => args.dump_crc_sections = true,
             "--keep-going" => args.keep_going = true,
             "--trace-rng" => args.trace_rng = true,
+            "--trace-heap" => args.trace_heap = true,
             "--trace-crc" => {
                 args.trace_crc = Some(words.next().ok_or("--trace-crc needs a directory")?);
             }
@@ -90,7 +96,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
         }
     }
     args.replay = replay.ok_or("no replay named")?;
-    if (args.trace_frame.is_some() || !args.trace_objects.is_empty() || args.trace_rng) && args.trace_crc.is_none() {
+    if (args.trace_frame.is_some() || !args.trace_objects.is_empty() || args.trace_rng || args.trace_heap) && args.trace_crc.is_none() {
         return Err("--trace-frame, --trace-objects and --trace-rng need --trace-crc".to_owned());
     }
     Ok(Command::Play(args))
@@ -151,6 +157,15 @@ mod tests {
         };
         assert!(args.trace_rng);
         assert!(run(&["a.rep", "--trace-rng"]).is_err());
+    }
+
+    #[test]
+    fn the_heap_is_traced_into_the_trace_directory() {
+        let Ok(Command::Play(args)) = run(&["a.rep", "--trace-crc", "out", "--trace-heap"]) else {
+            panic!("not parsed");
+        };
+        assert!(args.trace_heap);
+        assert!(run(&["a.rep", "--trace-heap"]).is_err());
     }
 
     #[test]
