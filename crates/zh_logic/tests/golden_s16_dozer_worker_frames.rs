@@ -472,7 +472,7 @@ fn dozer_text(derived: &DerivedAi) -> String {
         DerivedAi::Base
         | DerivedAi::Transport
         | DerivedAi::SupplyTruck(_)
-        | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) => {
+        | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => {
             return "-".to_owned()
         }
         DerivedAi::Dozer(d) => (&d.brain, None),
