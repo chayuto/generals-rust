@@ -143,7 +143,7 @@ def record(history, s, commit, date):
         rows.pop()
     rows.append({"date": date, "commit": commit, **{k: s[k] for k in HISTORY_FIELDS[2:]}})
     with history.open("w", newline="") as f:
-        w = csv.DictWriter(f, HISTORY_FIELDS)
+        w = csv.DictWriter(f, HISTORY_FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
