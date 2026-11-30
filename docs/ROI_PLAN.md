@@ -56,6 +56,14 @@ CRC for each one. Extend it into a generator:
 
 Cost: about 100k to 200k tokens, once. Then every game is a test that cost nothing.
 
+Built (2026-11-30, about 220k tokens): `tests/cpp_harness/gen_games.py` (`list`, `record`,
+`compare`, `maps --check`; self-test `scripts/test_gen_games.py`). It picks from 61
+multiplayer maps and all 12 factions, and moving the replay's last command later gives games
+of up to 45,000 frames. Stock digests are one file per game in
+`docs/golden_vectors/generated/`. The first batch, `--count 40 --seed 1`, took about 35
+minutes on the stock engine. 3 games match and 37 differ, most first between frames 1,500
+and 4,500 (`generated/RESULTS.txt`).
+
 ## Step 2: report the first difference down to the field
 
 A script that, for a game that differs:
