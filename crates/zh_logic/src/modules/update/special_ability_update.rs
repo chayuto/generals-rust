@@ -1109,7 +1109,9 @@ impl SpecialAbilityUpdate {
             self.do_disable_fx_particles = Bool::from(self.do_disable_fx_particles == FALSE);
             interleave = 2;
         }
-        if self.do_disable_fx_particles != FALSE && !self.data.disable_fx_particle_system.is_empty()
+        if self.do_disable_fx_particles != FALSE
+            && !self.data.disable_fx_particle_system.is_empty()
+            && sim.rules().global_data.headless == FALSE
         {
             // The offset comes from the logic PRNG although the effect is client side.
             let mut offset = Coord3D::new(0.0, 0.0, 0.0);
