@@ -216,6 +216,10 @@ impl<'r> GameSession<'r> {
         replay: Option<ReplayReader<'r>>,
     ) -> Result<Self, StartError> {
         let mut state = start_new_game(loader, parms)?;
+        // A session is the headless engine: `ParticleSystemManagerDummy` loads no
+        // particle template (`ParticleSys.h`), so nothing that draws from the logic
+        // stream only for a particle system does (`EMPUpdate`, `SpecialAbilityUpdate`).
+        state.sim.rules.global_data.headless = zh_common::types::TRUE;
         if replay.is_some() {
             state.watch_as_observer();
         }

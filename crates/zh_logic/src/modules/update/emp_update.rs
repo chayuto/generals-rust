@@ -148,6 +148,7 @@ impl EMPUpdate {
     fn disable_sparks(&self, sim: &mut dyn SimApi, victim: ObjectSlot) {
         if sim.object_has_drawable(victim) == FALSE
             || self.data.disable_fx_particle_system.is_none()
+            || sim.rules().global_data.headless != FALSE
         {
             return;
         }
