@@ -503,7 +503,7 @@ def self_test() -> None:
     scratch = pathlib.Path(tempfile.gettempdir()) / "triage"
     path = scratch / "stock/home" / REPLAYS_UNDER_HOME / "g1_000.rep"
     command = triage_command([], scratch, 3, [path])
-    assert command[1].endswith("scripts/crc_diff.py"), command
+    assert pathlib.PurePath(command[1]).parts[-2:] == ("scripts", "crc_diff.py"), command
     assert command[command.index("--golden") + 1] == str(OUT_DIR)
     assert command[command.index("--jobs") + 1] == "3" and command[-1] == str(path)
     unrecorded = types.SimpleNamespace(name="no_such_game")
