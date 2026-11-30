@@ -364,6 +364,11 @@ pub trait ScriptWorld {
     /// `ThePlayerList->updateTeamStates`. `run` carries out a team's script
     /// (`runScript`), which the engine has to do.
     fn update_team_states(&mut self, run: &mut dyn FnMut(&mut dyn ScriptWorld, &str, ScriptTeamId));
+    /// The teams destroyed since the last call (by `update_team_states` and the
+    /// scripts it ran), for the engine to drop their sequential scripts.
+    fn take_destroyed_teams(&mut self) -> Vec<ScriptTeamId> {
+        Vec::new()
+    }
     /// `getTeamAsAIGroup` followed by `AIGroup::isIdle`.
     fn team_group_is_idle(&mut self, team: ScriptTeamId) -> bool;
     /// `AIGroup::isGroupAiDead`.
@@ -975,6 +980,11 @@ impl ScriptEngine {
             self.current_player = None;
         }
         world.update_team_states(&mut |world, name, team| self.run_script(world, name, Some(team)));
+        // `~Team` drops the team's sequential scripts as the team goes, before
+        // `evaluateAndProgressAllSequentialScripts` below.
+        for team in world.take_destroyed_teams() {
+            self.notify_of_team_destruction(team);
+        }
         self.ui_interactions.clear();
         self.evaluate_sequential_scripts(world);
     }
