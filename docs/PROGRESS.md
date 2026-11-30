@@ -1,0 +1,46 @@
+# Progress toward the finished port
+
+Finished means the whole game in Rust, playable, with no C++ (`OPEN_DECISIONS.md` item 10),
+reached in six stages (`FULL_PORT_PLAN.md`). The order of work is `ROI_PLAN.md`.
+
+## Measured
+
+Written by `python3 scripts/progress.py --record` from files in the repository; each run also
+adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
+
+<!-- progress:begin -->
+| Measure | Now | Done when |
+|---|---|---|
+| Stage 1 packets ported | 331 of 463 (71%) | all needed ones |
+| Stage 1 C++ lines in ported packets | 295,098 of 358,029 (82%) | all needed ones |
+| Corpus games matching over their whole length | 24 of 24 | all |
+| Generated games matching over their whole length | 8 of 40 recorded; median first difference at frame 7,200 | at least 200 recorded, all matching |
+| Game-state markers still open in the inventory | 103 (and 47 not yet examined) | 0, or out of reach of every game |
+| Rust lines in `crates/*/src` | 221,146 | - |
+
+Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,098 of 600,115 lines are in ported code (**49%**). The 305,017 left would take roughly 92M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
+<!-- progress:end -->
+
+## Stages
+
+| Stage | State | What finishes it |
+|---|---|---|
+| 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects. | `ROI_PLAN.md` "When Stage 1 is done" |
+| 2. Assets and client INI | Started: `zh_assets` reads string tables, `.dds` and `.tga` textures and W3D models. | every retail asset and client INI opens in Rust |
+| 3. Renderer | Not started. The client crates wait until this stage (owner, 2026-11-30). | a replay plays back on screen |
+| 4. Interface and input | Not started. | a solo skirmish runs end to end |
+| 5. Audio and video | Not started. | sound, music and videos play |
+| 6. Network | Not started. | a LAN game with no C++ |
+
+## Rounds
+
+| Date | Work | Tokens (workers) | Generated games matching |
+|---|---|---|---|
+| 2026-11-30 | Game generator, first-difference tool, triage | about 550k | 3 of 40 |
+| 2026-11-30 | Round 1: assault transport, steering, wander, three script actions | about 600k | 8 of 40 |
+| 2026-11-30 | Round 2: AI groups, objects the port does not build, debris (running) | | |
+
+## Keeping this current
+
+After each merged round the coordinator runs `python3 scripts/progress.py --record`, adds a
+line to "Rounds", and commits this file with `progress_history.csv`.
