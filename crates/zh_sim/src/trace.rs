@@ -47,6 +47,27 @@ pub fn write_draws(sim: &SimContext, frame: u32, dir: &Path, write: bool) -> Res
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// `--trace-heap`: writes `<dir>/f<frame>.heap`, the sleepy update heap in array order, one
+/// `heap TAB index TAB owner id TAB module tag TAB next call frame TAB phase` row per entry
+/// (what `zh_dump_heap` of `tests/cpp_harness/gen_game_crc.cpp` writes for the reference).
+pub fn write_heap(sim: &SimContext, frame: u32, dir: &Path) -> Result<(), String> {
+    let mut text = String::new();
+    for (i, slot) in sim.world.sleepy_updates.as_slice().iter().enumerate() {
+        let meta = sim.world.modules.meta(*slot);
+        let _ = writeln!(
+            text,
+            "heap\t{i}\t{}\t{}\t{}\t{}",
+            meta.owner_id.0,
+            sim.rules.name_keys.key_to_name(meta.tag_key),
+            meta.schedule.next_call_frame(),
+            meta.schedule.next_call_phase() as u32
+        );
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("f{frame:04}.heap"));
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The checkpoint of `sim`, with its transfers written into `dir`. With `objects`, only
 /// those objects' transfers and rows are written (nothing of the other sections).
 pub fn capture(

@@ -121,6 +121,7 @@ fn step_traced(
     window: Option<(u32, u32)>,
     objects: &[u32],
     rng: bool,
+    heap: bool,
 ) -> Result<Option<Checkpoint>, String> {
     let cadence = session.cadence();
     let mut taken = None;
@@ -137,6 +138,11 @@ fn step_traced(
         }
         #[cfg(not(feature = "call-sites"))]
         let _ = (rng, &mut drawn);
+        if wanted && heap {
+            if drawn.is_ok() {
+                drawn = trace::write_heap(sim, frame, dir);
+            }
+        }
         if wanted {
             taken = Some(trace::capture(sim, frame, dir, objects));
         }
@@ -200,6 +206,7 @@ fn play(args: &Args) -> Result<bool, String> {
                 args.trace_frame,
                 &args.trace_objects,
                 args.trace_rng,
+                args.trace_heap,
             )?,
             None => session
                 .step()

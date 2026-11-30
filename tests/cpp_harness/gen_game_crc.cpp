@@ -15,6 +15,7 @@
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/XferCRC.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
@@ -22,6 +23,18 @@
 #include "GameLogic/PartitionManager.h"
 
 namespace {
+
+// `GameLogic::m_sleepyUpdates` is private: its member pointer is taken through an explicit
+// instantiation, which the access rules leave unchecked.
+struct SleepyUpdatesTag {
+    typedef std::vector<UpdateModuleInterface*> GameLogic::*type;
+    friend type sleepyUpdatesOf(SleepyUpdatesTag);
+};
+template <typename Tag, typename Tag::type Member>
+struct Reach {
+    friend typename Tag::type sleepyUpdatesOf(Tag) { return Member; }
+};
+template struct Reach<SleepyUpdatesTag, &GameLogic::m_sleepyUpdates>;
 
 // `XferCRC` keeping every transfer. With `prefixed`, an ascii string is transferred
 // as `XferDeepCRC::xferAsciiString` does it: this build has `DEEP_CRC_TO_MEMORY`, so
@@ -179,5 +192,33 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_objects
     }
     std::fclose(out);
     std::fclose(chunks);
+    return frame;
+}
+
+// `$ZH_CRC_DIR/f<frame>.heap` for a frame in `$ZH_WINDOW`: the sleepy update heap in array
+// order, `heap TAB index TAB owner id TAB module tag TAB next call frame TAB phase`, as
+// `scripts/heap_trace.py` reads it. Returns the frame whatever it is.
+extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_heap() {
+    const unsigned frame = static_cast<unsigned>(TheGameLogic->getFrame());
+    const char* dir = std::getenv("ZH_CRC_DIR");
+    const char* window = std::getenv("ZH_WINDOW");
+    unsigned lo = 0, hi = 0xFFFFFFFFu;
+    if (window) std::sscanf(window, "%u:%u", &lo, &hi);
+    if (!dir || frame < lo || frame > hi) return frame;
+    char path[1024];
+    std::snprintf(path, sizeof path, "%s/f%04u.heap", dir, frame);
+    FILE* out = std::fopen(path, "w");
+    if (!out) return frame;
+    const std::vector<UpdateModuleInterface*>& heap = TheGameLogic->*sleepyUpdatesOf(SleepyUpdatesTag());
+    for (size_t i = 0; i < heap.size(); ++i) {
+        UpdateModuleInterface* update = heap[i];
+        const Module* module = dynamic_cast<const Module*>(update);
+        const char* tag = module ? TheNameKeyGenerator->keyToName(module->getModuleTagNameKey()).str() : "?";
+        std::fprintf(out, "heap\t%zu\t%u\t%s\t%u\t%u\n", i,
+                     static_cast<unsigned>(update->friend_getObject()->getID()), tag,
+                     static_cast<unsigned>(update->friend_getNextCallFrame()),
+                     static_cast<unsigned>(update->friend_getNextCallPhase()));
+    }
+    std::fclose(out);
     return frame;
 }
