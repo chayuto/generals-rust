@@ -195,7 +195,8 @@ impl CrateCollideImpl for VeterancyCrateCollide {
             let Some(owner_obj) = sim.object(ctx.owner_slot) else {
                 return FALSE;
             };
-            if other_obj.team_id != owner_obj.team_id {
+            // `getControllingPlayer()` of both: two teams of one player are the same player.
+            if sim.player_index(other_obj.team_id) != sim.player_index(owner_obj.team_id) {
                 return FALSE;
             }
             if Self::is_using_airborne_locomotor(sim, other_slot) != FALSE {

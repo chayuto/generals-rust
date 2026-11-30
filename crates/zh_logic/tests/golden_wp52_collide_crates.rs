@@ -729,6 +729,51 @@ fn squish_tests_the_victim_circle_as_a_square() {
     }
 }
 
+/// `VeterancyCrateCollide::isValidToExecute` for a pilot compares the two objects'
+/// `getControllingPlayer()`. A pilot ejected from a vehicle belongs to a different
+/// team of the same player than the vehicles it should board (g1_022, frame 7442), so
+/// it still wants them; a vehicle of another player is refused.
+#[test]
+fn pilot_boards_vehicles_of_another_team_of_its_player() {
+    let mut api = harness_world();
+    api.ctx
+        .rules
+        .load_thing_templates_from_ini(&mut IniReader::new(
+            "pilot_d2.ini",
+            b"Object Cr52_Pilot\n\
+                 KindOf = INFANTRY\n\
+                 IsTrainable = Yes\n\
+                 ExperienceRequired = 0 50 100 200\n\
+                 Body = ActiveBody ModuleTag_Body\n\
+                   MaxHealth = 50\n\
+                   InitialHealth = 50\n\
+                 End\n\
+                 Behavior = AIUpdateInterface ModuleTag_AI\n\
+                 End\n\
+                 Behavior = VeterancyCrateCollide ModuleTag_Collide\n\
+                   EffectRange = 0\n\
+                   AddsOwnerVeterancy = Yes\n\
+                   IsPilot = Yes\n\
+                 End\n\
+               End\n",
+            IniLoadType::Overwrite,
+        ))
+        .expect("load pilot template");
+    // A second team of player 1, as the team a dead vehicle's pilot is created in.
+    let sibling = TeamId(3);
+    api.ctx.world.team_is_neutral.insert(sibling, FALSE);
+    api.ctx.world.team_players.insert(sibling, 1);
+    let at = Coord3D::new(300.0, 300.0, 0.0);
+    let pilot = spawn(&mut api, "Cr52_Pilot", sibling, at, 0.0);
+    api.set_veterancy_level(pilot, VeterancyLevel::Veteran, FALSE, FALSE);
+    let own = spawn(&mut api, "Cr52_TrainableVeh", TeamId(1), at, 0.0);
+    let enemy = spawn(&mut api, "Cr52_TrainableVeh", TeamId(2), at, 0.0);
+    api.ctx.update_partition();
+    let module = first_collide_module(&api, pilot);
+    assert_eq!(collide_would(&mut api, module, Some(own)), 1, "same player");
+    assert_eq!(collide_would(&mut api, module, Some(enemy)), 0, "other player");
+}
+
 /// The harness world: partition, rules, templates and three teams.
 fn harness_world() -> MockSimApi {
     let mut api = MockSimApi::new();

@@ -216,7 +216,10 @@ pub fn is_valid_to_execute(
         return FALSE;
     }
 
-    if data.is_forbid_owner_player != FALSE && owner_obj.team_id == other_obj.team_id {
+    // C++ compares `getControllingPlayer()`; teams of one player are the same player.
+    if data.is_forbid_owner_player != FALSE
+        && sim.player_index(owner_obj.team_id) == sim.player_index(other_obj.team_id)
+    {
         return FALSE;
     }
 
