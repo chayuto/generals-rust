@@ -1167,6 +1167,9 @@ pub trait SimView {
     fn contain_apparent_controlling_player(&self, container: ObjectSlot, observer: Int) -> Option<Int>;
     /// `AIUpdateInterface::isMoving`.
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool;
+    /// `SpawnBehaviorInterface::maySpawnSelfTaskAI` of the owner's spawn behavior;
+    /// `None` without one.
+    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool>;
     /// `AIUpdateInterface::getAIStateType`; `-1` without an AI.
     fn ai_current_state_id(&self, owner: ObjectSlot) -> Int;
     /// The owner's `getAttackInfo()->getPriority(victim)`; `None` without attack info.
@@ -2532,6 +2535,16 @@ pub trait SimApi: SimView {
     fn ai_init_state_machine(&mut self, owner: ObjectSlot);
     /// `AIUpdateInterface::chooseLocomotorSet`.
     fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType);
+    /// `AIUpdateInterface::getLocomotorDistanceToGoal`, which moves the path's cached
+    /// point; `0` without a resident AI.
+    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real;
+    /// `AIUpdateInterface::getNextMoodTarget`; `None` without a resident AI.
+    fn ai_next_mood_target(
+        &mut self,
+        owner: ObjectSlot,
+        called_by_ai: Bool,
+        called_during_idle: Bool,
+    ) -> Option<ObjectSlot>;
     fn client(&mut self) -> &mut dyn ClientSink;
 
     /// The state of a resident module, for its own entry points and its callers.
@@ -5571,6 +5584,13 @@ impl SimView for SimContext {
             .and_then(|ms| self.world.modules.payload(ms))
             .and_then(|m| m.as_ai())
             .map_or(FALSE, |ai| ai.is_busy())
+    }
+
+    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
+        let ms = self.world.objects.get(owner)?.spawn_slot?;
+        let spawn = self.world.modules.payload(ms)?.as_spawn_behavior()?;
+        let ctx = self.world.modules.meta(ms).context(ms);
+        Some(spawn.may_spawn_self_task_ai(self, ctx, max_self_taskers_ratio))
     }
 
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
@@ -12882,6 +12902,41 @@ impl SimApi for SimContext {
         }
     }
 
+    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
+        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
+            return 0.0;
+        };
+        let resident = self
+            .world
+            .modules
+            .payload(ms)
+            .and_then(|m| m.ai_call_entry())
+            .is_some();
+        if !resident {
+            return 0.0;
+        }
+        let ctx = self.world.modules.meta(ms).context(ms);
+        crate::modules::update::ai_update::locomotor_distance_to_goal(self, ctx)
+    }
+
+    fn ai_next_mood_target(
+        &mut self,
+        owner: ObjectSlot,
+        called_by_ai: Bool,
+        called_during_idle: Bool,
+    ) -> Option<ObjectSlot> {
+        let ms = self.world.objects.get(owner)?.ai_slot?;
+        self.world.modules.payload(ms)?.ai_call_entry()?;
+        let ctx = self.world.modules.meta(ms).context(ms);
+        let id = crate::modules::update::ai_update::next_mood_target(
+            self,
+            ctx,
+            called_by_ai,
+            called_during_idle,
+        )?;
+        self.world.objects.slot_by_id(id)
+    }
+
     fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
         if self.call_ai(owner, &AiCall::ChooseLocomotorSet(set_type)) {
             return;
@@ -13195,6 +13250,10 @@ impl SimView for MockSimApi {
 
     fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
         self.ctx.ai_is_moving(owner)
+    }
+
+    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
+        self.ctx.spawn_may_self_task_ai(owner, max_self_taskers_ratio)
     }
 
     fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
@@ -15829,6 +15888,20 @@ impl SimApi for MockSimApi {
 
     fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
         self.ctx.ai_choose_locomotor_set(owner, set_type);
+    }
+
+    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
+        self.ctx.ai_locomotor_distance_to_goal(owner)
+    }
+
+    fn ai_next_mood_target(
+        &mut self,
+        owner: ObjectSlot,
+        called_by_ai: Bool,
+        called_during_idle: Bool,
+    ) -> Option<ObjectSlot> {
+        self.ctx
+            .ai_next_mood_target(owner, called_by_ai, called_during_idle)
     }
 
     fn client(&mut self) -> &mut dyn ClientSink {

@@ -52,6 +52,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::MUSIC_SET_TRACK,
     at::PLAY_SOUND_EFFECT,
     at::PLAY_SOUND_EFFECT_AT,
+    at::SPEECH_PLAY,
     at::SHOW_MILITARY_CAPTION,
     at::WAREHOUSE_SET_VALUE,
     at::AUDIO_OVERRIDE_VOLUME_TYPE,
@@ -147,6 +148,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::MOVE_NAMED_UNIT_TO,
     at::TEAM_FOLLOW_WAYPOINTS,
     at::TEAM_FOLLOW_WAYPOINTS_EXACT,
+    at::TEAM_WANDER,
     at::NAMED_FOLLOW_WAYPOINTS,
     at::NAMED_FOLLOW_WAYPOINTS_EXACT,
     at::SKIRMISH_FOLLOW_APPROACH_PATH,
@@ -493,6 +495,7 @@ impl ScriptEngine {
             // from `GameLogicRandomValueUnchanged`.
             at::PLAY_SOUND_EFFECT
             | at::PLAY_SOUND_EFFECT_AT
+            | at::SPEECH_PLAY
             | at::SHOW_MILITARY_CAPTION
             | at::AUDIO_OVERRIDE_VOLUME_TYPE
             | at::SHOW_WEATHER => {
