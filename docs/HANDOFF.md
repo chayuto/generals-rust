@@ -743,7 +743,15 @@ defect there. Debris 519 dies again: `InactiveBody::xfer` omits `m_dieCalled` (`
 
 ## What to do next
 
-In order of what the comparison shows. Rerun it after each merge; the list moves.
+From 2026-11-30, follow `docs/ROI_PLAN.md`: generate many more test games from the stock
+engine, report each first difference down to the field, then fix by signature. The list
+below is from before all 24 games matched. Several items are done or no longer show; check
+each against the code before starting it.
+
+Open from the last round: `defcon6` loaded at frame 9000 differs from its first frame, and
+that comparison applies the reader's effects to the saved game too; loaded at frame 300 it
+differs after 124 frames (AI +124, objects +445); debris 519 dies again after loading
+(`InactiveBody::xfer` leaves out `m_dieCalled`, `PKT-175`); `load_game` refuses whole files.
 
 1. **Computer player, rest of S21** (about two more workers): team building and unit
    training (queues and their `xfer`, `queueUnits`, `queueDozer`, supply trucks, team

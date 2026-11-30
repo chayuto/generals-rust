@@ -2,6 +2,8 @@
 
 > **Owner Goal (2026-11-27):** A complete, playable, 100% pure-Rust port of *Zero Hour* (simulation, assets, renderer, interface, audio, video, and lockstep networking), with zero C++ in the finished game. The C++ reference (`fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`) remains strictly read-only as the verification oracle until Stage 6 completes.
 
+> **Order of work from 2026-11-30:** [ROI_PLAN.md](ROI_PLAN.md) replaces the ordering in §4–5 below. The architecture here still holds.
+
 This document is the master architectural and execution plan across **Stages 1–6**. Detailed slice schedules live in two companion blueprints:
 - **Simulation to Replay CRC Parity (Stage 1):** [STAGE1_COMPLETION_PLAN.md](STAGE1_COMPLETION_PLAN.md) (Slices `L1`–`L12`)
 - **Native Client, Renderer, UI, A/V & Networking (Stages 2–6):** [CLIENT_ARCHITECTURE_PLAN.md](CLIENT_ARCHITECTURE_PLAN.md) (Slices `A1`–`A3`, `R1`–`R8`, `U1`–`U6`, `S1`–`S4`, `N1`–`N5`)

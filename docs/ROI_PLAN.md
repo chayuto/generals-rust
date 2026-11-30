@@ -1,0 +1,137 @@
+# Finishing the port: the plan by return on tokens (2026-11-30)
+
+This sets the order of work from `27cafc9` on. It replaces the ordering in
+`FULL_PORT_PLAN.md` §4–5, `STAGE1_COMPLETION_PLAN.md` §4–5 and the old list in
+`HANDOFF.md` "What to do next". Those documents keep the architecture, the history and
+the detail of each slice.
+
+**The rule: find with compute, fix with tokens.** Script and engine runs cost no tokens.
+Spend tokens only on a difference that a run has already shown, never on searching for
+one by reading C++.
+
+## Where things stand
+
+- `main` is `27cafc9`. 569 tests pass locally; the retail save, load and late-save tests
+  pass.
+- All 24 replay games match the stock engine's `GameLogic::getCRC` every 100 frames over
+  their whole length. But they are 6 recordings and 18 variants of one recording, which
+  is narrow coverage: 14 of about 60 retail multiplayer maps, random factions, mostly easy
+  computer players and games of about 11,000 frames (6 minutes).
+- `docs/UNPORTED_INVENTORY.md` lists 107 game-state markers and 47 not yet examined.
+- Saved games: `defcon6` loaded at frame 9000 differs from its first frame, and loaded at
+  frame 300 it differs after 124 frames. `load_game` refuses whole files. Debris object 519
+  dies again after loading (`InactiveBody::xfer`, `PKT-175`).
+- Several merged branches have no test of their own (`HANDOFF.md` lists them).
+
+## Where the tokens went
+
+Workers used 260k to 640k tokens each (`HANDOFF.md` "Cost seen"). The context of a long
+worker is paid again on every turn, so the cost of one worker grows faster than its length.
+
+| Work | Return |
+|---|---|
+| A replay that differs, then a fix that moves it further | Best. Each fix was proved by the game itself, and one fix often closed several games. |
+| Focused C++ vectors for a module the replays reach | Good, but each harness costs a worker. |
+| Ports found by reading the inventory, with no game that reaches them | Worst. Expensive to find, unproved when merged, and several merged without a test. |
+| Workers that fought the `Source/` isolation check or ran past budget | Wasted. One small fix took about 300 tool calls against a budget of 90. |
+
+Returns fell late in the run because the 24 games ran out of differences. Once all of them
+matched, the only way left to find work was reading C++, which is the costliest way.
+
+## Step 1: generate many more test games, at no token cost
+
+`tests/cpp_harness/gen_game_start.py` already makes a game by swapping the options string of
+`macos_2p_vanilla_map.rep` (`VARIANTS`). `gen_game_crc.py --long` records the stock engine's
+CRC for each one. Extend it into a generator:
+
+- Choose the games from a seed rather than a hand-written list: the 60 multiplayer maps in
+  `MapsZH.big`, each of the 12 faction templates set explicitly instead of random (every
+  general), easy, medium and hard players, and 2 to 8 players.
+- Make most games computer-only: the human slot as observer (template `-2`, as the
+  `observer` variant does), so the recorded human orders do not matter.
+- Try making games longer by adding a later no-op command to the replay, so that hard
+  players reach superweapons and general powers. Without that, games stay at 11,000 frames.
+- Run the stock engine unattended overnight with `--jobs`. Commit digests only, one file per
+  game, and the generator with a self-test.
+
+Cost: about 100k to 200k tokens, once. Then every game is a test that cost nothing.
+
+## Step 2: report the first difference down to the field
+
+A script that, for a game that differs:
+
+1. finds the first checkpoint that differs and narrows it to the frame;
+2. names the section, object id, template, module and the byte offset in its transfer;
+3. maps the offset to a field name (the port can record field names in a debug `Xfer` mode);
+4. groups failing games by that signature (template, module, field), so that one fix can
+   close many games.
+
+It prints no more than 30 lines. `gen_game_crc.py --long <replay>` already leaves the stock
+engine's per-object dumps. The work is the port side, the comparison and the grouping.
+
+Cost: about 200k to 400k tokens, once. It should halve the reading each fix needs.
+
+## Step 3: fix by signature, largest group first
+
+- Give each worker one signature, its report, the failing games and the C++ function. Do not
+  give it a list of gaps to explore.
+- Aim at 150k tokens. A worker that has not moved the game past the frame by then writes
+  what it found and stops; the coordinator decides on a second attempt.
+- Use the cheaper worker tier by default and the costliest one only for a second attempt or a
+  difference that crosses modules. Set the tier on each worker explicitly, because a worker
+  takes the coordinator's otherwise.
+- Write a focused vector only where the game cannot say why, or for a save format.
+- Merging is unchanged: local checks decide, CI is advisory (`AGENTS.md` §4.4).
+
+## Step 4: saved games from the same games
+
+The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`
+path does this for frame 300). The port compares the file block by block, then loads the
+stock file and plays on beside the stock engine. Group and fix by signature as in step 3.
+This is how the open load defects and `load_game`'s refusals get closed.
+
+## Step 5: the owner's recordings
+
+Generated games cannot exercise human orders: building placement, special powers chosen by
+a player, selection groups, garrisons ordered by hand. 8 to 12 recorded games cover these
+and cost no tokens to check. This also closes Gate 0's corpus item.
+
+## When Stage 1 is done
+
+- At least 200 generated games and every owner recording match the stock CRC over their
+  whole length, run by `zh-sim`.
+- Saves at three checkpoints per game compare block by block, load, and play on matching.
+- Every game-state marker in the inventory is ported or shown to be out of reach of every
+  generated game, with campaign-only items named.
+
+## Unattended runs
+
+- `mutate_check.py` over every merged slice, overnight. Spend tokens only on survivors in
+  code the games do not reach.
+- Regenerate the games' digests after any change to the reference build.
+
+## Stop doing
+
+- Porting inventory items that no game reaches. Campaign items wait for campaign games.
+- Recording vectors for behaviour the games already check.
+- Long coordinator sessions: one batch per session, with state in `HANDOFF.md`.
+- A GitHub comment per slice: one batched update per milestone.
+
+## Stages 2 to 6: most of the remaining cost
+
+C++ code lines are from `FULL_PORT_PLAN.md` §2. At the rate seen so far, roughly 300 to 450
+tokens per C++ line ported, the client is about three quarters of what remains.
+
+| Stage | Size | Free check | Order and levers |
+|---|---|---|---|
+| 2. Assets and client INI | small | parse every retail archive, 0 errors | Run beside Stage 1 when a slot is free, cheaper tier. |
+| 6. Network | about 20,700 lines (LAN and lockstep) | Rust against Rust under loss, and the game CRC | After Stage 1. |
+| 3–5. Renderer, interface, audio, video | `GameClient` about 88,600 lines; the device layer is rewritten, not translated | screenshots against the stock engine at the same replay frame | Build a thin path first: a replay viewer with terrain and plain shapes, then models. After that, each slice is checked by watching a replay instead of a hand-built harness. Needs decision #12 (client crates) before `R2`. |
+
+## Decisions for the owner
+
+1. Overnight engine runs for steps 1 and 4 keep the Mac busy for hours.
+2. Record 8 to 12 games (step 5).
+3. A read-only copy of the reference under a folder name without `Source/`, so workers stop
+   tripping the isolation check.
+4. Client crates (decision #12) before Stage 3.

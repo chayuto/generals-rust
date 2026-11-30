@@ -1,6 +1,7 @@
 # Stage 1 Completion Plan: Headless Replay CRC Parity (`L1`–`L12`)
 
 > **Milestone Target:** `v1.0.0-stage1` — standalone pure-Rust `zh-sim` binary (`crates/zh_sim`) executing full retail replays at 30 Hz and matching stock `GeneralsXZH` `GameLogic::getCRC()` at every checkpoint with zero C++ linked.
+> **Order of work from 2026-11-30:** [ROI_PLAN.md](ROI_PLAN.md). §1 and §4 below predate all 24 games matching; the exit gate is now that plan's "When Stage 1 is done".
 > **Parent Plan:** [FULL_PORT_PLAN.md](FULL_PORT_PLAN.md) | **AI Detail:** [AI_PORT_PLAN.md](AI_PORT_PLAN.md) | **Current Gaps:** [HANDOFF.md](HANDOFF.md), [OPEN_DECISIONS.md](OPEN_DECISIONS.md)
 
 ---
