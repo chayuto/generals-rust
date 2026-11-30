@@ -27,7 +27,7 @@ namespace {
 // `GameLogic::m_sleepyUpdates` is private: its member pointer is taken through an explicit
 // instantiation, which the access rules leave unchecked.
 struct SleepyUpdatesTag {
-    typedef std::vector<UpdateModuleInterface*> GameLogic::*type;
+    typedef std::vector<UpdateModulePtr> GameLogic::*type;
     friend type sleepyUpdatesOf(SleepyUpdatesTag);
 };
 template <typename Tag, typename Tag::type Member>
@@ -209,9 +209,9 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_heap() 
     std::snprintf(path, sizeof path, "%s/f%04u.heap", dir, frame);
     FILE* out = std::fopen(path, "w");
     if (!out) return frame;
-    const std::vector<UpdateModuleInterface*>& heap = TheGameLogic->*sleepyUpdatesOf(SleepyUpdatesTag());
+    const std::vector<UpdateModulePtr>& heap = TheGameLogic->*sleepyUpdatesOf(SleepyUpdatesTag());
     for (size_t i = 0; i < heap.size(); ++i) {
-        UpdateModuleInterface* update = heap[i];
+        UpdateModulePtr update = heap[i];
         const Module* module = dynamic_cast<const Module*>(update);
         const char* tag = module ? TheNameKeyGenerator->keyToName(module->getModuleTagNameKey()).str() : "?";
         std::fprintf(out, "heap\t%zu\t%u\t%s\t%u\t%u\n", i,
