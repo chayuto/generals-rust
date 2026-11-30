@@ -586,6 +586,16 @@ fn is_ported_pickup(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     ai_seams(sim).replaces_state(ctx.owner_id, state_id::PICK_UP_CRATE) == FALSE
 }
 
+/// `loadPostProcess` of the loaded machine's current state: the inner, outer and
+/// attack aggressor states enter again (`AIGuardRetaliate.cpp` 363 to 366, 486 to
+/// 489 and 876 to 879). The result is not used.
+pub(crate) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    let id = current(sim, ctx);
+    if matches!(id, r::INNER | r::OUTER | r::ATTACK_AGGRESSOR) {
+        state_on_enter(sim, ctx, id);
+    }
+}
+
 fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
         r::INNER => inner_on_enter(sim, ctx),

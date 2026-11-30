@@ -19,6 +19,9 @@
 #[allow(dead_code)]
 mod support;
 
+mod load_game_support;
+use load_game_support::set_what_the_file_does_not_hold;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use support::{options_parms, percent_decode, replay_parms, retail_dirs};
@@ -29,10 +32,7 @@ use zh_common::types::{DrawableId, ObjectId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate};
 use zh_common::xfer::game_state_map::MapDirs;
 use zh_common::xfer::{Snapshot, XferSave};
-use zh_logic::arena::ObjectSlot;
-use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
-use zh_logic::modules::update::dozer_ai_update::DozerActionMachine;
-use zh_logic::sim::SimContext;
+use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::gamelogic::game_crc::{game_crc, CrcStrings};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
@@ -66,6 +66,7 @@ const LOADED: [&str; 10] = [
 /// The save vectors of later frames, with units whose derived AI classes the three
 /// games at frame 300 lack: jets and chinooks, jets under an order to guard an area,
 /// missiles in flight. With each, the classes that do not save again as loaded.
+/// The first has units guarding in an attacking state.
 const LATER: [(&str, u32, &[&str]); 3] = [
     ("defcon6.rep", 9000, &[]),
     ("dark_night.rep", 9000, &[]),
@@ -568,8 +569,6 @@ fn retail_loaded_games_play_on() {
 }
 
 /// The later saves of [`LATER`]: loaded, and saved again by the loader's own check.
-/// They are not played on here: `defcon6` loaded at 9000 differs from the saved
-/// game at once (see the plan's loading section).
 #[test]
 fn retail_loaded_later_games_have_their_units() {
     if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {
@@ -594,6 +593,8 @@ fn retail_loaded_later_games_have_their_units() {
                 &[],
                 &CampaignState::default(),
             );
+            let guards = guards_attacking(&mut original.session);
+            assert!(name != LATER[0].0 || !guards.is_empty(), "no guard attacks");
             with_started(&fs, name, Some(&options), dirs, |loaded| {
                 let map = loaded.map.clone();
                 let (sim, parts) = loaded.session.save_parts();
@@ -601,6 +602,8 @@ fn retail_loaded_later_games_have_their_units() {
                 let logic = read.logic.expect("objects");
                 let failed: Vec<&str> = logic.failed.keys().map(String::as_str).collect();
                 assert_eq!(failed, not_loading, "{name}: {:?}", logic.failed);
+                // The guard states' `loadPostProcess` makes the attack states again.
+                assert_eq!(guards_attacking(&mut loaded.session), guards, "{name}");
             })
             .expect("the same game again");
         });
@@ -608,6 +611,70 @@ fn retail_loaded_later_games_have_their_units() {
             return;
         }
     }
+}
+
+/// The first of [`LATER`], `defcon6` at 9000, played on beside the game that was
+/// saved, as [`retail_loaded_games_play_on`] does for frame 300. The other later
+/// saves have not been played on.
+#[test]
+fn retail_loaded_later_games_play_on() {
+    if !cfg!(feature = "retail-xfer-save") || cfg!(feature = "retail-crc") {
+        return;
+    }
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let (name, frame, _) = LATER[0];
+    let options = variant_options(name);
+    with_started(&fs, name, Some(&options), dirs, |original| {
+        while original.session.frame() < frame {
+            original.session.step().expect("step");
+        }
+        let path = original.map_path.clone();
+        let file = original.save(
+            &path,
+            DrawableId(4321),
+            SaveDate::default(),
+            &[],
+            &CampaignState::default(),
+        );
+        with_started(&fs, name, Some(&options), dirs, |loaded| {
+            let map = loaded.map.clone();
+            {
+                let (sim, parts) = loaded.session.save_parts();
+                load_blocks(sim, parts, &file, &map, true).expect("load");
+            }
+            loaded.session.skip_replay_to(frame);
+            set_what_the_file_does_not_hold(&mut original.session, &mut loaded.session);
+            let context = format!("{name} {frame}");
+            play_beside(&context, &mut original.session, &mut loaded.session);
+        })
+        .expect("the same game again");
+    });
+}
+
+/// The units whose guard, in an attacking state, has its attack state.
+fn guards_attacking(session: &mut GameSession<'_>) -> Vec<i32> {
+    let (sim, _) = session.save_parts();
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    let mut out = Vec::new();
+    for slot in slots {
+        let id = sim.world.objects.id_of(slot).expect("id");
+        let modules = sim.world.objects.get(slot).expect("object").behaviors.clone();
+        for (ms, _) in modules {
+            let attacking = sim.dispatch_module(ms, |module, _, _| {
+                let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
+                Some(ai.machine.guard.is_attack())
+            });
+            if attacking.ok().flatten() == Some(true) {
+                out.push(id.0);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 /// `AIAttackState::loadPostProcess`: the victim's team and the locked weapon of
@@ -649,72 +716,6 @@ fn retail_loaded_attack_states_have_their_victims() {
         })
         .expect("the same game again");
     });
-}
-
-/// The action machines of a dozer or worker, after setting them if `write` is
-/// given.
-fn dozer_actions(
-    sim: &mut SimContext,
-    slot: ObjectSlot,
-    write: Option<[DozerActionMachine; 3]>,
-) -> Option<[DozerActionMachine; 3]> {
-    let modules = sim.world.objects.get(slot)?.behaviors.clone();
-    modules.iter().find_map(|&(ms, _)| {
-        sim.dispatch_module(ms, |module, _, _| {
-            let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
-            let brain = match &mut ai.derived {
-                DerivedAi::Dozer(dozer) => &mut dozer.brain,
-                DerivedAi::Worker(worker) => &mut worker.brain,
-                _ => return None,
-            };
-            if let Some(actions) = write {
-                brain.actions = actions;
-            }
-            Some(brain.actions)
-        })
-        .ok()
-        .flatten()
-    })
-}
-
-/// What differs in the reference's loaded game too is given the original's value:
-/// the logic random seed, which no block holds; the mine clearing weapon a new
-/// dozer is made with, which the file's weapon set does not take away; a dozer's
-/// action machines, of which `DozerActionStateMachine::xfer` writes only the task
-/// in a retail transfer build (`DozerAIUpdate.cpp` 842 to 853); and the cell each
-/// object was last filed in (`PartitionData::m_lastCell`), which has no `xfer`,
-/// so that a loaded object looks again at its first filing
-/// (`PartitionManager.cpp` 2127 to 2133).
-fn set_what_the_file_does_not_hold(original: &mut GameSession<'_>, loaded: &mut GameSession<'_>) {
-    let (from, _) = original.save_parts();
-    let (to, _) = loaded.save_parts();
-    to.world.rng = from.world.rng.clone();
-    let slots: Vec<_> = to.world.objects.world_iter().collect();
-    let mut kept = 0;
-    let mut dozers = 0;
-    for slot in slots {
-        let id = to.world.objects.id_of(slot).expect("id");
-        let cell = from.world.partition.object_center_cell(id);
-        to.world.partition.set_object_center_cell(id, cell);
-        let source = from.world.objects.slot_by_id(id).expect("saved object");
-        if let Some(actions) = dozer_actions(from, source, None) {
-            dozer_actions(to, slot, Some(actions)).expect("the same dozer");
-            dozers += 1;
-        }
-        let source = from.world.objects.get(source).expect("saved object");
-        let object = to.world.objects.get_mut(slot).expect("object");
-        for (weapon, saved) in object
-            .weapon_set
-            .weapons
-            .iter_mut()
-            .zip(&source.weapon_set.weapons)
-        {
-            if saved.is_none() && weapon.take().is_some() {
-                kept += 1;
-            }
-        }
-    }
-    eprintln!("{kept} weapons the file does not have taken away, {dozers} dozers");
 }
 
 /// What the entered attack state objects of every unit hold that no block does.
@@ -797,7 +798,18 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 /// classifies the objects in list order, so from reading the reference loses it
 /// too (not run). The object difference stays when the saved game's pathfinder is
 /// copied into the loaded one.
-const MATCHED: [(&str, &str, u32); 2] = [
+///
+/// `defcon6` loaded at 9000 matches only at frame 0. At frame 1 a dead piece of
+/// debris (object 519) dies a second time in the loaded game, which draws random
+/// numbers: `InactiveBody::xfer` leaves out `m_dieCalled` (packet `PKT-175`), so
+/// from reading the reference does the same. Not yet confirmed by a run in which
+/// the saved game loses the flag too.
+const MATCHED: [(&str, &str, u32); 7] = [
+    ("defcon6.rep 9000", "objects", 1),
+    ("defcon6.rep 9000", "seed", 1),
+    ("defcon6.rep 9000", "ai", 1),
+    ("defcon6.rep 9000", "partition", 6),
+    ("defcon6.rep 9000", "players", 33),
     ("defcon6.rep", "objects", 445),
     ("defcon6.rep", "ai", 124),
 ];

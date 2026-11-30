@@ -725,6 +725,16 @@ impl Path {
         (distance, goal)
     }
 
+    /// Returns the point-on-path cache to what a loaded path has: [`Self::xfer`]
+    /// saves none of it. The play-on test applies this to the game it saved.
+    pub fn forget_point_cache(&mut self) {
+        self.cpop_valid = false;
+        self.cpop_countdown = MAX_CPOP;
+        self.cpop_in = Coord3D::default();
+        self.cpop_out = ClosestPointOnPathInfo::default();
+        self.cpop_recent_start = None;
+    }
+
     /// `Path::xfer`, save and load.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         const VERSION: XferVersion = 1;

@@ -2617,6 +2617,10 @@ fn on_object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
 /// `loadPostProcess`, the part that does not need the loaded locomotors.
 fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
     let owner = ctx.owner_slot;
+    // The states transferred inside the module are post processed before it.
+    crate::ai::ai_guard::load_post_process(sim, ctx);
+    crate::ai::ai_tn_guard::load_post_process(sim, ctx);
+    crate::ai::ai_guard_retaliate::load_post_process(sim, ctx);
     if ai(sim, ctx).is_moving() == FALSE {
         ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
         let (pos, layer) = (position_of(sim, owner), layer_of(sim, owner));

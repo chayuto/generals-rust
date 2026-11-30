@@ -719,6 +719,19 @@ fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Stat
     }
 }
 
+/// `loadPostProcess` of the loaded machine's current state. The inner, outer and
+/// attack aggressor states enter again, which makes their attack state (`AIGuard.cpp`);
+/// the idle and return states do nothing. The result is not used.
+pub(crate) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    let id = current(sim, ctx);
+    if matches!(
+        id,
+        guard_state::INNER | guard_state::OUTER | guard_state::ATTACK_AGGRESSOR
+    ) {
+        state_on_enter(sim, ctx, id);
+    }
+}
+
 fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     match id {
         guard_state::INNER => {

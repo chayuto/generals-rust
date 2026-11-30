@@ -332,8 +332,25 @@ Since then (this replaces the table and the class list above):
 **Differences from the reference, open** (seen in the port's own saves at later frames
 of the replay games):
 
-* Playing on from `defcon6` frame 9000: `ai` differs at once, `objects` and the seed
-  after 1 frame, `partition` after 6, `players` after 35.
+* Playing on from `defcon6` frame 9000 (`retail_loaded_later_games_play_on`, with a
+  ratchet): every section matches at frame 0; `objects`, the seed and `ai` differ at
+  frame 1, `partition` at 6, `players` at 33.
+  * Fixed, a port defect: the guard, retaliation and tunnel guard states that attack
+    did not enter again on load (`AIGuard.cpp`, `AIGuardRetaliate.cpp`,
+    `AITNGuard.cpp` `loadPostProcess`). Only the plain guard has a check.
+  * Lost by the reference too, from reading; `tests/load_game_support` supplies each
+    and cites it: AI groups, the pathfind queue and cell count, the path point cache,
+    the path timestamp and blocked state, turret state machines, the source of a
+    jet's last command, the update heap order, and what
+    `AIUpdateInterface::loadPostProcess` does to goal cells.
+  * Next: object 519 (debris) dies again at frame 1. `InactiveBody::xfer` leaves out
+    `m_dieCalled` (`PKT-175`). A first attempt to clear it in the saved game through
+    `as_any_mut` changed nothing; check that `InactiveBody` offers that downcast.
+  * Seen while tracing, differences not shown to matter yet, all lost by the
+    reference from reading: `PhysicsBehavior`'s last collidee (`PKT-348`) and the
+    ground flattened under buildings (a headless save has no terrain visual block).
+  * `dark_night` and `bitter_winter` at 9000 and every save at 12000 have not been
+    played on.
 * `golden_save_late` saves every game at frames 9000 and 12000 and, in a retail
   transfer build, loads each file again; all pass. It compares nothing with the
   reference. Fixed for it: stale team member lists in the save, tunnels with units,

@@ -909,6 +909,14 @@ impl Pathfinder {
     }
 
     /// `crc`.
+    /// Empties the path queue, as `Pathfinder::reset` does before a game is read.
+    /// The play-on test applies this to the game it saved: no block holds the queue.
+    pub fn forget_queue(&mut self) {
+        self.queued_requests = [ObjectId::INVALID; PATHFIND_QUEUE_LEN as usize];
+        self.queue_head = 0;
+        self.queue_tail = 0;
+    }
+
     pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut extent = [0u8; 16];
         let values = [
