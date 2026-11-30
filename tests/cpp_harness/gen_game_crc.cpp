@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <string>
 
 #include "Common/PlayerList.h"
@@ -122,6 +123,55 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_crc() {
     // The engine's own, over the same state.
     std::fprintf(out, "engine\t%08x\n", TheGameLogic->getCRC(CRC_RECALC));
 
+    std::fclose(out);
+    std::fclose(chunks);
+    return frame;
+}
+
+// The frame the engine is on: a cheap call for the driver to follow time by.
+extern "C" __attribute__((visibility("default"), used)) unsigned zh_frame() {
+    return static_cast<unsigned>(TheGameLogic->getFrame());
+}
+
+// `$ZH_WINDOW` is `lo:hi`; `$ZH_OBJECTS` the object ids to dump, comma separated (every
+// object if unset). Writes `$ZH_CRC_DIR/f<frame>.chunks` and `.txt` for a frame in the
+// window, holding only those objects' transfers (what the `objects` section of
+// `zh_dump_crc` holds for them, and its `obj` rows), and returns the frame whatever it is.
+extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_objects() {
+    const unsigned frame = static_cast<unsigned>(TheGameLogic->getFrame());
+    const char* dir = std::getenv("ZH_CRC_DIR");
+    const char* window = std::getenv("ZH_WINDOW");
+    unsigned lo = 0, hi = 0xFFFFFFFFu;
+    if (window) std::sscanf(window, "%u:%u", &lo, &hi);
+    if (!dir || frame < lo || frame > hi) return frame;
+    std::set<unsigned> wanted;
+    if (const char* list = std::getenv("ZH_OBJECTS")) {
+        const char* at = list;
+        while (*at) {
+            char* end = nullptr;
+            wanted.insert(static_cast<unsigned>(std::strtoul(at, &end, 10)));
+            if (end == at) break;
+            at = (*end == ',') ? end + 1 : end;
+        }
+    }
+    char path[1024];
+    std::snprintf(path, sizeof path, "%s/f%04u.chunks", dir, frame);
+    FILE* chunks = std::fopen(path, "w");
+    std::snprintf(path, sizeof path, "%s/f%04u.txt", dir, frame);
+    FILE* out = std::fopen(path, "w");
+    if (!out || !chunks) return frame;
+    RecordingCRC xfer;
+    xfer.prefixed = true;
+    xfer.chunks = chunks;
+    xfer.open("zh");
+    for (Object* obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
+        const unsigned id = static_cast<unsigned>(obj->getID());
+        if (!wanted.empty() && !wanted.count(id)) continue;
+        xfer.key = id;
+        xfer.xferSnapshot(obj);
+        std::fprintf(out, "obj\t%u\t%s\t%08x\n", id, obj->getTemplate()->getName().str(),
+                     xfer.getCRC());
+    }
     std::fclose(out);
     std::fclose(chunks);
     return frame;

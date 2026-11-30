@@ -37,6 +37,11 @@ The rows are read out of the running stock engine, not an oracle build over the
 library, so there is no `-O0` or sanitizer build to compare.
 
 usage: gen_game_crc.py <scratch dir> [--long] [--no-run] [--jobs N] [replay.rep ...]
+       gen_game_crc.py <scratch dir> --window A:B [--objects 519,520] replay.rep
+
+`--window` leaves the objects' transfers at every frame of A..B (the point of the frame
+where `getCRC` would run), for `scripts/obj_trace.py`; `ZH_WINDOW`/`ZH_OBJECTS` carry the
+range and ids to `zh_dump_objects` in `gen_game_crc.cpp`.
 """
 
 import argparse
@@ -93,6 +98,74 @@ def drive(debugger, command, result, internal_dict):
         print("zh: crc %d" % frame)
         if frame >= last:
             return
+
+
+def window(debugger, command, result, internal_dict):
+    # `lo hi line`: dumps the objects at the CRC point of every frame in lo..hi. Runs to
+    # the checkpoint `getCRC` takes in the last hundred frames before `lo` (the
+    # breakpoint there costs one stop in a hundred frames), then stops at `line` of
+    # `GameLogic::update`, where it works out whether a CRC is due, once per frame.
+    lo, hi, line = (int(word) for word in command.split())
+    debugger.SetAsync(False)
+    target = debugger.GetSelectedTarget()
+    process = target.GetProcess()
+
+    def address(name):
+        symbol = target.FindSymbols(name)[0].symbol
+        return symbol.GetStartAddress().GetLoadAddress(target)
+
+    options = lldb.SBExpressionOptions()
+    options.SetIgnoreBreakpoints(True)
+    options.SetOneThreadTimeoutInMicroSeconds(1000 * 1000)
+    options.SetTimeoutInMicroSeconds(120 * 1000 * 1000)
+
+    def call(name):
+        thread = process.GetSelectedThread()
+        value = thread.GetFrameAtIndex(0).EvaluateExpression(
+            "((unsigned(*)())0x%x)()" % address(name), options)
+        if value.GetError().Fail():
+            print("zh: %s" % value.GetError())
+            return None
+        return value.GetValueAsUnsigned()
+
+    def stopped():
+        thread = process.GetSelectedThread()
+        return (process.GetState() == lldb.eStateStopped
+                and thread.GetStopReason() == lldb.eStopReasonBreakpoint)
+
+    if lo > 99:
+        debugger.HandleCommand("breakpoint set --name GameLogic::getCRC --skip-prologue false")
+    frame = 0
+    while lo > 99 and frame < lo - 99:
+        process.Continue()
+        if not stopped():
+            print("zh: stopped early")
+            return
+        thread = process.GetSelectedThread()
+        if thread.GetFrameAtIndex(0).FindRegister("x1").GetValueAsUnsigned() & 0xffffffff != 1:
+            continue
+        frame = call("zh_frame")
+        if frame is None:
+            return
+    if lo > 99:
+        # Stopped where `getCRC` is entered: the state of this frame's CRC point.
+        debugger.HandleCommand("breakpoint delete")
+        frame = call("zh_dump_objects")
+        print("zh: obj %s" % frame)
+        if frame is None or frame >= hi:
+            return
+    debugger.HandleCommand("breakpoint set --file GameLogic.cpp --line %d" % line)
+    while True:
+        process.Continue()
+        if not stopped():
+            print("zh: stopped early")
+            return
+        frame = call("zh_dump_objects")
+        if frame is None:
+            return
+        print("zh: obj %d" % frame)
+        if frame >= hi:
+            return
 """
 
 
@@ -105,19 +178,10 @@ def replay_frames(replay: str, home: pathlib.Path | None) -> int:
     return struct.unpack_from("<I", data, 14)[0]
 
 
-def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
-             out: pathlib.Path, home: pathlib.Path | None, long: bool = False,
-             stop: int | None = None, allow_short: bool = False) -> int | None:
-    """Plays one game. A game that ends before its replay's end (a side won, say) is an
-    error unless `allow_short`, which returns its last checkpoint instead."""
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    env = dict(os.environ)
-    if home:
-        env["HOME"] = str(home)
-    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
-               CNC_GENERALS_ZH_PATH=str(start.ASSETS), ZH_CRC_DIR=str(out))
-    env.pop("ZH_DUMP_PATH", None)
+def lldb_play(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: pathlib.Path,
+              env: dict, command: str) -> subprocess.CompletedProcess:
+    """Starts the stock engine on `replay` under lldb, loads the dumper and runs the
+    driver `command` (`zh_drive` or `zh_window`); the output is left in `out/lldb.log`."""
     commands = [
         # The first call of a game only asks to be run again; the second loads.
         "breakpoint set --name GameLogic::tryStartNewGame",
@@ -128,18 +192,70 @@ def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
         f"process load {dylib}",
         f"command script import {driver}",
         f"command script add -f {driver.stem}.drive zh_drive",
-        f"zh_drive {stop or (NO_LAST_FRAME if long else LAST_FRAME)}",
+        f"command script add -f {driver.stem}.window zh_window",
+        command,
         "kill",
         "quit",
     ]
     argv = ["lldb", "--batch"]
-    for command in commands:
-        argv += ["-o", command]
+    for item in commands:
+        argv += ["-o", item]
     argv += ["-k", "bt 15", "-k", "quit", "-o", "quit", "--", str(start.BINARY), "-headless",
              "-assetPath", str(start.ASSETS), "-ignoreReplaySyncErrors", "-replay", replay]
     done = subprocess.run(argv, env=env, cwd=start.BINARY.parent, capture_output=True,
                           text=True, errors="replace", timeout=4 * 3600)
     (out / "lldb.log").write_text(done.stdout + done.stderr)
+    return done
+
+
+def fresh_run(out: pathlib.Path, home: pathlib.Path | None) -> dict:
+    """Empties `out`; the environment of a stock run that writes its dumps there."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    env = dict(os.environ)
+    if home:
+        env["HOME"] = str(home)
+    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
+               CNC_GENERALS_ZH_PATH=str(start.ASSETS), ZH_CRC_DIR=str(out))
+    env.pop("ZH_DUMP_PATH", None)
+    return env
+
+
+def checkpoint_line() -> int:
+    """The line of `GameLogic::update` where it works out whether a CRC is due: reached
+    once per frame, after what the reference does before it takes one."""
+    source = (start.ROOT / "vendor/GeneralsX/GeneralsMD/Code/GameEngine/Source/GameLogic/"
+              "System/GameLogic.cpp").read_text(errors="replace").splitlines()
+    return next(n for n, text in enumerate(source, 1)
+                if text.strip().startswith("Bool generateForMP ="))
+
+
+def run_window(dylib: pathlib.Path, driver: pathlib.Path, replay: str, out: pathlib.Path,
+               home: pathlib.Path | None, lo: int, hi: int, objects: list[int]) -> list[int]:
+    """Plays one game to frame `hi`, dumping `objects` (all if empty) at every frame of
+    `lo..hi` into `out`, in the layout of the checkpoint dumps. Returns the frames."""
+    env = fresh_run(out, home)
+    env["ZH_WINDOW"] = f"{lo}:{hi}"
+    env["ZH_OBJECTS"] = ",".join(map(str, objects))
+    if not objects:
+        env.pop("ZH_OBJECTS")
+    done = lldb_play(dylib, driver, replay, out, env,
+                     f"zh_window {lo} {hi} {checkpoint_line()}")
+    frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))
+    if not frames or frames[-1] < hi:
+        sys.stderr.write(done.stdout[-3000:] + done.stderr[-3000:])
+        raise SystemExit(f"{replay}: stopped before frame {hi}")
+    return frames
+
+
+def run_game(dylib: pathlib.Path, driver: pathlib.Path, replay: str,
+             out: pathlib.Path, home: pathlib.Path | None, long: bool = False,
+             stop: int | None = None, allow_short: bool = False) -> int | None:
+    """Plays one game. A game that ends before its replay's end (a side won, say) is an
+    error unless `allow_short`, which returns its last checkpoint instead."""
+    env = fresh_run(out, home)
+    done = lldb_play(dylib, driver, replay, out, env,
+                     f"zh_drive {stop or (NO_LAST_FRAME if long else LAST_FRAME)}")
     frames = [int(line.split()[2]) for line in done.stdout.splitlines()
               if line.startswith("zh: crc ")]
     # A whole replay takes its last checkpoint less than an interval before its end.
@@ -234,8 +350,14 @@ def main() -> int:
     parser.add_argument("--long", action="store_true", help="each replay to its end")
     parser.add_argument("--no-run", action="store_true", help="summarize existing dumps")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--window", help="A:B: dump objects at every frame of A..B (no CRC "
+                        "rows) into <scratch>/<replay>.win, instead of the checkpoints")
+    parser.add_argument("--objects", default="", help="with --window, the object ids "
+                        "(comma separated; default every object)")
     parser.add_argument("--stop", type=int, help="end each named replay's run at this frame")
     args = parser.parse_args()
+    if args.window and not args.replays:
+        parser.error("--window needs the replays named")
     if args.stop and not args.replays:
         parser.error("--stop cuts runs short, so it needs the replays named")
     scratch = args.scratch.resolve()
@@ -262,6 +384,14 @@ def main() -> int:
     def one(game):
         replay, game_home = game
         out = scratch / replay.removesuffix(".rep")
+        if args.window:
+            lo, hi = (int(n) for n in args.window.split(":"))
+            out = out.with_name(out.name + ".win")
+            if not args.no_run:
+                run_window(dylib, driver, replay, out, game_home, lo, hi,
+                           [int(n) for n in args.objects.split(",") if n])
+            print(replay, "frames", lo, "to", hi, "in", out, flush=True)
+            return []
         if not args.no_run:
             run_game(dylib, driver, replay, out, game_home, args.long, args.stop)
         frames = sorted(int(p.stem[1:]) for p in out.glob("f*.txt"))

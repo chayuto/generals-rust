@@ -2,17 +2,19 @@
 
 pub const USAGE: &str = "\
 usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
-              [--trace-crc DIR [--trace-frame N]]
+              [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID]]
 
   <replay>             a replay file, or the name of one in the user data
                        directory's Replays folder
   --frames N           logic frames to play (default: the replay's frame count)
   --dump-crc-sections  print the running CRC after each section at every checkpoint
   --keep-going         play on past unported code instead of stopping at the first
-  --trace-crc DIR      write every transfer of the checkpoints (of frame N only, with
-                       --trace-frame) into DIR, as the reference's dumps are laid out;
-                       a build with --features call-sites also names the line of the
-                       port that made each (scripts/crc_diff.py)
+  --trace-crc DIR      write every transfer of the checkpoints (of frame N only, or of
+                       every frame A..B, with --trace-frame; --trace-objects ID,ID
+                       keeps only those objects') into DIR, as the reference's dumps
+                       are laid out; a build with --features call-sites also names the
+                       line of the port that made each (scripts/crc_diff.py,
+                       scripts/obj_trace.py)
 
 The installed game is read from $ZH_DIR (default ~/Games/generalszh), the user data
 from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
@@ -27,7 +29,9 @@ pub struct Args {
     pub dump_crc_sections: bool,
     pub keep_going: bool,
     pub trace_crc: Option<String>,
-    pub trace_frame: Option<u32>,
+    /// First and last frame traced (a checkpoint only, if it is one, when a single frame).
+    pub trace_frame: Option<(u32, u32)>,
+    pub trace_objects: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,11 +60,24 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
                 args.trace_crc = Some(words.next().ok_or("--trace-crc needs a directory")?);
             }
             "--trace-frame" => {
-                let value = words.next().ok_or("--trace-frame needs a number")?;
-                let frame = value
-                    .parse()
-                    .map_err(|_| format!("--trace-frame: `{value}` is not a frame"))?;
-                args.trace_frame = Some(frame);
+                let value = words.next().ok_or("--trace-frame needs a frame or A:B")?;
+                let bad = || format!("--trace-frame: `{value}` is not a frame or A:B");
+                let (first, last) = value.split_once(':').unwrap_or((&value, &value));
+                let first: u32 = first.parse().map_err(|_| bad())?;
+                let last: u32 = last.parse().map_err(|_| bad())?;
+                if last < first {
+                    return Err(bad());
+                }
+                args.trace_frame = Some((first, last));
+            }
+            "--trace-objects" => {
+                let value = words.next().ok_or("--trace-objects needs object ids")?;
+                for id in value.split(',').filter(|id| !id.is_empty()) {
+                    args.trace_objects.push(
+                        id.parse()
+                            .map_err(|_| format!("--trace-objects: `{id}` is not an object id"))?,
+                    );
+                }
             }
             option if option.starts_with('-') => return Err(format!("unknown option {option}")),
             _ if replay.is_some() => return Err(format!("unexpected argument {word}")),
@@ -68,8 +85,8 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
         }
     }
     args.replay = replay.ok_or("no replay named")?;
-    if args.trace_frame.is_some() && args.trace_crc.is_none() {
-        return Err("--trace-frame needs --trace-crc".to_owned());
+    if (args.trace_frame.is_some() || !args.trace_objects.is_empty()) && args.trace_crc.is_none() {
+        return Err("--trace-frame and --trace-objects need --trace-crc".to_owned());
     }
     Ok(Command::Play(args))
 }
@@ -98,8 +115,28 @@ mod tests {
             panic!("not parsed");
         };
         assert_eq!(args.trace_crc.as_deref(), Some("out"));
-        assert_eq!(args.trace_frame, Some(300));
+        assert_eq!(args.trace_frame, Some((300, 300)));
         assert!(run(&["a.rep", "--trace-frame", "300"]).is_err());
+    }
+
+    #[test]
+    fn a_trace_may_name_a_range_of_frames_and_some_objects() {
+        let Ok(Command::Play(args)) = run(&[
+            "a.rep",
+            "--trace-crc",
+            "out",
+            "--trace-frame",
+            "3301:3400",
+            "--trace-objects",
+            "519,520",
+        ]) else {
+            panic!("not parsed");
+        };
+        assert_eq!(args.trace_frame, Some((3301, 3400)));
+        assert_eq!(args.trace_objects, vec![519, 520]);
+        assert!(run(&["a.rep", "--trace-crc", "o", "--trace-frame", "9:3"]).is_err());
+        assert!(run(&["a.rep", "--trace-crc", "o", "--trace-objects", "x"]).is_err());
+        assert!(run(&["a.rep", "--trace-objects", "5"]).is_err());
     }
 
     #[test]
