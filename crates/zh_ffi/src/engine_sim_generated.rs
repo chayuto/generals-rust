@@ -1077,6 +1077,9 @@ impl SimApi for EngineSim<'_> {
     fn notify_bone_fx_damage_state_change( &mut self, owner: ObjectSlot, old_state: BodyDamageType, new_state: BodyDamageType, ) {
         not_wired("notify_bone_fx_damage_state_change")
     }
+    fn notify_object_count_changed(&mut self) {
+        not_wired("notify_object_count_changed")
+    }
     fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
         self.engine_set_model_condition_state(owner, flag)
     }
