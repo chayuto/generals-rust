@@ -357,7 +357,7 @@ fn read_shorts(file: &mut File, n: usize) -> Res<Vec<i16>> {
         .collect())
 }
 
-/// `ParseBlendTileData`, with the texture images left out.
+/// `ParseBlendTileData`; the texture images of `readTexClass` load by name elsewhere.
 fn parse_blend_tile_data(
     file: &mut File,
     version: u16,
