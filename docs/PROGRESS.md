@@ -27,7 +27,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 |---|---|---|
 | 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects. | `ROI_PLAN.md` "When Stage 1 is done" |
 | 2. Assets and client INI | Started: `zh_assets` reads string tables, `.dds` and `.tga` textures and W3D models. | every retail asset and client INI opens in Rust |
-| 3. Renderer | Not started. The client crates wait until this stage (owner, 2026-11-30). | a replay plays back on screen |
+| 3. Renderer | Not started. Zero-crate client slices start 2026-12-01 (`A2` client INI first); the named crates are asked for before `R2`. | a replay plays back on screen |
 | 4. Interface and input | Not started. | a solo skirmish runs end to end |
 | 5. Audio and video | Not started. | sound, music and videos play |
 | 6. Network | Not started. | a LAN game with no C++ |

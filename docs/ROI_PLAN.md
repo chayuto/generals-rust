@@ -242,3 +242,4 @@ tokens per C++ line ported, the client is about three quarters of what remains.
    everything else, line numbers included, is unchanged. Search it from the shell; cite the
    `vendor/GeneralsX` path.
 4. Client crates (decision #12): they wait until Stage 3.
+5. (2026-12-01) Tokens move to porting new code: one capped worker keeps fixing the generated games that differ earliest; the rest port the client, zero-crate slices first (`A2` client INI, then `A1`, `A3`, `R1`). Reason: about 5M tokens of fixing since 2026-11-30 ported 646 C++ lines while 305k remain, and each fix now costs a worker's whole budget.
