@@ -80,6 +80,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: The state the draw modules derived from `W3DModelDraw` compute each frame, with the rendering left out: tread scrolling (`W3DTankDraw`, also what `W3D
 
+### `crates/zh_client_core/src/transitions.rs`
+
+- client: comment: A style whose behaviour is not ported (see the module doc), by its number.
+- client: comment: The other twelve styles (`BUTTONFLASH`, `WINSCALEUP`, `MAINMENUSCALEUP`, `TYPETEXT`, `SCREENFADE`, `COUNTUP`, `FULLFADE`, `TEXTONFRAME`, `MAINMENUMEDI
+
 ### `crates/zh_common/src/io/map_object.rs`
 
 - client: comment: The render objects, the editor colour and the tree id are client data and are left out.
