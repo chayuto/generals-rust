@@ -780,8 +780,8 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
     assert_eq!(money(game, computer), before.1);
     assert_eq!(game.scripts.engine.frame_object_count_changed, 0);
 
-    // A named object that is gone by the next frame was reported with the frame
-    // it went in.
+    // A named object that is gone by the next frame was reported when it went,
+    // and the object count changed in the frame of its destruction.
     let (id, slot) = objects_of(game, human)
         .into_iter()
         .find(|&(_, s)| !is_kind(game, s, KindOfType::Structure))
@@ -795,7 +795,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
     game.sim.process_destroy_list();
     game.sim.world.frame = 9;
     update(game);
-    assert_eq!(game.scripts.engine.frame_object_count_changed, 8);
+    assert_eq!(game.scripts.engine.frame_object_count_changed, 5);
     assert_eq!(game.scripts.engine.unit_named("scout"), None);
     assert!(game.scripts.engine.did_unit_exist("scout"));
 
