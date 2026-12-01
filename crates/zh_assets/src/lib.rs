@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod csf;
 pub mod dds;
 pub mod model;
+pub mod str_file;
 pub mod tga;
 pub mod w3d;
 pub mod wwmath;
