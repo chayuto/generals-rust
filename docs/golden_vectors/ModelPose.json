@@ -1,0 +1,11 @@
+{
+  "animations": 3146,
+  "posed": 3093,
+  "no_animation": 53,
+  "no_hierarchy": 0,
+  "clocked_models": 3,
+  "vectors": [
+    { "seed": 0, "field": "clock", "count": 3, "digest": "060bd783b86a2744" },
+    { "seed": 0, "field": "pose", "count": 3146, "digest": "7eda257217f25bae" }
+  ]
+}

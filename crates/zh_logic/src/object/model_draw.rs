@@ -83,7 +83,7 @@ pub struct ModelConditionBoneSpec {
     pub model_name: String,
     /// `m_animations.front()`.
     pub first_animation: Option<String>,
-    /// `m_animations`, lower case, in order (a repeat count is not kept).
+    /// `m_animations`, lower case, in order, each as often as its repeat count says.
     pub animations: Vec<String>,
     /// `m_transitionKey`; empty for `NAMEKEY_INVALID`.
     pub transition_key: String,
@@ -328,6 +328,13 @@ fn parse_state_field(
         }
         "Animation" | "IdleAnimation" => {
             let name = ini.next_ascii_string()?.to_ascii_lowercase();
+            // `<distance covered> <times to repeat>`: a repeat count weights the random
+            // choice among a state's animations by listing the animation that often.
+            let _distance = ini.next_token_or_null(SEPS_DEFAULT);
+            let repeat = ini
+                .next_token_or_null(SEPS_DEFAULT)
+                .map_or(1, |t| t.parse::<i32>().unwrap_or(0))
+                .max(1);
             if info.anims_copied_from_default {
                 info.anims_copied_from_default = false;
                 info.first_animation = None;
@@ -337,7 +344,9 @@ fn parse_state_field(
                 if info.first_animation.is_none() {
                     info.first_animation = Some(name.clone());
                 }
-                info.animations.push(name);
+                for _ in 0..repeat {
+                    info.animations.push(name.clone());
+                }
             }
         }
         "TransitionKey" => info.transition_key = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase(),
