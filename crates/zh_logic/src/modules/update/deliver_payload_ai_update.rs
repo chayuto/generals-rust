@@ -8,9 +8,7 @@
 //! The module is an `AIUpdateInterface` with [`DerivedAi::DeliverPayload`].
 //!
 //! Showing and hiding sub objects is client only. Not ported:
-//! `projectileFireAtObjectOrPosition` of a visible payload that is a
-//! projectile and has a `VisiblePayloadWeaponTemplate` (it is created and left
-//! where it is), the delivery decal, the dive sound and `StrafeWeaponFX`, and
+//! the delivery decal, the dive sound and `StrafeWeaponFX`, and
 //! loading a save. Where the reference reads the front of an empty contain list
 //! (visible payload left, contain empty) the port drops nothing from it.
 
@@ -727,9 +725,23 @@ fn create_visible_item(sim: &mut dyn SimApi, ctx: ModuleContext, data: &DeliverP
         back.add(&position(sim, payload));
         sim.set_object_position(payload, &back);
     }
-    // A projectile with its weapon would be fired from here; see the module doc.
-    if sim.projectile_launcher_id(payload).is_some() && !data.visible_payload_weapon.is_empty() {
-        return;
+    // A missile is fired at the target. Without a weapon template to fire it with, it is
+    // dropped like a bomb.
+    if sim.projectile_launcher_id(payload).is_some() {
+        let veterancy = sim.object_veterancy_level(owner) as usize;
+        let exhaust = sim
+            .rules()
+            .weapon_store
+            .find_weapon_template(&data.visible_payload_weapon)
+            .map(|w| w.projectile_exhaust[veterancy].clone());
+        if let Some(exhaust) = exhaust {
+            let target = dp(sim, ctx).target_pos;
+            if sim.fire_projectile(payload, None, &target, &data.visible_payload_weapon, &exhaust)
+                != FALSE
+            {
+                return;
+            }
+        }
     }
     if data.exit_pitch_rate != 0.0 {
         let rate = sim.physics_center_of_mass_offset(payload) * data.exit_pitch_rate;
