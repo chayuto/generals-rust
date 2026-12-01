@@ -210,3 +210,16 @@ fn golden_countermeasures_behavior() {
     }
     assert_eq!(rows_compared, 80 * 60);
 }
+
+/// `Object::hasCountermeasures` needs the upgrade: a weapon only tells a plane of its
+/// missile (and draws the evasion roll) once the module is active. Generated game
+/// g1_002 (frame 8696) drew the roll for a plane without the upgrade.
+#[test]
+fn only_an_upgraded_plane_has_countermeasures() {
+    let mut sim = world(VECTORS, "OracleCmAI", definitions);
+    sim.world.next_object_id = 1000;
+    let plane = spawn(&mut sim, "CM_Plane0", 0, 0.0, 0.0);
+    assert_eq!(sim.has_countermeasures(plane), FALSE);
+    sim.grant_upgrade(plane, "U_CM", FALSE);
+    assert_ne!(sim.has_countermeasures(plane), FALSE);
+}

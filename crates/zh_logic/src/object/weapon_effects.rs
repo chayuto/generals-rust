@@ -396,9 +396,9 @@ fn launch(
     if let Some(v) = victim {
         // Only a jet that is not supersonic may drop decoys.
         if is_kind(sim, projectile, KindOfType::SmallMissile)
+            && sim.has_countermeasures(v) != FALSE
             && sim.object(v).is_some_and(|o| {
-                o.countermeasures_slot.is_some()
-                    && o.ai_slot.is_some()
+                o.ai_slot.is_some()
                     && o.cur_locomotor_set != LocomotorSetType::Supersonic
             })
         {

@@ -168,6 +168,9 @@ impl SimView for EngineSim<'_> {
     fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
         not_wired("special_ability_is_active")
     }
+    fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
+        not_wired("has_countermeasures")
+    }
     fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
         not_wired("special_ability_charges")
     }
