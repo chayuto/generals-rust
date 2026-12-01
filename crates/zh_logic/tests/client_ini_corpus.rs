@@ -21,7 +21,8 @@ fn game_dir() -> Option<String> {
         .then_some(dir)
 }
 
-/// The blocks `zh_assets::client_ini` parses; grows with each family.
+/// The blocks `zh_assets::client_ini` parses: all 30 of `CLIENT_BLOCKS`, plus `FXList`,
+/// `ParticleSystem` and the water and weather blocks.
 const PARSED: &[&str] = zh_assets::client_ini::ClientIni::HANDLED;
 
 #[test]
@@ -44,6 +45,20 @@ fn retail_client_blocks_all_parse() {
             }
         }
     }
+    // Every handled kind that retail defines appears; `MapCache` is written by the game.
+    for kind in PARSED.iter().filter(|k| **k != "MapCache") {
+        assert!(
+            report
+                .blocks
+                .contains_key(&(kind.to_string(), BlockStatus::Loaded)),
+            "no {kind} block loaded"
+        );
+    }
+    assert_eq!(
+        report.total(BlockStatus::Client),
+        0,
+        "client blocks are still skipped"
+    );
     let mut failures: Vec<String> = report
         .failures
         .iter()
@@ -57,6 +72,15 @@ fn retail_client_blocks_all_parse() {
         "client blocks not parsed: {bad:?}\n{failures:#?}"
     );
     let client = &loader.stores.client;
+    eprintln!(
+        "audio_events={} command_map={} campaigns={} videos={} eva_events={} cursors={}",
+        client.audio_events.len(),
+        client.command_map.len(),
+        client.campaigns.len(),
+        client.videos.len(),
+        client.eva_events.len(),
+        client.mouse_cursors.len()
+    );
     eprintln!(
         "particle_systems={} fx_lists={} images={} animations={} duplicate_animations={}",
         client.particle_systems.len(),

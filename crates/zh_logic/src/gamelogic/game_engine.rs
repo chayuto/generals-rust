@@ -138,6 +138,16 @@ const CLIENT_BLOCKS: [&str; 30] = [
     "WindowTransition",
 ];
 
+/// Client-only files whose `loadFileDirectory` the logic's startup sequence never reaches:
+/// `MetaMap` and `HeaderTemplateManager` read the language folder, the window transition
+/// handler and `CreditsManager` their own files.
+pub const CLIENT_ONLY_PATHS: &[&str] = &[
+    "Data\\English\\CommandMap",
+    "Data\\English\\HeaderTemplate",
+    "Data\\INI\\WindowTransitions",
+    "Data\\INI\\Credits",
+];
+
 /// One step of the startup sequence: the `loadFileDirectory` paths of one subsystem.
 /// The order is that of `GameEngine::init`; audio and client subsystems are included
 /// because their blocks must be accounted for.
@@ -399,6 +409,12 @@ impl GameDataLoader {
         if fresh {
             client_name_keys::after_init_paths(&mut self.rules);
         }
+        // After the logic's names, so the numbering of those does not move.
+        for path in CLIENT_ONLY_PATHS {
+            for file in file_directory_list(fs, path) {
+                self.load_archive_file(fs, &file, IniLoadType::Overwrite);
+            }
+        }
         self.rules.thing_factory.post_process_load();
         self.rules.mark_base_loaded();
     }
@@ -467,7 +483,7 @@ impl GameDataLoader {
         load_type: IniLoadType,
     ) -> usize {
         // One-line blocks.
-        if kind == "ReallyLowMHz" {
+        if kind == "ReallyLowMHz" && !ClientIni::handles(kind) {
             self.report.count(kind, BlockStatus::Client);
             return i + 1;
         }
@@ -499,8 +515,9 @@ impl GameDataLoader {
                 self.rules.particle_system_names.insert(name.clone());
                 None
             }
-            "MapData" | "ScriptAction" | "ScriptCondition" | "WaterSet" | "WaterTransparency"
-            | "Weather" | "WebpageURL" => Some(BlockStatus::Unported),
+            "MapData" | "ScriptAction" | "ScriptCondition" | "WebpageURL" => {
+                Some(BlockStatus::Unported)
+            }
             _ => None,
         };
         if let Some(status) = status {

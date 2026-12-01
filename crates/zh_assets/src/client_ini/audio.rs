@@ -153,7 +153,7 @@ ini_block! {
 }
 
 /// `INI::parseAudioEventRTS`: an event name, or `NoSound` which leaves the member as is.
-fn parse_audio_event_rts(ini: &mut IniReader<'_>, store: &mut String) -> Result<(), IniError> {
+pub(crate) fn parse_audio_event_rts(ini: &mut IniReader<'_>, store: &mut String) -> Result<(), IniError> {
     let token = ini.next_token(SEPS_DEFAULT)?;
     if !token.eq_ignore_ascii_case("NoSound") {
         *store = token.to_owned();

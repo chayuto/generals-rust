@@ -677,10 +677,10 @@ fn every_block_is_counted_by_what_happened_to_it() {
     assert_eq!(count(&loader, "Armor", BlockStatus::Loaded), 1);
     assert_eq!(count(&loader, "Armor", BlockStatus::Failed), 1);
     assert_eq!(count(&loader, "NotABlock", BlockStatus::Unknown), 1);
-    assert_eq!(count(&loader, "Video", BlockStatus::Client), 1);
-    assert_eq!(count(&loader, "ReallyLowMHz", BlockStatus::Client), 1);
+    assert_eq!(count(&loader, "Video", BlockStatus::Loaded), 1);
+    assert_eq!(count(&loader, "ReallyLowMHz", BlockStatus::Loaded), 1);
     assert_eq!(count(&loader, "FXList", BlockStatus::Loaded), 1);
-    assert_eq!(count(&loader, "Weather", BlockStatus::Unported), 1);
+    assert_eq!(count(&loader, "Weather", BlockStatus::Loaded), 1);
     assert_eq!(count(&loader, "Science", BlockStatus::Loaded), 1);
     assert!(loader.rules.fx_list_names.contains("FX_Test"));
     let failure = &loader.report.failures[0];
@@ -932,7 +932,7 @@ fn reading_resumes_at_the_block_after_an_unknown_line() {
     assert_eq!(count(&loader, "Stray", BlockStatus::Unknown), 1);
     assert_eq!(count(&loader, "Armor", BlockStatus::Loaded), 2);
     assert_eq!(loader.report.total(BlockStatus::Unknown), 2);
-    assert_eq!(count(&loader, "ReallyLowMHz", BlockStatus::Client), 1);
+    assert_eq!(count(&loader, "ReallyLowMHz", BlockStatus::Loaded), 1);
 }
 
 const PROBE: &str = include_str!("../../../tests/cpp_harness/game_data_probe.ini");
