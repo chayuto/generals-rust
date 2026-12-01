@@ -175,6 +175,14 @@ measured from the object's layer (bridges); `GarrisonContain` station bones were
 were never fired. Joined, 26 of 40 games match (21 before), none earlier. Workers report
 their own token use low: by the harness count they used 215k to 350k, against 150k.
 
+Round 5 (2026-12-01, three workers, about 500k tokens, capped at about 100 tool calls each):
+two fixes, each worth one worker's whole budget. `WeaponSet::isAbleToUseWeaponAgainstTarget`
+calls the range check that does not hold back a quarter cell (moved seven games, three to a
+match); `Pathfinder::updatePos` and `updateGoal` also mark the ground cells for an object at a
+bridge end (the port passed "never"). Joined, 30 of 40 games match (26 before), none earlier.
+Each remaining difference now takes one worker's budget to find, so the next lever is a tracer
+for whatever the remaining games share, not more workers.
+
 ## Step 4: saved games from the same games
 
 The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`

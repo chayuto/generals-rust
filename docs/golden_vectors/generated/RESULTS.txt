@@ -5,31 +5,31 @@ g1_002  rogue agent           3        11000   AmericaLaserGeneral/E,AmericaAirF
 g1_003  winter wolf           2        45000   GLA/E,GLAStealthGeneral/H                                                                                                   match
 g1_004  floodedplains         4        11000   China/E,ChinaNukeGeneral/M,GLAToxinGeneral/M,GLADemolitionGeneral/H                                                         match
 g1_005  tournament urban      2        11000   America/H,GLAStealthGeneral/E                                                                                               match
-g1_006  cairo commandos       3        45000   AmericaAirForceGeneral/H,AmericaLaserGeneral/M,AmericaSuperWeaponGeneral/E                                                  first difference at frame 14500 (objects,seed,aigroups)
-g1_007  final crusade         2        27000   China/H,GLA/M                                                                                                               first difference at frame 8900 (objects,seed,partition,pathfinder)
+g1_006  cairo commandos       3        45000   AmericaAirForceGeneral/H,AmericaLaserGeneral/M,AmericaSuperWeaponGeneral/E                                                  first difference at frame 16300 (aigroups)
+g1_007  final crusade         2        27000   China/H,GLA/M                                                                                                               first difference at frame 17600 (seed)
 g1_008  seaside mutiny        2        11000   ChinaInfantryGeneral/H                                                                                                      match
 g1_009  lone eagle            3        36000   ChinaNukeGeneral/E,ChinaTankGeneral/E,GLAToxinGeneral/E                                                                     match
 g1_010  twilight flame        7        11000   GLAStealthGeneral/H,GLA/E,China/E,GLADemolitionGeneral/E,ChinaNukeGeneral/E,AmericaLaserGeneral/H,AmericaAirForceGeneral/E  match
 g1_011  iron dragon           6        11000   AmericaSuperWeaponGeneral/E,America/M,ChinaInfantryGeneral/M,GLAStealthGeneral/E,America/E,GLADemolitionGeneral/H           match
 g1_012  mountain guns         2        45000   AmericaLaserGeneral/E,ChinaTankGeneral/M                                                                                    match
-g1_013  fortress avalanche    5        11000   GLAToxinGeneral/H,AmericaAirForceGeneral/M,GLA/M,China/H,ChinaNukeGeneral/M                                                 first difference at frame 9300 (objects,seed,pathfinder)
+g1_013  fortress avalanche    5        11000   GLAToxinGeneral/H,AmericaAirForceGeneral/M,GLA/M,China/H,ChinaNukeGeneral/M                                                 match
 g1_014  whiteout              6        36000   ChinaInfantryGeneral/M,AmericaSuperWeaponGeneral/M,GLA/M,America/M,AmericaSuperWeaponGeneral/M,AmericaAirForceGeneral/H     first difference at frame 12500 (objects,seed,partition,pathfinder,aigroups)
 g1_015  wasteland warlords    2        27000   GLAToxinGeneral/M,ChinaTankGeneral/M                                                                                        first difference at frame 13000 (objects)
-g1_016  destruction station   7        27000   China/H,ChinaInfantryGeneral/M,AmericaLaserGeneral/E,GLADemolitionGeneral/M,ChinaNukeGeneral/H,GLAStealthGeneral/E,China/M  first difference at frame 9200 (seed)
-g1_017  defcon6               3        27000   GLAToxinGeneral/M,AmericaSuperWeaponGeneral/M,GLA/E                                                                         first difference at frame 14400 (objects,seed,partition)
+g1_016  destruction station   7        27000   China/H,ChinaInfantryGeneral/M,AmericaLaserGeneral/E,GLADemolitionGeneral/M,ChinaNukeGeneral/H,GLAStealthGeneral/E,China/M  first difference at frame 13000 (objects,seed,pathfinder)
+g1_017  defcon6               3        27000   GLAToxinGeneral/M,AmericaSuperWeaponGeneral/M,GLA/E                                                                         match
 g1_018  green pastures        6        27000   America/M,GLAStealthGeneral/H,ChinaTankGeneral/H,ChinaNukeGeneral/H,ChinaInfantryGeneral/E,GLADemolitionGeneral/M           first difference at frame 10300 (partition)
 g1_019  flash effect          2        18000   AmericaAirForceGeneral/E,AmericaLaserGeneral/M                                                                              match
 g1_020  overland              2        27000   AmericaAirForceGeneral/H,GLADemolitionGeneral/H                                                                             match
 g1_021  winding river         2        18000   GLAStealthGeneral/H                                                                                                         match
 g1_022  golden oasis          4        11000   China/M,ChinaNukeGeneral/H,GLA/E,America/M                                                                                  match
 g1_023  bombardment beach     2        27000   AmericaSuperWeaponGeneral/H,ChinaTankGeneral/E                                                                              match
-g1_024  alpine assault        2        27000   ChinaInfantryGeneral/H,AmericaLaserGeneral/E                                                                                first difference at frame 15000 (objects,seed)
-g1_025  tournament city       5        45000   AmericaAirForceGeneral/H,GLA/E,AmericaSuperWeaponGeneral/H,GLADemolitionGeneral/M,ChinaInfantryGeneral/E                    first difference at frame 17400 (objects,seed,partition,pathfinder)
+g1_024  alpine assault        2        27000   ChinaInfantryGeneral/H,AmericaLaserGeneral/E                                                                                match
+g1_025  tournament city       5        45000   AmericaAirForceGeneral/H,GLA/E,AmericaSuperWeaponGeneral/H,GLADemolitionGeneral/M,ChinaInfantryGeneral/E                    first difference at frame 19300 (aigroups)
 g1_026  heartland shield      2        18000   AmericaLaserGeneral/M,ChinaTankGeneral/E                                                                                    match
 g1_027  tournament desert     2        27000   China/H                                                                                                                     match
 g1_028  tournament continent  3        11000   ChinaNukeGeneral/H,GLAStealthGeneral/M                                                                                      match
 g1_029  homeland alliance     2        27000   ChinaTankGeneral/H                                                                                                          match
-g1_030  death valley          8        45000   ChinaInfantryGeneral/M,GLA/E,America/E,AmericaAirForceGeneral/H,ChinaNukeGeneral/E,China/H,GLAStealthGeneral/H              first difference at frame 9900 (objects,seed)
+g1_030  death valley          8        45000   ChinaInfantryGeneral/M,GLA/E,America/E,AmericaAirForceGeneral/H,ChinaNukeGeneral/E,China/H,GLAStealthGeneral/H              first difference at frame 12300 (objects,seed)
 g1_031  killing fields        2        11000   GLADemolitionGeneral/H,GLAToxinGeneral/E                                                                                    match
 g1_032  victory valley        4        11000   AmericaLaserGeneral/E,GLAStealthGeneral/E,ChinaTankGeneral/M,AmericaAirForceGeneral/E                                       match
 g1_033  silent river          2        27000   America/E,ChinaNukeGeneral/H                                                                                                match
@@ -37,5 +37,5 @@ g1_034  thefrontline          2        11000   GLA/H,GLADemolitionGeneral/H     
 g1_035  tournamentb           2        11000   GLAToxinGeneral/M,ChinaInfantryGeneral/M                                                                                    match
 g1_036  lights out            4        11000   AmericaSuperWeaponGeneral/H,China/E,AmericaLaserGeneral/E,AmericaSuperWeaponGeneral/E                                       match
 g1_037  forgottenforestzh     2        27000   GLADemolitionGeneral/M,America/E                                                                                            first difference at frame 11900 (objects)
-g1_038  manic aggression      4        27000   GLAStealthGeneral/E,AmericaAirForceGeneral/M,GLAToxinGeneral/E                                                              first difference at frame 20900 (objects)
+g1_038  manic aggression      4        27000   GLAStealthGeneral/E,AmericaAirForceGeneral/M,GLAToxinGeneral/E                                                              match
 g1_039  rocky rampage         4        11000   ChinaTankGeneral/E,China/E,ChinaInfantryGeneral/M,GLA/H                                                                     match

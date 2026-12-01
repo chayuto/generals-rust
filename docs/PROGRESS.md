@@ -14,9 +14,9 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 packets ported | 332 of 463 (72%) | all needed ones |
 | Stage 1 C++ lines in ported packets | 295,744 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
-| Generated games matching over their whole length | 26 of 40 recorded; median first difference at frame 13,000 | at least 200 recorded, all matching |
+| Generated games matching over their whole length | 30 of 40 recorded; median first difference at frame 13,000 | at least 200 recorded, all matching |
 | Game-state markers still open in the inventory | 101 (and 47 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 222,327 | - |
+| Rust lines in `crates/*/src` | 222,351 | - |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -41,6 +41,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-11-30 | Round 2: scripts told of special powers and upgrades; destroyed teams' scripts dropped at once; rebuild hole mask; no spark draws without particles | about 870k | 13 of 40 |
 | 2026-12-01 | Round 3: per-frame object, random-draw and update-order tracers; `MobMemberSlavedUpdate`, `TEAM_WANDER`; pilots and crates check the controlling player; attackers return to the rebuild hole when its building dies; base regeneration runs while underpowered | about 1.4M | 21 of 40 |
 | 2026-12-01 | Round 4: computer dozers build without judging the place; countermeasures need the upgrade; team queue loops skip the first team after a restart; height above terrain from the object's layer; garrison station bones; special powers start deliveries at the map edge; dropped missiles are fired | about 860k | 26 of 40 |
+| 2026-12-01 | Round 5: a garrisoned unit's target range check uses the unshrunk goal range; pathfinder position and goal marks reach the ground at a bridge end | about 500k | 30 of 40 |
 
 ## Keeping this current
 
