@@ -14,9 +14,9 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 packets ported | 332 of 463 (72%) | all needed ones |
 | Stage 1 C++ lines in ported packets | 295,744 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
-| Generated games matching over their whole length | 126 of 200 recorded; median first difference at frame 12,000 | at least 200 recorded, all matching |
-| Game-state markers still open in the inventory | 101 (and 47 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 222,351 | - |
+| Generated games matching over their whole length | 142 of 200 recorded; median first difference at frame 14,300 | at least 200 recorded, all matching |
+| Game-state markers still open in the inventory | 101 (and 46 not yet examined) | 0, or out of reach of every game |
+| Rust lines in `crates/*/src` | 229,484 | - |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -26,8 +26,8 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | Stage | State | What finishes it |
 |---|---|---|
 | 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects. | `ROI_PLAN.md` "When Stage 1 is done" |
-| 2. Assets and client INI | Started: `zh_assets` reads string tables, `.dds` and `.tga` textures and W3D models. | every retail asset and client INI opens in Rust |
-| 3. Renderer | Not started. Zero-crate client slices start 2026-12-01 (`A2` client INI first); the named crates are asked for before `R2`. | a replay plays back on screen |
+| 2. Assets and client INI | Mostly done (2026-12-02): every retail client INI block parses (A2); `.str`, `.wnd`, visual `.map`, `.wak` and animated pointer readers read every retail file (A1); the bone catalogue matches C++ (A3). | every retail asset and client INI opens in Rust |
+| 3. Renderer | Started: `zh_client_core` has model state selection, the animation pose and clock (match C++); animation choice, derived draws and the camera are in progress (R1). The named crates are asked for before `R2`. | a replay plays back on screen |
 | 4. Interface and input | Not started. | a solo skirmish runs end to end |
 | 5. Audio and video | Not started. | sound, music and videos play |
 | 6. Network | Not started. | a LAN game with no C++ |
@@ -43,6 +43,8 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-01 | Round 4: computer dozers build without judging the place; countermeasures need the upgrade; team queue loops skip the first team after a restart; height above terrain from the object's layer; garrison station bones; special powers start deliveries at the map edge; dropped missiles are fired | about 860k | 26 of 40 |
 | 2026-12-01 | Round 5: a garrisoned unit's target range check uses the unshrunk goal range; pathfinder position and goal marks reach the ground at a bridge end | about 500k | 30 of 40 |
 | 2026-12-01 | Generated games grown from 40 to 200 (stock engine, no tokens) | 0 | 126 of 200 |
+| 2026-12-01 | Round 6: slaved drones scout to their master's path end; find-position counts destroyed objects; garrisoned range check; dead state notifies the script engine | about 900k | 142 of 200 |
+| 2026-12-02 | Client, zero crates: A2 client INI (30 block kinds, 0 skipped; particle systems, FX lists and images match C++), A1 asset readers (`.str`, `.wnd`, visual `.map`, `.wak`, animated pointers; map chunks match C++), A3 bone catalogue checked on 1772 templates, R1 first part (`zh_client_core`: model state, pose and clock match C++) | about 1.3M | - |
 
 ## Keeping this current
 
