@@ -8,6 +8,7 @@
 
 use zh_common::ini::{GameClientRandomVariable, IniError, IniReader, SEPS_DEFAULT};
 use zh_common::math::{Coord3D, RGBColor, PI};
+use zh_common::random_value::DistributionType;
 use zh_common::types::{Bool, Int, Real, UnsignedInt};
 
 pub const MAX_KEYFRAMES: usize = 8;
@@ -122,7 +123,13 @@ ini_block! {
 impl ParticleSystemTemplate {
     /// `ParticleSystemInfo::ParticleSystemInfo` defaults, which the INI fields overwrite.
     pub fn new() -> Self {
+        let mut alpha_key = [RandomKeyframe::default(); MAX_KEYFRAMES];
+        for key in &mut alpha_key {
+            // `setRange(0, 0)` with its default, uniform, distribution.
+            key.var.set_range(0.0, 0.0, DistributionType::Uniform);
+        }
         Self {
+            alpha_key,
             priority: 1,
             wind_angle_change_min: 0.15,
             wind_angle_change_max: 0.45,
@@ -142,7 +149,7 @@ impl ParticleSystemTemplate {
                 let high = IniReader::scan_real(ini.next_token(SEPS_DEFAULT)?)?;
                 let key = &mut self.alpha_key[i];
                 key.frame = IniReader::scan_unsigned_int(ini.next_token(SEPS_DEFAULT)?)?;
-                key.var.set_range(low, high, Default::default());
+                key.var.set_range(low, high, DistributionType::Uniform);
                 return Ok(true);
             }
             if eq(&format!("Color{}", i + 1)) {
@@ -185,7 +192,7 @@ impl ParticleSystemTemplate {
         Ok(true)
     }
 
-    /// The whole block, through its `End`.
+    /// The whole block, through its `End`, then `ParticleSystemTemplate::validate`.
     pub fn parse_block(&mut self, ini: &mut IniReader<'_>) -> Result<(), IniError> {
         ini.read_block_fields(|field, ini| {
             if self.parse_special(field, ini)? || self.parse_field(field, ini)? {
@@ -193,7 +200,42 @@ impl ParticleSystemTemplate {
             } else {
                 Err(IniError::UnknownToken)
             }
-        })
+        })?;
+        self.validate();
+        Ok(())
+    }
+
+    /// `ParticleSystemInfo::validate` (`ParticleSys.cpp` line 1190), with
+    /// `PRESERVE_RETAIL_PARTICLES` and `ENABLE_TERRAIN_CONFORMING_PARTICLES` both 1.
+    pub fn validate(&mut self) {
+        const VOLUME_PARTICLE: Int = 4;
+        const SMUDGE: Int = 5;
+        if self.particle_type == VOLUME_PARTICLE {
+            if self.volume_particle_depth == 0 {
+                self.volume_particle_depth = 6;
+            }
+        } else {
+            self.volume_particle_depth = 1;
+        }
+        let smudge_name = self
+            .particle_type_name
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("SMUDGE."));
+        if self.particle_type != SMUDGE && smudge_name {
+            self.particle_type = SMUDGE;
+        }
+        // `validateAlphaKeyframes`: a frame must follow its predecessor; the first frame
+        // of zero after the first key ends the sequence.
+        for i in 1..MAX_KEYFRAMES {
+            let curr = self.alpha_key[i].frame;
+            if curr == 0 {
+                break;
+            }
+            let prev = self.alpha_key[i - 1].frame;
+            if curr <= prev {
+                self.alpha_key[i].frame = prev + 1;
+            }
+        }
     }
 
     /// Every C++ token, for the corpus report.
