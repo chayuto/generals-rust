@@ -331,6 +331,29 @@ pub fn garrison_fire_point_bones(
     damage: Option<ModelConditionFlagType>,
     max_bones: usize,
 ) -> Vec<Matrix3D> {
+    garrison_bones(rules, object, forced, "FIREPOINT", damage, max_bones)
+}
+
+/// `STATION01`.. as `GarrisonContain::loadStationGarrisonPoints` asks for them: the
+/// drawable garrisoned, pristine. An entry of `forced` named `STATION+garrisoned` answers
+/// instead.
+pub fn garrison_station_bones(
+    rules: &RulesRegistry,
+    object: &ObjectRecord,
+    forced: &std::collections::BTreeMap<(String, String), Vec<Matrix3D>>,
+    max_bones: usize,
+) -> Vec<Matrix3D> {
+    garrison_bones(rules, object, forced, "STATION", None, max_bones)
+}
+
+fn garrison_bones(
+    rules: &RulesRegistry,
+    object: &ObjectRecord,
+    forced: &std::collections::BTreeMap<(String, String), Vec<Matrix3D>>,
+    prefix: &str,
+    damage: Option<ModelConditionFlagType>,
+    max_bones: usize,
+) -> Vec<Matrix3D> {
     use ModelConditionFlagType as Mc;
     let Some(template) = object
         .thing
@@ -347,7 +370,7 @@ pub fn garrison_fire_point_bones(
     if let Some(damage) = damage {
         conditions.set(damage.as_i32(), 1);
     }
-    let mut key = "FIREPOINT".to_owned();
+    let mut key = prefix.to_owned();
     for (flag, name) in [
         (Mc::Garrisoned, "+garrisoned"),
         (Mc::Damaged, "+damaged"),
@@ -361,7 +384,7 @@ pub fn garrison_fire_point_bones(
         return bones.iter().take(max_bones).copied().collect();
     }
     DrawableBones::new(rules, template, conditions).map_or_else(Vec::new, |b| {
-        b.pristine_bone_transforms("FIREPOINT", 1, max_bones)
+        b.pristine_bone_transforms(prefix, 1, max_bones)
     })
 }
 

@@ -693,6 +693,9 @@ impl SimView for EngineSim<'_> {
     fn garrison_fire_point_bones( &self, owner: ObjectSlot, damage: Option<zh_logic::rules::model_state::ModelConditionFlagType>, max_bones: usize, ) -> Vec<Matrix3D> {
         not_wired("garrison_fire_point_bones")
     }
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+        not_wired("garrison_station_bones")
+    }
     fn contain_best_garrison_position( &self, container: ObjectSlot, target: &Coord3D, ) -> Option<Coord3D> {
         not_wired("contain_best_garrison_position")
     }

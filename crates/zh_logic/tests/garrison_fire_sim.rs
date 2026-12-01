@@ -53,6 +53,10 @@ fn world() -> SimContext {
          GeometryMajorRadius = 15\n  GeometryHeight = 10\n{body}  \
          Behavior = GarrisonContain ModuleTag_Contain\n    ContainMax = 5\n    \
          AllowInsideKindOf = INFANTRY\n  End\nEnd\n\
+         Object Bunker\n  KindOf = STRUCTURE IMMOBILE\n  Geometry = CYLINDER\n  \
+         GeometryMajorRadius = 15\n  GeometryHeight = 10\n{body}  \
+         Behavior = GarrisonContain ModuleTag_Contain\n    ContainMax = 5\n    \
+         IsEnclosingContainer = No\n    AllowInsideKindOf = INFANTRY\n  End\nEnd\n\
          Object Dummy\n  KindOf = SELECTABLE VEHICLE\n  Geometry = CYLINDER\n  \
          GeometryMajorRadius = 7\n  GeometryHeight = 10\n{body}End\n"
     );
@@ -144,4 +148,36 @@ fn a_garrisoned_soldier_fires_from_the_point_facing_the_target() {
     assert!(health < 1000.0, "the soldier fired: {health}");
     let stood = sim.object(soldier).expect("soldier").thing.get_position();
     assert_eq!((stood.x, stood.y), (212.0, 200.0));
+}
+
+/// `GarrisonContain::loadStationGarrisonPoints`: a garrison that does not enclose its
+/// occupants keeps each at a `STATION` bone of the art, in the order they came (found in
+/// game g1_023, where the occupant was left at the door instead).
+#[test]
+fn a_soldier_in_an_open_garrison_stands_at_a_station_bone() {
+    let mut sim = world();
+    let stations = [[6.0, 3.0], [-6.0, 3.0]].map(|[x, y]: [f32; 2]| {
+        let mut m = Matrix3D::identity();
+        m.rows[0][3] = x;
+        m.rows[1][3] = y;
+        m
+    });
+    sim.world.pristine_bones.insert(
+        ("Bunker".to_owned(), "STATION+garrisoned".to_owned()),
+        stations.to_vec(),
+    );
+    let bunker = spawn(&mut sim, "Bunker", ATTACKERS, 200.0, 200.0);
+    let first = spawn(&mut sim, "Soldier", ATTACKERS, 100.0, 200.0);
+    let second = spawn(&mut sim, "Soldier", ATTACKERS, 100.0, 220.0);
+    sim.contain_add(bunker, first);
+    sim.contain_add(bunker, second);
+    for _ in 0..3 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    let at = |slot| {
+        let p = sim.object(slot).expect("object").thing.get_position();
+        (p.x, p.y)
+    };
+    assert_eq!(at(first), (206.0, 203.0));
+    assert_eq!(at(second), (194.0, 203.0));
 }
