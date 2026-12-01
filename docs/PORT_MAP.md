@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `210` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `194` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `211` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `195` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -500,7 +500,15 @@
 | `zh_logic` | `crates/zh_logic/src/terrain/terrain_logic.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/command_list.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/command_msg.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/config.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/connection.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/connection_manager.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/crc_check.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/defs.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/frame_data.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/frame_metrics.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/net_transport.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/network.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/packet.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
@@ -543,6 +551,7 @@
 | `docs/golden_vectors/ModelPose.json` | - | no |
 | `docs/golden_vectors/ModelState.json` | - | no |
 | `docs/golden_vectors/NameKeys.json` | - | no |
+| `docs/golden_vectors/NetFrames.json` | - | no |
 | `docs/golden_vectors/NetPacket.json` | - | no |
 | `docs/golden_vectors/OclRuntime.json` | - | no |
 | `docs/golden_vectors/PARTITION_COLLIDE.json` | 520 | no |
@@ -918,4 +927,5 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_wp54_b.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_wp54_c.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_wp55_fire.rs` | `active` |
+| `zh_net` | `crates/zh_net/tests/golden_net_frames.rs` | `active` |
 | `zh_net` | `crates/zh_net/tests/golden_net_packet.rs` | `active` |

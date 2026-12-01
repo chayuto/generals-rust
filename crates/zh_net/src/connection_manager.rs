@@ -14,8 +14,8 @@
 //! transport is a [`NetTransport`]; the command id counter is an owned
 //! [`CommandIdGenerator`], one per peer. Nothing reads the wall clock.
 //!
-//! Not here, by slice: the `DisconnectManager` timeout and vote flow, the `Network` bridge to
-//! `GameLogic` and the file transfer are N3 and N4. The commands they own arrive in
+//! Belonging to later slices (N3 and N4) rather than this one: the `DisconnectManager` timeout
+//! and vote flow, the `Network` bridge to `GameLogic` and the file transfer. The commands they own arrive in
 //! [`ConnectionManager::take_session_events`] unprocessed, and a `DisconnectPlayer` command
 //! (what `quit_game` sends) is carried out as `DisconnectManager::processDisconnectPlayer` does.
 //!
@@ -565,6 +565,18 @@ impl ConnectionManager {
             return -1;
         }
         self.fps_averages[slot as usize]
+    }
+
+    /// What `processRunAheadMetrics` stores for a player: its average latency and frame rate
+    /// (capped at 100), as the router has them.
+    pub fn set_reported_metrics(&mut self, slot: usize, latency: f32, fps: i32) {
+        self.latency_averages[slot] = latency;
+        self.fps_averages[slot] = fps.min(100);
+    }
+
+    /// The local `FrameMetrics`, for seeding a session that has history.
+    pub fn frame_metrics_mut(&mut self) -> &mut FrameMetrics {
+        &mut self.frame_metrics
     }
 
     /// `latency_averages[slot]`, as the router has it.

@@ -106,6 +106,13 @@ impl FrameMetrics {
         }
     }
 
+    /// Sets the two averages as a session that already has history would hold them; the
+    /// oracle for the run-ahead arithmetic does the same to the reference's members.
+    pub fn set_averages(&mut self, fps: f32, latency: f32) {
+        self.average_fps = fps;
+        self.average_latency = latency;
+    }
+
     pub fn average_fps(&self) -> i32 {
         self.average_fps as i32
     }
