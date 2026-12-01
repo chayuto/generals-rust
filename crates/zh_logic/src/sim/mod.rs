@@ -1185,6 +1185,8 @@ pub trait SimView {
     fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot>;
     /// `SpecialPowerUpdateInterface::isActive`.
     fn special_ability_is_active(&self, module: ModuleSlot) -> Bool;
+    /// `Object::hasCountermeasures`: a countermeasures module whose upgrade is active.
+    fn has_countermeasures(&self, object: ObjectSlot) -> Bool;
     /// `(getSpecialObjectCount, getSpecialObjectMax, findSpecialObjectWithProducerID)`.
     fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)>;
     /// A test's answer in place of an `ActionManager::can...` call; `None` in a game.
@@ -5645,6 +5647,16 @@ impl SimView for SimContext {
             .modules
             .payload(module)
             .and_then(|m| m.as_special_power_update())
+            .map_or(FALSE, |f| f.is_active())
+    }
+
+    fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
+        self.world
+            .objects
+            .get(object)
+            .and_then(|o| o.countermeasures_slot)
+            .and_then(|slot| self.world.modules.payload(slot))
+            .and_then(|m| m.as_countermeasures())
             .map_or(FALSE, |f| f.is_active())
     }
 
@@ -13306,6 +13318,10 @@ impl SimView for MockSimApi {
 
     fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
         self.ctx.special_ability_is_active(module)
+    }
+
+    fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
+        self.ctx.has_countermeasures(object)
     }
 
     fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
