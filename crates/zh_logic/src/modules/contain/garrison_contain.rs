@@ -4,7 +4,6 @@
 //! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
 //!
 //! Unported subsystems this module touches:
-//! - Art bones: the `STATION` bones of a non-enclosing garrison are not loaded.
 //! - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled,
 //!   so effect drawable ids stay invalid and last-effect frames stay zero.
 //! - Weapon range tests: a garrisoned unit that holds a weapon is treated as in range, and
@@ -331,9 +330,24 @@ impl GarrisonContain {
         self.points_initialized = TRUE;
     }
 
-    /// `loadStationGarrisonPoints`: no `STATION` bones, so the list ends up empty.
-    fn load_station_garrison_points(&mut self, _sim: &dyn SimView, _ctx: ModuleContext) {
+    /// `loadStationGarrisonPoints`: the `STATION` bones of the art garrisoned and pristine, one
+    /// point per bone (at most `containMax`), each free.
+    fn load_station_garrison_points(&mut self, sim: &dyn SimView, ctx: ModuleContext) {
         self.station_points.clear();
+        if let Some(object) = sim.object(ctx.owner_slot) {
+            let max = self.data.open.contain_max.max(0) as usize;
+            for bone in sim.garrison_station_bones(ctx.owner_slot, max) {
+                let local = bone.get_translation();
+                let mut position = *object.thing.get_position();
+                object
+                    .thing
+                    .convert_bone_pos_to_world_pos(Some(&local), None, Some(&mut position), None);
+                self.station_points.push(StationPointData {
+                    occupant_id: ObjectId::INVALID,
+                    position,
+                });
+            }
+        }
         self.station_points_initialized = TRUE;
     }
 

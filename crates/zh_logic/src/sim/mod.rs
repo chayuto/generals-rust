@@ -1538,6 +1538,9 @@ pub trait SimView {
         damage: Option<crate::rules::model_state::ModelConditionFlagType>,
         max_bones: usize,
     ) -> Vec<Matrix3D>;
+    /// `GarrisonContain::loadStationGarrisonPoints`' query: `STATION01`.. of the owner's art
+    /// garrisoned and pristine.
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D>;
     /// `ContainModuleInterface::calcBestGarrisonPosition` of `container`.
     fn contain_best_garrison_position(
         &self,
@@ -7420,6 +7423,18 @@ impl SimView for SimContext {
             object,
             &self.world.pristine_bones,
             damage,
+            max_bones,
+        )
+    }
+
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+        let Some(object) = self.world.objects.get(owner) else {
+            return Vec::new();
+        };
+        crate::object::model_bones::garrison_station_bones(
+            &self.rules,
+            object,
+            &self.world.pristine_bones,
             max_bones,
         )
     }
@@ -14080,6 +14095,10 @@ impl SimView for MockSimApi {
         max_bones: usize,
     ) -> Vec<Matrix3D> {
         self.ctx.garrison_fire_point_bones(owner, damage, max_bones)
+    }
+
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+        self.ctx.garrison_station_bones(owner, max_bones)
     }
 
     fn contain_best_garrison_position(
