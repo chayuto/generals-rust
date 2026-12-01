@@ -324,9 +324,25 @@ fn construct_options(human: bool) -> zh_common::types::UnsignedInt {
     }
 }
 
+/// Whether `construct` checks the place: a human's dozer or worker does, and so does
+/// the computer's worker; the computer's dozer builds wherever the AI chose.
+fn construct_judges_the_place(human: bool, worker: bool) -> bool {
+    human || worker
+}
+
 #[cfg(test)]
 mod construct_tests {
-    use super::construct_options;
+    use super::{construct_judges_the_place, construct_options};
+
+    /// Generated game g1_025 (frame 4781): the computer's airfield was refused for
+    /// objects in the way, where the stock dozer builds it anyway.
+    #[test]
+    fn the_computers_dozer_builds_without_judging_the_place() {
+        assert!(!construct_judges_the_place(false, false));
+        assert!(construct_judges_the_place(false, true));
+        assert!(construct_judges_the_place(true, false));
+        assert!(construct_judges_the_place(true, true));
+    }
 
     #[test]
     fn a_human_builder_is_also_held_to_terrain_and_shroud() {
@@ -349,13 +365,17 @@ pub(crate) fn dozer_construct(
 ) -> Option<ObjectSlot> {
     // `m_isRebuild` is set before anything is checked.
     let module = sim.world.objects.get(dozer)?.ai_slot?;
+    let mut worker = false;
     if let Some(ai) = sim
         .resident_state_mut(module)
         .and_then(|state| state.downcast_mut::<AiUpdate>())
     {
         match &mut ai.derived {
             DerivedAi::Dozer(d) => d.brain.is_rebuild = Bool::from(is_rebuild),
-            DerivedAi::Worker(w) => w.brain.is_rebuild = Bool::from(is_rebuild),
+            DerivedAi::Worker(w) => {
+                w.brain.is_rebuild = Bool::from(is_rebuild);
+                worker = true;
+            }
             DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => return None,
         }
     }
@@ -367,7 +387,10 @@ pub(crate) fn dozer_construct(
         let options = construct_options(human);
         // A stand-in terrain without a map has no place to judge.
         let extent = sim.terrain.terrain_logic().map(|t| t.maximum_pathfind_extent());
-        if let Some(pathfind_extent) = extent {
+        // `DozerAIUpdate::construct` just builds for the computer ("the ai will
+        // validate, or cheat"); `WorkerAIUpdate::construct` still checks the place.
+        let judged = construct_judges_the_place(human, worker);
+        if let (true, Some(pathfind_extent)) = (judged, extent) {
             let query = PlacementQuery {
                 pos,
                 what,
