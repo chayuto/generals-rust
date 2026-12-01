@@ -181,3 +181,41 @@ fn a_soldier_in_an_open_garrison_stands_at_a_station_bone() {
     assert_eq!(at(first), (206.0, 203.0));
     assert_eq!(at(second), (194.0, 203.0));
 }
+
+/// `WeaponSet::getAbleToUseWeaponAgainstTarget` asks
+/// `isSourceObjectWithGoalPositionWithinAttackRange` (the range as it is) of a garrisoned
+/// soldier, not `isGoalPosWithinAttackRange`, which holds back a quarter of a pathfind
+/// cell. A target a hair inside the range is therefore a legal shot (found in game
+/// g1_016, where the port saw an enemy as out of reach and the reference tried to
+/// attack it).
+#[test]
+fn a_garrisoned_soldier_may_shoot_at_the_very_edge_of_its_range() {
+    let mut sim = world();
+    let mut point = Matrix3D::identity();
+    point.rows[0][3] = 12.0;
+    sim.world.pristine_bones.insert(
+        ("House".to_owned(), "FIREPOINT+garrisoned".to_owned()),
+        vec![point],
+    );
+    let house = spawn(&mut sim, "House", ATTACKERS, 200.0, 200.0);
+    let soldier = spawn(&mut sim, "Soldier", ATTACKERS, 100.0, 200.0);
+    // From the fire point at x = 212 the target stands 88 away: inside the range by
+    // less than the quarter cell (3) that the other function would hold back.
+    let victim = spawn(&mut sim, "Dummy", DEFENDERS, 300.0, 200.0);
+    sim.contain_add(house, soldier);
+    for _ in 0..3 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    let at = *sim.object(victim).expect("victim").thing.get_position();
+    assert_eq!(
+        able_to_use_weapon_against_target(
+            &sim,
+            soldier,
+            0,
+            Some(victim),
+            &at,
+            CommandSourceType::FromPlayer,
+        ),
+        CanAttackResult::Possible
+    );
+}
