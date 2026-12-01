@@ -125,6 +125,21 @@ fn every_retail_template_has_the_reference_bones() {
             .map(|slot| format!("{},", drawable.barrel_count(slot)))
             .collect();
         put("barrels", name, barrels);
+        // The catalogue's own view of the same slots agrees with the queries.
+        for slot in 0..3 {
+            let bones = drawable.barrel_bones(slot);
+            assert_eq!(bones.len() as i32, drawable.barrel_count(slot), "{name}");
+            if let Some(first) = bones.first() {
+                let mut attach = AttachBoneOffsets::new();
+                let l = drawable.projectile_launch_offset(
+                    slot,
+                    0,
+                    WhichTurretType::Invalid,
+                    &mut attach,
+                );
+                assert_eq!(l.launch, Some(first.launch), "{name}");
+            }
+        }
         let mut launch = String::new();
         let mut attach = AttachBoneOffsets::new();
         for slot in 0..3 {

@@ -206,6 +206,16 @@ pub struct ProjectileLaunch {
     pub turret_pitch_pos: Coord3D,
 }
 
+/// One barrel of a weapon slot: the bone indices of its recoil, muzzle flash and fire
+/// effects, and where a projectile leaves it (`WeaponBarrelInfo`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarrelBones {
+    pub recoil_bone: Int,
+    pub muzzle_flash_bone: Int,
+    pub fx_bone: Int,
+    pub launch: Matrix3D,
+}
+
 /// A drawable's model draw modules in some condition state.
 pub struct DrawableBones<'a> {
     catalog: &'a ModelBoneCatalog,
@@ -272,6 +282,34 @@ impl<'a> DrawableBones<'a> {
             }
         }
         out
+    }
+
+    /// The first pristine bone of `name`, as `getPristineBonePositions` finds it.
+    pub fn pristine_bone(&self, name: &str) -> Option<Matrix3D> {
+        self.pristine_bone_transforms(name, 0, 1).first().copied()
+    }
+
+    /// The barrels of a weapon slot, from the first module that has any: as many as
+    /// [`Self::barrel_count`] counts.
+    pub fn barrel_bones(&self, wslot: usize) -> Vec<BarrelBones> {
+        for &(_, spec) in &self.specs {
+            let Some((state, Some(bones))) = self.state(spec) else {
+                continue;
+            };
+            let barrels = bones.barrels(weapon_bones(state, wslot));
+            if !barrels.is_empty() {
+                return barrels
+                    .iter()
+                    .map(|b| BarrelBones {
+                        recoil_bone: b.recoil_bone,
+                        muzzle_flash_bone: b.muzzle_flash_bone,
+                        fx_bone: b.fx_bone,
+                        launch: matrix(&b.projectile_offset),
+                    })
+                    .collect();
+            }
+        }
+        Vec::new()
     }
 
     /// `Drawable::getBarrelCount`. The reference asks the module's current state,
