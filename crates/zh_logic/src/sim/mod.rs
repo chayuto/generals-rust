@@ -1540,6 +1540,9 @@ pub trait SimView {
         damage: Option<crate::rules::model_state::ModelConditionFlagType>,
         max_bones: usize,
     ) -> Vec<Matrix3D>;
+    /// `GarrisonContain::loadStationGarrisonPoints`' query: `STATION01`.. of the owner's art
+    /// garrisoned and pristine.
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D>;
     /// `ContainModuleInterface::calcBestGarrisonPosition` of `container`.
     fn contain_best_garrison_position(
         &self,
@@ -6899,11 +6902,12 @@ impl SimView for SimContext {
     }
 
     fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
+        // `Thing::getHeightAboveTerrain`: the cached `Object::calculateHeightAboveTerrain`,
+        // which measures from the height of the object's layer (a bridge deck, a wall).
         let Some(obj) = self.world.objects.get(owner) else {
             return 0.0;
         };
-        let pos = obj.thing.get_position();
-        pos.z - self.terrain.get_ground_height(pos.x, pos.y, None)
+        obj.thing.get_height_above_terrain(self.terrain.as_ref())
     }
 
     fn slow_death_scale(&self) -> Real {
@@ -7442,6 +7446,18 @@ impl SimView for SimContext {
             object,
             &self.world.pristine_bones,
             damage,
+            max_bones,
+        )
+    }
+
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+        let Some(object) = self.world.objects.get(owner) else {
+            return Vec::new();
+        };
+        crate::object::model_bones::garrison_station_bones(
+            &self.rules,
+            object,
+            &self.world.pristine_bones,
             max_bones,
         )
     }
@@ -14146,6 +14162,10 @@ impl SimView for MockSimApi {
         max_bones: usize,
     ) -> Vec<Matrix3D> {
         self.ctx.garrison_fire_point_bones(owner, damage, max_bones)
+    }
+
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+        self.ctx.garrison_station_bones(owner, max_bones)
     }
 
     fn contain_best_garrison_position(

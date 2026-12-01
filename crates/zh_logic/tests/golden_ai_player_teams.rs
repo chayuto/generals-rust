@@ -1991,6 +1991,11 @@ fn integration_production_hooks_ready_queued_teams_and_scripts() {
 
         f.sim.world.frame = 20;
         with_cx(&mut f, |cx| check_queued_teams(cx, 1));
+        // The promotion restarts the loop and skips the first team left, so the expired team
+        // is only disbanded on the next frame (see
+        // `check_queued_teams_skips_the_first_team_after_a_promotion`).
+        f.sim.world.frame = 21;
+        with_cx(&mut f, |cx| check_queued_teams(cx, 1));
         assert!(f
             .sim
             .world
@@ -2006,6 +2011,8 @@ fn integration_production_hooks_ready_queued_teams_and_scripts() {
         assert_eq!(f.sim.world.objects.get(u_exp).unwrap().team_id, p1_def);
         assert!(f.teams.team(p1_def).unwrap().members.contains(&u_exp_id));
 
+        // The first call starts the built team and skips the reinforcement behind it.
+        with_cx(&mut f, |cx| check_ready_teams(cx, 1));
         with_cx(&mut f, |cx| check_ready_teams(cx, 1));
         assert!(f
             .sim
@@ -2364,6 +2371,8 @@ fn integration_team_selection_queue_units_and_survivor_branches() {
             ai.team_build_queue.push(tq1);
             ai.team_build_queue.push(tq2);
         }
+        // One team per call: the second is skipped by the restart of the loop.
+        with_cx(&mut f, |cx| check_queued_teams(cx, 1));
         with_cx(&mut f, |cx| check_queued_teams(cx, 1));
         {
             let ai = f.sim.world.ai_players.get(&1).unwrap();
@@ -2754,4 +2763,49 @@ fn production_condition_sees_a_count_changed_earlier_in_the_frame() {
     assert!(!ask(&mut f), "the count is cached until a change is notified");
     f.sim.world.object_count_changed_frame = f.sim.world.frame;
     assert!(ask(&mut f), "the change of this frame is heard");
+}
+
+/// `AIPlayer::checkQueuedTeams` (`AIPlayer.cpp:2911-2923` of `vendor/GeneralsX`): after a team
+/// moves to the ready queue the loop does `iter = iterate_TeamBuildQueue(); continue;`, and the
+/// `for` statement's `iter.advance()` then steps over the new first team. That team is neither
+/// promoted nor asked whether a member is idle until the next frame. A game found it: the
+/// garrison team was never examined on the frame a supply truck team finished, so the script that
+/// re-orders its members (and queues their paths) did not run in the reference.
+#[test]
+fn check_queued_teams_skips_the_first_team_after_a_promotion() {
+    let mut f = setup_world(true);
+    let built = |f: &mut Fixture| {
+        let team = create_team(f, "TeamAlpha", false);
+        let mut queued = make_tiq(&f.teams, team);
+        let mut order = WorkOrder::new();
+        order.num_completed = 1;
+        order.num_required = 1;
+        order.required = true;
+        queued.work_orders.push(order);
+        (team, queued)
+    };
+    let (first, first_queued) = built(&mut f);
+    let (second, second_queued) = built(&mut f);
+    {
+        let ai = f.sim.world.ai_players.get_mut(&1).unwrap();
+        ai.team_build_queue.push(first_queued);
+        ai.team_build_queue.push(second_queued);
+    }
+    let teams = |f: &Fixture| {
+        let ai = f.sim.world.ai_players.get(&1).unwrap();
+        (
+            ai.team_build_queue.iter().map(|t| t.team_id).collect::<Vec<_>>(),
+            ai.team_ready_queue.iter().map(|t| t.team_id).collect::<Vec<_>>(),
+        )
+    };
+    f.sim.world.frame = 20;
+    with_cx(&mut f, |cx| check_queued_teams(cx, 1));
+    assert_eq!(
+        teams(&f),
+        (vec![second], vec![first]),
+        "the team after the promoted one is skipped for this frame"
+    );
+    f.sim.world.frame = 21;
+    with_cx(&mut f, |cx| check_queued_teams(cx, 1));
+    assert_eq!(teams(&f), (vec![], vec![second, first]), "and found on the next");
 }
