@@ -1,3 +1,4 @@
 date,commit,packets_done,packets_total,cpp_lines_done,cpp_lines_stage1,generated_recorded,generated_matching,corpus_matching,corpus_total,state_markers_open,rust_lines
 2026-11-30,1f46ef5,331,463,295098,358029,40,8,24,24,103,221146
 2026-11-30,204a3ba,331,463,295098,358029,40,13,24,24,103,221193
+2026-12-01,f07699a,332,463,295744,358029,40,21,24,24,102,222097

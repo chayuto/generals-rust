@@ -153,6 +153,18 @@ sliding debris (g1_002, g1_005) was traced to physics but not fixed: the stock e
 only every 100 frames, so a cheap per-frame trace of chosen objects in the stock engine
 should come before the next physics fix.
 
+Round 3 (2026-12-01, about 1.4M tokens, three of them tracers): the per-frame object tracer
+(`scripts/obj_trace.py`), the random-draw tracer (`scripts/rng_trace.py`) and the update-order
+tracer (`scripts/heap_trace.py`) each pinned a difference to its frame and its cause on the
+first try, where reading had failed. Fixes: `MobMemberSlavedUpdate`, `TEAM_WANDER`; pilots and
+crates compare the controlling player, not the team; when a building being rebuilt dies, its
+hole restarts and attackers transfer back to the hole (`Object::onDie`); `BaseRegenerateUpdate`
+runs while underpowered (its disabled mask was missing, which shifted the update heap and so
+the order of every later tie). Joined, 21 of 40 games match (13 before), none earlier. The
+debris "physics" group was a knock-on effect: by frame, a building's health differed first.
+Most workers still ran 130k-230k tokens; the machine ran out of memory with three workers, a
+gate and the stock engine at once, so the limit is now two workers beside a gate.
+
 ## Step 4: saved games from the same games
 
 The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`
