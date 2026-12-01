@@ -1,0 +1,20 @@
+{
+  "maps": 171,
+  "failed": 0,
+  "vectors": [
+    { "seed": 0, "field": "blend_tile_ndxes", "count": 171, "digest": "854167ba31ab62b3" },
+    { "seed": 0, "field": "blended_tiles", "count": 171, "digest": "d250d3b5983881fe" },
+    { "seed": 0, "field": "boundaries", "count": 171, "digest": "aca9841dbd8a6f3a" },
+    { "seed": 0, "field": "cell_cliff_state", "count": 171, "digest": "8823d5f4d13da324" },
+    { "seed": 0, "field": "cliff_info", "count": 171, "digest": "33bf2d9d83e1cc30" },
+    { "seed": 0, "field": "cliff_info_ndxes", "count": 171, "digest": "c1fe0f0a80134af2" },
+    { "seed": 0, "field": "counts", "count": 171, "digest": "0a6c664442e84fbd" },
+    { "seed": 0, "field": "edge_texture_classes", "count": 171, "digest": "b1ab1305545ba1e7" },
+    { "seed": 0, "field": "extra_blend_tile_ndxes", "count": 171, "digest": "2ff64c3b4536bd08" },
+    { "seed": 0, "field": "heights", "count": 171, "digest": "650c4226c7054fba" },
+    { "seed": 0, "field": "lighting", "count": 171, "digest": "605c5f1788ccd71d" },
+    { "seed": 0, "field": "size", "count": 171, "digest": "d7c6782fd22da262" },
+    { "seed": 0, "field": "texture_classes", "count": 171, "digest": "5b3383a43f3fedfd" },
+    { "seed": 0, "field": "tile_ndxes", "count": 171, "digest": "9dd2b57934b98105" }
+  ]
+}

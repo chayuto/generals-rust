@@ -376,12 +376,18 @@
 | `zh_assets` | `crates/zh_assets/src/client_ini/ui.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/client_ini/world.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/csf.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/cursor.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/dds.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/inflate.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/map.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/model.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/str_file.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/tga.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/w3d/anim.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/w3d/mesh.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/w3d/objects.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/wak.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/wnd.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
@@ -518,6 +524,7 @@
 | `docs/golden_vectors/L10_Dispatch.json` | - | no |
 | `docs/golden_vectors/LaserRadiusUpdate.json` | 600 | no |
 | `docs/golden_vectors/LogicModuleData.json` | - | no |
+| `docs/golden_vectors/MapBlend.json` | - | no |
 | `docs/golden_vectors/ModelBones.json` | - | no |
 | `docs/golden_vectors/NameKeys.json` | - | no |
 | `docs/golden_vectors/OclRuntime.json` | - | no |
@@ -702,6 +709,7 @@
 | Crate | Test Suite | Status |
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/tests/golden_ast_assets.rs` | `active` |
+| `zh_assets` | `crates/zh_assets/tests/golden_map_blend.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt001_002.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt004.rs` | `active` |

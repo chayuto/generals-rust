@@ -5,8 +5,14 @@
 pub mod chunk;
 pub mod client_ini;
 pub mod csf;
+pub mod cursor;
 pub mod dds;
+pub mod inflate;
+pub mod map;
 pub mod model;
+pub mod str_file;
 pub mod tga;
+pub mod wak;
+pub mod wnd;
 pub mod w3d;
 pub mod wwmath;
