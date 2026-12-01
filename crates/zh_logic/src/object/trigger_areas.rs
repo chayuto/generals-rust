@@ -205,15 +205,18 @@ impl TriggerState {
 }
 
 impl SimContext {
-    /// `initObject` and `~Object` call `updateObjectsChangedTriggerAreas` for
-    /// anything but a projectile or an inert thing, area or no area. A guard of an
-    /// area only looks for targets for a while after it
-    /// (`AIGuardMachine::lookForInnerTarget`).
+    /// `initObject` and `~Object` (`Object.cpp:585`, `:612`) call
+    /// `ScriptEngine::notifyOfObjectCreationOrDestruction` and
+    /// `updateObjectsChangedTriggerAreas` for anything but a projectile or an inert
+    /// thing, area or no area. A guard of an area only looks for targets for a while
+    /// after it (`AIGuardMachine::lookForInnerTarget`). The count conditions of the
+    /// scripts keep their answer until the frame the first one records.
     pub(crate) fn note_object_count_for_trigger_areas(&mut self, slot: ObjectSlot) {
         if self.object_is_kind_of(slot, KindOfType::Projectile) == 0
             && self.object_is_kind_of(slot, KindOfType::Inert) == 0
         {
             self.world.trigger_areas_changed_frame = self.world.frame;
+            self.world.object_count_changed_frame = self.world.frame;
         }
     }
 
