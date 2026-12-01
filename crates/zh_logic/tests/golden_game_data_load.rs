@@ -679,7 +679,7 @@ fn every_block_is_counted_by_what_happened_to_it() {
     assert_eq!(count(&loader, "NotABlock", BlockStatus::Unknown), 1);
     assert_eq!(count(&loader, "Video", BlockStatus::Client), 1);
     assert_eq!(count(&loader, "ReallyLowMHz", BlockStatus::Client), 1);
-    assert_eq!(count(&loader, "FXList", BlockStatus::NameOnly), 1);
+    assert_eq!(count(&loader, "FXList", BlockStatus::Loaded), 1);
     assert_eq!(count(&loader, "Weather", BlockStatus::Unported), 1);
     assert_eq!(count(&loader, "Science", BlockStatus::Loaded), 1);
     assert!(loader.rules.fx_list_names.contains("FX_Test"));
