@@ -44,6 +44,12 @@ usage: gen_game_crc.py <scratch dir> [--long] [--no-run] [--jobs N] [replay.rep 
 `--window` leaves the objects' transfers at every frame of A..B (the point of the frame
 where `getCRC` would run), for `scripts/obj_trace.py`; `ZH_WINDOW`/`ZH_OBJECTS` carry the
 range and ids to `zh_dump_objects` in `gen_game_crc.cpp`.
+
+`ZH_ORDER=<function names>` (with `--window A:B`) logs the entries of those functions in
+the frame after B into `<replay>.win/order.log`. Three names also log what they were
+given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distance left),
+`Path::optimize` (the path's nodes before they are optimized) and
+`PathfindCell::putOnSortedOpenList` (each cell joining the A* open list, with its costs).
 """
 
 import argparse
@@ -119,7 +125,43 @@ def order_hit(frame, location, internal_dict):
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
-    if "update" in name:
+    mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(3))
+                        if "locoUpdate_moveTowardsPosition" in (f.GetFunctionName() or "")), None)
+    if "putOnSortedOpenList" in name:
+        # A cell joining the search's open list: where it is and what it costs so far.
+        def field(expr):
+            return frame.EvaluateExpression("(int)this->m_info->" + expr).GetValueAsSigned()
+        text = "open %d %d total %d so_far %d" % (field("m_pos.x"), field("m_pos.y"),
+                                                  field("m_totalCost"), field("m_costSoFar"))
+        ORDER.append(text)
+        return False
+    if name.startswith("Path::") and any(
+            "Path::optimize" in (frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "")
+            for i in range(2)):
+        # The path's nodes before it is optimized, from the first to the last (the
+        # breakpoint can land in `getFirstNode`, inlined at the entry).
+        node = frame.EvaluateExpression("this->m_path")
+        points = []
+        while node.GetValueAsUnsigned() and len(points) < 80:
+            place = node.GetChildMemberWithName("m_pos")
+            points.append("(%s %s)" % (place.GetChildMemberWithName("x").GetValue(),
+                                       place.GetChildMemberWithName("y").GetValue()))
+            node = node.GetChildMemberWithName("m_next")
+        text += " nodes " + " ".join(points)
+    elif mover_frame is not None:
+        # The mover, its goal and the distance left on the path. The breakpoint can land
+        # in a function inlined at the entry, so the arguments come from the real frame.
+        def number(expr, kind):
+            value = mover_frame.EvaluateExpression(expr)
+            return value.GetValueAsSigned() if kind == "i" else float(value.GetValue() or "nan")
+        mover = number("(int)obj->getID()", "i")
+        want = os.environ.get("ZH_ORDER_OBJECT")
+        if want and str(mover) != want:
+            return False
+        text += " object %d goal %s %s on_path %s speed %s" % (
+            mover, number("goalPos.x", "f"), number("goalPos.y", "f"),
+            number("onPathDistToGoal", "f"), number("desiredSpeed", "f"))
+    elif "update" in name:
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()
     else:
