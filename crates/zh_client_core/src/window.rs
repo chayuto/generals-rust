@@ -486,7 +486,13 @@ impl WindowManager {
     }
 
     /// `hideWindowsInRange`.
-    pub fn hide_windows_in_range(&mut self, base: Option<WinId>, first: i32, last: i32, hide: bool) {
+    pub fn hide_windows_in_range(
+        &mut self,
+        base: Option<WinId>,
+        first: i32,
+        last: i32,
+        hide: bool,
+    ) {
         for i in first..=last {
             if let Some(w) = self.win_get_window_from_id(base, i) {
                 self.win_hide(w, hide);
@@ -495,7 +501,13 @@ impl WindowManager {
     }
 
     /// `enableWindowsInRange`.
-    pub fn enable_windows_in_range(&mut self, base: Option<WinId>, first: i32, last: i32, enable: bool) {
+    pub fn enable_windows_in_range(
+        &mut self,
+        base: Option<WinId>,
+        first: i32,
+        last: i32,
+        enable: bool,
+    ) {
         for i in first..=last {
             if let Some(w) = self.win_get_window_from_id(base, i) {
                 self.win_enable(w, enable);
@@ -623,7 +635,13 @@ impl WindowManager {
     /// through the first child (front first) that holds the point, is shown and, unless
     /// `ignore_enable_check`, enabled; `win` itself when none does. The engine plays a
     /// click sound for a disabled child here; the sound is not part of this.
-    pub fn win_point_in_child(&self, win: WinId, x: i32, y: i32, ignore_enable_check: bool) -> WinId {
+    pub fn win_point_in_child(
+        &self,
+        win: WinId,
+        x: i32,
+        y: i32,
+        ignore_enable_check: bool,
+    ) -> WinId {
         for &c in &self.windows[win.0].children {
             let (ox, oy) = self.origin_of(c);
             let cw = &self.windows[c.0];
@@ -701,7 +719,11 @@ impl WindowManager {
         };
         let mut found = pass(WIN_STATUS_ABOVE, WIN_STATUS_HIDDEN, true);
         if found.is_none() {
-            found = pass(0, WIN_STATUS_ABOVE | WIN_STATUS_BELOW | WIN_STATUS_HIDDEN, false);
+            found = pass(
+                0,
+                WIN_STATUS_ABOVE | WIN_STATUS_BELOW | WIN_STATUS_HIDDEN,
+                false,
+            );
         }
         if found.is_none() {
             found = pass(WIN_STATUS_BELOW, WIN_STATUS_HIDDEN, true);
@@ -721,7 +743,13 @@ impl WindowManager {
     /// enabled top-level window whose region holds the point and that has all of the
     /// `required` status bits (any, when 0) and none of the `forbidden` ones, then the
     /// deepest enabled child under the point.
-    pub fn find_window_under_mouse(&self, x: i32, y: i32, required: u32, forbidden: u32) -> Option<WinId> {
+    pub fn find_window_under_mouse(
+        &self,
+        x: i32,
+        y: i32,
+        required: u32,
+        forbidden: u32,
+    ) -> Option<WinId> {
         for &w in &self.list {
             let win = &self.windows[w.0];
             if (win.has_status(required) || required == 0)

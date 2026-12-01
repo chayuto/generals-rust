@@ -376,10 +376,16 @@ mod tests {
         // x 100*1.28, y 100*1.28, w (500-100)*1.28, h (400-100)*1.28 on 1024x768.
         assert_eq!(r.region.0, (128, 128));
         assert_eq!(r.size, (512, 384));
-        assert_eq!(r.callbacks.system.as_deref(), Some("PassMessagesToParentSystem"));
+        assert_eq!(
+            r.callbacks.system.as_deref(),
+            Some("PassMessagesToParentSystem")
+        );
         assert!(r.callbacks.system_resolved);
         assert!(!r.callbacks.input_resolved);
-        assert_eq!(r.enabled_draw[0].color, zh_assets::wnd::make_color(1, 2, 3, 4));
+        assert_eq!(
+            r.enabled_draw[0].color,
+            zh_assets::wnd::make_color(1, 2, 3, 4)
+        );
         assert_eq!(r.font.as_ref().map(|f| f.size), Some(12));
         let button = mgr.window(root).children[0];
         let b = mgr.window(button);
@@ -389,10 +395,7 @@ mod tests {
         assert_eq!(b.style, GWS_PUSH_BUTTON | (1 << 10));
         assert_eq!(b.text_label, "GUI:OK");
         assert_eq!(mgr.win_get_screen_position(button), (192, 192));
-        assert_eq!(
-            mgr.win_get_window_from_id(None, b.id),
-            Some(button)
-        );
+        assert_eq!(mgr.win_get_window_from_id(None, b.id), Some(button));
     }
 
     #[test]
