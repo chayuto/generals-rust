@@ -6,6 +6,7 @@ members = [
     "crates/zh_ffi",
     "crates/zh_assets",
     "crates/zh_sim",
+    "crates/zh_client_core",
 ]
 
 [workspace.package]

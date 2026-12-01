@@ -1,0 +1,12 @@
+[package]
+name = "zh_client_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Client-side drawable logic of the port: model condition state selection, animation pose evaluation and the drawable arena. No rendering, no external crates."
+
+[dependencies]
+zh_assets = { path = "../zh_assets" }
+zh_common = { path = "../zh_common" }
+zh_logic = { path = "../zh_logic" }

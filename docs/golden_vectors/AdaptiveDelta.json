@@ -1,0 +1,21 @@
+{
+  "channels": 16,
+  "vectors": [
+    { "seed": 0, "field": "c00", "count": 1, "digest": "d0d21c97b692f308" },
+    { "seed": 0, "field": "c01", "count": 1, "digest": "abc8103bd637fb58" },
+    { "seed": 0, "field": "c02", "count": 1, "digest": "8584162592de4720" },
+    { "seed": 0, "field": "c03", "count": 1, "digest": "c01d726a64156064" },
+    { "seed": 0, "field": "c04", "count": 1, "digest": "0a877d11641d23c9" },
+    { "seed": 0, "field": "c05", "count": 1, "digest": "ccf42096301ce067" },
+    { "seed": 0, "field": "c06", "count": 1, "digest": "deca5d7075783836" },
+    { "seed": 0, "field": "c07", "count": 1, "digest": "74b75eef653bbe8a" },
+    { "seed": 0, "field": "c08", "count": 1, "digest": "623aa2434fbd0f12" },
+    { "seed": 0, "field": "c09", "count": 1, "digest": "128e166cf7e4d377" },
+    { "seed": 0, "field": "c10", "count": 1, "digest": "8bfc45ba50ee93df" },
+    { "seed": 0, "field": "c11", "count": 1, "digest": "79debd3a4909b6e2" },
+    { "seed": 0, "field": "c12", "count": 1, "digest": "a24b458e41bc7e8c" },
+    { "seed": 0, "field": "c13", "count": 1, "digest": "a3ac9de53c3ce2c4" },
+    { "seed": 0, "field": "c14", "count": 1, "digest": "24f87cfc81af9081" },
+    { "seed": 0, "field": "c15", "count": 1, "digest": "27e0f180a5a965f2" }
+  ]
+}

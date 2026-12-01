@@ -1,0 +1,10 @@
+{
+  "templates": 1772,
+  "modules": 2585,
+  "failed": 0,
+  "vectors": [
+    { "seed": 0, "field": "pick", "count": 1772, "digest": "2ed6c60321d80e81" },
+    { "seed": 0, "field": "states", "count": 1772, "digest": "07f08cc0560c80df" },
+    { "seed": 0, "field": "trans", "count": 1772, "digest": "6f957832a6f17163" }
+  ]
+}

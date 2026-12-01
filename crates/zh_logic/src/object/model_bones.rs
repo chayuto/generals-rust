@@ -53,10 +53,48 @@ impl StateBones {
     }
 }
 
+/// What a model name came to when its file was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelKind {
+    /// A hierarchical LOD: has a skeleton, hence bones.
+    Skeletal,
+    /// A mesh or box with no bones.
+    Plain,
+    /// No file in the archives holds it.
+    Missing,
+}
+
+/// What the models named by the templates' condition states came to when read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Coverage {
+    /// Templates with at least one model draw module.
+    pub templates: usize,
+    /// Model draw modules of those templates.
+    pub draw_modules: usize,
+    /// Condition states of those modules that name a model.
+    pub states: usize,
+    /// Distinct models named, and how they resolved: skeletal (`HLod`), a plain
+    /// mesh or box with no bones, or no file at all.
+    pub models: usize,
+    pub hlod_models: usize,
+    pub plain_models: usize,
+    pub missing_models: usize,
+    /// Skeletal models whose hierarchy file did not resolve.
+    pub no_skeleton: usize,
+    /// Distinct (model, state) pairs that name an animation, and those whose
+    /// animation did not load.
+    pub animated_states: usize,
+    pub missing_animations: usize,
+    /// Pristine bones cached over every distinct (model, state) pair.
+    pub bones: usize,
+}
+
 /// The pristine bones of the models, by lower-case model name.
 #[derive(Debug, Clone, Default)]
 pub struct ModelBoneCatalog {
     models: BTreeMap<String, Vec<StateBones>>,
+    coverage: Coverage,
+    kinds: BTreeMap<String, ModelKind>,
 }
 
 impl ModelBoneCatalog {
@@ -68,32 +106,59 @@ impl ModelBoneCatalog {
         let standard = &rules.global_data.standard_public_bones;
         for template in rules.thing_factory.templates_in_first_order() {
             let scale = template.get_asset_scale();
+            let mut modules = 0;
             for (_, spec) in draw_specs(rules, template) {
+                modules += 1;
                 for state in &spec.condition_states {
                     if state.model_name.is_empty() {
                         continue;
                     }
+                    catalog.coverage.states += 1;
                     let entries = catalog.models.entry(state.model_name.clone()).or_default();
                     if entries.iter().any(|e| e.is_for(spec, state, scale)) {
                         continue;
                     }
+                    assets.classify(
+                        state,
+                        &mut read,
+                        entries.is_empty(),
+                        &mut catalog.coverage,
+                        &mut catalog.kinds,
+                    );
                     let mut names = state.public_bones.clone();
                     for extra in &spec.extra_public_bones {
                         add_public_bone(&mut names, extra);
                     }
                     let names = standard.iter().chain(&names).map(String::as_str);
+                    let bones = assets.pristine_bones(state, scale, names, &mut read);
+                    catalog.coverage.bones += bones.iter().count();
                     entries.push(StateBones {
                         animation: state.first_animation.clone(),
                         final_frame: state.pristine_bones_in_final_frame(),
                         scale_bits: scale.to_bits(),
                         public_bones: state.public_bones.clone(),
                         extra_public_bones: spec.extra_public_bones.clone(),
-                        bones: assets.pristine_bones(state, scale, names, &mut read),
+                        bones,
                     });
                 }
             }
+            if modules != 0 {
+                catalog.coverage.templates += 1;
+                catalog.coverage.draw_modules += modules;
+            }
         }
+        catalog.coverage.models = catalog.models.len();
         catalog
+    }
+
+    /// How a model name resolved; `None` for a name no state names.
+    pub fn model_kind(&self, model_name: &str) -> Option<ModelKind> {
+        self.kinds.get(model_name).copied()
+    }
+
+    /// How many templates, models and bones were resolved, and what did not.
+    pub fn coverage(&self) -> Coverage {
+        self.coverage
     }
 
     /// The pristine bones of a condition state at a drawable scale; `None` for a
@@ -139,6 +204,16 @@ pub struct ProjectileLaunch {
     pub launch: Option<Matrix3D>,
     pub turret_rot_pos: Coord3D,
     pub turret_pitch_pos: Coord3D,
+}
+
+/// One barrel of a weapon slot: the bone indices of its recoil, muzzle flash and fire
+/// effects, and where a projectile leaves it (`WeaponBarrelInfo`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarrelBones {
+    pub recoil_bone: Int,
+    pub muzzle_flash_bone: Int,
+    pub fx_bone: Int,
+    pub launch: Matrix3D,
 }
 
 /// A drawable's model draw modules in some condition state.
@@ -207,6 +282,34 @@ impl<'a> DrawableBones<'a> {
             }
         }
         out
+    }
+
+    /// The first pristine bone of `name`, as `getPristineBonePositions` finds it.
+    pub fn pristine_bone(&self, name: &str) -> Option<Matrix3D> {
+        self.pristine_bone_transforms(name, 0, 1).first().copied()
+    }
+
+    /// The barrels of a weapon slot, from the first module that has any: as many as
+    /// [`Self::barrel_count`] counts.
+    pub fn barrel_bones(&self, wslot: usize) -> Vec<BarrelBones> {
+        for &(_, spec) in &self.specs {
+            let Some((state, Some(bones))) = self.state(spec) else {
+                continue;
+            };
+            let barrels = bones.barrels(weapon_bones(state, wslot));
+            if !barrels.is_empty() {
+                return barrels
+                    .iter()
+                    .map(|b| BarrelBones {
+                        recoil_bone: b.recoil_bone,
+                        muzzle_flash_bone: b.muzzle_flash_bone,
+                        fx_bone: b.fx_bone,
+                        launch: matrix(&b.projectile_offset),
+                    })
+                    .collect();
+            }
+        }
+        Vec::new()
     }
 
     /// `Drawable::getBarrelCount`. The reference asks the module's current state,
@@ -443,7 +546,12 @@ impl Assets {
         if self.files.insert(stem.to_owned(), ()).is_some() {
             return;
         }
-        let Some(bytes) = read(&format!("Art\\W3D\\{stem}.w3d")) else {
+        // `GameFileClass::Set_Name` looks in the language's directory before
+        // `W3D_DIR_PATH` (`W3DFileSystem.cpp`); the reference takes the installed
+        // language and this reads English, as the game start does.
+        let Some(bytes) = read(&format!("Data\\English\\Art\\W3D\\{stem}.w3d"))
+            .or_else(|| read(&format!("Art\\W3D\\{stem}.w3d")))
+        else {
             return;
         };
         let lower = str::to_ascii_lowercase;
@@ -510,6 +618,48 @@ impl Assets {
         let tree = animation.hierarchy_name.to_ascii_lowercase();
         let nodes = Skeleton::new(self.skeleton(&tree, read)?).num_bones();
         Some((animation, nodes))
+    }
+
+    /// Counts how a state's model, skeleton and animation resolve, for
+    /// [`Coverage`]; `first` is the first state naming this model.
+    fn classify(
+        &mut self,
+        state: &ModelConditionBoneSpec,
+        read: &mut impl FnMut(&str) -> Option<Vec<u8>>,
+        first: bool,
+        coverage: &mut Coverage,
+        kinds: &mut BTreeMap<String, ModelKind>,
+    ) {
+        let name = state.model_name.as_str();
+        self.demand(name, read);
+        let hlod = self.hlods.get(name).cloned();
+        if first {
+            let kind = match (&hlod, self.plain.contains_key(name)) {
+                (Some(_), _) => ModelKind::Skeletal,
+                (None, true) => ModelKind::Plain,
+                (None, false) => ModelKind::Missing,
+            };
+            kinds.insert(name.to_owned(), kind);
+            match (&hlod, self.plain.contains_key(name)) {
+                (Some(h), _) => {
+                    coverage.hlod_models += 1;
+                    let tree = h.hierarchy_name.to_ascii_lowercase();
+                    if self.skeleton(&tree, read).is_none() {
+                        coverage.no_skeleton += 1;
+                    }
+                }
+                (None, true) => coverage.plain_models += 1,
+                (None, false) => coverage.missing_models += 1,
+            }
+        }
+        if hlod.is_some() {
+            if let Some(animation) = state.first_animation.as_deref() {
+                coverage.animated_states += 1;
+                if self.animation(animation, read).is_none() {
+                    coverage.missing_animations += 1;
+                }
+            }
+        }
     }
 
     /// `validateCachedBones` on a model created at `scale`. Only an HLOD has bones.

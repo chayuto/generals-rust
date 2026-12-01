@@ -462,15 +462,41 @@ fn bones_past_the_animation_keep_the_base_pose() {
 }
 
 #[test]
-fn adaptive_delta_is_reported() {
-    let body = w()
-        .chunk(
-            0x281,
-            w().u32(1).name("a", 16).name("h", 16).u32(4).u16(30).u16(1),
-        )
-        .chunk(0x282, w().u32(0));
-    let file = w3d::parse(&w().parent(0x280, body).0);
-    assert_eq!(file.report.skipped.len(), 1);
+fn adaptive_delta_channels_are_read() {
+    let header = || w().u32(1).name("a", 16).name("h", 16).u32(4).u16(30).u16(1);
+    // `W3dAdaptiveDeltaAnimChannelStruct`: frames, pivot, vector length, type, scale,
+    // then the start value and one packet.
+    let channel = w()
+        .u32(4)
+        .u16(1)
+        .u8s(&[1, 0])
+        .u32(1.0f32.to_bits())
+        .u32(2.0f32.to_bits())
+        .u8s(&[16, 0x21, 0x43, 0x65, 0x87, 0, 0, 0, 0])
+        .u8s(&[0; 3]);
+    let file = w3d::parse(
+        &w().parent(0x280, w().chunk(0x281, header()).chunk(0x282, channel))
+            .0,
+    );
+    let w3d::Object::Animation(a) = &file.objects[0] else {
+        panic!("animation")
+    };
+    let Channels::AdaptiveDelta { motion, .. } = &a.channels else {
+        panic!("adaptive delta channels")
+    };
+    assert_eq!(motion.len(), 1);
+    assert_eq!(
+        (motion[0].pivot, motion[0].vector_len, motion[0].num_frames),
+        (1, 1, 4)
+    );
+    assert_eq!(motion[0].get(0.0), 2.0);
+
+    // A channel cut short damages the animation.
+    let short = w3d::parse(
+        &w().parent(0x280, w().chunk(0x281, header()).chunk(0x282, w().u32(0)))
+            .0,
+    );
+    assert!(short.objects.is_empty() && short.report.damaged.len() == 1);
 }
 
 #[test]
