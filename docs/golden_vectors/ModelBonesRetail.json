@@ -1,0 +1,14 @@
+{
+  "templates": 1772,
+  "modules": 2585,
+  "failed": 0,
+  "vectors": [
+    { "seed": 0, "field": "barrels", "count": 1772, "digest": "508cb5a7b382eac9" },
+    { "seed": 0, "field": "bones", "count": 1772, "digest": "c045c0d074fae2ee" },
+    { "seed": 0, "field": "fire_points", "count": 1772, "digest": "f46290163c210ea9" },
+    { "seed": 0, "field": "launch", "count": 1772, "digest": "e7ffb06b92f4370e" },
+    { "seed": 0, "field": "models", "count": 1772, "digest": "394e4c8cf428eb00" },
+    { "seed": 0, "field": "modules", "count": 1772, "digest": "30ae2737514d942a" },
+    { "seed": 0, "field": "stations", "count": 1772, "digest": "c4f25a540b853cbf" }
+  ]
+}
