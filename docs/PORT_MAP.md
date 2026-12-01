@@ -365,6 +365,16 @@
 | Crate | Source File | Status |
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/src/chunk.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/audio.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/command_map.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/fx_list.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/game.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/image.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/in_game_ui.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/macros.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/particle.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/ui.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/world.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/csf.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/cursor.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/dds.rs` | `implemented` |
@@ -496,6 +506,7 @@
 | `docs/golden_vectors/AiPriority.json` | - | no |
 | `docs/golden_vectors/BUILD_VARIATIONS.json` | - | no |
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
+| `docs/golden_vectors/ClientIni.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json` | 240 | no |
@@ -725,6 +736,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_build_variations.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_checkpoint_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_cleanup_hazard_update.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_client_ini.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_contain_fire_points.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_countermeasures_behavior.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_demo_trap_update.rs` | `active` |

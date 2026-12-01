@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use zh_assets::client_ini::ClientIni;
 use zh_common::ini::{IniError, IniLoadType, IniReader, SEPS_DEFAULT};
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
@@ -135,6 +136,16 @@ const CLIENT_BLOCKS: [&str; 30] = [
     "StaticGameLOD",
     "Video",
     "WindowTransition",
+];
+
+/// Client-only files whose `loadFileDirectory` the logic's startup sequence never reaches:
+/// `MetaMap` and `HeaderTemplateManager` read the language folder, the window transition
+/// handler and `CreditsManager` their own files.
+pub const CLIENT_ONLY_PATHS: &[&str] = &[
+    "Data\\English\\CommandMap",
+    "Data\\English\\HeaderTemplate",
+    "Data\\INI\\WindowTransitions",
+    "Data\\INI\\Credits",
 ];
 
 /// One step of the startup sequence: the `loadFileDirectory` paths of one subsystem.
@@ -294,6 +305,8 @@ pub struct StartupStores {
     pub terrain_types: TerrainTypeCollection,
     pub ranks: RankInfoStore,
     pub player_templates: PlayerTemplateStore,
+    /// The blocks only the client reads (`A2` of `docs/CLIENT_ARCHITECTURE_PLAN.md`).
+    pub client: ClientIni,
 }
 
 /// Science and rank names stay untranslated: `TheGameText` is client data.
@@ -396,6 +409,12 @@ impl GameDataLoader {
         if fresh {
             client_name_keys::after_init_paths(&mut self.rules);
         }
+        // After the logic's names, so the numbering of those does not move.
+        for path in CLIENT_ONLY_PATHS {
+            for file in file_directory_list(fs, path) {
+                self.load_archive_file(fs, &file, IniLoadType::Overwrite);
+            }
+        }
         self.rules.thing_factory.post_process_load();
         self.rules.mark_base_loaded();
     }
@@ -464,7 +483,7 @@ impl GameDataLoader {
         load_type: IniLoadType,
     ) -> usize {
         // One-line blocks.
-        if kind == "ReallyLowMHz" {
+        if kind == "ReallyLowMHz" && !ClientIni::handles(kind) {
             self.report.count(kind, BlockStatus::Client);
             return i + 1;
         }
@@ -484,19 +503,21 @@ impl GameDataLoader {
                 let end = next_header(lines, i + 1);
                 let keys = &mut self.rules.name_keys;
                 client_name_keys::intern_client_block(keys, k, &name, &lines[i..end]);
-                Some(BlockStatus::Client)
+                // Kinds `zh_assets::client_ini` has no parser for yet stay skipped.
+                (!ClientIni::handles(k)).then_some(BlockStatus::Client)
             }
             "FXList" => {
                 self.rules.name_keys.name_to_key(&name);
                 self.rules.fx_list_names.insert(name.clone());
-                Some(BlockStatus::NameOnly)
+                None
             }
             "ParticleSystem" => {
                 self.rules.particle_system_names.insert(name.clone());
-                Some(BlockStatus::NameOnly)
+                None
             }
-            "MapData" | "ScriptAction" | "ScriptCondition" | "WaterSet" | "WaterTransparency"
-            | "Weather" | "WebpageURL" => Some(BlockStatus::Unported),
+            "MapData" | "ScriptAction" | "ScriptCondition" | "WebpageURL" => {
+                Some(BlockStatus::Unported)
+            }
             _ => None,
         };
         if let Some(status) = status {
@@ -543,6 +564,9 @@ impl GameDataLoader {
         let mut text = NoopGameText;
         let mut labels = RawLabels;
         match kind {
+            k if ClientIni::handles(k) => {
+                self.stores.client.parse_block(k, ini)?;
+            }
             // A map's `GameData` writes in place: the registry holds no override stack.
             "GameData" => r.global_data.parse_ini_block(ini)?,
             "Science" => {

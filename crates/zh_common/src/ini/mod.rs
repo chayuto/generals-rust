@@ -416,26 +416,35 @@ impl<'a> IniReader<'a> {
         Ok(result)
     }
 
+    /// `INI::getNextQuotedAsciiString`. A quote opened on the first token is closed by the
+    /// next quote; `strtok` consumes that quote, so a value after it is read normally.
     pub fn next_quoted_ascii_string(&mut self) -> Result<String, IniError> {
         let Some(token) = self.next_token_or_null(SEPS_DEFAULT) else {
             return Ok(String::new());
         };
-        if token.starts_with('"') {
-            let mut result = token[1..].to_string();
-            if result.ends_with('"') {
-                result.pop();
-                return Ok(result);
-            }
-            if let Some(rest) = self.next_token_or_null(SEPS_QUOTE) {
-                if !rest.is_empty() {
-                    result.push(' ');
-                    result.push_str(rest.trim_start_matches(char::is_whitespace).trim_end_matches('"'));
-                }
-            }
-            Ok(result)
-        } else {
-            Ok(token.to_string())
+        let Some(first) = token.strip_prefix('"') else {
+            return Ok(token.to_string());
+        };
+        let mut result = first.to_string();
+        let mut done = false;
+        if token.len() > 1 && result.ends_with('"') {
+            result.pop();
+            done = true;
         }
+        if !done {
+            // `strtok` has consumed the separator that ended the first token.
+            self.consume_separator();
+            let rest = self.next_token(SEPS_QUOTE)?;
+            if rest.len() > 1 && rest.as_bytes()[1] != b'\t' {
+                result.push(' ');
+                result.push_str(rest);
+            } else if result.ends_with('"') {
+                result.pop();
+            }
+            // The quote that ended it is consumed too.
+            self.consume_separator();
+        }
+        Ok(result)
     }
 
     pub fn load_blocks<F>(
