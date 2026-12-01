@@ -10432,8 +10432,13 @@ impl SimApi for SimContext {
         };
         let target_id = self.world.objects.id_of(target).unwrap_or(ObjectId::INVALID);
         self.set_weapon_set_flag(target, WeaponSetType::VehicleHijack, TRUE);
+        // `other->setTeam(obj->getControllingPlayer()->getDefaultTeam())`, not
+        // `Object::defect`: the capture idles the vehicle once, and the explicit
+        // `aiMoveToPosition` / `aiIdle` that follow in `executeCrateBehavior` are the
+        // caller's (`ConvertToHijackedVehicleCrateCollide.cpp:167-168`).
+        let new_team = self.player_default_team(new_team);
+        self.set_object_team(target, new_team);
         self.set_status(target, ObjectStatusType::Hijacked);
-        self.defect_object(target, new_team, 0, FALSE);
         self.world.hijacked_objects.push((target_id, hijacker_id));
     }
 
