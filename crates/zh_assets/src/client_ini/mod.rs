@@ -15,7 +15,9 @@ mod macros;
 pub mod audio;
 pub mod fx_list;
 pub mod image;
+pub mod in_game_ui;
 pub mod particle;
+pub mod ui;
 
 use std::collections::BTreeMap;
 
@@ -23,8 +25,10 @@ use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 
 pub use audio::{AudioEventInfo, AudioSettings, MiscAudio};
 pub use fx_list::FxList;
+pub use in_game_ui::InGameUi;
 pub use image::{Anim2DTemplate, ImageCollection, MappedImage};
 pub use particle::ParticleSystemTemplate;
+pub use ui::UiBlocks;
 
 /// Everything the client blocks define, by block kind.
 #[derive(Debug, Clone, Default)]
@@ -41,6 +45,8 @@ pub struct ClientIni {
     pub track_names: Vec<String>,
     pub audio_settings: AudioSettings,
     pub misc_audio: MiscAudio,
+    pub in_game_ui: InGameUi,
+    pub ui: UiBlocks,
 }
 
 impl ClientIni {
@@ -56,6 +62,13 @@ impl ClientIni {
         "MusicTrack",
         "AudioSettings",
         "MiscAudio",
+        "InGameUI",
+        "ControlBarScheme",
+        "ControlBarResizer",
+        "ShellMenuScheme",
+        "WindowTransition",
+        "DrawGroupInfo",
+        "HeaderTemplate",
     ];
 
     pub fn handles(kind: &str) -> bool {
@@ -109,6 +122,41 @@ impl ClientIni {
             }
             "AudioSettings" => self.audio_settings.init_from_ini(ini)?,
             "MiscAudio" => self.misc_audio.init_from_ini(ini)?,
+            "InGameUI" => self.in_game_ui.parse_block(ini)?,
+            "ControlBarScheme" => {
+                let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
+                // `newControlBarScheme` lower-cases the name and clears an existing scheme.
+                let scheme = self.ui.control_bar_schemes.entry(name.to_ascii_lowercase()).or_default();
+                *scheme = ui::ControlBarScheme::default();
+                scheme.name = name.to_ascii_lowercase();
+                scheme.parse_block(ini)?;
+            }
+            "ControlBarResizer" => {
+                let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
+                let window = self.ui.resizer_windows.entry(name.clone()).or_default();
+                window.name = name;
+                window.init_from_ini(ini)?;
+            }
+            "ShellMenuScheme" => {
+                let name = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase();
+                // `newShellMenuScheme` replaces a scheme of the same name.
+                let mut scheme = ui::ShellMenuScheme { name: name.clone(), ..Default::default() };
+                scheme.parse_block(ini)?;
+                self.ui.shell_menu_schemes.insert(name, scheme);
+            }
+            "WindowTransition" => {
+                let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
+                let mut group = ui::TransitionGroup { name: name.clone(), ..Default::default() };
+                group.parse_block(ini)?;
+                self.ui.window_transitions.insert(name, group);
+            }
+            "DrawGroupInfo" => self.ui.draw_group_info.parse_block(ini)?,
+            "HeaderTemplate" => {
+                let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
+                let template = self.ui.header_templates.entry(name.clone()).or_default();
+                template.name = name;
+                template.init_from_ini(ini)?;
+            }
             _ => return Ok(false),
         }
         Ok(true)
