@@ -868,8 +868,48 @@ End
     });
     let last_ocl = sim.world.spawned_ocls.last().unwrap();
     assert_eq!(last_ocl.0, "OCL_WP52_Default");
-    assert_eq!(last_ocl.2, Coord3D::new(77.0, 88.0, 310.0));
-    assert_eq!(last_ocl.3, Coord3D::new(77.0, 88.0, 10.0));
+    // `OCLAdjustPositionToPassable`: the target is searched for a clear cell, and a
+    // spot found has the ground's height (0 on this terrain), not the one given.
+    assert_eq!(last_ocl.2, Coord3D::new(77.0, 88.0, 300.0));
+    assert_eq!(last_ocl.3, Coord3D::new(77.0, 88.0, 0.0));
+
+    // `CREATE_AT_EDGE_NEAR_SOURCE`, `..._NEAR_TARGET` and `..._FARTHEST_FROM_TARGET`
+    // start the delivery on the map edge (`TerrainLogic::findClosestEdgePoint` and
+    // `findFarthestEdgePoint`), not at the source or the target. The map spans
+    // -100..1000 on both axes.
+    let all_locs = sim.spawn_object(
+        id_of("Obj_OCL_AllLocs", &sim),
+        team_a,
+        Coord3D::new(300.0, 200.0, 0.0),
+        0.0,
+    );
+    let modules: Vec<ModuleSlot> = sim
+        .object(all_locs)
+        .unwrap()
+        .behaviors
+        .iter()
+        .filter(|(_, m)| m.contains(FacetMask::SPECIAL_POWER))
+        .map(|&(s, _)| s)
+        .collect();
+    assert_eq!(modules.len(), 3);
+    let target = Coord3D::new(600.0, 700.0, 10.0);
+    let mut starts = Vec::new();
+    for slot in modules {
+        let _ = sim.dispatch_module(slot, |m, sim_a, ctx| {
+            m.as_special_power_mut()
+                .unwrap()
+                .do_special_power_at_location(sim_a, ctx, &target, 0.0, 0);
+        });
+        let ocl = sim.world.spawned_ocls.last().unwrap();
+        assert_eq!(ocl.3, target);
+        starts.push(ocl.2);
+    }
+    // From (300, 200) the top edge (y = -100) is the closest; from (600, 700) the
+    // bottom edge (y = 1000) is. The farthest corner from (600, 700) is the one
+    // whose halves of the width and height lie on the other side.
+    assert_eq!((starts[0].x, starts[0].y), (300.0, -100.0));
+    assert_eq!((starts[1].x, starts[1].y), (600.0, 1000.0));
+    assert_eq!((starts[2].x, starts[2].y), (-100.0, -100.0));
 
     let cln = sim.spawn_object(id_of("Obj_Cleanup", &sim), team_a, Coord3D::default(), 0.0);
     let cln_ms = find_sp_module(&sim, cln);
