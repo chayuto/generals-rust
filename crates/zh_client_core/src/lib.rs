@@ -22,3 +22,4 @@ pub mod model_state;
 pub mod pose;
 pub mod window;
 pub mod window_functions;
+pub mod window_script;
