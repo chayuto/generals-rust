@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `205` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `190` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `208` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `192` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -503,6 +503,7 @@
 | Oracle JSON | Declared Vectors | `source_sha256` |
 |---|---:|---|
 | `docs/golden_vectors/AST_assets.json` | - | no |
+| `docs/golden_vectors/AdaptiveDelta.json` | - | no |
 | `docs/golden_vectors/AiNewMap.json` | - | no |
 | `docs/golden_vectors/AiPlayerOps.json` | - | no |
 | `docs/golden_vectors/AiPlayerTeams.json` | - | no |
@@ -530,6 +531,8 @@
 | `docs/golden_vectors/MapBlend.json` | - | no |
 | `docs/golden_vectors/ModelBones.json` | - | no |
 | `docs/golden_vectors/ModelBonesRetail.json` | - | no |
+| `docs/golden_vectors/ModelPose.json` | - | no |
+| `docs/golden_vectors/ModelState.json` | - | no |
 | `docs/golden_vectors/NameKeys.json` | - | no |
 | `docs/golden_vectors/OclRuntime.json` | - | no |
 | `docs/golden_vectors/PARTITION_COLLIDE.json` | 520 | no |
@@ -714,6 +717,8 @@
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/tests/golden_ast_assets.rs` | `active` |
 | `zh_assets` | `crates/zh_assets/tests/golden_map_blend.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt001_002.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt004.rs` | `active` |

@@ -5,8 +5,8 @@
 //! The channel readers (`HRawAnimClass`, `HCompressedAnimClass` time coded channels)
 //! and the per-pivot evaluation are in `zh_assets`
 //! ([`zh_assets::w3d::anim::BoundAnimation`], [`zh_assets::model::Skeleton`]); this
-//! module is what a drawable holds. Adaptive delta compressed channels are not read:
-//! no retail file has them.
+//! module is what a drawable holds. Adaptive delta channels, which no retail file
+//! has, are read too (`zh_assets/tests/adaptive_delta.rs` checks them).
 //!
 //! Golden test: `tests/golden_model_pose.rs`.
 

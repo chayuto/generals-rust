@@ -3,12 +3,16 @@
 
 use crate::chunk::{chunks, finish, records, Chunk, Cursor, Read, Report, Truncated};
 use crate::wwmath::{fast_slerp, float_to_long, lerp, Quat};
+use std::cell::Cell;
+use std::sync::OnceLock;
+use zh_common::math::gm_sinf;
 
 pub const CHANNEL_X: u16 = 0;
 pub const CHANNEL_Y: u16 = 1;
 pub const CHANNEL_Z: u16 = 2;
 pub const CHANNEL_Q: u16 = 6;
 pub const FLAVOR_TIMECODED: u16 = 0;
+pub const FLAVOR_ADAPTIVE_DELTA: u16 = 1;
 const TIMECODE_FLAG: u32 = 0x8000_0000;
 
 #[derive(Clone, Debug)]
@@ -230,6 +234,254 @@ impl TimeCodedChannel {
     }
 }
 
+/// `filtertable` of `motchan.cpp`: eight powers of ten up to 1e7, then `1 - sin` over a
+/// quarter turn.
+fn filter_table() -> &'static [f32; 256] {
+    static TABLE: OnceLock<[f32; 256]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = [0.0f32; 256];
+        let head = [
+            0.00000001f32,
+            0.0000001,
+            0.000001,
+            0.00001,
+            0.0001,
+            0.001,
+            0.01,
+            0.1,
+            1.0,
+            10.0,
+            100.0,
+            1000.0,
+            10000.0,
+            100000.0,
+            1000000.0,
+            10000000.0,
+        ];
+        t[..16].copy_from_slice(&head);
+        for i in 0..240 {
+            let ratio = i as f32 / 240.0f32;
+            // `DEG_TO_RAD(90.0f * ratio)` expands to `((double)90.0f * ratio *
+            // WWMATH_PI / 180.0)`: the cast binds to `90.0f` alone, so all in double.
+            let rad = 90.0f64 * f64::from(ratio) * f64::from(3.141592654f32) / 180.0;
+            t[i + 16] = 1.0f32 - gm_sinf(rad as f32);
+        }
+        t
+    })
+}
+
+/// `PACKET_SIZE`: a filter index and sixteen nybbles.
+const PACKET_SIZE: usize = 9;
+
+#[derive(Clone, Copy, Debug)]
+struct AdaptiveCache {
+    /// `CacheFrame`; `0x7FFFFFFF` while nothing is cached.
+    frame: u32,
+    /// The cached frame and the one after it, `vector_len` values each.
+    data: [f32; 8],
+}
+
+/// `AdaptiveDeltaMotionChannelClass`: a vector of start values, then packets of
+/// sixteen four-bit deltas per component, each scaled by a filter. No retail file
+/// has these channels. The reference keeps the last two frames it decoded and
+/// continues from them, which gives other values after a jump of three or more
+/// frames ahead (it adds the cached frame's own delta again); `frame` keeps that
+/// cache and answers as the reference does, in the order it is asked.
+#[derive(Clone, Debug)]
+pub struct AdaptiveDeltaChannel {
+    pub num_frames: u32,
+    pub pivot: u16,
+    pub vector_len: u8,
+    pub kind: u8,
+    pub scale: f32,
+    /// `Data`: the start values as float bits, then the packets.
+    pub data: Vec<u32>,
+    cache: Cell<AdaptiveCache>,
+}
+
+impl AdaptiveDeltaChannel {
+    pub fn new(
+        num_frames: u32,
+        pivot: u16,
+        vector_len: u8,
+        kind: u8,
+        scale: f32,
+        data: Vec<u32>,
+    ) -> Self {
+        AdaptiveDeltaChannel {
+            num_frames,
+            pivot,
+            vector_len,
+            kind,
+            scale,
+            data,
+            cache: Cell::new(AdaptiveCache {
+                frame: 0x7FFF_FFFF,
+                data: [0.0; 8],
+            }),
+        }
+    }
+
+    fn byte(&self, at: usize) -> u8 {
+        // Reads past the end are the reference's; they read nothing here.
+        self.data
+            .get(at / 4)
+            .map_or(0, |w| (w >> ((at % 4) * 8)) as u8)
+    }
+
+    /// One nybble of a packet, sign extended.
+    fn nybble(&self, packet: usize, fi: usize) -> f32 {
+        let b = self.byte(packet + 1 + (fi >> 1));
+        let n = if fi & 1 != 0 { b >> 4 } else { b & 0xF };
+        f32::from(((n << 4) as i8) >> 4)
+    }
+
+    /// `decompress(frame_idx, outdata)`: from the start values.
+    fn decompress_from_start(&self, frame_idx: u32, out: &mut [f32]) {
+        let len = usize::from(self.vector_len);
+        let filters = filter_table();
+        // `done` is the reference's, set once by the first component that reaches
+        // the frame and never cleared: the others then decode their first packet only.
+        let mut done = false;
+        for (vi, o) in out.iter_mut().enumerate().take(len) {
+            let mut packet = 4 * len + PACKET_SIZE * vi;
+            let mut last = f32::from_bits(self.data.get(vi).copied().unwrap_or(0));
+            let mut frame = 1;
+            while frame <= frame_idx {
+                let filter = filters[usize::from(self.byte(packet))] * self.scale;
+                for fi in 0..16 {
+                    last += self.nybble(packet, fi) * filter;
+                    if frame == frame_idx {
+                        done = true;
+                        break;
+                    }
+                    frame += 1;
+                }
+                if done {
+                    break;
+                }
+                packet += PACKET_SIZE * len;
+            }
+            *o = last;
+        }
+    }
+
+    /// `decompress(src_idx, srcdata, frame_idx, outdata)`: on from `src`, taken as
+    /// the values of frame `src_idx`.
+    fn decompress_on(&self, src_idx: u32, src: &[f32], frame_idx: u32, out: &mut [f32]) {
+        let len = usize::from(self.vector_len);
+        let filters = filter_table();
+        let src_idx = src_idx + 1;
+        // As in `decompress_from_start`, `done` is shared by the components.
+        let mut done = false;
+        for (vi, o) in out.iter_mut().enumerate().take(len) {
+            let mut packet =
+                4 * len + PACKET_SIZE * vi + PACKET_SIZE * len * ((src_idx as usize - 1) >> 4);
+            let mut fi = (src_idx as usize - 1) & 0xF;
+            let mut last = src[vi];
+            let mut frame = src_idx;
+            while frame <= frame_idx {
+                let filter = filters[usize::from(self.byte(packet))] * self.scale;
+                while fi < 16 {
+                    last += self.nybble(packet, fi) * filter;
+                    if frame == frame_idx {
+                        done = true;
+                        break;
+                    }
+                    frame += 1;
+                    fi += 1;
+                }
+                fi = 0;
+                if done {
+                    break;
+                }
+                packet += PACKET_SIZE * len;
+            }
+            *o = last;
+        }
+    }
+
+    /// `getframe`.
+    fn frame(&self, frame_idx: u32, vector_idx: usize) -> f32 {
+        let mut cache = self.cache.get();
+        let value = self.frame_in(&mut cache, frame_idx, vector_idx);
+        self.cache.set(cache);
+        value
+    }
+
+    fn frame_in(&self, c: &mut AdaptiveCache, frame_idx: u32, vector_idx: usize) -> f32 {
+        let len = usize::from(self.vector_len);
+        let last = self.num_frames.wrapping_sub(1);
+        let frame_idx = frame_idx.min(last);
+        if c.frame == frame_idx {
+            return c.data[vector_idx];
+        }
+        if c.frame.wrapping_add(1) == frame_idx {
+            return c.data[vector_idx + len];
+        }
+        if frame_idx < c.frame {
+            let mut a = [0.0f32; 8];
+            self.decompress_from_start(frame_idx, &mut a[..len]);
+            c.data[..len].copy_from_slice(&a[..len]);
+            if frame_idx != last {
+                let mut next = [0.0f32; 8];
+                self.decompress_on(frame_idx, &a[..len], frame_idx + 1, &mut next[..len]);
+                c.data[len..2 * len].copy_from_slice(&next[..len]);
+            }
+            c.frame = frame_idx;
+            return c.data[vector_idx];
+        }
+        if frame_idx == c.frame.wrapping_add(2) {
+            // Sliding window.
+            let carried: Vec<f32> = c.data[len..2 * len].to_vec();
+            c.data[..len].copy_from_slice(&carried);
+            c.frame += 1;
+            let mut next = [0.0f32; 8];
+            self.decompress_on(c.frame, &carried, frame_idx, &mut next[..len]);
+            c.data[len..2 * len].copy_from_slice(&next[..len]);
+            return c.data[len + vector_idx];
+        }
+        // On from the last known frame; `temp` holds the frame after the cached one.
+        let mut temp = [0.0f32; 4];
+        temp[..len].copy_from_slice(&c.data[len..2 * len]);
+        let mut a = [0.0f32; 8];
+        self.decompress_on(c.frame, &temp[..len], frame_idx, &mut a[..len]);
+        c.data[..len].copy_from_slice(&a[..len]);
+        c.frame = frame_idx;
+        if frame_idx != last {
+            let mut next = [0.0f32; 8];
+            self.decompress_on(frame_idx, &a[..len], frame_idx + 1, &mut next[..len]);
+            c.data[len..2 * len].copy_from_slice(&next[..len]);
+        }
+        c.data[vector_idx]
+    }
+
+    /// `Get_Vector`.
+    pub fn get(&self, frame: f32) -> f32 {
+        let frame1 = frame as u32;
+        let ratio = frame - frame1 as f32;
+        let value1 = self.frame(frame1, 0);
+        let value2 = self.frame(frame1.wrapping_add(1), 0);
+        lerp(value1, value2, ratio)
+    }
+
+    /// `Get_QuatVector`.
+    pub fn quat(&self, frame: f32) -> Quat {
+        let frame1 = frame as u32;
+        let frame2 = frame1.wrapping_add(1);
+        let ratio = frame - frame1 as f32;
+        let mut q1 = [0.0f32; 4];
+        for (i, v) in q1.iter_mut().enumerate() {
+            *v = self.frame(frame1, i);
+        }
+        let mut q2 = [0.0f32; 4];
+        for (i, v) in q2.iter_mut().enumerate() {
+            *v = self.frame(frame2, i);
+        }
+        fast_slerp(Quat(q1), Quat(q2), ratio)
+    }
+}
+
 /// `TimeCodedBitChannelClass`: each word is a time code with the bit on top.
 #[derive(Clone, Debug)]
 pub struct TimeCodedBitChannel {
@@ -257,6 +509,10 @@ pub enum Channels {
     },
     TimeCoded {
         motion: Vec<TimeCodedChannel>,
+        visibility: Vec<TimeCodedBitChannel>,
+    },
+    AdaptiveDelta {
+        motion: Vec<AdaptiveDeltaChannel>,
         visibility: Vec<TimeCodedBitChannel>,
     },
 }
@@ -383,23 +639,61 @@ pub fn parse_compressed(data: &[u8], path: &[u32], report: &mut Report) -> Read<
     let flavor = c.u16()?;
     finish(&c, "compressed animation header", report);
     let mut motion = Vec::new();
+    let mut adaptive = Vec::new();
     let mut visibility = Vec::new();
     for chunk in &list[1..] {
         match chunk.id {
-            // Adaptive delta is not decoded; no retail file uses it.
             0x282 if flavor == FLAVOR_TIMECODED => motion.push(time_coded_channel(chunk, report)?),
+            0x282 if flavor == FLAVOR_ADAPTIVE_DELTA => adaptive.push(adaptive_delta_channel(chunk)?),
             0x283 => visibility.push(time_coded_bits(chunk, report)?),
             _ => report.skip(path, chunk),
         }
     }
+    let channels = if flavor == FLAVOR_ADAPTIVE_DELTA {
+        Channels::AdaptiveDelta {
+            motion: adaptive,
+            visibility,
+        }
+    } else {
+        Channels::TimeCoded { motion, visibility }
+    };
     Ok(Animation {
         version,
         name,
         hierarchy_name,
         num_frames,
         frame_rate,
-        channels: Channels::TimeCoded { motion, visibility },
+        channels,
     })
+}
+
+/// `AdaptiveDeltaMotionChannelClass::Load_W3D`: `W3dAdaptiveDeltaAnimChannelStruct`
+/// (frames, pivot, vector length, type, scale) and the words that follow.
+fn adaptive_delta_channel(chunk: &Chunk) -> Read<AdaptiveDeltaChannel> {
+    let mut c = Cursor::new(chunk.data);
+    let num_frames = c.u32()?;
+    let pivot = c.u16()?;
+    let vector_len = c.u8()?;
+    let kind = c.u8()?;
+    let scale = c.f32()?;
+    let rest = c.bytes(c.remaining())?;
+    if vector_len == 0 || vector_len > 4 {
+        return Err(Truncated);
+    }
+    let mut data: Vec<u32> = rest
+        .chunks(4)
+        .map(|w| {
+            let mut b = [0u8; 4];
+            b[..w.len()].copy_from_slice(w);
+            u32::from_le_bytes(b)
+        })
+        .collect();
+    if data.is_empty() {
+        data.push(0);
+    }
+    Ok(AdaptiveDeltaChannel::new(
+        num_frames, pivot, vector_len, kind, scale, data,
+    ))
 }
 
 fn time_coded_channel(chunk: &Chunk, report: &mut Report) -> Read<TimeCodedChannel> {
@@ -474,6 +768,14 @@ impl<'a> BoundAnimation<'a> {
             _ => None,
         };
         match &animation.channels {
+            Channels::AdaptiveDelta { motion, visibility } => {
+                for (i, c) in motion.iter().enumerate() {
+                    set(c.pivot, slot(u16::from(c.kind)), i);
+                }
+                for (i, c) in visibility.iter().enumerate() {
+                    set(c.pivot, (c.kind == 0).then_some(4), i);
+                }
+            }
             Channels::Raw { motion, visibility } => {
                 for (i, c) in motion.iter().enumerate() {
                     set(c.pivot, slot(c.kind), i);
@@ -547,6 +849,13 @@ impl<'a> BoundAnimation<'a> {
                     }
                 }
             }
+            Channels::AdaptiveDelta { motion, .. } => {
+                for axis in 0..3 {
+                    if let Some(i) = node[axis] {
+                        out[axis] = motion[i].get(frame);
+                    }
+                }
+            }
         }
         out
     }
@@ -577,6 +886,9 @@ impl<'a> BoundAnimation<'a> {
             Channels::TimeCoded { motion, .. } => {
                 channel.map_or(Quat::IDENTITY, |i| motion[i].quat(frame))
             }
+            Channels::AdaptiveDelta { motion, .. } => {
+                channel.map_or(Quat::IDENTITY, |i| motion[i].quat(frame))
+            }
         }
     }
 
@@ -586,7 +898,9 @@ impl<'a> BoundAnimation<'a> {
         };
         match &self.animation.channels {
             Channels::Raw { visibility, .. } => visibility[i].get(frame as i32) == 1,
-            Channels::TimeCoded { visibility, .. } => visibility[i].get(frame as i32) == 1,
+            Channels::TimeCoded { visibility, .. } | Channels::AdaptiveDelta { visibility, .. } => {
+                visibility[i].get(frame as i32) == 1
+            }
         }
     }
 }
