@@ -1,0 +1,17 @@
+[package]
+name = "zh_net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lockstep networking for generals-rust: the NetPacket codec, command lists and the UDP transport."
+
+[features]
+default = []
+# Off (default): the retail packet size (476 bytes) and the non-wrapping command id order, as
+# the reference's `RETAIL_COMPATIBLE_NETWORKING=1`. On: the larger UDP payload and the
+# wrapping command id order of the reference's non-retail branches.
+modern-networking = []
+
+[dependencies]
+zh_common = { path = "../zh_common" }
