@@ -165,6 +165,16 @@ debris "physics" group was a knock-on effect: by frame, a building's health diff
 Most workers still ran 130k-230k tokens; the machine ran out of memory with three workers, a
 gate and the stock engine at once, so the limit is now two workers beside a gate.
 
+Round 4 (2026-12-01, three workers, about 860k tokens): no game reached unported code first,
+so each worker took a list of games, earliest first, and used the tracers to find the first
+difference in time. Seven bugs in ported code: computer dozers build without judging the place
+(only workers check); `hasCountermeasures` needs the upgrade active; the AI team queue loops
+step over the first team after a restart, as the C++ iterator does; height above terrain is
+measured from the object's layer (bridges); `GarrisonContain` station bones were a stub;
+`OCLSpecialPower` started deliveries at the source, not the map edge; dropped payload missiles
+were never fired. Joined, 26 of 40 games match (21 before), none earlier. Workers report
+their own token use low: by the harness count they used 215k to 350k, against 150k.
+
 ## Step 4: saved games from the same games
 
 The stock engine saves at three checkpoints in each generated game (the `SaveGame.json`

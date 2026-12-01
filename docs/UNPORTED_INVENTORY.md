@@ -311,8 +311,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/modules/contain/garrison_contain.rs`
 
-- client: comment: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawable ids stay invalid and last-effect frames
-- state: comment: Unported subsystems this module touches: - Art bones: the `STATION` bones of a non-enclosing garrison are not loaded.
+- client: comment: Unported subsystems this module touches: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawabl
 
 ### `crates/zh_logic/src/modules/contain/open_contain.rs`
 
@@ -389,7 +388,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/modules/update/deliver_payload_ai_update.rs`
 
-- state: comment: Not ported: `projectileFireAtObjectOrPosition` of a visible payload that is a projectile and has a `VisiblePayloadWeaponTemplate` (it is created and l
+- state: comment: Not ported: the delivery decal, the dive sound and `StrafeWeaponFX`, and loading a save.
 
 ### `crates/zh_logic/src/modules/update/deploy_style_ai_update.rs`
 
