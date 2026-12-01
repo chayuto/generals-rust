@@ -288,3 +288,54 @@ fn a_group_move_adjusts_and_reserves_the_destination_on_the_map() {
         ICoord2D { x: 10, y: 11 }
     );
 }
+
+/// `updatePos` with `objectInteractsWithBridgeEnd`: a unit on a bridge's layer
+/// at the bridge's end stands on the ground cells under it too, so a ground
+/// search sees it there; in the middle of the bridge it stands on the layer only.
+#[test]
+fn a_unit_at_a_bridge_end_also_marks_the_ground() {
+    use zh_logic::terrain::{Bridge, BridgeGeometry, TerrainLogic};
+
+    let mut sim = world();
+    sim.terrain = Box::new(TerrainLogic::new());
+    sim.world.pathfinder = Some(Box::new(zh_logic::pathfinder::Pathfinder::new(0.0)));
+    // A deck at height 30 from x 40 to x 160.
+    let corner = |x, y| Coord3D::new(x, y, 30.0);
+    let geometry = BridgeGeometry::from_corners(
+        corner(40.0, 55.0),
+        corner(160.0, 55.0),
+        corner(40.0, 70.0),
+        corner(40.0, 40.0),
+        corner(160.0, 70.0),
+        corner(160.0, 40.0),
+    );
+    sim.add_bridge_to_logic(Bridge::new(geometry, "road", ObjectId(7)));
+    sim.new_pathfind_map(&extent(), 0.0);
+    let layer = PathfindLayerEnum::Bridge1;
+
+    // Whether `id` stands on a cell of the ground, or of the bridge's own layer
+    // (`getCell` gives the ground cell where the layer has none).
+    let marked = |sim: &SimContext, on_layer: bool, id: ObjectId| {
+        let pf = sim.world.pathfinder.as_ref().expect("map");
+        (0..30).any(|x| {
+            (0..30).any(|y| {
+                let ground = pf.get_cell(PathfindLayerEnum::Ground, x, y);
+                let cell = if on_layer {
+                    pf.get_cell(layer, x, y).filter(|c| Some(*c) != ground)
+                } else {
+                    ground
+                };
+                cell.is_some_and(|c| pf.unit_present(c) == id)
+            })
+        })
+    };
+    for (x, at_end) in [(42.0, true), (100.0, false)] {
+        let unit = spawn(&mut sim, "Walker", 250.0, 250.0);
+        let id: ObjectId = sim.object(unit).expect("object").id;
+        sim.set_object_layer(unit, layer);
+        sim.set_object_position(unit, &Coord3D::new(x, 55.0, 30.0));
+        sim.update_pathfind_position(unit);
+        assert!(marked(&sim, true, id), "x {x}: on the bridge's layer");
+        assert_eq!(marked(&sim, false, id), at_end, "x {x}: on the ground");
+    }
+}

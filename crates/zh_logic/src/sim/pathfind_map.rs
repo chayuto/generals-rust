@@ -512,16 +512,31 @@ impl SimContext {
         self.store_goal_mover(slot, &mover);
     }
 
-    /// `Pathfinder::updateGoal`. The sim's terrain has no bridges, so no unit
-    /// is at a bridge end.
+    /// `TheTerrainLogic->objectInteractsWithBridgeEnd(obj, layer)`.
+    fn object_interacts_with_bridge_end(&self, slot: ObjectSlot, layer: PathfindLayerEnum) -> bool {
+        let Some(obj) = self.world.objects.get(slot) else {
+            return false;
+        };
+        self.bridge_list().is_some_and(|bridges| {
+            bridges.interacts_with_end(
+                obj.thing.get_position(),
+                obj.geometry.get_minor_radius(),
+                layer,
+            )
+        })
+    }
+
+    /// `Pathfinder::updateGoal`. A unit heading for a bridge end also marks
+    /// the ground cells under it.
     pub(super) fn update_goal_on_map(
         &mut self,
         slot: ObjectSlot,
         pos: &Coord3D,
         layer: PathfindLayerEnum,
     ) {
+        let at_end = self.object_interacts_with_bridge_end(slot, layer);
         self.with_goal_mover(slot, |pf, mover| {
-            pf.update_goal(mover, pos, layer, &mut |_| false)
+            pf.update_goal(mover, pos, layer, &mut |asked| asked == layer && at_end)
         });
     }
 
@@ -552,7 +567,16 @@ impl SimContext {
         else {
             return;
         };
-        self.with_goal_mover(slot, |pf, mover| pf.update_pos(mover, &pos, &mut |_| false));
+        // A unit at a bridge end is on both the bridge's layer and the ground.
+        let layer = self
+            .world
+            .objects
+            .get(slot)
+            .map_or(PathfindLayerEnum::Ground, |o| o.layer);
+        let at_end = self.object_interacts_with_bridge_end(slot, layer);
+        self.with_goal_mover(slot, |pf, mover| {
+            pf.update_pos(mover, &pos, &mut |asked| asked == layer && at_end)
+        });
     }
 
     /// `Pathfinder::removeUnitFromPathfindMap`.
