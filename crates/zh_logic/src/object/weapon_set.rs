@@ -644,7 +644,7 @@ pub fn able_to_use_weapon_against_target(
         });
         if let Some(container) = garrisoned {
             if let Some(goal) = sim.contain_best_garrison_position(container, &pos) {
-                within_attack_range = weapon_queries::is_goal_pos_within_attack_range(
+                within_attack_range = weapon_queries::is_source_at_goal_within_attack_range(
                     weapon, sim, source, &goal, victim, &pos,
                 ) != FALSE;
             }

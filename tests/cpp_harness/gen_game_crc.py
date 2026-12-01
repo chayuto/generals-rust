@@ -125,8 +125,18 @@ def order_hit(frame, location, internal_dict):
     else:
         if "queueForPath" in name:
             text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
-        elif "doPathfind" in name or "requestPath" in name or "aiEnter" in name or "privateEnter" in name:
-            owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
+        elif "doPathfind" in name or "requestPath" in name or "aiEnter" in name or "privateEnter" in name or "privateAttackObject" in name:
+            owner = frame.EvaluateExpression("(int)this->m_object->m_id")
+            text += " object %d" % owner.GetValueAsSigned()
+            if owner.GetError().Fail():
+                text += " (%s)" % owner.GetError()
+            if "privateAttackObject" in name:
+                victim = frame.EvaluateExpression("(int)victim->m_id")
+                text += " victim %d" % victim.GetValueAsSigned()
+        elif "::onEnter" in name or "getMachineOwner" in name or "StateMachine::setState" in name:
+            # A state's or a state machine's owner: the object the machine belongs to.
+            owner = frame.EvaluateExpression("(int)this->getOwner()->getID()" if "StateMachine::" in name
+                                             else "(int)this->getMachineOwner()->getID()")
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                      for i in range(1, 5))
