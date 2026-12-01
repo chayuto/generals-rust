@@ -7,7 +7,7 @@
 //!
 //! Two layouts exist for each command, as in the reference:
 //! - the *small* layout, used inside a packet, where each header field is a marker byte and a
-//!   value that a [`Select`] may leave out when the packet already carries it;
+//!   value that a [`Select`] may omit when the packet already carries it;
 //! - the *full* layout (`copyBytesForNetPacket`), used for a command that is wrapped into
 //!   fragments, with a fixed field order per command type.
 

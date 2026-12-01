@@ -2,7 +2,7 @@
 //!
 //! A packet is a run of commands in the small layout (see `command_msg`). Each header field is
 //! a marker byte and a value, and a field that the previous command of the packet already
-//! carried is left out: the command type, the relay, the player id, the frame and the command
+//! carried is omitted: the command type, the relay, the player id, the frame and the command
 //! id (which counts up by one for each command that carries one). A run of frame commands with
 //! no commands, or of acknowledgements for consecutive ids, collapses into a single `Z` byte.
 //! [`NetPacket::get_command_list`] undoes all of that.
