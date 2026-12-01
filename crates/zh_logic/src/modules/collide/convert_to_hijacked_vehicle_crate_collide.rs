@@ -143,16 +143,6 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
 
         sim.hijack_vehicle(other, ctx.owner_slot);
 
-        // `targetAI->aiMoveToPosition(other->getPosition(), CMD_FROM_AI)` then
-        // `targetAI->aiIdle(CMD_FROM_AI)`: the move queues a path request, which the
-        // pathfinder serves (and counts in its queue) although the idle drops the move.
-        if sim.object_has_ai(other) != FALSE {
-            if let Some(pos) = sim.object(other).map(|o| *o.thing.get_position()) {
-                sim.ai_move_to_position(other, &pos, CommandSourceType::FromAi);
-            }
-            sim.ai_idle(other, CommandSourceType::FromAi);
-        }
-
         let target_vet = sim.object_veterancy_level(other);
         let jacker_vet = sim.object_veterancy_level(ctx.owner_slot);
         let highest = if target_vet.as_i32() >= jacker_vet.as_i32() {

@@ -46,7 +46,7 @@ where `getCRC` would run), for `scripts/obj_trace.py`; `ZH_WINDOW`/`ZH_OBJECTS` 
 range and ids to `zh_dump_objects` in `gen_game_crc.cpp`.
 
 `ZH_ORDER=<function names>` (with `--window A:B`) logs the entries of those functions in
-the frame after B into `<replay>.win/order.log` (`ZH_ORDER_FRAMES=N`: the N frames after B, a `--` line ending each). Three names also log what they were
+the frame after B into `<replay>.win/order.log`. Three names also log what they were
 given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distance left),
 `Path::optimize` (the path's nodes before they are optimized) and
 `PathfindCell::putOnSortedOpenList` (each cell joining the A* open list, with its costs).
@@ -279,10 +279,7 @@ def trace_order(debugger, process, target, line):
         bp = target.BreakpointCreateByName(name)
         bp.SetScriptCallbackFunction(__name__ + ".order_hit")
     debugger.HandleCommand("breakpoint set --file GameLogic.cpp --line %d" % line)
-    # `ZH_ORDER_FRAMES=N` logs N frames, a `--` line between them.
-    for _ in range(int(os.environ.get("ZH_ORDER_FRAMES", "1"))):
-        process.Continue()
-        ORDER.append("--")
+    process.Continue()
     with open(os.path.join(os.environ["ZH_CRC_DIR"], "order.log"), "w") as out:
         out.write("\\n".join(ORDER) + "\\n")
 
