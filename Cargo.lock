@@ -39,6 +39,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zh_net"
+version = "0.1.0"
+dependencies = [
+ "zh_common",
+]
+
+[[package]]
 name = "zh_sim"
 version = "0.1.0"
 dependencies = [
