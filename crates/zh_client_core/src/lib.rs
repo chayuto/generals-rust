@@ -11,5 +11,6 @@
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
 pub mod drawable;
+pub mod model_draw;
 pub mod model_state;
 pub mod pose;

@@ -124,6 +124,11 @@ impl ModelDrawState {
         Some(self.set_model_state(spec, next, true))
     }
 
+    /// `m_nextState = nullptr`, returning what it was.
+    pub fn take_next(&mut self) -> Option<StateId> {
+        self.next.take()
+    }
+
     /// `replaceIndicatorColor`: the state is set again from nothing, so the render
     /// object is rebuilt and no transition is taken.
     pub fn reset_to_current(&mut self, spec: &ModelDrawSpec) -> Option<StateChange> {

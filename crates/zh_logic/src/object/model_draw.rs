@@ -41,6 +41,38 @@ const ANIM_FLAG_NAMES: [&str; 10] = [
 ];
 const PRISTINE_BONE_POS_IN_FINAL_FRAME: UnsignedInt = 1 << 4;
 
+/// `TheAnimModeNames`, in `RenderObjClass::AnimMode` order.
+const ANIM_MODE_NAMES: [&str; 6] = [
+    "MANUAL",
+    "LOOP",
+    "ONCE",
+    "LOOP_PINGPONG",
+    "LOOP_BACKWARDS",
+    "ONCE_BACKWARDS",
+];
+/// `RenderObjClass::ANIM_MODE_ONCE`.
+const ANIM_MODE_ONCE: Int = 2;
+
+/// The `ModelConditionInfo::m_flags` bits (`ACBitsNames`).
+pub mod anim_flags {
+    use zh_common::types::UnsignedInt;
+    pub const RANDOMIZE_START_FRAME: UnsignedInt = 1 << 0;
+    pub const START_FRAME_FIRST: UnsignedInt = 1 << 1;
+    pub const START_FRAME_LAST: UnsignedInt = 1 << 2;
+    pub const ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT: UnsignedInt = 1 << 3;
+    pub const PRISTINE_BONE_POS_IN_FINAL_FRAME: UnsignedInt = 1 << 4;
+    pub const MAINTAIN_FRAME_ACROSS_STATES: UnsignedInt = 1 << 5;
+    pub const RESTART_ANIM_WHEN_COMPLETE: UnsignedInt = 1 << 6;
+    pub const MAINTAIN_FRAME_ACROSS_STATES2: UnsignedInt = 1 << 7;
+    pub const MAINTAIN_FRAME_ACROSS_STATES3: UnsignedInt = 1 << 8;
+    pub const MAINTAIN_FRAME_ACROSS_STATES4: UnsignedInt = 1 << 9;
+    /// `ALL_MAINTAIN_FRAME_FLAGS`.
+    pub const ALL_MAINTAIN_FRAME_FLAGS: UnsignedInt = MAINTAIN_FRAME_ACROSS_STATES
+        | MAINTAIN_FRAME_ACROSS_STATES2
+        | MAINTAIN_FRAME_ACROSS_STATES3
+        | MAINTAIN_FRAME_ACROSS_STATES4;
+}
+
 /// The draw modules derived from `W3DModelDraw`.
 pub const MODEL_DRAW_MODULES: [&str; 11] = [
     "W3DModelDraw",
@@ -85,6 +117,14 @@ pub struct ModelConditionBoneSpec {
     pub first_animation: Option<String>,
     /// `m_animations`, lower case, in order, each as often as its repeat count says.
     pub animations: Vec<String>,
+    /// For each of `animations`: `W3DAnimationInfo::isIdleAnim`.
+    pub animation_idle: Vec<bool>,
+    /// For each of `animations`: `W3DAnimationInfo::getDistanceCovered`.
+    pub animation_distance: Vec<Real>,
+    /// `AnimationMode` as an index into `TheAnimModeNames` (`ONCE` when not given).
+    anim_mode: Option<Int>,
+    /// `AnimationSpeedFactorRange`; `1 1` when not given.
+    anim_speed_range: Option<(Real, Real)>,
     /// `m_transitionKey`; empty for `NAMEKEY_INVALID`.
     pub transition_key: String,
     /// `m_allowToFinishKey`; empty for `NAMEKEY_INVALID`.
@@ -101,6 +141,21 @@ impl ModelConditionBoneSpec {
     /// `PRISTINE_BONE_POS_IN_FINAL_FRAME`.
     pub fn pristine_bones_in_final_frame(&self) -> bool {
         self.flags & PRISTINE_BONE_POS_IN_FINAL_FRAME != 0
+    }
+
+    /// `m_flags` (see [`anim_flags`]).
+    pub fn flags(&self) -> UnsignedInt {
+        self.flags
+    }
+
+    /// `m_mode`, a `RenderObjClass::AnimMode` value.
+    pub fn anim_mode(&self) -> Int {
+        self.anim_mode.unwrap_or(ANIM_MODE_ONCE)
+    }
+
+    /// `m_animMinSpeedFactor` and `m_animMaxSpeedFactor`.
+    pub fn anim_speed_range(&self) -> (Real, Real) {
+        self.anim_speed_range.unwrap_or((1.0, 1.0))
     }
 
     /// `addPublicBone`.
@@ -330,7 +385,10 @@ fn parse_state_field(
             let name = ini.next_ascii_string()?.to_ascii_lowercase();
             // `<distance covered> <times to repeat>`: a repeat count weights the random
             // choice among a state's animations by listing the animation that often.
-            let _distance = ini.next_token_or_null(SEPS_DEFAULT);
+            let distance = match ini.next_token_or_null(SEPS_DEFAULT) {
+                Some(t) => IniReader::scan_real(t)?,
+                None => 0.0,
+            };
             let repeat = ini
                 .next_token_or_null(SEPS_DEFAULT)
                 .map_or(1, |t| t.parse::<i32>().unwrap_or(0))
@@ -339,6 +397,8 @@ fn parse_state_field(
                 info.anims_copied_from_default = false;
                 info.first_animation = None;
                 info.animations.clear();
+                info.animation_idle.clear();
+                info.animation_distance.clear();
             }
             if !name.is_empty() && name != "none" {
                 if info.first_animation.is_none() {
@@ -346,12 +406,25 @@ fn parse_state_field(
                 }
                 for _ in 0..repeat {
                     info.animations.push(name.clone());
+                    info.animation_idle.push(field == "IdleAnimation");
+                    info.animation_distance.push(distance);
                 }
             }
         }
         "TransitionKey" => info.transition_key = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase(),
         "WaitForStateToFinishIfPossible" => {
             info.allow_to_finish_key = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase()
+        }
+        "AnimationMode" => {
+            info.anim_mode = Some(IniReader::scan_index_list(
+                ini.next_token(SEPS_DEFAULT)?,
+                &ANIM_MODE_NAMES,
+            )?)
+        }
+        "AnimationSpeedFactorRange" => {
+            let lo = IniReader::scan_real(ini.next_token(SEPS_DEFAULT)?)?;
+            let hi = IniReader::scan_real(ini.next_token(SEPS_DEFAULT)?)?;
+            info.anim_speed_range = Some((lo, hi));
         }
         "Flags" => ini.parse_bit_string32(&mut info.flags, &ANIM_FLAG_NAMES)?,
         _ => {}

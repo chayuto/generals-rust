@@ -1,38 +1,30 @@
 //! The client's drawables: one per object, each holding the state of its model
 //! draw modules. No rendering and no write back to the simulation.
 //!
-//! A drawable here is what `Drawable` keeps of `W3DModelDraw` (`m_curState`,
-//! `m_nextState`, the animation clock). The client updates it from the object's
-//! `ModelConditionFlags` once per frame ([`DrawableArena::sync_conditions`]) and
+//! A drawable here is what `Drawable` keeps of its `W3DModelDraw` modules
+//! ([`ModelDraw`]: condition state, playing animation). The client updates it from
+//! the object's `ModelConditionFlags` once per frame ([`DrawableArena::update`]:
+//! `Drawable::replaceModelConditionState`, then each module's `doDrawModule`) and
 //! reads its state, bones and animation frame to draw.
 //!
-//! This is a skeleton: no module registry, no `Drawable::update`, and the render
-//! object (what `isAnimationComplete` asks) is the caller's to report.
+//! The derived draw modules keep their own state next to this (see `tank_draw` and
+//! the other modules of the crate); there is no module registry yet.
 
 use std::collections::BTreeMap;
 
-use zh_common::types::ObjectId;
+use zh_common::random_value::PrngState;
+use zh_common::types::{ObjectId, UnsignedInt};
 use zh_logic::object::model_draw::{ModelDrawSpec, StateId};
 use zh_logic::rules::model_state::ModelConditionFlags;
 
-use crate::model_state::{ModelDrawState, StateChange};
-use crate::pose::AnimClock;
-
-/// One `W3DModelDraw` module of a drawable.
-#[derive(Debug, Clone, Default)]
-pub struct ModelDrawModule {
-    pub state: ModelDrawState,
-    /// The playing animation; `None` for a state without one.
-    pub clock: Option<AnimClock>,
-    /// `m_hideHeadlights`.
-    pub hide_headlights: bool,
-}
+use crate::model_draw::{DrawInputs, ModelDraw, RenderEnv};
+use crate::model_state::StateChange;
 
 /// A `Drawable`: the modules of the template, in draw module order.
 #[derive(Debug, Clone)]
 pub struct Drawable {
     pub object: ObjectId,
-    pub modules: Vec<ModelDrawModule>,
+    pub modules: Vec<ModelDraw>,
 }
 
 impl Drawable {
@@ -41,7 +33,7 @@ impl Drawable {
     }
 }
 
-/// What `Drawable::setModelConditionState` did to one module.
+/// What `Drawable::replaceModelConditionState` did to one module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleChange {
     pub module: usize,
@@ -72,13 +64,7 @@ impl DrawableArena {
     pub fn create(&mut self, object: ObjectId, modules: usize) -> &mut Drawable {
         let drawable = Drawable {
             object,
-            modules: vec![
-                ModelDrawModule {
-                    hide_headlights: true,
-                    ..Default::default()
-                };
-                modules
-            ],
+            modules: vec![ModelDraw::new(); modules],
         };
         self.drawables.insert(object, drawable);
         self.drawables.get_mut(&object).expect("just inserted")
@@ -103,33 +89,50 @@ impl DrawableArena {
 
     /// `Drawable::replaceModelConditionState` on every model draw module: each picks
     /// the state for the flags. `specs` are the drawable's module data, in module
-    /// order; `animation_complete(module)` is `isAnimationComplete` of its render
-    /// object. Returns the modules that changed state.
+    /// order. Returns the modules that changed state.
     pub fn sync_conditions(
         &mut self,
         object: ObjectId,
         specs: &[&ModelDrawSpec],
         conditions: &ModelConditionFlags,
-        mut animation_complete: impl FnMut(usize) -> bool,
+        env: &mut dyn RenderEnv,
+        rng: &mut PrngState,
+        now_ms: UnsignedInt,
     ) -> Vec<ModuleChange> {
         let Some(drawable) = self.drawables.get_mut(&object) else {
             return Vec::new();
         };
         let mut changes = Vec::new();
         for (i, (module, spec)) in drawable.modules.iter_mut().zip(specs).enumerate() {
-            module.hide_headlights = crate::model_state::headlights_hidden(conditions);
-            let complete = animation_complete(i);
-            if let Some(change) = module
-                .state
-                .replace_model_condition_state(spec, conditions, complete)
+            if let Some(change) =
+                module.replace_model_condition_state(spec, conditions, env, rng, now_ms)
             {
-                if matches!(change, StateChange::Switched { .. }) {
-                    // `adjustAnimation` starts the new state's animation over.
-                    module.clock = None;
-                }
                 if change != StateChange::Ignored {
                     changes.push(ModuleChange { module: i, change });
                 }
+            }
+        }
+        changes
+    }
+
+    /// One client frame of a drawable: the condition flags are applied, then each
+    /// module runs `doDrawModule`, then the render objects update their transforms
+    /// (which is what moves their animation clocks).
+    pub fn update(
+        &mut self,
+        object: ObjectId,
+        specs: &[&ModelDrawSpec],
+        conditions: &ModelConditionFlags,
+        inputs: &DrawInputs,
+        env: &mut dyn RenderEnv,
+        rng: &mut PrngState,
+        now_ms: UnsignedInt,
+    ) -> Vec<ModuleChange> {
+        let changes = self.sync_conditions(object, specs, conditions, env, rng, now_ms);
+        if let Some(drawable) = self.drawables.get_mut(&object) {
+            for (module, spec) in drawable.modules.iter_mut().zip(specs) {
+                module.do_draw_module(spec, inputs, env, rng, now_ms);
+                module.update_transforms(now_ms);
             }
         }
         changes
@@ -139,8 +142,19 @@ impl DrawableArena {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model_draw::{AnimInfo, RenderKind};
     use zh_common::ini::{IniLoadType, IniReader};
     use zh_logic::rules::model_state::MODEL_CONDITION_NAMES;
+
+    struct Env;
+    impl RenderEnv for Env {
+        fn render_kind(&mut self, _: &str) -> RenderKind {
+            RenderKind::Hlod
+        }
+        fn anim(&mut self, _: &str) -> Option<AnimInfo> {
+            None
+        }
+    }
 
     fn spec(text: &str) -> ModelDrawSpec {
         let mut ini = IniReader::new("t.ini", text.as_bytes(), IniLoadType::Overwrite);
@@ -153,10 +167,11 @@ mod tests {
             "DefaultConditionState\n Model = A\nEnd\nConditionState = MOVING\n Model = B\nEnd\nEnd\n",
         );
         let mut arena = DrawableArena::new();
+        let mut rng = PrngState::new();
         arena.create(ObjectId(7), 1);
         assert_eq!(arena.len(), 1);
         let mut flags = ModelConditionFlags::default();
-        let first = arena.sync_conditions(ObjectId(7), &[&s], &flags, |_| true);
+        let first = arena.sync_conditions(ObjectId(7), &[&s], &flags, &mut Env, &mut rng, 0);
         assert_eq!(first.len(), 1);
         assert_eq!(
             arena.get(ObjectId(7)).unwrap().state(0),
@@ -164,11 +179,19 @@ mod tests {
         );
         // Nothing changed: nothing reported.
         assert!(arena
-            .sync_conditions(ObjectId(7), &[&s], &flags, |_| true)
+            .sync_conditions(ObjectId(7), &[&s], &flags, &mut Env, &mut rng, 0)
             .is_empty());
         let moving = MODEL_CONDITION_NAMES.iter().position(|n| *n == "MOVING");
         flags.set(moving.unwrap() as i32, 1);
-        arena.sync_conditions(ObjectId(7), &[&s], &flags, |_| true);
+        arena.update(
+            ObjectId(7),
+            &[&s],
+            &flags,
+            &DrawInputs::default(),
+            &mut Env,
+            &mut rng,
+            33,
+        );
         assert_eq!(
             arena.get(ObjectId(7)).unwrap().state(0),
             Some(StateId::Condition(1))
