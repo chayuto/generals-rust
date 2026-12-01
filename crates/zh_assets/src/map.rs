@@ -39,7 +39,7 @@ const MAX_MAP_AREA: i32 = 4096 * 4096;
 /// `FLAG_VAL`: the marker after each blended tile.
 const FLAG_VAL: i32 = 0x7ADA_0000;
 /// `FLIPPED_MASK` of `TileData.h`.
-const FLIPPED_MASK: i8 = 0x2;
+const FLIPPED_MASK: u8 = 0x2;
 const NUM_BLEND_TILES: i32 = 16192;
 const NUM_CLIFF_INFO: i32 = 32384;
 const NUM_TEXTURE_CLASSES: i32 = 256;
@@ -116,19 +116,20 @@ pub struct TextureClass {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlendTileInfo {
     pub blend_ndx: i32,
-    pub horiz: i8,
-    pub vert: i8,
-    pub right_diagonal: i8,
-    pub left_diagonal: i8,
-    pub inverted: i8,
-    pub long_diagonal: i8,
+    pub horiz: u8,
+    pub vert: u8,
+    pub right_diagonal: u8,
+    pub left_diagonal: u8,
+    pub inverted: u8,
+    pub long_diagonal: u8,
     pub custom_blend_edge_class: i32,
 }
 
 /// `TCliffInfo`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CliffInfo {
-    pub tile_index: i32,
+    /// `Short`: the file's integer truncated.
+    pub tile_index: i16,
     pub u0: f32,
     pub v0: f32,
     pub u1: f32,
@@ -137,8 +138,9 @@ pub struct CliffInfo {
     pub v2: f32,
     pub u3: f32,
     pub v3: f32,
-    pub flip: i8,
-    pub mutant: i8,
+    /// `Bool`: any non-zero byte.
+    pub flip: bool,
+    pub mutant: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -461,11 +463,11 @@ fn parse_blend_tile_data(
     for _ in 1..num_blended_tiles {
         let mut t = BlendTileInfo {
             blend_ndx: file.read_int()?,
-            horiz: file.read_byte()?,
-            vert: file.read_byte()?,
-            right_diagonal: file.read_byte()?,
-            left_diagonal: file.read_byte()?,
-            inverted: file.read_byte()?,
+            horiz: file.read_byte()? as u8,
+            vert: file.read_byte()? as u8,
+            right_diagonal: file.read_byte()? as u8,
+            left_diagonal: file.read_byte()? as u8,
+            inverted: file.read_byte()? as u8,
             long_diagonal: 0,
             custom_blend_edge_class: -1,
         };
@@ -473,7 +475,7 @@ fn parse_blend_tile_data(
             t.inverted &= !FLIPPED_MASK;
         }
         if version >= K_BLEND_TILE_VERSION_3 {
-            t.long_diagonal = file.read_byte()?;
+            t.long_diagonal = file.read_byte()? as u8;
         }
         if version >= K_BLEND_TILE_VERSION_4 {
             t.custom_blend_edge_class = file.read_int()?;
@@ -487,7 +489,7 @@ fn parse_blend_tile_data(
     if version >= K_BLEND_TILE_VERSION_5 {
         for _ in 1..num_cliff_info {
             cliff_info.push(CliffInfo {
-                tile_index: file.read_int()?,
+                tile_index: file.read_int()? as i16,
                 u0: file.read_real()?,
                 v0: file.read_real()?,
                 u1: file.read_real()?,
@@ -496,8 +498,8 @@ fn parse_blend_tile_data(
                 v2: file.read_real()?,
                 u3: file.read_real()?,
                 v3: file.read_real()?,
-                flip: file.read_byte()?,
-                mutant: file.read_byte()?,
+                flip: file.read_byte()? != 0,
+                mutant: file.read_byte()? != 0,
             });
         }
     }
@@ -784,7 +786,7 @@ mod tests {
         assert_eq!(b.blended_tiles[1].custom_blend_edge_class, -1);
         assert_eq!(b.cliff_info[1].tile_index, 3);
         assert_eq!(b.cliff_info[1].v3, 0.75);
-        assert_eq!(b.cliff_info[1].flip, 1);
+        assert!(b.cliff_info[1].flip && !b.cliff_info[1].mutant);
         let l = m.lighting.unwrap();
         assert_eq!(l.time_of_day, 2);
         assert_eq!(l.terrain_lighting[3][2].light_pos, [3.0; 3]);
