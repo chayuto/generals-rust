@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `209` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `193` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `210` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `194` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -395,6 +395,10 @@
 | `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/window.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/window_functions.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/window_script.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
@@ -714,6 +718,7 @@
 | `docs/golden_vectors/WP5_0_SleepyHeap_displaced.json` | - | no |
 | `docs/golden_vectors/WP7_2_BigVfs.json` | 1000 | yes |
 | `docs/golden_vectors/WP7_2b_Compression.json` | 1000 | no |
+| `docs/golden_vectors/WindowLayout.json` | - | no |
 
 ## Golden Verification Test Suites
 
@@ -724,6 +729,7 @@
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_anim.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_window_layout.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt001_002.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt004.rs` | `active` |
