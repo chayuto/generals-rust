@@ -333,7 +333,7 @@ fn parse_state_field(
             let _distance = ini.next_token_or_null(SEPS_DEFAULT);
             let repeat = ini
                 .next_token_or_null(SEPS_DEFAULT)
-                .map_or(1, |t| t.parse::<i32>().unwrap_or(0))
+                .map_or(1, |t| IniReader::scan_int(t).unwrap_or(0))
                 .max(1);
             if info.anims_copied_from_default {
                 info.anims_copied_from_default = false;
