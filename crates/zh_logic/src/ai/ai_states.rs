@@ -371,8 +371,40 @@ fn dead_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
     let mut dying = ModelConditionFlags::default();
     dying.set(M::Dying.as_i32(), 1);
     sim.clear_and_set_model_condition_flags(ctx.owner_slot, &non_dying, &dying);
-    // `ScriptEngine::notifyOfObjectCreationOrDestruction`: scripts are not ported.
+    // `ScriptEngine::notifyOfObjectCreationOrDestruction`: the unit counts of the
+    // script conditions change as the object starts to die.
+    sim.notify_object_count_changed();
     StateReturnType::Continue
+}
+
+#[cfg(test)]
+mod dead_state_tests {
+    use super::*;
+    use crate::arena::{ModuleDataId, ModuleSlot, ObjectSlot};
+    use crate::sim::MockSimApi;
+    use zh_common::types::{NameKeyType, ObjectId};
+
+    /// `AIDeadState::onEnter` ends with `notifyOfObjectCreationOrDestruction`
+    /// (`vendor/GeneralsX/GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIStates.cpp`),
+    /// so the unit-count conditions of the scripts are worked out again once an
+    /// object starts to die. Without it a team's production condition kept
+    /// answering true for a dying infantry unit, the AI built a team the reference
+    /// did not, and the group list differed (`g1_061`, checkpoint 6100).
+    #[test]
+    fn entering_the_dead_state_notes_the_frame_the_unit_counts_changed() {
+        let mut sim = MockSimApi::new();
+        sim.ctx.world.frame = 6077;
+        assert_eq!(sim.ctx.world.object_count_changed_frame, 0);
+        let ctx = ModuleContext {
+            mod_slot: ModuleSlot::INVALID,
+            owner_slot: ObjectSlot::INVALID,
+            owner_id: ObjectId::INVALID,
+            tag_key: NameKeyType(1),
+            template_data_id: ModuleDataId::INVALID,
+        };
+        dead_on_enter(&mut sim, ctx);
+        assert_eq!(sim.ctx.world.object_count_changed_frame, 6077);
+    }
 }
 
 /// `AIDeadState::update`.

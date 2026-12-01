@@ -141,10 +141,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: aiResumeConstruction without resident AI
 - state: comment: `queueDozer`'s override is counted in `BuildContext::unported`.
 
-### `crates/zh_logic/src/ai/ai_states.rs`
-
-- unknown: comment: `ScriptEngine::notifyOfObjectCreationOrDestruction`: scripts are not ported.
-
 ### `crates/zh_logic/src/ai/ai_states/hunt.rs`
 
 - state: comment: No unit has an attack priority set here (`AIUpdateInterface::getAttackInfo` is not ported), so the priority branches of the hunt and area searches are

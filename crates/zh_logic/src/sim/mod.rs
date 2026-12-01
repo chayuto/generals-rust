@@ -1886,6 +1886,9 @@ pub trait SimApi: SimView {
         old_state: BodyDamageType,
         new_state: BodyDamageType,
     );
+    /// `ScriptEngine::notifyOfObjectCreationOrDestruction` for a change the sim
+    /// does not see as one: the unit-count conditions re-evaluate after it.
+    fn notify_object_count_changed(&mut self);
     fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType);
     fn clear_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType);
     fn clear_and_set_model_condition_flags(
@@ -9059,6 +9062,10 @@ impl SimApi for SimContext {
         }
     }
 
+    fn notify_object_count_changed(&mut self) {
+        self.world.object_count_changed_frame = self.world.frame;
+    }
+
     fn clear_and_set_model_condition_flags(
         &mut self,
         owner: ObjectSlot,
@@ -14870,6 +14877,10 @@ impl SimApi for MockSimApi {
 
     fn clear_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
         self.ctx.clear_model_condition_state(owner, flag);
+    }
+
+    fn notify_object_count_changed(&mut self) {
+        self.ctx.notify_object_count_changed();
     }
 
     fn clear_and_set_model_condition_flags(
