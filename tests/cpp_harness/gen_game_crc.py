@@ -111,6 +111,14 @@ def order_hit(frame, location, internal_dict):
     # power change: the order in which these happen within the frame (`ZH_ORDER`).
     name = frame.GetFunctionName() or "?"
     text = name
+    import os
+    want = os.environ.get("ZH_ORDER_OBJECT")
+    if want:
+        # Only the entries whose object (`this`, or the owner of `this`) has this id.
+        expr = "(int)((Object*)this)->getID()" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
+        value = frame.EvaluateExpression(expr)
+        if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
+            return False
     if "update" in name:
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()

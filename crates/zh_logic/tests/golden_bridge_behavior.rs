@@ -687,3 +687,39 @@ fn destroying_the_bridge_destroys_its_towers() {
     c.sim.process_destroy_list();
     assert!(towers.iter().all(|&id| c.sim.find_object(id).is_none()));
 }
+
+/// `Object::calculateHeightAboveTerrain` measures from the height of the object's layer, so a
+/// unit standing on a bridge deck is at altitude zero, not as high as the deck. A fling death
+/// (`SlowDeathBehavior::beginSlowDeath`, "make sure we are at least a bit above the ground")
+/// lifts a unit by one only if its altitude is under one: with the ground measure a Redguard
+/// dying on a bridge was not lifted (generated game g1_007, frame 6150).
+#[test]
+fn height_above_terrain_is_measured_from_the_objects_layer() {
+    let (ini, rows) = golden();
+    // `BB_NoRoad`, whose deck is at 15.5 over flat ground.
+    let row = rows.iter().find(|r| r.starts_with("case 2 ")).expect("case 2");
+    let first: Vec<&str> = row.split(' ').collect();
+    let mut c = new_case(&ini, &first);
+    let layer = c
+        .sim
+        .bridge_list()
+        .and_then(|l| l.iter().next())
+        .expect("bridge")
+        .layer;
+    let at = *c.sim.object(c.bridge).expect("bridge object").thing.get_position();
+    let deck = c.sim.get_layer_height(at.x, at.y, layer);
+    let ground = c.sim.get_layer_height(at.x, at.y, PathfindLayerEnum::Ground);
+    assert!(deck - ground > 2.0, "the deck is well above the ground: {deck} {ground}");
+
+    let unit = make(&mut c.sim, UNITS[0], TEAM_A);
+    c.sim.set_object_position(unit, &Coord3D::new(at.x, at.y, deck));
+    assert!(
+        c.sim.object_height_above_terrain(unit) > 2.0,
+        "on the ground layer the deck is a height above the terrain"
+    );
+    c.sim.set_object_layer(unit, layer);
+    // The altitude cached while the unit was on the ground layer is kept, as in the reference
+    // (it is read again when the position changes).
+    c.sim.set_object_position(unit, &Coord3D::new(at.x, at.y, deck));
+    assert_eq!(c.sim.object_height_above_terrain(unit), 0.0);
+}

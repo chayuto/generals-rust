@@ -6876,11 +6876,12 @@ impl SimView for SimContext {
     }
 
     fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
+        // `Thing::getHeightAboveTerrain`: the cached `Object::calculateHeightAboveTerrain`,
+        // which measures from the height of the object's layer (a bridge deck, a wall).
         let Some(obj) = self.world.objects.get(owner) else {
             return 0.0;
         };
-        let pos = obj.thing.get_position();
-        pos.z - self.terrain.get_ground_height(pos.x, pos.y, None)
+        obj.thing.get_height_above_terrain(self.terrain.as_ref())
     }
 
     fn slow_death_scale(&self) -> Real {
