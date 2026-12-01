@@ -68,3 +68,58 @@ fn every_retail_wnd_file_reads_clean() {
     eprintln!(".wnd: {files} files, {windows} windows, {fields} fields");
     assert!(files > 0);
 }
+
+#[test]
+fn every_retail_map_reads_clean() {
+    use std::collections::BTreeMap;
+    use zh_assets::map;
+    let Some(root) = retail_root() else { return };
+    let mut maps = 0;
+    let mut zlib = 0;
+    let (mut objects, mut removed, mut patched) = (0, 0, 0u32);
+    let mut versions: BTreeMap<(&str, u16), u32> = BTreeMap::new();
+    each_entry(&root, &[".map"], |archive, path, data| {
+        let bytes = map::decompress(data).unwrap_or_else(|e| panic!("{archive}:{path}: {e}"));
+        zlib += usize::from(bytes.len() != data.len() && data.starts_with(b"ZL"));
+        let m = map::parse(&bytes).unwrap_or_else(|e| panic!("{archive}:{path}: {e}"));
+        assert!(m.unread.is_empty(), "{archive}:{path}: {:?}", m.unread);
+        assert!(
+            m.unknown_chunks.is_empty(),
+            "{archive}:{path}: {:?}",
+            m.unknown_chunks
+        );
+        let (hm, bt) = (
+            m.height_map.as_ref().unwrap(),
+            m.blend_tile_data.as_ref().unwrap(),
+        );
+        assert_eq!(hm.data.len() as i32, hm.width * hm.height, "{path}");
+        assert_eq!(bt.tile_ndxes.len(), hm.data.len(), "{path}");
+        assert_eq!(
+            bt.blended_tiles.len() as i32,
+            bt.num_blended_tiles,
+            "{path}"
+        );
+        assert_eq!(
+            bt.cliff_info.len() as i32,
+            bt.num_cliff_info.max(1),
+            "{path}"
+        );
+        assert!(m.lighting.is_some() && !m.world_info.is_empty(), "{path}");
+        for l in ["SidesList", "PolygonTriggers", "WaypointsList"] {
+            assert!(m.logic_chunks.iter().any(|c| c == l), "{path}: no {l}");
+        }
+        maps += 1;
+        objects += m.objects.len();
+        removed += m.removed_objects;
+        patched += bt.patched_indices;
+        *versions.entry(("HeightMapData", hm.version)).or_default() += 1;
+        *versions.entry(("BlendTileData", bt.version)).or_default() += 1;
+        *versions
+            .entry(("GlobalLighting", m.lighting.as_ref().unwrap().version))
+            .or_default() += 1;
+    });
+    eprintln!(
+        ".map: {maps} files ({zlib} zlib), {objects} objects ({removed} removed), {patched} patched cell indices, versions {versions:?}"
+    );
+    assert!(maps > 0);
+}

@@ -774,11 +774,9 @@ impl<'a, Ctx> DataChunkInput<'a, Ctx> {
         let len = u16::from_le_bytes(len_bytes) as usize;
         let mut bytes = vec![0u8; len];
         self.read_chunk_bytes(&mut bytes)?;
-        let text = String::from_utf8(bytes).map_err(|_| DataChunkError::CorruptFormat)?;
-        if !text.is_ascii() {
-            return Err(DataChunkError::CorruptFormat);
-        }
-        Ok(text)
+        // `AsciiString` holds bytes: one `char` per byte, so a retail map object named
+        // with a byte above 0x7F still reads.
+        Ok(bytes.iter().map(|&b| b as char).collect())
     }
 
     pub fn read_unicode_string(&mut self) -> Result<Vec<u16>, DataChunkError> {
