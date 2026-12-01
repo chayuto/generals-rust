@@ -1769,7 +1769,9 @@ pub fn check_ready_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                 }
             }
         }
-        idx = 0;
+        // `iter = iterate_...()` restarts the list and the loop's `iter.advance()` then steps over
+        // its first team, so the reference does not look at that team in this pass.
+        idx = 1;
     }
 }
 
@@ -1836,7 +1838,8 @@ pub fn check_queued_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                     let item = ai.team_build_queue.remove(idx);
                     ai.team_ready_queue.insert(0, item);
                 }
-                idx = 0;
+                // As in `check_ready_teams`: the restart is followed by an advance.
+                idx = 1;
             } else {
                 idx += 1;
             }
@@ -1870,7 +1873,8 @@ pub fn check_queued_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                     scripts.engine.clear_team_flags();
                 }
             }
-            idx = 0;
+            // As in `check_ready_teams`: the restart is followed by an advance.
+            idx = 1;
         }
     }
 
@@ -1901,7 +1905,8 @@ pub fn check_queued_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                 let item = ai.team_build_queue.remove(idx);
                 ai.team_ready_queue.insert(0, item);
             }
-            idx = 0;
+            // `continue` runs the loop's `iter.advance()` after the restart.
+            idx = 1;
             continue;
         }
         let mut any_idle = false;

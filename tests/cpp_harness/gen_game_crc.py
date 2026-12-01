@@ -115,6 +115,11 @@ def order_hit(frame, location, internal_dict):
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()
     else:
+        if "queueForPath" in name:
+            text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
+        elif "doPathfind" in name or "requestPath" in name or "aiEnter" in name or "privateEnter" in name:
+            owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
+            text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                      for i in range(1, 5))
     ORDER.append(text)
