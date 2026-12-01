@@ -153,7 +153,12 @@ impl Network {
 
     /// `processCommand` for `MSG_CLEAR_GAME_DATA`: the local player is leaving. Announces it for
     /// the frame after the last one that will run and sends the frame information through it.
-    pub fn leave_game(&mut self, game_frame: u32) {
+    pub fn leave_game(&mut self, game_frame: u32, now_ns: i64, display_fps: f32) {
+        let clock = self.tick(now_ns, game_frame, display_fps);
+        self.con_mgr.set_clock(clock);
+        // `GetCommandsFromCommandList` brings the frame ticks up to date before it looks at a
+        // message.
+        self.update_logic_frame(game_frame);
         if self.local_status != NetLocalStatus::InGame {
             return;
         }
