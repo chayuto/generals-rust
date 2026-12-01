@@ -4,7 +4,9 @@
 //! `parseBoneNameKey` in `W3DModelDraw.cpp`).
 //!
 //! No name keys are made here; `ModuleRegistry` interns them as it skips the block.
-//! Transition states are not kept: logic queries go through `findBestInfo`.
+//! Keys are kept as the lower-case names they intern (two keys are equal when their
+//! names are). Transition states are kept for the client's `setModelState`
+//! (`crates/zh_client_core`); logic queries go through `findBestInfo`.
 //!
 //! This is device code with no packet. Golden test:
 //! `crates/zh_logic/tests/golden_model_bones.rs`.
@@ -81,6 +83,12 @@ pub struct ModelConditionBoneSpec {
     pub model_name: String,
     /// `m_animations.front()`.
     pub first_animation: Option<String>,
+    /// `m_animations`, lower case, in order (a repeat count is not kept).
+    pub animations: Vec<String>,
+    /// `m_transitionKey`; empty for `NAMEKEY_INVALID`.
+    pub transition_key: String,
+    /// `m_allowToFinishKey`; empty for `NAMEKEY_INVALID`.
+    pub allow_to_finish_key: String,
     flags: UnsignedInt,
     /// `m_publicBones`, without the module's `ExtraPublicBone`s.
     pub public_bones: Vec<String>,
@@ -122,6 +130,22 @@ impl SparseMatchable<ModelConditionFlags> for ModelConditionBoneSpec {
     }
 }
 
+/// A `TransitionState`: its `buildTransitionSig(from, to)` and `ModelConditionInfo`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TransitionSpec {
+    pub from: String,
+    pub to: String,
+    pub info: ModelConditionBoneSpec,
+}
+
+/// One state of a draw module: a condition state or a transition state. States
+/// are identified as the reference does by pointer, so equal ids are one state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateId {
+    Condition(usize),
+    Transition(usize),
+}
+
 /// The bone related data of one `W3DModelDrawModuleData`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelDrawSpec {
@@ -129,6 +153,9 @@ pub struct ModelDrawSpec {
     pub ignore_condition_states: ModelConditionFlags,
     pub default_state: Option<usize>,
     pub condition_states: Vec<ModelConditionBoneSpec>,
+    /// `m_transitionMap`: the transition states, by their `(from, to)` key names.
+    /// A repeated pair replaces the earlier state, as the map assignment does.
+    pub transitions: Vec<TransitionSpec>,
     /// `AttachToBoneInAnotherModule`, lower case.
     pub attach_to_drawable_bone: String,
 }
@@ -141,7 +168,7 @@ impl ModelDrawSpec {
             "DefaultConditionState" => spec.parse_default_state(ini),
             "ConditionState" => spec.parse_state(ini),
             "AliasConditionState" => spec.parse_alias(ini),
-            "TransitionState" => ini.skip_block(),
+            "TransitionState" => spec.parse_transition(ini),
             "ExtraPublicBone" => ini.parse_ascii_string_vector_append(&mut spec.extra_public_bones),
             "IgnoreConditionStates" => spec
                 .ignore_condition_states
@@ -163,6 +190,49 @@ impl ModelDrawSpec {
             &self.condition_states,
             &bits,
         )
+    }
+
+    /// The state with this id.
+    pub fn state(&self, id: StateId) -> &ModelConditionBoneSpec {
+        match id {
+            StateId::Condition(i) => &self.condition_states[i],
+            StateId::Transition(i) => &self.transitions[i].info,
+        }
+    }
+
+    /// `findTransitionForSig(buildTransitionSig(from, to))`.
+    pub fn find_transition(&self, from: &str, to: &str) -> Option<usize> {
+        self.transitions
+            .iter()
+            .position(|t| t.from == from && t.to == to)
+    }
+
+    fn parse_transition(&mut self, ini: &mut IniReader<'_>) -> Result<(), IniError> {
+        let from = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase();
+        let to = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase();
+        let mut info = match self
+            .default_state
+            .and_then(|i| self.condition_states.get(i))
+        {
+            Some(default) => {
+                let mut info = default.clone();
+                info.anims_copied_from_default = true;
+                info.transition_key.clear();
+                info.allow_to_finish_key.clear();
+                info
+            }
+            None => ModelConditionBoneSpec::default(),
+        };
+        ini.read_block_fields(|field, ini| parse_state_field(&mut info, field, ini))?;
+        if info.model_name == "none" {
+            info.model_name.clear();
+        }
+        let t = TransitionSpec { from, to, info };
+        match self.find_transition(&t.from, &t.to) {
+            Some(i) => self.transitions[i] = t,
+            None => self.transitions.push(t),
+        }
+        Ok(())
     }
 
     // The reference also rejects ill-formed module data (a second default state,
@@ -261,10 +331,18 @@ fn parse_state_field(
             if info.anims_copied_from_default {
                 info.anims_copied_from_default = false;
                 info.first_animation = None;
+                info.animations.clear();
             }
-            if info.first_animation.is_none() && !name.is_empty() && name != "none" {
-                info.first_animation = Some(name);
+            if !name.is_empty() && name != "none" {
+                if info.first_animation.is_none() {
+                    info.first_animation = Some(name.clone());
+                }
+                info.animations.push(name);
             }
+        }
+        "TransitionKey" => info.transition_key = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase(),
+        "WaitForStateToFinishIfPossible" => {
+            info.allow_to_finish_key = ini.next_token(SEPS_DEFAULT)?.to_ascii_lowercase()
         }
         "Flags" => ini.parse_bit_string32(&mut info.flags, &ANIM_FLAG_NAMES)?,
         _ => {}

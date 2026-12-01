@@ -389,6 +389,9 @@
 | `zh_assets` | `crates/zh_assets/src/wak.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wnd.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
