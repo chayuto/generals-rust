@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `202` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `187` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `203` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `188` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -365,6 +365,16 @@
 | Crate | Source File | Status |
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/src/chunk.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/audio.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/command_map.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/fx_list.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/game.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/image.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/in_game_ui.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/macros.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/particle.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/ui.rs` | `implemented` |
+| `zh_assets` | `crates/zh_assets/src/client_ini/world.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/csf.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/dds.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/model.rs` | `implemented` |
@@ -490,6 +500,7 @@
 | `docs/golden_vectors/AiPriority.json` | - | no |
 | `docs/golden_vectors/BUILD_VARIATIONS.json` | - | no |
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
+| `docs/golden_vectors/ClientIni.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json` | 240 | no |
@@ -717,6 +728,7 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_build_variations.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_checkpoint_update.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_cleanup_hazard_update.rs` | `active` |
+| `zh_logic` | `crates/zh_logic/tests/golden_client_ini.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_contain_fire_points.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_countermeasures_behavior.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_demo_trap_update.rs` | `active` |

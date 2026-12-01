@@ -3,6 +3,7 @@
 //! from `zh_common::io::BigFileSystem`.
 
 pub mod chunk;
+pub mod client_ini;
 pub mod csf;
 pub mod dds;
 pub mod model;
