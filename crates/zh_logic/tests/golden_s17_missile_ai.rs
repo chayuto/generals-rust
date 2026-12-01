@@ -360,3 +360,46 @@ fn missiles_fly_and_detonate_as_the_reference_does() {
         assert!(seen.states[state] > 100, "state {state}: {:?}", seen.states);
     }
 }
+
+/// `DeliverPayloadAIUpdate` fires a missile it drops with
+/// `projectileFireAtObjectOrPosition` (`DeliverPayloadAIUpdate.cpp:844-860`): the
+/// missile is launched at the target, and an object that is no projectile is not.
+#[test]
+fn a_dropped_missile_is_fired_at_its_target() {
+    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
+    let mut sim = world(cells);
+    let template = sim
+        .rules
+        .thing_factory
+        .find_template_id("S17_Speedy")
+        .expect("template");
+    let missile = sim.spawn_object(template, TEAMS[1], Coord3D::default(), 0.0);
+    sim.set_object_position(missile, &Coord3D::new(100.0, 100.0, 50.0));
+    let id = sim.object(missile).expect("missile").id;
+    let state_of = |sim: &mut SimContext| {
+        observe(sim, id)
+            .expect("observed")
+            .split(',')
+            .nth(5)
+            .expect("state")
+            .to_owned()
+    };
+    // Prelaunch.
+    assert_eq!(state_of(&mut sim), "0");
+    let target = Coord3D::new(300.0, 300.0, 0.0);
+    assert_ne!(
+        sim.fire_projectile(missile, None, &target, "S17_W0", ""),
+        FALSE
+    );
+    assert_eq!(state_of(&mut sim), "1", "launch");
+    let tank_template = sim
+        .rules
+        .thing_factory
+        .find_template_id("S17_Tank")
+        .expect("template");
+    let tank = sim.spawn_object(tank_template, TEAMS[2], Coord3D::default(), 0.0);
+    assert_eq!(
+        sim.fire_projectile(tank, None, &target, "S17_W0", ""),
+        FALSE
+    );
+}

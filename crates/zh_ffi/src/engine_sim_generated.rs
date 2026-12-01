@@ -1455,6 +1455,9 @@ impl SimApi for EngineSim<'_> {
     fn launch_projectile( &mut self, proj: ObjectSlot, victim: Option<ObjectSlot>, victim_pos: &Coord3D, launcher: ObjectSlot, wslot: WeaponSlotType, weapon_name: &str, barrel: Int, exhaust_name: &str, ) {
         not_wired("launch_projectile")
     }
+    fn fire_projectile( &mut self, proj: ObjectSlot, victim: Option<ObjectSlot>, victim_pos: &Coord3D, weapon_name: &str, exhaust_name: &str, ) -> Bool {
+        not_wired("fire_projectile")
+    }
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
         not_wired("report_missile_to_countermeasures")
     }

@@ -268,6 +268,18 @@ pub fn projectile_call(
             weapon,
             exhaust,
         ),
+        ProjectileCall::Fire {
+            victim,
+            victim_pos,
+            weapon,
+            exhaust,
+        } => {
+            let weapon = weapon
+                .filter(|n| sim.rules().weapon_store.find_weapon_template(n).is_some())
+                .map(str::to_owned);
+            missile(sim, ctx).detonation_weapon = weapon;
+            fire_at(sim, ctx, victim, &victim_pos, exhaust);
+        }
         ProjectileCall::Collide(other) => return handle_collision(sim, ctx, other),
         ProjectileCall::Divert(frames) => {
             let now = sim.frame();

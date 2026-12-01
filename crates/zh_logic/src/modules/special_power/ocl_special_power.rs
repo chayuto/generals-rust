@@ -8,12 +8,15 @@ use crate::modules::special_power::special_power_module::{
     SpecialPowerModule, SpecialPowerModuleData,
 };
 use crate::rules::science::ScienceType;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{FindPositionOptions, SimApi, SimView, FPF_CLEAR_CELLS_ONLY};
+use crate::spatial::terrain::{find_closest_edge_point, find_farthest_edge_point};
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, NameKeyType, Real, UnsignedInt, FALSE};
 
 const CREATE_ABOVE_LOCATION_HEIGHT: Real = 300.0;
+/// `MAX_ADJUST_RADIUS` of `OCLSpecialPower.cpp`.
+const MAX_ADJUST_RADIUS: Real = 500.0;
 const INVALID_ANGLE: Real = crate::object::ocl_runtime::INVALID_ANGLE;
 
 #[repr(i32)]
@@ -220,7 +223,18 @@ impl SpecialPowerBehaviorImpl for OCLSpecialPower {
         if SpecialPowerModule::is_owner_disabled(sim, ctx) {
             return;
         }
-        let target_coord = *loc;
+        let mut target_coord = *loc;
+        if self.data.is_ocl_adjust_position_to_passable != FALSE {
+            let options = FindPositionOptions {
+                flags: FPF_CLEAR_CELLS_ONLY,
+                max_radius: MAX_ADJUST_RADIUS,
+                ..FindPositionOptions::default()
+            };
+            // A failed search leaves the target as it was.
+            if let Some(found) = sim.find_position_around(&target_coord, &options) {
+                target_coord = found;
+            }
+        }
         SpecialPowerFacet::do_special_power_at_location(
             &mut self.base,
             sim,
@@ -240,17 +254,29 @@ impl SpecialPowerBehaviorImpl for OCLSpecialPower {
             .object(ctx.owner_slot)
             .map(|o| *o.thing.get_position())
             .unwrap_or_default();
+        // `TerrainLogic::findClosestEdgePoint` and `findFarthestEdgePoint`.
+        let edge = |sim: &dyn SimView, from: &Coord3D, farthest: bool| {
+            let extent = sim.terrain_extent();
+            if farthest {
+                find_farthest_edge_point(sim.terrain(), &extent, from)
+            } else {
+                find_closest_edge_point(sim.terrain(), &extent, from)
+            }
+        };
         let creation_coord = match self.data.create_loc {
-            OclCreateLocType::CreateAtEdgeNearSource => owner_pos,
-            OclCreateLocType::CreateAtEdgeNearTarget
-            | OclCreateLocType::CreateAtLocation
-            | OclCreateLocType::UseOwnerObject => target_coord,
-            OclCreateLocType::CreateAboveLocation
-            | OclCreateLocType::CreateAtEdgeFarthestFromTarget => Coord3D::new(
+            OclCreateLocType::CreateAtEdgeNearSource => edge(sim, &owner_pos, false),
+            OclCreateLocType::CreateAtEdgeNearTarget => edge(sim, &target_coord, false),
+            OclCreateLocType::CreateAtLocation | OclCreateLocType::UseOwnerObject => target_coord,
+            OclCreateLocType::CreateAboveLocation => Coord3D::new(
                 target_coord.x,
                 target_coord.y,
                 target_coord.z + CREATE_ABOVE_LOCATION_HEIGHT,
             ),
+            OclCreateLocType::CreateAtEdgeFarthestFromTarget => {
+                let mut point = edge(sim, &target_coord, true);
+                point.z += CREATE_ABOVE_LOCATION_HEIGHT;
+                point
+            }
         };
         sim.create_ocl(
             &ocl,

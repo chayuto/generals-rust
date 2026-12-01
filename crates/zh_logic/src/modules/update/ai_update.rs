@@ -518,6 +518,13 @@ pub enum ProjectileCall<'a> {
         weapon: Option<&'a str>,
         exhaust: &'a str,
     },
+    /// `projectileFireAtObjectOrPosition`: a payload fired by a transport.
+    Fire {
+        victim: Option<ObjectSlot>,
+        victim_pos: Coord3D,
+        weapon: Option<&'a str>,
+        exhaust: &'a str,
+    },
     /// `projectileHandleCollision`.
     Collide(Option<ObjectSlot>),
     /// `setFramesTillCountermeasureDiversionOccurs`.

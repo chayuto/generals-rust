@@ -2224,6 +2224,17 @@ pub trait SimApi: SimView {
         barrel: Int,
         exhaust_name: &str,
     );
+    /// `ProjectileUpdateInterface::projectileFireAtObjectOrPosition` of a projectile
+    /// that a transport drops. `FALSE`, and nothing done, for an object that is not
+    /// a projectile.
+    fn fire_projectile(
+        &mut self,
+        proj: ObjectSlot,
+        victim: Option<ObjectSlot>,
+        victim_pos: &Coord3D,
+        weapon_name: &str,
+        exhaust_name: &str,
+    ) -> Bool;
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot);
     /// `Object::calculateCountermeasureToDivertTo`: asked of the victim.
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId;
@@ -11147,6 +11158,46 @@ impl SimApi for SimContext {
         }
     }
 
+    fn fire_projectile(
+        &mut self,
+        proj: ObjectSlot,
+        victim: Option<ObjectSlot>,
+        victim_pos: &Coord3D,
+        weapon_name: &str,
+        exhaust_name: &str,
+    ) -> Bool {
+        let Some(ps) = self.world.objects.get(proj).and_then(|o| o.projectile_slot) else {
+            return FALSE;
+        };
+        let det_name = if weapon_name.is_empty() {
+            None
+        } else {
+            Some(weapon_name)
+        };
+        let call = ProjectileCall::Fire {
+            victim,
+            victim_pos: *victim_pos,
+            weapon: det_name,
+            exhaust: exhaust_name,
+        };
+        if self.call_ai_projectile(ps, &call).is_some() {
+            return TRUE;
+        }
+        let _ = self.dispatch_module(ps, |m, sim, ctx| {
+            if let Some(p) = m.as_projectile_mut() {
+                p.projectile_fire_at_object_or_position(
+                    sim,
+                    ctx,
+                    victim,
+                    victim_pos,
+                    det_name,
+                    Some(exhaust_name),
+                );
+            }
+        });
+        TRUE
+    }
+
     fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
         let target_id = self.world.objects.id_of(target).unwrap_or(ObjectId::INVALID);
         let missile_id = self
@@ -15506,6 +15557,18 @@ impl SimApi for MockSimApi {
             barrel,
             exhaust_name,
         );
+    }
+
+    fn fire_projectile(
+        &mut self,
+        proj: ObjectSlot,
+        victim: Option<ObjectSlot>,
+        victim_pos: &Coord3D,
+        weapon_name: &str,
+        exhaust_name: &str,
+    ) -> Bool {
+        self.ctx
+            .fire_projectile(proj, victim, victim_pos, weapon_name, exhaust_name)
     }
 
     fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
