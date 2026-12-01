@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `208` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `192` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `209` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `193` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -389,7 +389,10 @@
 | `zh_assets` | `crates/zh_assets/src/wak.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wnd.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
@@ -529,6 +532,7 @@
 | `docs/golden_vectors/LaserRadiusUpdate.json` | 600 | no |
 | `docs/golden_vectors/LogicModuleData.json` | - | no |
 | `docs/golden_vectors/MapBlend.json` | - | no |
+| `docs/golden_vectors/ModelAnim.json` | - | no |
 | `docs/golden_vectors/ModelBones.json` | - | no |
 | `docs/golden_vectors/ModelBonesRetail.json` | - | no |
 | `docs/golden_vectors/ModelPose.json` | - | no |
@@ -717,6 +721,7 @@
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/tests/golden_ast_assets.rs` | `active` |
 | `zh_assets` | `crates/zh_assets/tests/golden_map_blend.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_model_anim.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |

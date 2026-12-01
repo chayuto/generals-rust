@@ -72,6 +72,14 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - not-needed: comment: Past the end of LOD 0 it reads out of bounds; the sub-object's bone stands in.
 - not-needed: comment: `exists` says whether the asset manager can create a sub-object; missing ones are left out, as in the engine.
 
+### `crates/zh_client_core/src/camera.rs`
+
+- client: comment: Terrain-height picking (`screenToTerrain`) is not here: it needs the height map of the terrain reader and a ray march.
+
+### `crates/zh_client_core/src/derived_draw.rs`
+
+- not-needed: comment: The state the draw modules derived from `W3DModelDraw` compute each frame, with the rendering left out: tread scrolling (`W3DTankDraw`, also what `W3D
+
 ### `crates/zh_common/src/io/map_object.rs`
 
 - client: comment: The render objects, the editor colour and the tree id are client data and are left out.
