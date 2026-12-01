@@ -123,3 +123,66 @@ fn every_retail_map_reads_clean() {
     );
     assert!(maps > 0);
 }
+
+#[test]
+fn every_retail_wak_file_reads_clean() {
+    use zh_assets::wak;
+    let Some(root) = retail_root() else { return };
+    let (mut files, mut tracks) = (0, 0);
+    each_entry(&root, &[".wak"], |archive, path, data| {
+        let w = wak::parse(data).unwrap_or_else(|_| panic!("{archive}:{path}: truncated"));
+        assert_eq!(w.unread, 0, "{archive}:{path}");
+        for t in &w.tracks {
+            assert!(
+                (0..wak::WAVE_TYPE_NAMES.len() as i32).contains(&t.wave_type),
+                "{path}"
+            );
+        }
+        files += 1;
+        tracks += w.tracks.len();
+    });
+    eprintln!(".wak: {files} files, {tracks} tracks");
+    assert!(files > 0);
+}
+
+#[test]
+fn every_retail_cursor_reads_clean() {
+    use zh_assets::cursor;
+    let Some(root) = retail_root() else { return };
+    let (mut anis, mut frames, mut curs) = (0, 0, 0);
+    let mut check_ani = |name: &str, data: &[u8]| {
+        let a = cursor::parse_ani(data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(a.frames.len() as u32, a.header.frames, "{name}");
+        assert!(
+            a.sequence.is_empty() || a.sequence.len() as u32 == a.header.steps,
+            "{name}"
+        );
+        assert!(
+            a.rates.is_empty() || a.rates.len() as u32 == a.header.steps,
+            "{name}"
+        );
+        for f in &a.frames {
+            // The header's size fields are 0 in retail files; the frames carry the size.
+            assert!(f.width > 0 && f.width == f.height, "{name}");
+            assert!(
+                u32::from(f.hot_x) < f.width && u32::from(f.hot_y) < f.height,
+                "{name}"
+            );
+        }
+        anis += 1;
+        frames += a.frames.len();
+    };
+    // The cursors the game reads are loose files; archives are searched too.
+    for (name, data) in support::loose_files(&root, "Data/Cursors", ".ani") {
+        check_ani(&name, &data);
+    }
+    each_entry(&root, &[".ani"], |a, path, data| {
+        check_ani(&format!("{a}:{path}"), data)
+    });
+    each_entry(&root, &[".cur"], |a, path, data| {
+        cursor::parse_icon(data).unwrap_or_else(|e| panic!("{a}:{path}: {e}"));
+        curs += 1;
+    });
+    eprintln!(".ani: {anis} files, {frames} frames; .cur in archives: {curs}");
+    assert!(anis > 0);
+}

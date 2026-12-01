@@ -306,7 +306,8 @@ mod tests {
     fn anomalies_are_reported() {
         let f = parse(b"A\n\"x\"\n\"y\"\nstray\nEND\nA\n\"z\"\n");
         assert!(!f.ok);
-        assert_eq!(f.notes.len(), 4, "{:?}", f.notes);
+        assert_eq!(f.notes.len(), 3, "{:?}", f.notes);
+        assert_eq!(f.ignored, 1);
         assert_eq!(s(&f.entries[0]), "x");
     }
 }
