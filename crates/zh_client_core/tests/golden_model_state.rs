@@ -22,54 +22,12 @@ use zh_logic::rules::model_state::{ModelConditionFlags, MODELCONDITION_COUNT};
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/ModelState.json");
 
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(2685821657736338717)
-    }
-}
-
 fn bits_text(f: &ModelConditionFlags) -> String {
     (0..MODELCONDITION_COUNT)
         .filter(|&i| f.test(i as i32) != 0)
         .map(|i| i.to_string())
         .collect::<Vec<_>>()
         .join(".")
-}
-
-/// The flag sets the oracle asks of one module.
-fn flag_sets(spec: &ModelDrawSpec, seed: &str) -> Vec<ModelConditionFlags> {
-    let mut sets = vec![ModelConditionFlags::default()];
-    for st in spec.condition_states.iter().take(8) {
-        sets.push(st.conditions_yes[0].clone());
-    }
-    let universe: Vec<i32> = (0..MODELCONDITION_COUNT as i32)
-        .filter(|&b| {
-            spec.ignore_condition_states.test(b) != 0
-                || spec
-                    .condition_states
-                    .iter()
-                    .any(|st| st.conditions_yes.iter().any(|y| y.test(b) != 0))
-        })
-        .collect();
-    let mut rng = Rng(common::fnv(common::FNV_BASIS, seed.as_bytes()));
-    while sets.len() < 20 {
-        let mut f = ModelConditionFlags::default();
-        for &b in &universe {
-            if rng.next() % 3 == 0 {
-                f.set(b, 1);
-            }
-        }
-        if rng.next() % 4 == 0 {
-            f.set((rng.next() % MODELCONDITION_COUNT as u64) as i32, 1);
-        }
-        sets.push(f);
-    }
-    sets
 }
 
 fn anims(st: &ModelConditionBoneSpec) -> String {
@@ -135,7 +93,7 @@ fn every_retail_module_picks_the_reference_states() {
             states += "}";
 
             picks += &format!("{i}:");
-            for f in flag_sets(spec, &format!("{name}#{i}")) {
+            for f in common::flag_sets(spec, &format!("{name}#{i}")) {
                 match spec.find_best_info(&f) {
                     Some(n) => picks += &n.to_string(),
                     None => picks += "-1",

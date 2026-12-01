@@ -5,11 +5,18 @@
 //!   (`W3DModelDraw::findBestInfo`, `setModelState`, transition states).
 //! - [`pose`]: the bone matrices of a hierarchy at an animation frame
 //!   (`HTreeClass::Anim_Update`).
+//! - [`derived_draw`]: the per-frame state of the tank, truck, supply, dependency
+//!   and debris draw modules.
+//! - [`model_draw`]: which animation plays and from which frame, per frame.
+//! - [`camera`]: the tactical view's camera, frustum and ray picking.
 //! - [`drawable`]: one drawable per object, with no rendering.
 //!
 //! Nothing here writes to the simulation. No packet: device code, golden tests in
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
+pub mod derived_draw;
 pub mod drawable;
+pub mod model_draw;
+pub mod camera;
 pub mod model_state;
 pub mod pose;

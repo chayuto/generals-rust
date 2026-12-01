@@ -1,0 +1,9 @@
+{
+  "templates": 1772,
+  "modules": 2585,
+  "failed": 0,
+  "steps": 155100,
+  "vectors": [
+    { "seed": 0, "field": "anim", "count": 1772, "digest": "cb60eecd9fb2689c" }
+  ]
+}
