@@ -1167,7 +1167,8 @@ fn one_refund_pass_stops_after_a_hundred_entries() {
 fn a_new_unit_is_noted_for_the_script_engine() {
     let (mut sim, factory) = scene(0);
     assert_eq!(queue(&mut sim, factory, "U1"), TRUE);
-    assert_eq!(sim.world.object_count_changed_frame, 0);
+    // The factory itself was made at frame 100 (`Object::initObject`).
+    assert_eq!(sim.world.object_count_changed_frame, 100);
     sim.world.frame = 101;
     with_module(&mut sim, factory, |p, s, c| {
         p.update(s, c);

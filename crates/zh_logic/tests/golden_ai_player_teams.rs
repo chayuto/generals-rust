@@ -2728,9 +2728,10 @@ fn a_units_ai_takes_its_teams_initial_attitude() {
     assert_eq!(attitude_of(&mut f, unit), -1);
 }
 
-/// A structure finished earlier in the frame (the sim keeps that frame in
-/// `object_count_changed_frame`) invalidates a cached count when the computer
-/// player asks, before any script update: the reference is told at once.
+/// An object made earlier in the frame (the sim keeps that frame in
+/// `object_count_changed_frame`, set where `Object::initObject` tells the script
+/// engine) invalidates a cached count when the computer player asks, before any
+/// script update: the reference is told at once.
 #[test]
 fn production_condition_sees_a_count_changed_earlier_in_the_frame() {
     let mut f = setup_world(true);
@@ -2759,10 +2760,13 @@ fn production_condition_sees_a_count_changed_earlier_in_the_frame() {
     assert!(!ask(&mut f), "no unit yet");
 
     let team = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+    f.sim.world.frame = 10;
     spawn(&mut f, "UnitA", team, Coord3D::new(100.0, 100.0, 0.0));
-    assert!(!ask(&mut f), "the count is cached until a change is notified");
-    f.sim.world.object_count_changed_frame = f.sim.world.frame;
+    assert_eq!(f.sim.world.object_count_changed_frame, 10);
     assert!(ask(&mut f), "the change of this frame is heard");
+    // Nothing more was made: the answer is kept.
+    f.sim.world.frame = 11;
+    assert!(ask(&mut f));
 }
 
 /// `AIPlayer::checkQueuedTeams` (`AIPlayer.cpp:2911-2923` of `vendor/GeneralsX`): after a team

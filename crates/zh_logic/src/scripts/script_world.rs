@@ -283,10 +283,12 @@ impl GameScripts {
         self.engine.is_time_frozen()
     }
 
-    /// `notifyOfObjectCreationOrDestruction` and `notifyOfObjectDestruction`
-    /// for what happened since the last update, which was in the frame before.
-    /// `Player::onUnitCreated` and `onStructureConstructionComplete` notify too,
-    /// though the objects stay the same: the sim keeps the frame they did.
+    /// `notifyOfObjectDestruction` for what happened since the last update, which
+    /// was in the frame before. `notifyOfObjectCreationOrDestruction` is not told
+    /// from the object list: the sim keeps the frame of each call the reference
+    /// makes (`Object::initObject` and `~Object` for anything but a projectile or an
+    /// inert thing, `Player::onUnitCreated`, `onStructureConstructionComplete`, the
+    /// dying state), and [`Self::notify_counted_changes`] hands it on.
     fn notify_object_changes(&mut self, sim: &SimContext, named: &mut [(String, ObjectId)]) {
         let now: Vec<(ObjectId, TeamId)> = sim
             .world
@@ -296,8 +298,6 @@ impl GameScripts {
             .collect();
         let changed = now != self.seen || sim.world.next_object_id != self.seen_next_id;
         if self.seen_any && changed {
-            self.engine
-                .notify_of_object_creation_or_destruction(sim.world.frame.wrapping_sub(1));
             for (name, id) in named.iter() {
                 if sim.world.objects.slot_by_id(*id).is_none() {
                     self.engine.notify_of_object_destruction(name, *id);
