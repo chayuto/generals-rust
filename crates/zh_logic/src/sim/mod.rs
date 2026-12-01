@@ -8001,7 +8001,7 @@ impl SimContext {
                 let Some(o) = self.world.objects.get(other) else {
                     continue;
                 };
-                if o.is_destroyed() || o.contained_by.is_some() {
+                if o.contained_by.is_some() {
                     continue;
                 }
                 if let Some(rel_slot) = options.relationship_object {
@@ -16166,5 +16166,37 @@ mod tests {
 
         sim.update_partition();
         assert_eq!(sim.find_position_around(&center_b, &opts), None);
+    }
+
+    /// `PartitionManager::tryPosition` (PartitionManager.cpp:3862) has no `isDestroyed` test:
+    /// an object waiting in the destroy list still blocks a spot. A dying vehicle's hulk
+    /// that is already marked destroyed made a salvage crate land on its own spot.
+    #[test]
+    fn find_position_around_is_blocked_by_destroyed_object() {
+        let mut sim = SimContext::new();
+        sim.init_partition(
+            20.0,
+            Region3D {
+                lo: Coord3D::new(0.0, 0.0, 0.0),
+                hi: Coord3D::new(200.0, 200.0, 100.0),
+            },
+        );
+        let center = Coord3D::new(100.0, 100.0, 0.0);
+        let opts = FindPositionOptions {
+            flags: FPF_NONE,
+            min_radius: 0.0,
+            max_radius: 0.0,
+            start_angle: Some(0.0),
+            ..FindPositionOptions::default()
+        };
+        let geom = GeometryInfo::new(GeometryType::Sphere, TRUE, 10.0, 10.0, 10.0);
+        let mut status = ObjectStatusMaskType::new();
+        status.set(ObjectStatusType::Destroyed.as_i32(), 1);
+        let hulk =
+            sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), center, 0.0, status);
+        SimApi::set_geometry_info(&mut sim, hulk, &geom);
+        sim.update_partition();
+        assert!(sim.world.objects.get(hulk).is_some_and(ObjectRecord::is_destroyed));
+        assert_eq!(sim.find_position_around(&center, &opts), None);
     }
 }
