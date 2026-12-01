@@ -17,6 +17,7 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Generated games matching over their whole length | 142 of 200 recorded; median first difference at frame 14,300 | at least 200 recorded, all matching |
 | Game-state markers still open in the inventory | 101 (and 46 not yet examined) | 0, or out of reach of every game |
 | Rust lines in `crates/*/src` | 229,484 | - |
+| of which client (`zh_assets`, `zh_client_core`) | 9,270 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->

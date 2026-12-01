@@ -34,7 +34,8 @@ CLIENT_LINES = 125_197 + 96_189
 NETWORK_LINES = 20_700
 HISTORY_FIELDS = ["date", "commit", "packets_done", "packets_total", "cpp_lines_done",
                   "cpp_lines_stage1", "generated_recorded", "generated_matching",
-                  "corpus_matching", "corpus_total", "state_markers_open", "rust_lines"]
+                  "corpus_matching", "corpus_total", "state_markers_open", "rust_lines",
+                  "client_rust_lines"]
 
 
 def packets(root):
@@ -84,9 +85,14 @@ def markers(inventory_output):
             "unknown_markers": int(m.group(4))}
 
 
+CLIENT_CRATES = ("zh_assets", "zh_client_core")  # stages 2 to 5 so far
+
+
 def rust_lines(root):
-    return {"rust_lines": sum(len(p.read_text(errors="replace").splitlines())
-                              for p in (root / "crates").glob("*/src/**/*.rs"))}
+    count = lambda pattern: sum(len(p.read_text(errors="replace").splitlines())
+                                for p in (root / "crates").glob(pattern))
+    return {"rust_lines": count("*/src/**/*.rs"),
+            "client_rust_lines": sum(count(f"{c}/src/**/*.rs") for c in CLIENT_CRATES)}
 
 
 def collect(root, inventory_output):
@@ -119,6 +125,8 @@ def render(s):
         f"| Game-state markers still open in the inventory | {s['state_markers_open']} "
         f"(and {s['unknown_markers']} not yet examined) | 0, or out of reach of every game |",
         f"| Rust lines in `crates/*/src` | {s['rust_lines']:,} | - |",
+        f"| of which client (`{'`, `'.join(CLIENT_CRATES)}`) | {s['client_rust_lines']:,} | "
+        f"the client's C++ ({CLIENT_LINES:,} lines) rewritten |",
         "",
         f"Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from "
         f"the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): "
@@ -174,6 +182,7 @@ def self_test():
         assert s["generated_median_first"] == 3400, s
         assert (s["corpus_matching"], s["corpus_total"]) == (1, 2), s
         assert (s["state_markers_open"], s["rust_lines"]) == (4, 2), s
+        assert s["client_rust_lines"] == 0, s
         doc = root / "docs/PROGRESS.md"
         doc.write_text(f"# P\n{BEGIN}\nold\n{END}\nkept\n")
         write(doc, render(s))
