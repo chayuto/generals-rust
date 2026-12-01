@@ -292,3 +292,39 @@ fn retail_layouts_build_the_trees_of_the_reference() {
         "fields differing from the reference: {bad:#?}"
     );
 }
+
+/// Every retail `WindowTransition` group loads into the handler, and the share of its
+/// transition windows in a ported style is reported (the other styles are not ported).
+#[test]
+fn retail_transition_groups_load_into_the_handler() {
+    use zh_client_core::transitions::{TransitionStyle, TransitionsHandler};
+    let Some(dir) = game_dir() else {
+        eprintln!("retail data absent: skipped");
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &dir);
+    let mut loader = GameDataLoader::new();
+    loader.load_startup(&fs);
+    let blocks = &loader.stores.client.ui.window_transitions;
+    let mut handler = TransitionsHandler::new();
+    handler.load(blocks);
+    let (mut windows, mut ported) = (0, 0);
+    for g in blocks.values() {
+        assert!(handler.find_group(&g.name).is_some(), "{}", g.name);
+        for w in &g.windows {
+            windows += 1;
+            assert!((0..15).contains(&w.style), "{}: style {}", g.name, w.style);
+            if !matches!(
+                TransitionStyle::from_number(w.style),
+                TransitionStyle::Unported(_)
+            ) {
+                ported += 1;
+            }
+        }
+    }
+    eprintln!(
+        "{} groups, {windows} transition windows, {ported} in a ported style",
+        blocks.len()
+    );
+    assert!(!blocks.is_empty());
+}
