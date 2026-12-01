@@ -37,3 +37,34 @@ fn every_retail_str_file_reads_clean() {
     assert!(files > 0);
     assert_eq!(failing, 1);
 }
+
+#[test]
+fn every_retail_wnd_file_reads_clean() {
+    use zh_assets::wnd::{self, Field};
+    let Some(root) = retail_root() else { return };
+    let (mut files, mut windows, mut fields) = (0, 0, 0);
+    each_entry(&root, &[".wnd"], |archive, path, data| {
+        let f = wnd::parse(data).unwrap_or_else(|e| panic!("{archive}:{path}: {e}"));
+        assert!(
+            f.anomalies.is_empty(),
+            "{archive}:{path}: {:?}",
+            f.anomalies
+        );
+        files += 1;
+        let counted: usize = f.windows().map(wnd::Window::count).sum();
+        // Every window opens with one WINDOWTYPE line: an independent count.
+        let opened = data.windows(10).filter(|w| *w == b"WINDOWTYPE").count();
+        assert_eq!(counted, opened, "{archive}:{path}");
+        windows += counted;
+        fn walk(w: &wnd::Window, n: &mut usize, path: &str) {
+            for field in &w.fields {
+                assert!(!matches!(field, Field::Unknown { .. }), "{path}: {field:?}");
+                *n += 1;
+            }
+            w.windows().for_each(|c| walk(c, n, path));
+        }
+        f.windows().for_each(|w| walk(w, &mut fields, path));
+    });
+    eprintln!(".wnd: {files} files, {windows} windows, {fields} fields");
+    assert!(files > 0);
+}
