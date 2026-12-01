@@ -2949,6 +2949,12 @@ impl AiUpdateFacet for AiUpdate {
         AiUpdate::is_moving(self)
     }
 
+    /// `getPath()->getLastNode()->getPosition()`.
+    fn get_path_destination(&self) -> Option<Coord3D> {
+        let path = self.path.as_ref()?;
+        Some(*path.node(path.last_node()?).position())
+    }
+
     fn current_state_id(&self) -> Int {
         self.machine.current_state_id() as Int
     }
@@ -3118,4 +3124,25 @@ pub fn create_ai_update(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn B
         .expect("AIUpdateInterface data type mismatch")
         .clone();
     Box::new(AiUpdate::new(Arc::new(typed)))
+}
+
+#[cfg(test)]
+mod path_destination_tests {
+    use super::*;
+    use crate::modules::module::AiUpdateFacet;
+
+    /// `SlavedUpdate::update` scouts to `getPath()->getLastNode()->getPosition()` of its
+    /// master, so a unit with a path must report it (`SlavedUpdate.cpp`, "3RD PRIORITY").
+    #[test]
+    fn path_destination_is_the_last_node_of_the_path() {
+        let data = AiUpdateModuleData::new(NameKeyType::default(), NameKeyType::default());
+        let mut ai = AiUpdate::new(Arc::new(data));
+        assert_eq!(AiUpdateFacet::get_path_destination(&ai), None);
+        let mut path = Path::new();
+        path.append_node(&Coord3D { x: 1.0, y: 2.0, z: 0.0 }, PathfindLayerEnum::default());
+        path.append_node(&Coord3D { x: 30.0, y: 40.0, z: 5.0 }, PathfindLayerEnum::default());
+        ai.path = Some(path);
+        let end = AiUpdateFacet::get_path_destination(&ai).expect("a path has a last node");
+        assert_eq!((end.x, end.y, end.z), (30.0, 40.0, 5.0));
+    }
 }
