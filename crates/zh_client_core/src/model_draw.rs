@@ -14,6 +14,7 @@
 //!
 //! Golden test: `tests/golden_model_anim.rs`. Packet: none (device code, slice R1).
 
+use zh_common::math::gm_ceilf;
 use zh_common::random_value::PrngState;
 use zh_common::types::{Int, Real, UnsignedInt};
 use zh_logic::object::model_draw::{anim_flags, ModelDrawSpec, StateId};
@@ -53,8 +54,10 @@ pub trait RenderEnv {
 }
 
 /// An animation set on the render object (`ModeAnim`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Playing {
+    /// The animation's name as the state gives it.
+    pub name: String,
     pub anim: AnimInfo,
     pub clock: AnimClock,
 }
@@ -165,9 +168,17 @@ impl ModelDraw {
     }
 
     /// `Set_Animation(anim, frame, mode)` on an `HLodClass`.
-    fn set_animation(&mut self, anim: AnimInfo, frame: Real, mode: AnimMode, now_ms: UnsignedInt) {
+    fn set_animation(
+        &mut self,
+        name: String,
+        anim: AnimInfo,
+        frame: Real,
+        mode: AnimMode,
+        now_ms: UnsignedInt,
+    ) {
         if self.render == RenderKind::Hlod {
             self.playing = Some(Playing {
+                name,
                 anim,
                 clock: AnimClock::new(frame, mode, now_ms),
             });
@@ -279,7 +290,8 @@ impl ModelDraw {
         if self.render == RenderKind::None {
             return;
         }
-        let Some(anim) = env.anim(&info.animations[self.which_anim as usize]) else {
+        let name = &info.animations[self.which_anim as usize];
+        let Some(anim) = env.anim(name) else {
             return;
         };
         let n = anim.num_frames as Int;
@@ -308,7 +320,7 @@ impl ModelDraw {
         {
             start = real_to_int(prev_anim_fraction * n as Real - 1.0);
         }
-        self.set_animation(anim, start as Real, anim_mode(mode), now_ms);
+        self.set_animation(name.clone(), anim, start as Real, anim_mode(mode), now_ms);
         if self.render == RenderKind::Hlod {
             let (lo, hi) = info.anim_speed_range();
             let factor = rng.get_game_client_random_value_real(lo, hi);
@@ -366,7 +378,7 @@ impl ModelDraw {
     /// `setAnimationLoopDuration`.
     pub fn set_animation_loop_duration(&mut self, num_frames: UnsignedInt) {
         self.next_duration = None;
-        let desired = (num_frames as Real * MSEC_PER_LOGICFRAME_REAL).ceil();
+        let desired = gm_ceilf(num_frames as Real * MSEC_PER_LOGICFRAME_REAL);
         self.set_cur_anim_duration_in_msec(desired);
     }
 
@@ -377,13 +389,13 @@ impl ModelDraw {
         }
         self.paused = pause;
         if self.render == RenderKind::Hlod {
-            if let Some(p) = self.playing {
+            if let Some(p) = self.playing.clone() {
                 if pause {
                     self.animation_mode = p.clock.mode as Int;
-                    self.set_animation(p.anim, p.clock.frame, AnimMode::Manual, now_ms);
+                    self.set_animation(p.name, p.anim, p.clock.frame, AnimMode::Manual, now_ms);
                 } else {
                     let mode = anim_mode(self.animation_mode);
-                    self.set_animation(p.anim, p.clock.frame, mode, now_ms);
+                    self.set_animation(p.name, p.anim, p.clock.frame, mode, now_ms);
                 }
             }
         }
@@ -474,7 +486,7 @@ mod tests {
         let first = d.which_anim;
         assert!((0..3).contains(&first));
         assert_eq!(d.render, RenderKind::Hlod);
-        let p = d.playing.expect("playing");
+        let p = d.playing.clone().expect("playing");
         assert_eq!(p.clock.mode, AnimMode::Once);
         // Not complete yet: nothing changes.
         let inputs = DrawInputs::default();
@@ -497,11 +509,11 @@ mod tests {
         let mut rng = PrngState::new();
         let mut d = ModelDraw::new();
         d.replace_model_condition_state(&s, &ModelConditionFlags::default(), &mut Env, &mut rng, 0);
-        assert_eq!(d.playing.unwrap().clock.frame, 30.0);
-        assert_eq!(d.playing.unwrap().clock.direction, -1.0);
+        assert_eq!(d.playing.clone().unwrap().clock.frame, 30.0);
+        assert_eq!(d.playing.clone().unwrap().clock.direction, -1.0);
         d.replace_model_condition_state(&s, &flags("MOVING"), &mut Env, &mut rng, 0);
-        assert_eq!(d.playing.unwrap().clock.frame, 30.0);
-        assert_eq!(d.playing.unwrap().clock.mode, AnimMode::Loop);
+        assert_eq!(d.playing.clone().unwrap().clock.frame, 30.0);
+        assert_eq!(d.playing.clone().unwrap().clock.mode, AnimMode::Loop);
     }
 
     #[test]
@@ -542,7 +554,7 @@ mod tests {
         };
         d.do_draw_module(&s, &inputs, &mut Env, &mut rng, 10);
         // 31 frames at 30 fps = 1033 ms natural; 30 units at 1 unit per frame = 1000 ms.
-        let m = d.playing.unwrap().clock.frame_rate_multiplier;
+        let m = d.playing.clone().unwrap().clock.frame_rate_multiplier;
         assert!((m - 1.0333).abs() < 1e-3, "{m}");
     }
 
@@ -557,9 +569,9 @@ mod tests {
             velocity: None,
         };
         d.do_draw_module(&s, &off, &mut Env, &mut rng, 100);
-        assert_eq!(d.playing.unwrap().clock.mode, AnimMode::Manual);
+        assert_eq!(d.playing.clone().unwrap().clock.mode, AnimMode::Manual);
         assert_eq!(d.animation_mode, AnimMode::Loop as Int);
         d.do_draw_module(&s, &DrawInputs::default(), &mut Env, &mut rng, 200);
-        assert_eq!(d.playing.unwrap().clock.mode, AnimMode::Loop);
+        assert_eq!(d.playing.clone().unwrap().clock.mode, AnimMode::Loop);
     }
 }

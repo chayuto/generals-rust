@@ -18,89 +18,15 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use zh_assets::w3d::{self, Object};
 use zh_client_core::pose::{
     AnimClock, AnimMode, AnimatedSkeleton, Animation, Hierarchy, Matrix3D, Pose, Skeleton,
 };
-use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::object::model_bones::draw_specs;
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/ModelPose.json");
-
-/// The `W3DAssetManager`'s on-demand loading of `<stem>.w3d`, the parts this reads.
-struct Assets<'a> {
-    fs: &'a BigFileSystem,
-    dir: &'a str,
-    files: BTreeSet<String>,
-    hlods: BTreeSet<String>,
-    hierarchies: BTreeMap<String, Hierarchy>,
-    animations: BTreeMap<String, Animation>,
-}
-
-impl<'a> Assets<'a> {
-    fn read(&self, path: &str) -> Option<Vec<u8>> {
-        std::fs::read(Path::new(self.dir).join(path.replace('\\', "/")))
-            .ok()
-            .or_else(|| {
-                self.fs
-                    .open_file(path, 0, ArchiveFilter::All)
-                    .map(|f| f.as_bytes().to_vec())
-            })
-    }
-
-    fn load_file(&mut self, stem: &str) {
-        if !self.files.insert(stem.to_owned()) {
-            return;
-        }
-        let Some(bytes) = self
-            .read(&format!("Data\\English\\Art\\W3D\\{stem}.w3d"))
-            .or_else(|| self.read(&format!("Art\\W3D\\{stem}.w3d")))
-        else {
-            return;
-        };
-        for object in w3d::parse(&bytes).objects {
-            match object {
-                Object::HLod(h) => {
-                    self.hlods.insert(h.name.to_ascii_lowercase());
-                }
-                Object::Hierarchy(t) => {
-                    self.hierarchies
-                        .entry(t.name.to_ascii_lowercase())
-                        .or_insert(t);
-                }
-                Object::Animation(a) => {
-                    let key = format!("{}.{}", a.hierarchy_name, a.name).to_ascii_lowercase();
-                    self.animations.entry(key).or_insert(a);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// `Get_HAnim`, which also needs the animation's hierarchy.
-    fn animation(&mut self, name: &str) -> Option<(Animation, Skeleton)> {
-        if !self.animations.contains_key(name) {
-            self.load_file(name.split_once('.')?.1);
-        }
-        let animation = self.animations.get(name)?.clone();
-        let tree = animation.hierarchy_name.to_ascii_lowercase();
-        if !self.hierarchies.contains_key(&tree) {
-            self.load_file(&tree);
-        }
-        let skeleton = Skeleton::new(self.hierarchies.get(&tree)?);
-        Some((animation, skeleton))
-    }
-
-    fn is_hlod(&mut self, model: &str) -> bool {
-        if !self.hlods.contains(model) {
-            self.load_file(model.split('.').next().unwrap_or(model));
-        }
-        self.hlods.contains(model)
-    }
-}
 
 const ROOT: [[f32; 4]; 3] = [
     [0.8, -0.6, 0.0, 10.0],
@@ -153,14 +79,7 @@ fn every_retail_animation_poses_as_the_reference() {
         }
     }
 
-    let mut assets = Assets {
-        fs: &fs,
-        dir: &dir,
-        files: BTreeSet::new(),
-        hlods: BTreeSet::new(),
-        hierarchies: BTreeMap::new(),
-        animations: BTreeMap::new(),
-    };
+    let mut assets = common::Assets::new(&fs, &dir);
     let mut lines = Vec::new();
     let (mut posed, mut missing, mut time_coded) = (0, 0, 0);
     let mut clock_candidates: Vec<(String, String, Animation)> = Vec::new();

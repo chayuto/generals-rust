@@ -32,15 +32,81 @@ pub enum StateChange {
 }
 
 /// `m_curState` and `m_nextState` of one `W3DModelDraw`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelDrawState {
     cur: Option<StateId>,
     next: Option<StateId>,
+    /// The states with `TURRETS_VALID` set. That flag lives in the module data
+    /// shared by every drawable of the template; here it is kept per draw module.
+    turrets_valid: Vec<StateId>,
+    /// `isValidTimeToCalcLogicStuff`: validating only sets the flag during a logic
+    /// update or a game load.
+    pub in_logic_update: bool,
+    /// `m_validated`: the time and weather modes already validated.
+    validated_modes: u8,
 }
 
 impl ModelDrawState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// `validateTurretInfo` having run at a valid time for `state`; logic code that
+    /// reads a state's bones does the same.
+    pub fn mark_turrets_valid(&mut self, state: StateId) {
+        if !self.turrets_valid.contains(&state) {
+            self.turrets_valid.push(state);
+        }
+    }
+
+    /// The states with `TURRETS_VALID`, in the order they were validated.
+    pub fn turrets_valid(&self) -> &[StateId] {
+        &self.turrets_valid
+    }
+
+    /// Restores the flags kept in the module data when the draw module is made anew.
+    pub fn set_turrets_valid(&mut self, states: Vec<StateId>) {
+        self.turrets_valid = states;
+    }
+
+    fn is_turrets_valid(&self, state: StateId) -> bool {
+        self.turrets_valid.contains(&state)
+    }
+
+    /// `W3DModelDrawModuleData::validateStuffForTimeAndWeather`, run when the draw
+    /// module is made and when the time of day or weather changes: every condition
+    /// state of the mode (and of the plain mode), and the transitions between states
+    /// of the mode, get `TURRETS_VALID`. Only works in a logic update.
+    pub fn validate_for_time_and_weather(&mut self, spec: &ModelDrawSpec, night: bool, snowy: bool) {
+        if !self.in_logic_update {
+            return;
+        }
+        let mode = 1u8 << (u8::from(night) | (u8::from(snowy) << 1));
+        if self.validated_modes & mode != 0 {
+            return;
+        }
+        self.validated_modes |= mode;
+        let matches = |st: &ModelConditionBoneSpec, night: bool, snowy: bool| {
+            st.conditions_yes.iter().any(|f| {
+                (f.test(ModelConditionFlagType::Night.as_i32()) != 0) == night
+                    && (f.test(ModelConditionFlagType::Snow.as_i32()) != 0) == snowy
+            })
+        };
+        for (i, st) in spec.condition_states.iter().enumerate() {
+            if matches(st, false, false) || matches(st, night, snowy) {
+                self.mark_turrets_valid(StateId::Condition(i));
+            }
+        }
+        for (i, t) in spec.transitions.iter().enumerate() {
+            let has = |key: &str| {
+                spec.condition_states
+                    .iter()
+                    .any(|st| st.transition_key == key && matches(st, night, snowy))
+            };
+            if has(&t.from) && has(&t.to) {
+                self.mark_turrets_valid(StateId::Transition(i));
+            }
+        }
     }
 
     pub fn cur(&self) -> Option<StateId> {
@@ -106,8 +172,16 @@ impl ModelDrawState {
         let previous = self.cur;
         let new_render_object = match previous {
             None => true,
-            Some(p) => render_object_differs(spec.state(new_state), spec.state(p)),
+            // `turretNamesDiffer`: states that were not validated count as different.
+            Some(p) => {
+                !(self.is_turrets_valid(new_state) && self.is_turrets_valid(p))
+                    || render_object_differs(spec.state(new_state), spec.state(p))
+            }
         };
+        if new_render_object && self.in_logic_update {
+            // `validateStuff` of the new state.
+            self.mark_turrets_valid(new_state);
+        }
         self.cur = Some(new_state);
         self.next = next_state;
         StateChange::Switched {
@@ -284,6 +358,16 @@ End
             "DefaultConditionState\n Model = A\nEnd\nConditionState = DAMAGED\n Model = A\nEnd\nEnd\n",
         );
         let mut st = ModelDrawState::new();
+        st.in_logic_update = true;
+        st.replace_model_condition_state(&s, &flags(&[]), true);
+        // Only a validated state is known to have the same turret bones.
+        assert_eq!(
+            st.replace_model_condition_state(&s, &flags(&["DAMAGED"]), true),
+            Some(StateChange::Switched {
+                previous: Some(StateId::Condition(0)),
+                new_render_object: true
+            })
+        );
         st.replace_model_condition_state(&s, &flags(&[]), true);
         assert_eq!(
             st.replace_model_condition_state(&s, &flags(&["DAMAGED"]), true),
