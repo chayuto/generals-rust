@@ -99,7 +99,9 @@ pub const GEM_EDIT_DONE: u32 = G + 46;
 pub const GEM_UPDATE_TEXT: u32 = G + 47;
 pub const GPM_SET_PROGRESS: u32 = G + 48;
 
-// `KeyDefs.h`: DirectInput scan codes, and the key state bits.
+// `KeyDefs.h`: the DirectInput scan codes of the retail game (the macOS build of the
+// reference numbers its keys by its own enum), and the key state bits.
+pub const KEY_A: i32 = 0x1E;
 pub const KEY_ESC: i32 = 0x01;
 pub const KEY_BACKSPACE: i32 = 0x0E;
 pub const KEY_TAB: i32 = 0x0F;

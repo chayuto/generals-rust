@@ -366,6 +366,12 @@ fn create_window(
             }
         }
     }
+    // `setWindowText`: a text entry takes its label itself as its text (the other gadgets
+    // take the game text the label names, which is the caller's to set).
+    if mgr.window(win).style & GWS_ENTRY_FIELD != 0 && !mgr.window(win).text_label.is_empty() {
+        let label = mgr.window(win).text_label.clone();
+        mgr.text_entry_set_text(&mut crate::gadget::NoHost, win, &label);
+    }
     for child in w.windows() {
         create_window(mgr, child, Some(win), lexicon, names)?;
     }
