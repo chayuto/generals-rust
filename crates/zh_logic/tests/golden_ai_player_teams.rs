@@ -2728,6 +2728,29 @@ fn a_units_ai_takes_its_teams_initial_attitude() {
     assert_eq!(attitude_of(&mut f, unit), -1);
 }
 
+/// `Object::setTeam` does not give a unit to a team whose player is dead: it goes to
+/// the neutral player's default team (g1_054: a dead computer player's team recruited
+/// two rangers, and the guard-area script found its team empty).
+#[test]
+fn a_dead_players_team_gets_no_unit_through_set_team() {
+    let mut f = setup_world(true);
+    let calm = create_team(&mut f, "TeamAlpha", false);
+    let own = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+    let neutral = f.sim.world.players.player(0).unwrap().default_team.unwrap();
+    let unit = spawn(&mut f, "UnitA", own, Coord3D::new(105.0, 100.0, 0.0));
+
+    f.sim.set_object_team_same_player(unit, calm);
+    assert_eq!(f.sim.world.objects.get(unit).unwrap().team_id, calm);
+    assert!(f.sim.world.team_members[&calm].contains(&unit));
+
+    f.sim.set_object_team_same_player(unit, own);
+    f.sim.world.players.player_mut(1).unwrap().is_dead = true;
+    f.sim.set_object_team_same_player(unit, calm);
+    assert_eq!(f.sim.world.objects.get(unit).unwrap().team_id, neutral);
+    assert!(!f.sim.world.team_members[&calm].contains(&unit));
+    assert!(f.sim.world.team_members[&neutral].contains(&unit));
+}
+
 /// An object made earlier in the frame (the sim keeps that frame in
 /// `object_count_changed_frame`, set where `Object::initObject` tells the script
 /// engine) invalidates a cached count when the computer player asks, before any
