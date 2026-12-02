@@ -21,6 +21,18 @@ repository = "https://github.com/chayuto/generals-rust"
 opt-level = 1
 overflow-checks = true
 
+# The client crates' retail tests (every map's terrain mesh, every model, every particle
+# system) took over an hour at opt-level 1. Optimise them in test builds; overflow checks
+# stay on, and the simulation crates keep the profile above.
+[profile.dev.package.zh_assets]
+opt-level = 3
+
+[profile.dev.package.zh_client_core]
+opt-level = 3
+
+[profile.dev.package.zh_render]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "thin"
