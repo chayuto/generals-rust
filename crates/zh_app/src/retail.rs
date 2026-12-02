@@ -1,0 +1,236 @@
+//! Starting a game over the installed retail files: from a replay or from a skirmish setup.
+//!
+//! The installed game is read in place (`ZH_DIR`, default `~/Games/generalszh`; `ZH_USER_DIR`,
+//! default `~/Library/Application Support/GeneralsX/GeneralsZH`), as `zh-sim` and the render
+//! example read it. Nothing from it is written anywhere.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use zh_client_core::live_effects::{EventQueue, LiveEffects};
+use zh_client_core::model_assets::ModelAssets;
+use zh_client_core::particle_sys::ParticleSettings;
+use zh_common::io::archive_file_system::ArchiveFilter;
+use zh_common::io::big_file_system::BigFileSystem;
+use zh_common::io::file::OsDiskFileHost;
+use zh_common::io::recorder::ReplayReader;
+use zh_common::math::Coord3D;
+use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
+use zh_logic::gamelogic::game_logic::ReplayGameRules;
+use zh_logic::gamelogic::session::GameSession;
+use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
+use zh_logic::sim::SimContext;
+
+use crate::app::{App, Models, SessionLogic};
+use crate::render::{FileReader, MapScene};
+use crate::skirmish::SkirmishSetup;
+use crate::view::{TacticalView, ViewSettings};
+
+/// The installed game: its archives, mounted.
+pub struct Retail {
+    pub fs: Rc<BigFileSystem>,
+    pub game_dir: String,
+    pub user_dir: String,
+}
+
+/// `(game directory, user data directory)` when the game is installed there.
+pub fn install_dirs() -> Option<(String, String)> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
+    let user = std::env::var("ZH_USER_DIR")
+        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
+    (Path::new(&game).join("INIZH.big").is_file() && Path::new(&user).is_dir())
+        .then_some((game, user))
+}
+
+/// What the client reads from the INI files before the game takes the loader.
+struct ClientData {
+    view: ViewSettings,
+    particles: ParticleSettings,
+    templates:
+        std::collections::BTreeMap<String, zh_assets::client_ini::particle::ParticleSystemTemplate>,
+    fx_lists: std::collections::BTreeMap<String, zh_assets::client_ini::fx_list::FxList>,
+}
+
+impl ClientData {
+    fn from(loader: &GameDataLoader) -> Self {
+        let g = &loader.rules.global_data;
+        Self {
+            view: ViewSettings {
+                pitch_degrees: g.camera_pitch,
+                yaw_degrees: g.camera_yaw,
+                max_camera_height: g.max_camera_height,
+                min_camera_height: g.min_camera_height,
+            },
+            particles: ParticleSettings {
+                max_particle_count: g.max_particle_count.max(500),
+                max_field_particle_count: g.max_field_particle_count,
+                particle_scale: g.particle_scale,
+                ..ParticleSettings::default()
+            },
+            templates: loader.stores.client.particle_systems.clone(),
+            fx_lists: loader.stores.client.fx_lists.clone(),
+        }
+    }
+}
+
+impl Retail {
+    /// Mounts the installed game, or says why it is not there.
+    pub fn open() -> Result<Self, String> {
+        let (game_dir, user_dir) =
+            install_dirs().ok_or("the game is not installed (set ZH_DIR and ZH_USER_DIR)")?;
+        let fs = Rc::new(mount_game_archives(&OsDiskFileHost, &game_dir));
+        Ok(Self {
+            fs,
+            game_dir,
+            user_dir,
+        })
+    }
+
+    /// The startup INI data, loaded.
+    pub fn loader(&self) -> GameDataLoader {
+        let mut loader = GameDataLoader::new();
+        loader.load_startup(&self.fs);
+        loader
+    }
+
+    /// The bytes of a replay named on the command line or found in the user's `Replays`.
+    pub fn replay_bytes(&self, named: &str) -> Result<Vec<u8>, String> {
+        let direct = PathBuf::from(named);
+        let path = if direct.is_file() {
+            direct
+        } else {
+            Path::new(&self.user_dir).join("Replays").join(named)
+        };
+        std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    }
+
+    /// A reader of the archives' files, for the models and the textures.
+    pub fn file_reader(&self) -> FileReader {
+        let fs = Rc::clone(&self.fs);
+        Rc::new(move |path: &str| {
+            fs.open_file(path, 0, ArchiveFilter::All)
+                .map(|f| f.as_bytes().to_vec())
+        })
+    }
+
+    fn finish<'r>(
+        &self,
+        session: GameSession<'r>,
+        map_bytes: &[u8],
+        data: ClientData,
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<App<SessionLogic<'r>>, String> {
+        let target = camera_target(&session.state.sim);
+        let view = TacticalView::new(data.view, width, height, target);
+        let mut app = App::new(SessionLogic::new(session), view);
+        if draw {
+            let read = self.file_reader();
+            let reader = Rc::clone(&read);
+            app.models = Some(Models {
+                assets: ModelAssets::new(move |path: &str| reader(path)),
+            });
+            app.scene = Some(MapScene::build(map_bytes, read)?);
+            let events = EventQueue::new();
+            app.logic.session.state.sim.client = events.sink();
+            let mut effects =
+                LiveEffects::new(&data.templates, &data.fx_lists, data.particles, events);
+            effects.local_player = None;
+            app.effects = Some(effects);
+        }
+        Ok(app)
+    }
+
+    /// A replay's game, ready to play: the app and the frame count the replay records. `draw`
+    /// loads what drawing needs (models, terrain textures, effects).
+    pub fn start_replay<'b>(
+        &self,
+        bytes: &'b [u8],
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<(App<SessionLogic<'b>>, u32), String> {
+        let loader = self.loader();
+        let data = ClientData::from(&loader);
+        let rules = ReplayGameRules::new(&loader);
+        let reader =
+            ReplayReader::open(bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
+        let frames = reader.header.frame_count;
+        let options = reader.options.clone();
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or("the replay's map is not installed")?;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let map_bytes = parms.map.bytes.clone();
+        let session = GameSession::start(loader, parms, Some(reader))
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        let app = self.finish(session, &map_bytes, data, width, height, draw)?;
+        Ok((app, frames))
+    }
+
+    /// A skirmish game with no recording: the human's orders go to the logic through the
+    /// translators and the command list.
+    pub fn start_skirmish(
+        &self,
+        setup: &SkirmishSetup,
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<App<SessionLogic<'static>>, String> {
+        let loader = self.loader();
+        let data = ClientData::from(&loader);
+        let options = setup.to_options()?;
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or_else(|| format!("the map {} is not installed", setup.map))?;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let map_bytes = parms.map.bytes.clone();
+        let session = GameSession::start(loader, parms, None)
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        self.finish(session, &map_bytes, data, width, height, draw)
+    }
+}
+
+/// Where a new view looks: the middle of the local player's objects, or of the first player that
+/// has coloured ones (an observer's view of a replay), or the map's origin.
+pub fn camera_target(sim: &SimContext) -> Coord3D {
+    let world = &sim.world;
+    let local = world.players.local_player();
+    let mut chosen: Option<i32> = None;
+    let mut sum = [0.0f32; 3];
+    let mut n = 0.0f32;
+    for raw in 1..world.next_object_id {
+        let Some(rec) = world
+            .objects
+            .slot_by_id(zh_common::types::ObjectId(raw))
+            .and_then(|s| world.objects.get(s))
+        else {
+            continue;
+        };
+        let Some(owner) = sim.player_of_team(rec.team_id) else {
+            continue;
+        };
+        let wanted = match chosen {
+            Some(c) => owner.index == c,
+            None if owner.index == local && local != 0 => {
+                chosen = Some(local);
+                true
+            }
+            None if owner.color & 0xff_ffff != 0xff_ffff && owner.index != 0 => {
+                chosen = Some(owner.index);
+                true
+            }
+            None => false,
+        };
+        if wanted {
+            let p = rec.thing.get_position();
+            sum = [sum[0] + p.x, sum[1] + p.y, sum[2] + p.z];
+            n += 1.0;
+        }
+    }
+    if n == 0.0 {
+        Coord3D::new(0.0, 0.0, 0.0)
+    } else {
+        Coord3D::new(sum[0] / n, sum[1] / n, sum[2] / n)
+    }
+}

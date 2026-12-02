@@ -1,0 +1,427 @@
+//! The client's answers to its translators: `TheInGameUI`, `TheTacticalView`, `TheGameClient`
+//! and `ThePlayerList`, over the live simulation (`ClientHost` of `zh_client_core::xlat`).
+//!
+//! [`UiState`] is what `InGameUI` keeps between frames (the selection and the command modes).
+//! [`AppHost`] borrows it with the view and a read-only look at the simulation for one pass of
+//! the translators. Every object has a drawable whose id is the object's id: `DrawableId(n)` is
+//! `ObjectId(n)` (the drawable arena of `zh_client_core::live_client` is keyed by object id too).
+//!
+//! Not answered yet (the defaults of the traits stand): GUI commands and the control bar, build
+//! placement, hot-key squads, select-matching, special powers and the hack orders, the shroud.
+
+use std::collections::BTreeSet;
+
+use zh_client_core::command_xlat::{ActionType, CanAttackResult, CommandHost, SelectionRule};
+use zh_client_core::look_at::{ViewHost, ViewLocation};
+use zh_client_core::place_xlat::PlaceHost;
+use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost};
+use zh_client_core::xlat::ClientHost;
+use zh_common::math::{Coord2D, Coord3D, ICoord2D, IRegion2D};
+use zh_common::types::{DrawableId, Int, ObjectId, Real, Relationship, UnsignedInt};
+use zh_logic::player::squad::is_selectable;
+use zh_logic::rules::kind_of::KindOfType;
+use zh_logic::sim::{ObjectRecord, SimContext};
+
+use crate::view::TacticalView;
+
+/// How many kinds a `KindOfMaskType` has.
+const KIND_COUNT: i32 = 117;
+
+/// What `InGameUI` keeps between frames.
+#[derive(Debug, Default, Clone)]
+pub struct UiState {
+    /// The selected drawables, in the order they were selected.
+    pub selected: Vec<ObjectId>,
+    /// `isScrolling`.
+    pub scrolling: bool,
+    /// `isSelecting`: a drag selection is under way.
+    pub selecting: bool,
+    pub force_attack: bool,
+    pub force_move: bool,
+    pub prefer_selection: bool,
+    pub waypoint_mode: bool,
+    pub attack_move: bool,
+    pub prevent_left_click_deselection: bool,
+    /// `Mouse::setCursor`'s index; `0` is the arrow.
+    pub cursor: Int,
+    pub mouse_locked: bool,
+}
+
+/// What a pass of the translators can see and change.
+pub struct AppHost<'a> {
+    pub sim: Option<&'a SimContext>,
+    pub ui: &'a mut UiState,
+    pub view: &'a mut TacticalView,
+    /// `timeGetTime()`, in milliseconds.
+    pub time_ms: UnsignedInt,
+    /// Whether the cursor scrolls the view at the screen's edge (a window with the cursor in it).
+    pub edge_scroll: bool,
+    /// `FramePacer::getBaseOverUpdateFpsRatio`.
+    pub base_over_update_fps_ratio: Real,
+    /// `TheGameLogic->isInReplayGame()`.
+    pub in_replay: bool,
+}
+
+impl AppHost<'_> {
+    fn records(&self) -> impl Iterator<Item = &ObjectRecord> + '_ {
+        let sim = self.sim;
+        (1..sim.map_or(1, |s| s.world.next_object_id)).filter_map(move |raw| {
+            let w = &sim?.world;
+            w.objects
+                .slot_by_id(ObjectId(raw))
+                .and_then(|s| w.objects.get(s))
+        })
+    }
+
+    fn record(&self, id: ObjectId) -> Option<&ObjectRecord> {
+        let w = &self.sim?.world;
+        w.objects.slot_by_id(id).and_then(|s| w.objects.get(s))
+    }
+
+    fn local_player(&self) -> Int {
+        self.sim.map_or(0, |s| s.world.players.local_player())
+    }
+
+    /// The `Drawable` and `Object` questions about one object.
+    pub fn view_of(&self, id: ObjectId) -> Option<DrawableView> {
+        let sim = self.sim?;
+        let rec = self.record(id)?;
+        let template = rec.thing.get_template(&sim.rules.thing_factory);
+        let mut kinds: KindMask = 0;
+        for k in 0..KIND_COUNT {
+            let kind = KindOfType::from_i32(k);
+            if template.is_kind_of(kind) != 0 {
+                kinds |= kind_bit(kind);
+            }
+        }
+        let owner = sim.player_of_team(rec.team_id).map(|p| p.index);
+        let local = self.local_player();
+        let locally_controlled = owner == Some(local);
+        let relationship = if locally_controlled {
+            Relationship::Allies
+        } else {
+            sim.world
+                .players
+                .player(local)
+                .map_or(Relationship::Neutral, |p| {
+                    p.relationship(Some(rec.team_id), owner)
+                })
+        };
+        let selectable = is_selectable(sim, id);
+        let structure = kinds & kind_bit(KindOfType::Structure) != 0;
+        let dead = rec.is_effectively_dead() != 0;
+        let p = rec.thing.get_position();
+        Some(DrawableView {
+            id: DrawableId(id.0),
+            object: Some(ObjectView {
+                id,
+                effectively_dead: dead,
+                unselectable_or_masked: !selectable,
+                masked: false,
+                selectable,
+                mass_selectable: selectable && !structure,
+                locally_controlled,
+                relationship,
+                contained: rec.contained_by.is_some(),
+            }),
+            hidden: false,
+            obscured_by_shroud: false,
+            position: Coord3D::new(p.x, p.y, p.z),
+            template: template.get_template_id() as u32,
+            kinds,
+            selected: self.ui.selected.contains(&id),
+            selectable,
+            mass_selectable: selectable && !structure,
+            open_container_drawable: None,
+        })
+    }
+
+    /// The pixel centre and radius of an object as the view draws it: where a click hits it.
+    fn screen_disc(&self, rec: &ObjectRecord) -> Option<(i32, i32, i32)> {
+        let p = rec.thing.get_position();
+        let g = &rec.geometry;
+        let mid = Coord3D::new(p.x, p.y, p.z + g.get_max_height_above_position() * 0.5);
+        let (x, y) = self.view.world_to_screen(mid)?;
+        let r = g.get_major_radius().max(3.0);
+        let (rx, ry) = self
+            .view
+            .world_to_screen(Coord3D::new(mid.x + r, mid.y, mid.z))?;
+        let (ux, uy) = self
+            .view
+            .world_to_screen(Coord3D::new(mid.x, mid.y + r, mid.z))?;
+        let radius = (rx - x)
+            .abs()
+            .max((ry - y).abs())
+            .max((ux - x).abs())
+            .max((uy - y).abs());
+        Some((x, y, radius.max(8)))
+    }
+
+    /// The ground height under a point, or 0 with no map.
+    fn ground(&self, x: Real, y: Real) -> Real {
+        self.sim
+            .map_or(0.0, |s| s.terrain.get_ground_height(x, y, None))
+    }
+}
+
+impl ViewHost for AppHost<'_> {
+    fn time_ms(&self) -> UnsignedInt {
+        self.time_ms
+    }
+    fn is_selecting(&self) -> bool {
+        self.ui.selecting
+    }
+    fn ui_is_scrolling(&self) -> bool {
+        self.ui.scrolling
+    }
+    fn set_ui_scrolling(&mut self, scrolling: bool) {
+        self.ui.scrolling = scrolling;
+    }
+    fn is_in_force_attack_mode(&self) -> bool {
+        self.ui.force_attack
+    }
+    fn set_scroll_amount(&mut self, offset: Coord2D) {
+        self.view.scroll_amount = offset;
+    }
+    fn display_size(&self) -> (Int, Int) {
+        (self.view.width, self.view.height)
+    }
+    fn cursor_captured(&self) -> bool {
+        self.edge_scroll
+    }
+    fn mouse_cursor(&self) -> Int {
+        self.ui.cursor
+    }
+    fn set_mouse_cursor(&mut self, cursor: Int) {
+        self.ui.cursor = cursor;
+    }
+    fn view_angle(&self) -> Real {
+        self.view.angle
+    }
+    fn view_pitch(&self) -> Real {
+        self.view.pitch
+    }
+    fn view_location(&self) -> ViewLocation {
+        self.view.location()
+    }
+    fn set_mouse_lock(&mut self, locked: bool) {
+        self.ui.mouse_locked = locked;
+    }
+    fn user_set_angle(&mut self, angle: Real) {
+        self.view.set_angle(angle);
+    }
+    fn user_set_pitch(&mut self, pitch: Real) {
+        self.view.set_pitch(pitch);
+    }
+    fn user_zoom(&mut self, zoom: Real) {
+        self.view.user_zoom(zoom);
+    }
+    fn user_set_angle_to_default(&mut self) {
+        self.view.set_angle_to_default();
+    }
+    fn user_set_pitch_to_default(&mut self) {
+        self.view.set_pitch_to_default();
+    }
+    fn user_set_zoom_to_default(&mut self) {
+        self.view.set_zoom_to_default();
+    }
+    fn user_set_location(&mut self, location: &ViewLocation) {
+        self.view.set_location(location);
+    }
+    fn scroll_by(&mut self, offset: Coord2D) {
+        self.view.scroll_by(offset);
+    }
+    fn user_scroll_by(&mut self, offset: Coord2D) {
+        self.view.scroll_by(offset);
+    }
+    fn base_over_update_fps_ratio(&self) -> Real {
+        self.base_over_update_fps_ratio
+    }
+    fn in_single_player_or_skirmish(&self) -> bool {
+        !self.in_replay
+    }
+}
+
+impl SelectionHost for AppHost<'_> {
+    fn ui_set_selecting(&mut self, selecting: bool) {
+        self.ui.selecting = selecting;
+    }
+    fn ui_set_force_attack_mode(&mut self, on: bool) {
+        self.ui.force_attack = on;
+    }
+    fn ui_is_force_move_mode(&self) -> bool {
+        self.ui.force_move
+    }
+    fn ui_is_prefer_selection_mode(&self) -> bool {
+        self.ui.prefer_selection
+    }
+    fn ui_selected_drawables(&self) -> Vec<DrawableId> {
+        self.ui.selected.iter().map(|o| DrawableId(o.0)).collect()
+    }
+    fn ui_select_drawable(&mut self, id: DrawableId) {
+        let o = ObjectId(id.0);
+        if !self.ui.selected.contains(&o) {
+            self.ui.selected.push(o);
+        }
+    }
+    fn ui_deselect_drawable(&mut self, id: DrawableId) {
+        self.ui.selected.retain(|o| o.0 != id.0);
+    }
+    fn ui_deselect_all_drawables(&mut self) -> bool {
+        let any = !self.ui.selected.is_empty();
+        self.ui.selected.clear();
+        any
+    }
+    fn ui_select_count(&self) -> Int {
+        self.ui.selected.len() as Int
+    }
+    fn ui_prevent_left_click_deselection(&self) -> bool {
+        self.ui.prevent_left_click_deselection
+    }
+    fn ui_set_prevent_left_click_deselection(&mut self, on: bool) {
+        self.ui.prevent_left_click_deselection = on;
+    }
+    fn ui_first_selected_drawable(&self) -> Option<DrawableId> {
+        self.ui.selected.first().map(|o| DrawableId(o.0))
+    }
+    fn ui_are_all_objects_selected(&self, objects: &[ObjectId]) -> bool {
+        objects.iter().all(|o| self.ui.selected.contains(o))
+    }
+    fn ui_selected_objects_controllable(&self) -> bool {
+        !self.ui.selected.is_empty()
+            && self.ui.selected.iter().all(|&o| {
+                self.view_of(o)
+                    .and_then(|d| d.object)
+                    .is_some_and(|o| o.locally_controlled)
+            })
+    }
+    fn view_pick_drawable(
+        &self,
+        pixel: ICoord2D,
+        _force_attack: bool,
+        _pick_type: UnsignedInt,
+    ) -> Option<DrawableId> {
+        // The nearest object whose disc holds the pixel.
+        self.records()
+            .filter_map(|rec| {
+                let (x, y, r) = self.screen_disc(rec)?;
+                let d2 = (x - pixel.x).pow(2) + (y - pixel.y).pow(2);
+                (d2 <= r * r).then_some((d2, rec.id))
+            })
+            .min_by_key(|(d2, id)| (*d2, id.0))
+            .map(|(_, id)| DrawableId(id.0))
+    }
+    fn view_drawables_in_region(&self, region: &IRegion2D) -> Vec<DrawableId> {
+        let (lo, hi) = (region.lo, region.hi);
+        if lo.x == hi.x && lo.y == hi.y {
+            return self.view_pick_drawable(lo, false, 0).into_iter().collect();
+        }
+        self.records()
+            .filter(|rec| {
+                self.screen_disc(rec).is_some_and(|(x, y, _)| {
+                    (lo.x..=hi.x).contains(&x) && (lo.y..=hi.y).contains(&y)
+                })
+            })
+            .map(|rec| DrawableId(rec.id.0))
+            .collect()
+    }
+    fn view_screen_to_terrain(&self, pixel: ICoord2D) -> Option<Coord3D> {
+        // The ground under the pixel: the plane at the look-at height, then one step of the
+        // terrain's own height there.
+        let flat = self
+            .view
+            .screen_to_ground(pixel.x, pixel.y, self.view.pos.z)?;
+        let z = self.ground(flat.x, flat.y);
+        let again = self.view.screen_to_ground(pixel.x, pixel.y, z)?;
+        Some(Coord3D::new(
+            again.x,
+            again.y,
+            self.ground(again.x, again.y),
+        ))
+    }
+    fn view_position(&self) -> Coord3D {
+        self.view.pos
+    }
+    fn view_user_look_at(&mut self, pos: Coord3D) {
+        self.view.look_at(pos);
+    }
+    fn drawable(&self, id: DrawableId) -> Option<DrawableView> {
+        self.view_of(ObjectId(id.0))
+    }
+    fn drawable_list(&self) -> Vec<DrawableId> {
+        self.records().map(|r| DrawableId(r.id.0)).collect()
+    }
+}
+
+impl PlaceHost for AppHost<'_> {}
+
+impl CommandHost for AppHost<'_> {
+    fn ui_is_waypoint_mode(&self) -> bool {
+        self.ui.waypoint_mode
+    }
+    fn ui_set_waypoint_mode(&mut self, on: bool) {
+        self.ui.waypoint_mode = on;
+    }
+    fn ui_is_attack_move_mode(&self) -> bool {
+        self.ui.attack_move
+    }
+    fn ui_set_force_move_mode(&mut self, on: bool) {
+        self.ui.force_move = on;
+    }
+    fn ui_set_prefer_selection_mode(&mut self, on: bool) {
+        self.ui.prefer_selection = on;
+    }
+    fn can_selected_do_action(
+        &self,
+        _action: ActionType,
+        _target: Option<ObjectId>,
+        _rule: SelectionRule,
+        _special: bool,
+    ) -> bool {
+        false
+    }
+    fn can_selected_attack(&self, target: Option<ObjectId>, _force: bool) -> CanAttackResult {
+        // The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is
+        // not ported to the client side yet): any enemy, with at least one armed unit selected.
+        let Some(t) = target.and_then(|t| self.view_of(t)).and_then(|d| d.object) else {
+            return CanAttackResult::NotPossible;
+        };
+        if t.relationship == Relationship::Enemies && !t.effectively_dead {
+            CanAttackResult::Possible
+        } else {
+            CanAttackResult::NotPossible
+        }
+    }
+    fn command_select_count(&self) -> Int {
+        self.ui.selected.len() as Int
+    }
+    fn command_object_position(&self, target: ObjectId) -> Coord3D {
+        self.view_of(target)
+            .map_or_else(Coord3D::default, |d| d.position)
+    }
+}
+
+impl ClientHost for AppHost<'_> {
+    fn is_in_replay_game(&self) -> bool {
+        self.in_replay
+    }
+    fn local_player_active(&self) -> bool {
+        true
+    }
+}
+
+/// The ids of the objects in `ui.selected` that are still alive, for a caller that wants to
+/// forget the dead ones.
+pub fn alive_selection(sim: &SimContext, ui: &UiState) -> BTreeSet<ObjectId> {
+    ui.selected
+        .iter()
+        .copied()
+        .filter(|&id| {
+            sim.world
+                .objects
+                .slot_by_id(id)
+                .and_then(|s| sim.world.objects.get(s))
+                .is_some_and(|r| r.is_effectively_dead() == 0)
+        })
+        .collect()
+}
