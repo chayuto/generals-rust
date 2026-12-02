@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `220` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `204` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `221` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `205` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -421,6 +421,8 @@
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/radar.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/radar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/roads.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/select_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/shadow.rs` | `implemented` |
@@ -574,6 +576,7 @@
 | `docs/golden_vectors/BUILD_VARIATIONS.json` | - | no |
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
 | `docs/golden_vectors/ClientIni.json` | - | no |
+| `docs/golden_vectors/ControlBar.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json` | 240 | no |
@@ -792,6 +795,7 @@
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/tests/golden_ast_assets.rs` | `active` |
 | `zh_assets` | `crates/zh_assets/tests/golden_map_blend.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_control_bar.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_fx_nuggets.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_gadgets.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_input_orders.rs` | `active` |

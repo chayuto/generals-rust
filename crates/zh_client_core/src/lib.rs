@@ -55,6 +55,9 @@ pub mod particle_sys;
 #[cfg(test)]
 mod particle_sys_tests;
 pub mod pose;
+pub mod radar;
+#[cfg(test)]
+mod radar_tests;
 pub mod roads;
 pub mod select_xlat;
 pub mod shadow;
