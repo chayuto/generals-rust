@@ -73,7 +73,7 @@ fn rotate(m: &Matrix3D, n: [f32; 3]) -> [f32; 3] {
 
 /// The root transform of an object at `position` turned `yaw` radians about z.
 pub fn root_transform(position: [f32; 3], yaw: f32) -> Matrix3D {
-    let (s, c) = yaw.sin_cos();
+    let (s, c) = (zh_common::math::gm_sinf(yaw), zh_common::math::gm_cosf(yaw));
     Matrix3D([
         [c, -s, 0.0, position[0]],
         [s, c, 0.0, position[1]],

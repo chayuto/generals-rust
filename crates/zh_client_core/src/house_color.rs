@@ -88,7 +88,7 @@ pub fn hsv_to_rgb(hsv: [f32; 3]) -> Option<[f32; 3]> {
         h = 0.0;
     }
     h /= 60.0;
-    let i = h.floor();
+    let i = zh_common::math::gm_floorf(h);
     let f = h - i;
     let p = v * (1.0 - s);
     let q = v * (1.0 - s * f);

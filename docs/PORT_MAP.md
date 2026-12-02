@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `215` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `199` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `216` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `200` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -396,10 +396,14 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_list.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_small.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/look_at.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/mesh_prep.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/meta_tables.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/model_assets.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/model_scene.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/terrain_mesh.rs` | `implemented` |
@@ -528,6 +532,7 @@
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/renderer.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/texture.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/view.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/trace.rs` | `implemented` |
@@ -568,6 +573,7 @@
 | `docs/golden_vectors/ModelAnim.json` | - | no |
 | `docs/golden_vectors/ModelBones.json` | - | no |
 | `docs/golden_vectors/ModelBonesRetail.json` | - | no |
+| `docs/golden_vectors/ModelMesh.json` | - | no |
 | `docs/golden_vectors/ModelPose.json` | - | no |
 | `docs/golden_vectors/ModelState.json` | - | no |
 | `docs/golden_vectors/NameKeys.json` | - | no |
@@ -761,6 +767,7 @@
 | `zh_client_core` | `crates/zh_client_core/tests/golden_gadgets.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_input_xlat.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_anim.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_model_mesh_retail.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_terrain_mesh.rs` | `seeded (ignored)` |

@@ -7,7 +7,7 @@
 //! of every model a template's default state uses).
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use zh_assets::w3d::anim::{Animation, Hierarchy};
 use zh_assets::w3d::objects::HLod;
@@ -26,7 +26,7 @@ pub const CLASSID_OBBOX: i32 = 27;
 /// A render object that is not an HLod.
 #[derive(Clone)]
 pub enum Plain {
-    Mesh(Rc<PreparedMesh>),
+    Mesh(Arc<PreparedMesh>),
     /// A collision box, a particle emitter or a null object: only its class is kept.
     Other(i32),
 }
@@ -48,7 +48,7 @@ pub struct ModelAssets {
     plain: BTreeMap<String, Plain>,
     hlods: BTreeMap<String, HLod>,
     hierarchies: BTreeMap<String, Hierarchy>,
-    animations: BTreeMap<String, Rc<Animation>>,
+    animations: BTreeMap<String, Arc<Animation>>,
 }
 
 impl ModelAssets {
@@ -80,7 +80,7 @@ impl ModelAssets {
             match object {
                 Object::Mesh(mesh) => {
                     let name = lower(&mesh.name());
-                    let prepared = Plain::Mesh(Rc::new(prepare(&mesh)));
+                    let prepared = Plain::Mesh(Arc::new(prepare(&mesh)));
                     self.plain.entry(name).or_insert(prepared);
                 }
                 Object::Box(b) => {
@@ -106,7 +106,7 @@ impl ModelAssets {
                 }
                 Object::Animation(anim) => {
                     let name = format!("{}.{}", anim.hierarchy_name, anim.name);
-                    self.animations.entry(lower(&name)).or_insert(Rc::new(anim));
+                    self.animations.entry(lower(&name)).or_insert(Arc::new(anim));
                 }
             }
         }
@@ -148,7 +148,7 @@ impl ModelAssets {
     }
 
     /// `Get_HAnim`: an animation comes from the file named after its second part.
-    pub fn animation(&mut self, name: &str) -> Option<Rc<Animation>> {
+    pub fn animation(&mut self, name: &str) -> Option<Arc<Animation>> {
         if !self.animations.contains_key(name) {
             self.load_file(name.split_once('.')?.1);
         }
