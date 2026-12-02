@@ -392,6 +392,9 @@
 | `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat_tests.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar_cmd.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets.rs` | `implemented` |

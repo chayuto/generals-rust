@@ -17,6 +17,10 @@
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
 pub mod command_xlat;
+pub mod control_bar;
+pub mod control_bar_cmd;
+#[cfg(test)]
+mod control_bar_tests;
 #[cfg(test)]
 mod command_xlat_tests;
 pub mod derived_draw;

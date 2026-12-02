@@ -80,6 +80,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Not ported (the host seam): the arguments of `issueSpecialPowerCommand`, `issueFireWeaponCommand` and `issueCombatDropCommand` ([`CommandHost::issue_g
 
+### `crates/zh_client_core/src/control_bar.rs`
+
+- client: comment: Not ported here: the purchase-science window, the special power shortcut bar, the observer info and list contents, the control bar schemes and the too
+- not-needed: comment: The windows are not here: the bar keeps, for each of the 18 command slots, what the C++ does to the window (hidden, enabled, not-ready and always-colo
+
 ### `crates/zh_client_core/src/derived_draw.rs`
 
 - not-needed: comment: The state the draw modules derived from `W3DModelDraw` compute each frame, with the rendering left out: tread scrolling (`W3DTankDraw`, also what `W3D
