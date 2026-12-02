@@ -1,0 +1,557 @@
+//! The client's effects kept in step with a running simulation: the particle systems of weapon
+//! fire, hits, deaths and damaged models, run on a [`ParticleSystemManager`] beside the
+//! [`LiveClient`](crate::live_client::LiveClient).
+//!
+//! Where the effects come from, in the reference and here:
+//! * **Weapon fire and detonation.** `WeaponTemplate::fireWeaponTemplate` plays the template's
+//!   `FireFX` (or `ProjectileDetonationFX` for a detonation) of the shooter's veterancy level
+//!   with `FXList::doFXPos` at the shooter's drawable (`Weapon.cpp` line 943, the path
+//!   `W3DModelDraw::handleWeaponFireFX` leaves when it has no FX bone), or at the target for a
+//!   contact weapon. The logic reports each shot through `ClientSink::on_weapon_fire`;
+//!   [`EventQueue`] is a sink that keeps them, and [`LiveEffects::update`] plays them.
+//! * **Death and special effects.** `SimWorld::triggered_fx_lists` records every
+//!   `FXList::doFXPos` the logic asks for (death FX, slow death, OCL effects); each new entry
+//!   is played at its position.
+//! * **Damage FX.** `ActiveBody::doDamageFX` is `SimWorld::triggered_damage_fx`: the
+//!   `DamageFX` table gives the FX list by damage type, amount and the source's veterancy, played
+//!   with `FXList::doFXObj` (the victim primary, the source secondary).
+//! * **Smoke and fire on models.** A `ConditionState` of a draw module names `ParticleSysBone`
+//!   systems; the drawable makes them when it enters the state and destroys them when it
+//!   leaves it (`W3DModelDraw::recalcBonesForClientParticleSystems`, `stopClientParticleSystems`),
+//!   attached to the drawable at the bone's rest position and heading. The damage states of
+//!   units and buildings carry the smoke this way.
+//!
+//! `FXList::doFXPos` and `doFXObj` do nothing when the local player has the position or object
+//! fogged or shrouded (`FXList.cpp` line 810); with no local player nothing is hidden. A system
+//! attached to a shrouded object stops emitting ([`ParticleHost`]).
+//!
+//! The client random stream is the manager's own ([`ParticleSystemManager::rng`]); nothing here
+//! writes to the simulation, which is read through a shared reference.
+//!
+//! Not done: sounds, tracers, light pulses, view shakes and scorches (the [`FxHost`] calls are
+//! dropped), the weapon FX bone (shots play at the drawable's origin), the `FxListAtBonePos` and
+//! ray effect nuggets, welding sparks, and following a bone's animation after a state's systems
+//! are made.
+//!
+//! Tests: the unit tests below; the replay run is the `render_replay` example.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+
+use zh_assets::client_ini::fx_list::FxList;
+use zh_assets::client_ini::particle::ParticleSystemTemplate;
+use zh_common::math::{Coord3D, RGBColor};
+use zh_common::types::{Int, ObjectId, Real, UnsignedInt, FALSE};
+use zh_logic::object::model_bones::draw_specs;
+use zh_logic::object::model_draw::{ModelDrawSpec, StateId};
+use zh_logic::sim::{ClientSink, ObjectRecord, ObjectShroud, SimContext, SimView};
+
+use crate::fx_nuggets::{do_fx_obj, do_fx_pos, FxContext, FxHost, FxObject, TracerRequest};
+use crate::live_client::LiveClient;
+use crate::model_assets::ModelAssets;
+use crate::model_scene::pose_model;
+use crate::particle_sys::{AttachedState, ParticleHost, ParticleSettings, ParticleSystemManager};
+use crate::pose::Matrix3D as PoseMatrix;
+
+/// What the logic tells the client through [`ClientSink`] that effects need.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClientEvent {
+    /// `on_weapon_fire`.
+    WeaponFire {
+        source: ObjectId,
+        weapon: String,
+        victim_pos: Coord3D,
+        is_detonation: bool,
+    },
+}
+
+/// The events of the frames since the last [`drain`](Self::drain), shared with the sink given to
+/// the simulation.
+#[derive(Debug, Clone, Default)]
+pub struct EventQueue(Arc<Mutex<Vec<ClientEvent>>>); // determinism-ok: client-side queue (ClientSink is Send); the simulation never reads it
+
+struct EventSink(EventQueue);
+
+impl ClientSink for EventSink {
+    fn on_weapon_fire(
+        &mut self,
+        source: ObjectId,
+        weapon_name: &str,
+        victim_pos: &Coord3D,
+        is_detonation: zh_common::types::Bool,
+    ) {
+        if let Ok(mut q) = (self.0).0.lock() {
+            q.push(ClientEvent::WeaponFire {
+                source,
+                weapon: weapon_name.to_owned(),
+                victim_pos: *victim_pos,
+                is_detonation: is_detonation != FALSE,
+            });
+        }
+    }
+}
+
+impl EventQueue {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A sink to install as `sim.client`; it only records.
+    pub fn sink(&self) -> Box<dyn ClientSink> {
+        Box::new(EventSink(self.clone()))
+    }
+
+    pub fn drain(&self) -> Vec<ClientEvent> {
+        self.0
+            .lock()
+            .map(|mut q| std::mem::take(&mut *q))
+            .unwrap_or_default()
+    }
+
+    pub fn push(&self, event: ClientEvent) {
+        if let Ok(mut q) = self.0.lock() {
+            q.push(event);
+        }
+    }
+}
+
+/// What the run did, for logs and tests.
+#[derive(Debug, Clone, Default)]
+pub struct EffectStats {
+    /// FX lists played, by source: weapon fire, detonation, triggered by the logic, damage.
+    pub weapon_fire: u32,
+    pub detonation: u32,
+    pub triggered: u32,
+    pub damage: u32,
+    /// Systems made for the bones of a model's state.
+    pub model_systems: u32,
+    /// Names of FX lists the stores do not have.
+    pub missing_lists: BTreeSet<String>,
+}
+
+/// The state a drawable's module made its systems for.
+#[derive(Debug, Clone)]
+struct Tracked {
+    state: StateId,
+    systems: Vec<u32>,
+}
+
+/// The particle effects of a game.
+#[derive(Debug)]
+pub struct LiveEffects {
+    pub particles: ParticleSystemManager,
+    fx_lists: BTreeMap<String, FxList>,
+    events: EventQueue,
+    fx_cursor: usize,
+    damage_cursor: usize,
+    tracked: BTreeMap<(ObjectId, usize), Tracked>,
+    /// The player whose view it is: the effects of what is fogged or shrouded to them are skipped.
+    pub local_player: Option<Int>,
+    pub stats: EffectStats,
+    /// Where the last weapon or triggered effect was played (for a camera to look at).
+    pub last_fx: Option<Coord3D>,
+}
+
+/// The ground and the shroud as the particle systems ask for them.
+struct SimHost<'a> {
+    sim: &'a SimContext,
+    player: Option<Int>,
+}
+
+impl SimHost<'_> {
+    fn attached(&self, id: u32) -> Option<AttachedState> {
+        let world = &self.sim.world;
+        let slot = world.objects.slot_by_id(ObjectId(id as i32))?;
+        let rec = world.objects.get(slot)?;
+        Some(AttachedState {
+            transform: *rec.thing.get_transform_matrix(),
+            position: *rec.thing.get_position(),
+            shrouded: self
+                .player
+                .is_some_and(|p| self.sim.object_shroud_status(slot, p) != ObjectShroud::Clear),
+        })
+    }
+}
+
+impl ParticleHost for SimHost<'_> {
+    fn ground_height(&self, x: Real, y: Real) -> Real {
+        self.sim.terrain.get_ground_height(x, y, None)
+    }
+    fn drawable(&self, id: u32) -> Option<AttachedState> {
+        self.attached(id)
+    }
+    fn object(&self, id: u32, _local_player_index: Int) -> Option<AttachedState> {
+        self.attached(id)
+    }
+}
+
+/// The calls of the nuggets that are not particles: dropped (see the module comment).
+struct DroppedFx<'a>(&'a SimContext);
+
+impl FxHost for DroppedFx<'_> {
+    fn play_sound(&mut self, _: &str, _: Option<&Coord3D>, _: Option<Int>) {}
+    fn create_tracer(&mut self, _: &TracerRequest) {}
+    fn create_light_pulse(
+        &mut self,
+        _: &Coord3D,
+        _: &RGBColor,
+        _: Real,
+        _: Real,
+        _: UnsignedInt,
+        _: UnsignedInt,
+    ) {
+    }
+    fn shake_view(&mut self, _: &Coord3D, _: Int) {}
+    fn add_scorch(&mut self, _: &Coord3D, _: Real, _: Int) {}
+    fn layer_height(&self, pos: &Coord3D) -> Real {
+        self.0.terrain.get_ground_height(pos.x, pos.y, None)
+    }
+}
+
+fn record(sim: &SimContext, id: ObjectId) -> Option<&ObjectRecord> {
+    let world = &sim.world;
+    world
+        .objects
+        .slot_by_id(id)
+        .and_then(|s| world.objects.get(s))
+}
+
+fn fx_object(sim: &SimContext, rec: &ObjectRecord) -> FxObject {
+    FxObject {
+        id: rec.id.0 as u32,
+        position: *rec.thing.get_position(),
+        transform: *rec.thing.get_transform_matrix(),
+        bounding_circle_radius: rec.geometry.get_bounding_circle_radius(),
+        player_index: sim.player_of_team(rec.team_id).map_or(0, |p| p.index),
+    }
+}
+
+/// `FXList::doFXPos`'s shroud test.
+fn position_clear(sim: &SimContext, player: Option<Int>, pos: &Coord3D) -> bool {
+    use zh_logic::spatial::partition_manager::CellShroudStatus;
+    player.is_none_or(|p| sim.world.partition.shroud_status_at(p, pos) == CellShroudStatus::Clear)
+}
+
+impl LiveEffects {
+    /// `templates` and `fx_lists` are the client INI stores (`ClientIni::particle_systems`,
+    /// `fx_lists`).
+    pub fn new(
+        templates: &BTreeMap<String, ParticleSystemTemplate>,
+        fx_lists: &BTreeMap<String, FxList>,
+        settings: ParticleSettings,
+        events: EventQueue,
+    ) -> Self {
+        let mut particles = ParticleSystemManager::new();
+        particles.settings = settings;
+        for (name, t) in templates {
+            particles.add_template(name, t.clone());
+        }
+        LiveEffects {
+            particles,
+            fx_lists: fx_lists.clone(),
+            events,
+            fx_cursor: 0,
+            damage_cursor: 0,
+            tracked: BTreeMap::new(),
+            local_player: None,
+            stats: EffectStats::default(),
+            last_fx: None,
+        }
+    }
+
+    /// One client frame after logic frame `frame` and after [`LiveClient::update`].
+    pub fn update(
+        &mut self,
+        sim: &SimContext,
+        client: &LiveClient,
+        assets: &mut ModelAssets,
+        frame: UnsignedInt,
+    ) {
+        self.particles.frame = frame;
+        let ctx = FxContext { logic_frame: frame };
+        let player = self.local_player;
+
+        // Weapon fire.
+        for event in self.events.drain() {
+            let ClientEvent::WeaponFire {
+                source,
+                weapon,
+                victim_pos,
+                is_detonation,
+            } = event;
+            let Some(rec) = record(sim, source) else {
+                continue;
+            };
+            let Some(t) = sim.rules.weapon_store.find_weapon_template(&weapon) else {
+                continue;
+            };
+            let vet = rec.experience_tracker.get_veterancy_level() as usize;
+            let name = if is_detonation {
+                &t.projectile_detonation_fx[vet]
+            } else {
+                &t.fire_fx[vet]
+            };
+            let Some(list) = self.list(name) else {
+                continue;
+            };
+            let pos = if t.is_contact_weapon() != FALSE {
+                victim_pos
+            } else {
+                *rec.thing.get_position()
+            };
+            if !position_clear(sim, player, &pos) {
+                continue;
+            }
+            let mtx = *rec.thing.get_transform_matrix();
+            let mut env = DroppedFx(sim);
+            for n in &list.nuggets {
+                do_fx_pos(
+                    n,
+                    &mut self.particles,
+                    &mut env,
+                    &ctx,
+                    Some(&pos),
+                    Some(&mtx),
+                    t.weapon_speed,
+                    Some(&victim_pos),
+                    t.primary_damage_radius,
+                );
+            }
+            self.last_fx = Some(pos);
+            if is_detonation {
+                self.stats.detonation += 1;
+            } else {
+                self.stats.weapon_fire += 1;
+            }
+        }
+
+        // `FXList::doFXPos` calls of the logic.
+        let triggered = &sim.world.triggered_fx_lists;
+        for (name, pos) in triggered.iter().skip(self.fx_cursor) {
+            let Some(list) = self.fx_lists.get(name) else {
+                self.stats.missing_lists.insert(name.clone());
+                continue;
+            };
+            if !position_clear(sim, player, pos) {
+                continue;
+            }
+            let mut env = DroppedFx(sim);
+            for n in &list.nuggets {
+                do_fx_pos(
+                    n,
+                    &mut self.particles,
+                    &mut env,
+                    &ctx,
+                    Some(pos),
+                    None,
+                    0.0,
+                    None,
+                    0.0,
+                );
+            }
+            self.stats.triggered += 1;
+            self.last_fx = Some(*pos);
+        }
+        self.fx_cursor = triggered.len();
+
+        // `ActiveBody::doDamageFX`.
+        let damage = &sim.world.triggered_damage_fx;
+        for (name, damage_type, amount, source, victim) in damage.iter().skip(self.damage_cursor) {
+            let rules = &sim.rules;
+            let Some(dfx) = rules
+                .name_keys
+                .lookup_key(name)
+                .and_then(|k| rules.damage_fx_store.find_damage_fx(k))
+            else {
+                continue;
+            };
+            let (Some(victim_rec), source_rec) = (record(sim, *victim), record(sim, *source))
+            else {
+                continue;
+            };
+            let vet = source_rec.map(|r| r.experience_tracker.get_veterancy_level());
+            let Some(key) = dfx.get_damage_fx_list(*damage_type, *amount, vet) else {
+                continue;
+            };
+            let list_name = rules.name_keys.key_to_name(key);
+            let Some(list) = self.fx_lists.get(list_name) else {
+                self.stats.missing_lists.insert(list_name.to_owned());
+                continue;
+            };
+            // `doFXObj`: nothing when the victim is fogged or shrouded.
+            let obscured = player.is_some_and(|p| {
+                sim.world
+                    .objects
+                    .slot_by_id(*victim)
+                    .is_some_and(|s| sim.object_shroud_status(s, p) != ObjectShroud::Clear)
+            });
+            if obscured {
+                continue;
+            }
+            let primary = fx_object(sim, victim_rec);
+            let secondary = source_rec.map(|r| fx_object(sim, r));
+            let mut env = DroppedFx(sim);
+            for n in &list.nuggets {
+                do_fx_obj(
+                    n,
+                    &mut self.particles,
+                    &mut env,
+                    &ctx,
+                    Some(&primary),
+                    secondary.as_ref(),
+                );
+            }
+            self.stats.damage += 1;
+        }
+        self.damage_cursor = damage.len();
+
+        self.update_model_systems(sim, client, assets);
+
+        let host = SimHost { sim, player };
+        self.particles.update(&host);
+        self.particles.draw(1.0, &host);
+    }
+
+    fn list(&mut self, name: &str) -> Option<FxList> {
+        if name.is_empty() || name.eq_ignore_ascii_case("None") {
+            return None;
+        }
+        let found = self.fx_lists.get(name).cloned();
+        if found.is_none() {
+            self.stats.missing_lists.insert(name.to_owned());
+        }
+        found
+    }
+
+    /// The `ParticleSysBone` systems of each module's current state: made on entering the
+    /// state, destroyed on leaving it or when the drawable goes.
+    fn update_model_systems(
+        &mut self,
+        sim: &SimContext,
+        client: &LiveClient,
+        assets: &mut ModelAssets,
+    ) {
+        let mut live: BTreeSet<(ObjectId, usize)> = BTreeSet::new();
+        for d in client.drawables().iter() {
+            let Some(rec) = record(sim, d.object) else {
+                continue;
+            };
+            let template = rec.thing.get_template(&sim.rules.thing_factory);
+            let scale = template.get_asset_scale();
+            let specs: Vec<&ModelDrawSpec> =
+                draw_specs(&sim.rules, template).map(|(_, s)| s).collect();
+            for (index, (module, spec)) in d.modules.iter().zip(&specs).enumerate() {
+                let Some(cur) = module.state.cur() else {
+                    continue;
+                };
+                let key = (d.object, index);
+                live.insert(key);
+                if self.tracked.get(&key).is_some_and(|t| t.state == cur) {
+                    continue;
+                }
+                if let Some(old) = self.tracked.remove(&key) {
+                    for id in old.systems {
+                        self.particles.destroy_system(id);
+                    }
+                }
+                let info = spec.state(cur);
+                let mut systems = Vec::new();
+                for (bone, system) in &info.particle_bones {
+                    let Some(id) = self.particles.create_particle_system(system, true) else {
+                        continue;
+                    };
+                    // The bone at rest in model space: its place and heading about z.
+                    let rest = (!info.model_name.is_empty())
+                        .then(|| {
+                            pose_model(
+                                assets,
+                                &info.model_name,
+                                None,
+                                &PoseMatrix::IDENTITY,
+                                scale,
+                                &[],
+                            )
+                        })
+                        .flatten()
+                        .and_then(|p| p.bone_transform(bone));
+                    let (pos, rotation) = rest.map_or((Coord3D::new(0.0, 0.0, 0.0), 0.0), |m| {
+                        (
+                            Coord3D::new(m.0[0][3], m.0[1][3], m.0[2][3]),
+                            m.0[1][0].atan2(m.0[0][0]), // determinism-ok: client-only placement
+                        )
+                    });
+                    if let Some(s) = self.particles.system_mut(id) {
+                        s.set_position(&pos);
+                        s.rotate_local_transform_z(rotation);
+                        s.attach_to_drawable(d.object.0 as u32);
+                    }
+                    systems.push(id);
+                    self.stats.model_systems += 1;
+                }
+                self.tracked.insert(
+                    key,
+                    Tracked {
+                        state: cur,
+                        systems,
+                    },
+                );
+            }
+        }
+        let gone: Vec<_> = self
+            .tracked
+            .keys()
+            .filter(|k| !live.contains(k))
+            .copied()
+            .collect();
+        for key in gone {
+            if let Some(old) = self.tracked.remove(&key) {
+                for id in old.systems {
+                    self.particles.destroy_system(id);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zh_common::ini::{IniLoadType, IniReader};
+
+    #[test]
+    fn particle_sys_bones_of_a_state_are_read_and_copied_from_the_default() {
+        let text = "DefaultConditionState\n Model = A\n ParticleSysBone = Smoke01 Dust\nEnd\n\
+                    ConditionState = DAMAGED\n Model = B\n ParticleSysBone = Fire02 FireSmall\nEnd\nEnd\n";
+        let mut ini = IniReader::new("t.ini", text.as_bytes(), IniLoadType::Overwrite);
+        let spec = ModelDrawSpec::parse(&mut ini).expect("spec");
+        let bones = |i: usize| spec.state(StateId::Condition(i)).particle_bones.clone();
+        assert_eq!(bones(0), vec![("smoke01".to_owned(), "Dust".to_owned())]);
+        // A state copies the default's, then adds its own, as the reference's copy does.
+        assert_eq!(
+            bones(1),
+            vec![
+                ("smoke01".to_owned(), "Dust".to_owned()),
+                ("fire02".to_owned(), "FireSmall".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sink_keeps_weapon_fire_for_the_client() {
+        let q = EventQueue::new();
+        let mut sink = q.sink();
+        sink.on_weapon_fire(ObjectId(7), "Gun", &Coord3D::new(1.0, 2.0, 3.0), 1);
+        sink.on_object_destroyed(ObjectId(7));
+        let events = q.drain();
+        assert_eq!(
+            events,
+            vec![ClientEvent::WeaponFire {
+                source: ObjectId(7),
+                weapon: "Gun".into(),
+                victim_pos: Coord3D::new(1.0, 2.0, 3.0),
+                is_detonation: true,
+            }]
+        );
+        assert!(q.drain().is_empty(), "drained once");
+    }
+}

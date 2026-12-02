@@ -24,6 +24,9 @@ use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
 use zh_client_core::live_client::LiveClient;
+use zh_client_core::live_effects::{EventQueue, LiveEffects};
+use zh_client_core::particle_draw::gather_batches;
+use zh_client_core::particle_sys::ParticleSettings;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::model_scene::ObjectDraw;
@@ -169,6 +172,14 @@ fn main() -> Result<(), String> {
         loader.rules.global_data.water_extent_x,
         loader.rules.global_data.water_extent_y,
     );
+    let particle_templates = loader.stores.client.particle_systems.clone();
+    let fx_lists = loader.stores.client.fx_lists.clone();
+    let particle_settings = ParticleSettings {
+        max_particle_count: loader.rules.global_data.max_particle_count.max(500),
+        max_field_particle_count: loader.rules.global_data.max_field_particle_count,
+        particle_scale: loader.rules.global_data.particle_scale,
+        ..ParticleSettings::default()
+    };
     let rules = ReplayGameRules::new(&loader);
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
@@ -187,9 +198,37 @@ fn main() -> Result<(), String> {
             .map(|f| f.as_bytes().to_vec())
     });
     let mut client = LiveClient::new();
+    // The effects: the logic's weapon fire reaches the client through this sink.
+    let events = EventQueue::new();
+    if std::env::var("ZH_NO_SINK").is_err() {
+        session.state.sim.client = events.sink();
+    }
+    let mut effects = LiveEffects::new(&particle_templates, &fx_lists, particle_settings, events);
+    effects.local_player = local_player;
+    if std::env::var("ZH_NO_EFFECTS").is_ok() {
+        effects.particles.settings.use_fx = false;
+    }
     let mut tracker = ShroudTracker::default();
     let mut frozen = 0;
-    while session.frame() < frames {
+    // `ZH_WAIT_FIRE=1`: past the requested frame, run on to the first shot and two frames more, so
+    // the picture has muzzle flashes in it.
+    let wait_fire = std::env::var("ZH_WAIT_FIRE").is_ok();
+    let fired_at_start = |e: &LiveEffects| e.stats.weapon_fire + e.stats.detonation;
+    let mut fire_base: Option<u32> = None;
+    let mut after_fire = 0;
+    loop {
+        if session.frame() >= frames {
+            if !wait_fire {
+                break;
+            }
+            let base = *fire_base.get_or_insert(fired_at_start(&effects));
+            if fired_at_start(&effects) > base {
+                after_fire += 1;
+            }
+            if after_fire > 2 {
+                break;
+            }
+        }
         let before = session.frame();
         session
             .step()
@@ -200,6 +239,14 @@ fn main() -> Result<(), String> {
                 &mut AssetsEnv(&mut assets),
                 session.frame(),
             );
+            if std::env::var("ZH_NO_EFFECTS").is_err() {
+                effects.update(
+                    &session.state.sim,
+                    &client,
+                    &mut assets,
+                    session.frame(),
+                );
+            }
             if let Some(player) = local_player {
                 tracker.observe(&session.state.sim, player, session.frame());
             }
@@ -468,6 +515,40 @@ fn main() -> Result<(), String> {
             }
         }
     }
+    // The particles: their batches, and the textures they name.
+    let batches = gather_batches(&effects.particles);
+    for b in &batches {
+        let key = texture_key(&b.texture.to_ascii_lowercase(), 0);
+        if !textures.contains_key(&key) {
+            match load_texture(&fs, &b.texture, 0) {
+                Some(img) => {
+                    textures.insert(key, img);
+                }
+                None => texture_misses += 1,
+            }
+        }
+    }
+    let mut by_blend = [0usize; 5];
+    for b in &batches {
+        by_blend[b.shader.clamp(0, 4) as usize] += b.points.len();
+    }
+    eprintln!(
+        "effects: {} systems, {} particles ({} additive, {} alpha, {} alpha-test, {} multiply); fx played: {} fire, {} detonation, {} triggered, {} damage, {} model systems; missing lists {:?}; queues: {} triggered, {} damage",
+        effects.particles.particle_system_count(),
+        effects.particles.particle_count(),
+        by_blend[1],
+        by_blend[2],
+        by_blend[3],
+        by_blend[4],
+        effects.stats.weapon_fire,
+        effects.stats.detonation,
+        effects.stats.triggered,
+        effects.stats.damage,
+        effects.stats.model_systems,
+        effects.stats.missing_lists.iter().take(5).collect::<Vec<_>>(),
+        session.state.sim.world.triggered_fx_lists.len(),
+        session.state.sim.world.triggered_damage_fx.len()
+    );
     let model_time = t_models.elapsed();
     let colours: std::collections::BTreeSet<i32> = objects.iter().map(|o| o.house_color).collect();
     eprintln!(
@@ -520,6 +601,20 @@ fn main() -> Result<(), String> {
             }
         }
     }
+    // `ZH_FOCUS_FX=1`: look at the last weapon or triggered effect; `ZH_FOCUS_AT=x,y`: look at
+    // that map position (to follow one place across frames).
+    if std::env::var("ZH_FOCUS_FX").is_ok() {
+        if let Some(p) = effects.last_fx {
+            eprintln!("last effect at {:.0},{:.0},{:.0}", p.x, p.y, p.z);
+            target = [p.x, p.y, p.z];
+        }
+    }
+    if let Ok(at) = std::env::var("ZH_FOCUS_AT") {
+        let v: Vec<f32> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+        if v.len() >= 2 {
+            target = [v[0], v[1], v.get(2).copied().unwrap_or(0.0)];
+        }
+    }
     // `ZH_FOCUS_WATER=1`: look at the first water area.
     if std::env::var("ZH_FOCUS_WATER").is_ok() {
         if let Some(p) = polygons.first() {
@@ -563,6 +658,7 @@ fn main() -> Result<(), String> {
                 scale: *scale,
             }),
         fog_light: shroud_settings.fogged_light_fraction(),
+        particles: &batches,
     };
     if let Some(t) = &shroud {
         let mut counts = [0usize; 256];
@@ -573,6 +669,13 @@ fn main() -> Result<(), String> {
         eprintln!(
             "shroud {}x{} cells, levels {list:?}",
             t.num_cells_x, t.num_cells_y
+        );
+    }
+    // The logic's CRC, to compare runs with and without effects: they must agree.
+    if let Ok(crc) = session.game_crc(zh_logic::gamelogic::game_crc::CrcStrings::Plain) {
+        eprintln!(
+            "game crc after objects {:08x}, seed {:08x}, after seed {:08x}",
+            crc.after_objects, crc.seed_value, crc.after_seed
         );
     }
     let rgba = renderer.render_with(&scene, &extras);
