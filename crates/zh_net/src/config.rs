@@ -23,6 +23,15 @@ pub struct NetConfig {
     pub run_ahead_slack: i32,
     /// `m_framesPerSecondLimit`.
     pub frames_per_second_limit: i32,
+    /// `m_networkDisconnectTime`: how long the game may be stuck on a frame before the
+    /// disconnect screen comes up, milliseconds.
+    pub disconnect_time_ms: i64,
+    /// `m_networkPlayerTimeoutTime`: how long after a player's last sign of life it counts as
+    /// disconnected, milliseconds.
+    pub player_timeout_ms: i64,
+    /// `m_networkDisconnectScreenNotifyTime`: how long the screen is up before the other
+    /// players are told which frame this one is stuck on, milliseconds.
+    pub disconnect_screen_notify_ms: i64,
 }
 
 impl Default for NetConfig {
@@ -37,6 +46,9 @@ impl Default for NetConfig {
             run_ahead_metrics_time: 500,
             run_ahead_slack: 10,
             frames_per_second_limit: 60,
+            disconnect_time_ms: 5000,
+            player_timeout_ms: 60000,
+            disconnect_screen_notify_ms: 15000,
         }
     }
 }

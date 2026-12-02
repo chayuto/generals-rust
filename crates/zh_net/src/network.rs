@@ -178,7 +178,11 @@ impl Network {
         {
             return true;
         }
-        self.con_mgr.all_commands_ready(frame, false)
+        self.con_mgr
+            .set_execution_state(self.run_ahead, self.last_execution_frame);
+        let ready = self.con_mgr.all_commands_ready(frame, false);
+        self.last_execution_frame = self.con_mgr.last_execution_frame();
+        ready
     }
 
     /// `getBufferedFramesAvailable`: how many frames from `game_frame` could run now.
@@ -246,14 +250,18 @@ impl Network {
             );
             self.did_self_slug = false;
         }
-        // liteupdate.
+        // liteupdate. The disconnect manager asks for the execution frame.
+        self.con_mgr
+            .set_execution_state(self.run_ahead, self.last_execution_frame);
         self.con_mgr
             .update(self.local_status != NetLocalStatus::PreGame, clock);
+        self.last_execution_frame = self.con_mgr.last_execution_frame();
         if self.local_status == NetLocalStatus::Left {
             self.end_of_game_check();
         }
         let mut out = NetUpdate::default();
         if self.all_commands_ready(game_frame) {
+            self.con_mgr.handle_all_commands_ready();
             if self.time_for_new_frame(now_ns) {
                 out.commands = self.relay_commands_to_command_list(game_frame);
                 self.frame_data_ready = true;

@@ -181,7 +181,8 @@ pub struct VirtualTransport {
 }
 
 impl VirtualTransport {
-    pub fn new(net: Rc<RefCell<VirtualNet>>, slot: usize) -> VirtualTransport { // determinism-ok: test network shared between peers, not simulation state
+    pub fn new(net: Rc<RefCell<VirtualNet>>, slot: usize) -> VirtualTransport {
+        // determinism-ok: test network shared between peers, not simulation state
         VirtualTransport {
             net,
             slot,
@@ -283,6 +284,8 @@ pub struct Peer {
     pub crc: CrcValidator,
     pub crc_checks: Vec<(u32, CrcCheck)>,
     pub run_ahead_log: Vec<(u32, i32, i32)>,
+    /// The `DestroyPlayer` commands that ran: the frame and the slot.
+    pub destroyed: Vec<(u32, u32)>,
     pub tamper_at: Option<u32>,
     pub leave_at: Option<u32>,
     pub quit_at: Option<u32>,
@@ -374,6 +377,14 @@ impl Peer {
         let mut log: Vec<ExecCmd> = Vec::new();
         let mut crcs: Vec<(i32, u32)> = Vec::new();
         for c in &commands {
+            if let FrameCommand::DestroyPlayer { slot } = c {
+                // The world changes with it, so a peer that ran it on another frame disagrees.
+                self.destroyed.push((self.frame, *slot));
+                self.state = hash_mix(
+                    self.state,
+                    0xDE57_0000 ^ ((*slot as u64) << 32) ^ self.frame as u64,
+                );
+            }
             if let FrameCommand::Game { player_id, game } = c {
                 let args: Vec<i32> = game.args.iter().map(arg_int).collect();
                 if game.game_message_type == MSG_CRC {
@@ -461,6 +472,7 @@ pub fn new_peer(
         crc: CrcValidator::new(),
         crc_checks: Vec::new(),
         run_ahead_log: Vec::new(),
+        destroyed: Vec::new(),
         tamper_at: None,
         leave_at: None,
         quit_at: None,
