@@ -22,7 +22,7 @@ use zh_assets::client_ini::command_map::{self, MetaMapRec as IniMetaMapRec};
 use zh_common::math::{ICoord2D, IRegion2D};
 use zh_common::types::{Int, UnsignedInt};
 use zh_logic::gamelogic::message_stream::{
-    GameMessage, GameMessageDisposition, GameMessageList, GameMessageType, MessageId,
+    GameMessage, GameMessageDisposition, GameMessageList, GameMessageType, MessageId, MessageStream,
 };
 
 use crate::input::{
@@ -91,7 +91,12 @@ pub enum UiHint {
 /// What the translators ask of the rest of the client and of the game (`TheGameClient`,
 /// `TheGameLogic`, `ThePlayerList`, `TheShell`, `TheInGameUI`, `TheMouse`). The client
 /// answers these later; the defaults are an idle, running game.
-pub trait ClientHost: ViewHost {
+pub trait ClientHost:
+    ViewHost
+    + crate::select_xlat::SelectionHost
+    + crate::place_xlat::PlaceHost
+    + crate::command_xlat::CommandHost
+{
     /// `TheGameClient->getFrame()`.
     fn client_frame(&self) -> UnsignedInt {
         1
@@ -122,6 +127,9 @@ pub trait ClientHost: ViewHost {
 #[derive(Debug, Default)]
 pub struct DefaultHost;
 impl ViewHost for DefaultHost {}
+impl crate::select_xlat::SelectionHost for DefaultHost {}
+impl crate::place_xlat::PlaceHost for DefaultHost {}
+impl crate::command_xlat::CommandHost for DefaultHost {}
 impl ClientHost for DefaultHost {}
 
 /// What a translator can reach: the stream, the input devices and the host.
@@ -142,6 +150,16 @@ impl XlatCtx<'_> {
         self.list
             .insert_message_after(GameMessage::new(t, 0), after)
             .unwrap_or(MessageId(0))
+    }
+}
+
+impl XlatCtx<'_> {
+    /// `TheInGameUI->deselectAllDrawables()`: when anything was selected the UI appends
+    /// `MSG_DESTROY_SELECTED_GROUP`.
+    pub fn deselect_all_drawables(&mut self) {
+        if self.host.ui_deselect_all_drawables() {
+            self.append_message(GameMessageType::MsgDestroySelectedGroup);
+        }
     }
 }
 
@@ -233,9 +251,13 @@ impl ClientStream {
                 }
             }
         }
-        let out = self.list.messages().to_vec();
+        let all = self.list.messages().to_vec();
         self.list.reset();
-        out
+        // TheSuperHackers: the redundant network messages never reach `TheCommandList`
+        (0..all.len())
+            .filter(|&i| !MessageStream::is_redundant_network_message(&all, i))
+            .map(|i| all[i].clone())
+            .collect()
     }
 }
 
@@ -644,6 +666,9 @@ mod tests {
         eat: bool,
     }
     impl ViewHost for Host {}
+    impl crate::select_xlat::SelectionHost for Host {}
+    impl crate::place_xlat::PlaceHost for Host {}
+    impl crate::command_xlat::CommandHost for Host {}
     impl ClientHost for Host {
         fn execute_hot_key(&mut self, key: &str) -> bool {
             self.hot_keys.push(key.to_string());

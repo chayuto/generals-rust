@@ -14,8 +14,8 @@
 
 use std::collections::VecDeque;
 
-use zh_common::math::ICoord2D;
-use zh_common::types::{Int, UnsignedInt};
+use zh_common::math::{Coord3D, ICoord2D};
+use zh_common::types::{Int, Real, UnsignedInt};
 use zh_logic::gamelogic::message_stream::{
     GameMessage, GameMessageList, GameMessageType, MessageId,
 };
@@ -829,5 +829,24 @@ impl Mouse {
         let length_sqr = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
         let tol = self.drag_tolerance as Int;
         !(time_delta > self.drag_tolerance_ms || length_sqr > tol.wrapping_mul(tol))
+    }
+
+    /// `Mouse::isClick` with the 3d drag tolerance: the camera may not have moved either.
+    pub fn is_click_3d(
+        &self,
+        time0: UnsignedInt,
+        time1: UnsignedInt,
+        anchor0: ICoord2D,
+        anchor1: ICoord2D,
+        camera0: Coord3D,
+        camera1: Coord3D,
+    ) -> bool {
+        if !self.is_click(time0, time1, anchor0, anchor1) {
+            return false;
+        }
+        let (dx, dy, dz) = (camera1.x - camera0.x, camera1.y - camera0.y, camera1.z - camera0.z);
+        let length_sqr = dx * dx + dy * dy + dz * dz;
+        let tol = self.drag_tolerance_3d as Real;
+        !(length_sqr > tol * tol)
     }
 }
