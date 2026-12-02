@@ -390,6 +390,8 @@
 | `zh_assets` | `crates/zh_assets/src/wnd.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/command_xlat.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/command_xlat_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget.rs` | `implemented` |

@@ -62,6 +62,8 @@ pub struct ObjectView {
     pub effectively_dead: bool,
     /// `OBJECT_STATUS_UNSELECTABLE` or `OBJECT_STATUS_MASKED`.
     pub unselectable_or_masked: bool,
+    /// `OBJECT_STATUS_MASKED`.
+    pub masked: bool,
     /// `Object::isSelectable`.
     pub selectable: bool,
     /// `Object::isMassSelectable`.

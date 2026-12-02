@@ -583,6 +583,7 @@ mod tests {
     }
     impl crate::select_xlat::SelectionHost for Host {}
     impl crate::place_xlat::PlaceHost for Host {}
+    impl crate::command_xlat::CommandHost for Host {}
     impl ClientHost for Host {}
 
     /// Runs the messages through a chain of the translator alone (it is moved into the chain).

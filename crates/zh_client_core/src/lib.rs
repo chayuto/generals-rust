@@ -16,6 +16,9 @@
 //! Nothing here writes to the simulation. No packet: device code, golden tests in
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
+pub mod command_xlat;
+#[cfg(test)]
+mod command_xlat_tests;
 pub mod derived_draw;
 pub mod drawable;
 pub mod gadget;

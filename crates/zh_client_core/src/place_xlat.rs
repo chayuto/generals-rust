@@ -298,6 +298,7 @@ mod tests {
         }
     }
     impl ClientHost for Host {}
+    impl crate::command_xlat::CommandHost for Host {}
     impl PlaceHost for Host {
         fn place_pending_build(&self) -> Option<PendingBuild> {
             self.pending

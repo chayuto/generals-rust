@@ -256,6 +256,7 @@ impl Host {
                 id: self.w.object_id(k),
                 effectively_dead: false,
                 unselectable_or_masked: SPECS[k].flags & 2 != 0,
+                masked: false,
                 selectable: World::object_selectable(k),
                 mass_selectable: World::mass_selectable(k),
                 locally_controlled: World::is_mine(k),
@@ -548,6 +549,7 @@ impl SelectionHost for Host {
 }
 
 impl zh_client_core::place_xlat::PlaceHost for Host {}
+impl zh_client_core::command_xlat::CommandHost for Host {}
 impl ClientHost for Host {
     fn client_frame(&self) -> u32 {
         5
