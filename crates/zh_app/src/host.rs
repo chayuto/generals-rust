@@ -42,6 +42,11 @@ pub struct UiState {
     pub waypoint_mode: bool,
     pub attack_move: bool,
     pub prevent_left_click_deselection: bool,
+    /// `TheGlobalData->m_useAlternateMouse`: left selects and right orders, where the classic
+    /// scheme (the default) orders with the left button too.
+    pub alternate_mouse: bool,
+    /// `m_rightMouseAlwaysScrolls`: the right button drags the view even in the alternate scheme.
+    pub right_mouse_always_scrolls: bool,
     /// `Mouse::setCursor`'s index; `0` is the arrow.
     pub cursor: Int,
     pub mouse_locked: bool,
@@ -237,6 +242,12 @@ impl ViewHost for AppHost<'_> {
     fn base_over_update_fps_ratio(&self) -> Real {
         self.base_over_update_fps_ratio
     }
+    fn use_alternate_mouse(&self) -> bool {
+        self.ui.alternate_mouse
+    }
+    fn use_right_mouse_scroll_with_alternate_mouse(&self) -> bool {
+        self.ui.right_mouse_always_scrolls
+    }
     fn in_single_player_or_skirmish(&self) -> bool {
         !self.in_replay
     }
@@ -305,8 +316,8 @@ impl SelectionHost for AppHost<'_> {
         self.records()
             .filter_map(|rec| {
                 let (x, y, r) = self.screen_disc(rec)?;
-                let d2 = (x - pixel.x).pow(2) + (y - pixel.y).pow(2);
-                (d2 <= r * r).then_some((d2, rec.id))
+                let d2 = i64::from(x - pixel.x).pow(2) + i64::from(y - pixel.y).pow(2);
+                (d2 <= i64::from(r) * i64::from(r)).then_some((d2, rec.id))
             })
             .min_by_key(|(d2, id)| (*d2, id.0))
             .map(|(_, id)| DrawableId(id.0))

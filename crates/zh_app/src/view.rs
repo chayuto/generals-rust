@@ -256,8 +256,9 @@ impl TacticalView {
         let nx = dot(right) / depth / cam.view_max[0];
         let ny = dot(up) / depth / cam.view_max[1];
         Some((
-            ((nx + 1.0) * 0.5 * self.width as Real) as i32,
-            ((1.0 - ny) * 0.5 * self.height as Real) as i32,
+            // A point close to the camera lands far off screen: keep it where arithmetic is safe.
+            (((nx + 1.0) * 0.5 * self.width as Real).clamp(-1.0e6, 1.0e6)) as i32,
+            (((1.0 - ny) * 0.5 * self.height as Real).clamp(-1.0e6, 1.0e6)) as i32,
         ))
     }
 }
