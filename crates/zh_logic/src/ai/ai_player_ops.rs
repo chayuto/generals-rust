@@ -802,6 +802,7 @@ pub fn guard_supply_center(
             ai,
             player,
             enemy_center,
+            towards_enemy: enemy_center,
             pathfind_extent,
         };
         find_supply_center(&order, min_supplies)

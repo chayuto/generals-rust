@@ -230,7 +230,7 @@ impl ScriptWorld for Scene {
     fn ai_build_building(&mut self, _: ScriptPlayer, _: &str) {
         unimplemented!()
     }
-    fn ai_build_by_supplies(&mut self, _: ScriptPlayer, _: Int, _: &str) {
+    fn ai_build_by_supplies(&mut self, _: ScriptPlayer, _: Option<ScriptPlayer>, _: Int, _: &str) {
         unimplemented!()
     }
     fn ai_build_building_nearest_team(&mut self, _: ScriptPlayer, _: &str, _: ScriptTeamId) {

@@ -1161,6 +1161,11 @@ pub struct SupplyOrder<'a> {
     pub player: &'a mut Player,
     /// The middle of the structures of `getAiEnemy`, if it has an enemy.
     pub enemy_center: Option<Coord2D>,
+    /// The middle of the structures of `TheScriptEngine->getSkirmishEnemyPlayer()`, which
+    /// `buildBySupplies` and `guardSupplyCenter` build and guard towards: the script engine's
+    /// current player's enemy, else the first human player. `None` where C++ would not get
+    /// here, or where the order never faces the enemy.
+    pub towards_enemy: Option<Coord2D>,
     /// `TheTerrainLogic->getMaximumPathfindExtent`.
     pub pathfind_extent: Region3D,
 }
@@ -1300,7 +1305,7 @@ pub fn build_by_supplies(order: &mut SupplyOrder<'_>, minimum_cash: Int, templat
     let mut radius = 3.0 * PATHFIND_CELL_SIZE_F;
     if !cash_generator {
         // Probably a defensive structure: towards the enemy.
-        let enemy = order.enemy_center.unwrap_or_default();
+        let enemy = order.towards_enemy.unwrap_or_default();
         offset = normalized(location.x - enemy.x, location.y - enemy.y);
         radius = object.geometry.get_bounding_circle_radius();
     }

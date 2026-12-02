@@ -954,6 +954,9 @@ impl SimApi for EngineSim<'_> {
     fn destroy_object(&mut self, slot: ObjectSlot) {
         not_wired("destroy_object")
     }
+    fn destroy_object_leaving( &mut self, slot: ObjectSlot, leave: &mut dyn FnMut(&mut dyn SimApi), ) {
+        not_wired("destroy_object_leaving")
+    }
     fn attempt_damage(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {
         self.engine_attempt_damage(target, dmg)
     }
