@@ -1,6 +1,6 @@
 # Progress toward the finished port
 
-Finished means the whole game in Rust, playable, with no C++ (`OPEN_DECISIONS.md` item 10),
+Finished means the whole game in Rust, playable on macOS first, with no C++ (`OPEN_DECISIONS.md` items 10 and 12; Windows and Linux are a planned extension, deferred),
 reached in six stages (`FULL_PORT_PLAN.md`). The order of work is `ROI_PLAN.md`.
 
 ## Measured
