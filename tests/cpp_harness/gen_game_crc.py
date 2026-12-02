@@ -49,7 +49,10 @@ range and ids to `zh_dump_objects` in `gen_game_crc.cpp`.
 the frame after B into `<replay>.win/order.log` (`ZH_ORDER_FRAMES=N`: the N frames after B, a `--` line ending each). Three names also log what they were
 given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distance left),
 `Path::optimize` (the path's nodes before they are optimized) and
-`PathfindCell::putOnSortedOpenList` (each cell joining the A* open list, with its costs).
+`PathfindCell::putOnSortedOpenList` (each cell joining the A* open list, with its costs). `AIGroup::add` and
+`AIGroup::remove` log the object and the group; `Object::setTeam` (also `setOrRestoreTeam`, `setTemporaryTeam`) the
+object and the team it is given; `Team::getTeamAsAIGroup` the team, the group and the team's first member;
+`ScriptActions::doTeamGuardArea` the script's team and area names and the team that runs it.
 """
 
 import argparse
@@ -175,6 +178,64 @@ def order_hit(frame, location, internal_dict):
             if "privateAttackObject" in name:
                 victim = frame.EvaluateExpression("(int)victim->m_id")
                 text += " victim %d" % victim.GetValueAsSigned()
+        elif "getPlayerStructureBounds" in name:
+            # The player whose structures are measured.
+            text += " player %d" % (frame.FindRegister("x2").GetValueAsUnsigned() & 0xffffffff)
+        elif "processBaseBuilding" in name:
+            # The player's build list, head first: place, rebuilds left, priority and object.
+            node = frame.EvaluateExpression("this->m_player->m_pBuildList")
+            entries = []
+            while node.GetValueAsUnsigned() and len(entries) < 60:
+                place = node.GetChildMemberWithName("m_location")
+                entries.append("(%s %s rebuilds %s priority %s object %s)" % (
+                    place.GetChildMemberWithName("x").GetValue(), place.GetChildMemberWithName("y").GetValue(),
+                    node.GetChildMemberWithName("m_numRebuilds").GetValue(),
+                    node.GetChildMemberWithName("m_priorityBuild").GetValue(),
+                    node.GetChildMemberWithName("m_objectID").GetValue()))
+                node = node.GetChildMemberWithName("m_nextBuildList")
+            text += " list " + " ".join(entries)
+        elif "addToPriorityBuildList" in name or "buildObjectNow" in name or "findDozer" in name or "isLocationLegalToBuild" in name:
+            # Where a structure is queued or built: the `Coord3D` argument.
+            import lldb, struct
+            process = frame.GetThread().GetProcess()
+            register = ("x3" if "buildObjectNow" in name else
+                        "x1" if "findDozer" in name or "isLocationLegalToBuild" in name else "x2")
+            err = lldb.SBError()
+            at = frame.FindRegister(register).GetValueAsUnsigned()
+            text += " at %s" % ", ".join("%.4f" % struct.unpack("<f", process.ReadMemory(at + 4 * i, 4, err))[0]
+                                         for i in range(3))
+        elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
+            # The object and the team it joins (`team` is null for none).
+            text += " object %d team %d" % (
+                frame.EvaluateExpression("(int)this->m_id").GetValueAsSigned(),
+                frame.EvaluateExpression("(int)(team ? team->m_id : -1)").GetValueAsSigned())
+        elif name.startswith("Team::getTeamAsAIGroup"):
+            # The team whose members go into the group.
+            head = frame.EvaluateExpression("(int)(this->m_dlinkhead_TeamMemberList.m_head ? "
+                                            "this->m_dlinkhead_TeamMemberList.m_head->m_id : -1)")
+            text += " team %d group %d first member %d" % (
+                frame.EvaluateExpression("(int)this->m_id").GetValueAsSigned(),
+                frame.EvaluateExpression("(int)pAIGroup->m_id").GetValueAsSigned(),
+                head.GetValueAsSigned())
+        elif "doTeamGuardArea" in name:
+            # The team and the area the script names.
+            import lldb
+            process = frame.GetThread().GetProcess()
+            words = []
+            for register in ("x1", "x2"):
+                err = lldb.SBError()
+                data = process.ReadPointerFromMemory(frame.FindRegister(register).GetValueAsUnsigned(), err)
+                words.append(process.ReadCStringFromMemory(data + 4, 80, err))
+            text += " team %r area %r" % tuple(words)
+            caller = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(1, 8))
+                           if "Team::updateState" in (f.GetFunctionName() or "")), None)
+            if caller is not None:
+                text += " calling team %d" % caller.EvaluateExpression("(int)this->m_id").GetValueAsSigned()
+        elif name in ("AIGroup::add(Object*)", "AIGroup::remove(Object*)"):
+            # The member and the group it is given to or taken from.
+            member = frame.EvaluateExpression("(int)obj->m_id")
+            group = frame.EvaluateExpression("(int)this->m_id")
+            text += " object %d group %d" % (member.GetValueAsSigned(), group.GetValueAsSigned())
         elif "::onEnter" in name or "getMachineOwner" in name or "StateMachine::setState" in name:
             # A state's or a state machine's owner: the object the machine belongs to.
             owner = frame.EvaluateExpression("(int)this->getOwner()->getID()" if "StateMachine::" in name

@@ -3276,10 +3276,32 @@ impl SimContext {
         let _ = self.deliver_ai_command(owner, parms);
     }
 
+    /// The first lines of `Object::setTeam`: `team`, or the neutral player's default team
+    /// (player 0) if `team`'s controlling player is not `isPlayerActive`.
+    fn team_unless_player_inactive(&self, team: TeamId) -> TeamId {
+        let inactive = self
+            .controlling_player(team)
+            .and_then(|index| self.world.players.player(index))
+            .is_some_and(|p| p.observer || p.is_dead);
+        if !inactive {
+            return team;
+        }
+        self.world
+            .players
+            .player(0)
+            .and_then(|neutral| neutral.default_team)
+            .unwrap_or(team)
+    }
+
     /// `Object::setTeam` between two teams of the SAME controlling player. All of it
     /// runs, `onCapture` included: only the orders `onCapture` gives a unit are for a
     /// change of player.
+    ///
+    /// A team whose player is an observer or dead is not joined: `Object::setTeam`
+    /// gives the object to the neutral player's default team instead, so that a dead
+    /// player's teams get no new units.
     pub fn set_object_team_same_player(&mut self, owner: ObjectSlot, new_team: TeamId) {
+        let new_team = self.team_unless_player_inactive(new_team);
         let Some((old_team, obj_id)) = self.world.objects.get(owner).map(|o| (o.team_id, o.id))
         else {
             return;
