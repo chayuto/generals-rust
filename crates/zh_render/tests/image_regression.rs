@@ -392,3 +392,169 @@ fn skinned_model_follows_its_bones_and_takes_its_texture() {
     assert!(h1 > h0 + 4, "the lifted bone raises the slab: {h0} -> {h1}");
     assert!(n1 > n0, "{n0} -> {n1}");
 }
+
+// --- A synthetic animated model: a turret bone turning across frames ---
+
+use zh_assets::w3d::anim::{Hierarchy, Pivot};
+use zh_client_core::live_client::rotation_z;
+use zh_client_core::pose::Skeleton;
+
+fn pivot(name: &str, parent: i32, t: [f32; 3]) -> Pivot {
+    Pivot {
+        name: name.into(),
+        parent,
+        translation: t,
+        euler: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+    }
+}
+
+/// The slab's skeleton: the root, a hull bone where the slab stands and a turret bone on it.
+fn slab_skeleton() -> Skeleton {
+    Skeleton::new(&Hierarchy {
+        pivots: vec![
+            pivot("root", -1, [0.0; 3]),
+            pivot("hull", 0, [115.0, 95.0, 60.0]),
+            pivot("turret", 1, [0.0; 3]),
+        ],
+        ..Hierarchy::default()
+    })
+}
+
+#[test]
+fn a_turret_bone_turned_between_frames_changes_the_image() {
+    let sk = slab_skeleton();
+    let frame = |angle: f32| {
+        let bones = sk.pose_controlled(&Matrix3D::IDENTITY, None, &[(2, rotation_z(angle))]);
+        draw_mesh(&slab(), &bones, 0, 1.0, 0)
+    };
+    let (a, b) = (frame(0.0), frame(std::f32::consts::FRAC_PI_2));
+    // The hull vertices stay, the turret's move a quarter turn about z.
+    assert_eq!(a[0].vertices[0].pos, b[0].vertices[0].pos);
+    let (p, q) = (a[0].vertices[2].pos, b[0].vertices[2].pos);
+    assert!(
+        (p[0] - 135.0).abs() < 1e-3 && (p[1] - 95.0).abs() < 1e-3,
+        "{p:?}"
+    );
+    assert!(
+        (q[0] - 115.0).abs() < 1e-3 && (q[1] - 115.0).abs() < 1e-3,
+        "{q:?}"
+    );
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key("mag.tga", 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [255, 0, 255, 255].repeat(4),
+        },
+    );
+    let draw = |parts| {
+        let objects = [ObjectDraw {
+            meshes: parts,
+            house_color: 0,
+        }];
+        let scene = Scene {
+            mesh: &built.mesh,
+            atlas: &built.atlas,
+            boxes: &[],
+            objects: &objects,
+            textures: &textures,
+            view_proj: built.view_proj,
+            width: WIDTH,
+            height: HEIGHT,
+            clear: [0.05, 0.07, 0.12],
+        };
+        magenta_extent(&renderer.render(&scene))
+    };
+    let (w0, _, n0) = draw(a);
+    let (w1, _, n1) = draw(b);
+    assert!(n0 > 200 && n1 > 100, "both frames show the slab: {n0}, {n1}");
+    // The pose changed what is drawn.
+    assert!(
+        w1.abs_diff(w0) >= 3 || n1.abs_diff(n0) > 100,
+        "{w0}x{n0} -> {w1}x{n1}"
+    );
+}
+
+// --- A synthetic water plane ---
+
+use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
+
+/// Pixels of the blue the water leaves (red low, blue high), and the pixels of any water-like
+/// blue at all.
+fn water_pixels(rgba: &[u8]) -> (u32, u32) {
+    let (mut strong, mut any) = (0, 0);
+    for px in rgba.chunks(4) {
+        if px[2] > 200 && px[0] < 40 && (100..170).contains(&px[1]) {
+            strong += 1;
+        }
+        if px[2] > px[0].saturating_add(40) && px[2] > px[1] {
+            any += 1;
+        }
+    }
+    (strong, any)
+}
+
+#[test]
+fn a_water_plane_covers_its_polygon_and_blends_by_its_alpha() {
+    let lake = WaterPolygon {
+        points: vec![[70, 55, 90], [160, 55, 90], [160, 135, 90], [70, 135, 90]],
+        is_river: false,
+        river_start: 0,
+    };
+    let style = |alpha| WaterStyle {
+        texture: "Water.tga".into(),
+        additive: false,
+        standing_color: [0.0, 0.5, 1.0],
+        water_diffuse: [255, 255, 255, alpha],
+        ambient: [0.0; 3],
+        lights: Vec::new(),
+    };
+    let opaque = water_draw(std::slice::from_ref(&lake), &style(255), 0.0);
+    let m = &opaque.meshes[0];
+    assert_eq!(m.vertices.len(), 3 * 3, "2 by 2 squares of 8 map cells");
+    assert!(m.vertices.iter().all(|v| v.pos[2] == 90.0));
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key("water.tga", 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [255, 255, 255, 255].repeat(4),
+        },
+    );
+    let draw = |water: ObjectDraw| {
+        let objects = [water];
+        let scene = Scene {
+            mesh: &built.mesh,
+            atlas: &built.atlas,
+            boxes: &[],
+            objects: &objects,
+            textures: &textures,
+            view_proj: built.view_proj,
+            width: WIDTH,
+            height: HEIGHT,
+            clear: [0.05, 0.07, 0.12],
+        };
+        water_pixels(&renderer.render(&scene))
+    };
+    let (strong, _) = draw(opaque);
+    let (strong_half, any_half) = draw(water_draw(&[lake], &style(128), 0.0));
+    assert!(strong > 300, "an opaque plane shows its colour: {strong} px");
+    assert!(
+        strong_half * 4 < strong,
+        "half alpha blends with what lies below: {strong_half} against {strong}"
+    );
+    assert!(any_half > 200, "the blended water still tints: {any_half} px");
+}
