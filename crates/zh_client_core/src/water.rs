@@ -272,6 +272,9 @@ pub fn water_draw(polygons: &[WaterPolygon], style: &WaterStyle, v_origin: f32) 
             vec![mesh]
         },
         house_color: 0,
+        // The shroud pass darkens water as it does terrain (`W3DWater` stage 3 and the river vertices).
+        shrouded: true,
+        ..ObjectDraw::default()
     }
 }
 

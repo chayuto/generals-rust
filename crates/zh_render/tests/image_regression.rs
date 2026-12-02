@@ -369,6 +369,7 @@ fn skinned_model_follows_its_bones_and_takes_its_texture() {
         let objects = [ObjectDraw {
             meshes: parts,
             house_color: 0,
+            ..ObjectDraw::default()
         }];
         let scene = Scene {
             mesh: &built.mesh,
@@ -458,6 +459,7 @@ fn a_turret_bone_turned_between_frames_changes_the_image() {
         let objects = [ObjectDraw {
             meshes: parts,
             house_color: 0,
+            ..ObjectDraw::default()
         }];
         let scene = Scene {
             mesh: &built.mesh,
@@ -566,4 +568,220 @@ fn a_water_plane_covers_its_polygon_and_blends_by_its_alpha() {
         any_half > 200,
         "the blended water still tints: {any_half} px"
     );
+}
+
+// ---- shroud, roads and decal shadows (synthetic: no retail content) ----
+
+fn shaded_scene(
+    renderer: &Renderer,
+    built: &Built,
+    objects: &[ObjectDraw],
+    textures: &BTreeMap<zh_render::TextureKey, Image>,
+    extras: &zh_render::Extras,
+) -> Vec<u8> {
+    let scene = Scene {
+        mesh: &built.mesh,
+        atlas: &built.atlas,
+        boxes: &[],
+        objects,
+        textures,
+        view_proj: built.view_proj,
+        width: WIDTH,
+        height: HEIGHT,
+        clear: [0.05, 0.07, 0.12],
+    };
+    renderer.render_with(&scene, extras)
+}
+
+fn mean_brightness(rgba: &[u8]) -> f64 {
+    let sum: u64 = rgba
+        .chunks_exact(4)
+        .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+        .sum();
+    sum as f64 / (rgba.len() / 4) as f64 / 3.0
+}
+
+#[test]
+fn the_shroud_texture_darkens_terrain_by_cell_state() {
+    use zh_client_core::shroud::{ShroudSettings, ShroudTexture};
+    use zh_logic::spatial::partition_manager::CellShroudStatus;
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let settings = ShroudSettings::default();
+    let grid = |status: &dyn Fn(i32, i32) -> CellShroudStatus| {
+        let mut t = ShroudTexture::new(64, 64, 10.0, 10.0, settings);
+        for y in 0..64 {
+            for x in 0..64 {
+                t.set_status(x, y, status(x, y));
+            }
+        }
+        t
+    };
+    let render = |t: Option<&ShroudTexture>| {
+        let pixels = t.map(|t| (t.render_rgba(), t.uv_transform()));
+        let extras = zh_render::Extras {
+            shroud: t
+                .zip(pixels.as_ref())
+                .map(|(t, (rgba, (offset, scale)))| zh_render::ShroudImage {
+                    width: t.texture_width,
+                    height: t.texture_height,
+                    rgba,
+                    offset: *offset,
+                    scale: *scale,
+                }),
+            ..Default::default()
+        };
+        shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &extras)
+    };
+    let none = render(None);
+    let clear = render(Some(&grid(&|_, _| CellShroudStatus::Clear)));
+    // The middle of the picture: the map's border, outside the shroud's cells, is black.
+    let middle = |a: &[u8]| -> Vec<u8> {
+        let (w, h) = (WIDTH as usize, HEIGHT as usize);
+        (h / 3..2 * h / 3)
+            .flat_map(|y| a[(y * w + w / 3) * 4..(y * w + 2 * w / 3) * 4].to_vec())
+            .collect()
+    };
+    assert!(
+        middle(&none) == middle(&clear),
+        "an all clear shroud changes nothing inside the map"
+    );
+    let fogged = render(Some(&grid(&|_, _| CellShroudStatus::Fogged)));
+    let ratio = mean_brightness(&middle(&fogged)) / mean_brightness(&middle(&none));
+    assert!(
+        (0.40..0.56).contains(&ratio),
+        "fog is about half light (127/255 less the 5-6-5 rounding): {ratio}"
+    );
+    let shrouded = render(Some(&grid(&|_, _| CellShroudStatus::Shrouded)));
+    assert!(
+        mean_brightness(&middle(&shrouded)) < mean_brightness(&middle(&fogged)),
+        "shroud is darker than fog"
+    );
+    // Half the map shrouded: the left side is darker than the right, and the clear side is no
+    // brighter than with no shroud.
+    let half = render(Some(&grid(&|x, _| {
+        if x < 12 {
+            CellShroudStatus::Shrouded
+        } else {
+            CellShroudStatus::Clear
+        }
+    })));
+    let (mut left, mut right, mut right_none) = (0u64, 0u64, 0u64);
+    let (w, h) = (WIDTH as usize, HEIGHT as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let v = |a: &[u8]| u64::from(a[i]) + u64::from(a[i + 1]) + u64::from(a[i + 2]);
+            if x < w / 4 {
+                left += v(&half);
+            } else if x >= 3 * w / 4 {
+                right += v(&half);
+                right_none += v(&none);
+            }
+        }
+    }
+    assert!(left < right, "the shrouded side is darker: {left} against {right}");
+    assert!(right <= right_none, "the clear side is not brighter than with no shroud");
+}
+
+#[test]
+fn a_synthetic_road_and_a_decal_shadow_show_over_the_terrain() {
+    use zh_client_core::roads::{build_roads, road_draw, RoadTerrain, RoadType};
+    use zh_client_core::shadow::{decal_draw, Decal, DecalKind, Ground};
+    struct Level;
+    impl RoadTerrain for Level {
+        fn max_cell_height(&self, _: f32, _: f32) -> f32 {
+            90.0
+        }
+        fn height_range(&self) -> (f32, f32) {
+            (90.0, 90.0)
+        }
+        fn static_diffuse(&self, _: i32, _: i32) -> u32 {
+            0xff_ffff
+        }
+        fn border_size(&self) -> i32 {
+            0
+        }
+    }
+    impl Ground for Level {
+        fn height_and_normal(&self, _: f32, _: f32) -> (f32, [f32; 3]) {
+            (90.0, [0.0, 0.0, 1.0])
+        }
+    }
+    let object = |x: f32, y: f32, flag: i32| zh_assets::map::MapObjectEntry {
+        location: [x, y, 0.0],
+        angle: 0.0,
+        flags: flag,
+        name: "Road".into(),
+        properties: Vec::new(),
+    };
+    let objects = [object(60.0, 95.0, 2), object(170.0, 95.0, 4)];
+    let find = |name: &str| {
+        (name == "Road").then(|| RoadType {
+            id: 1,
+            texture: "road.tga".into(),
+            width: 24.0,
+            width_in_texture: 1.0,
+        })
+    };
+    let layers = build_roads(&objects, &find, &Level);
+    assert_eq!(layers.len(), 1);
+    let road = road_draw(&layers[0]);
+    let decal = decal_draw(
+        &Decal {
+            position: [115.0, 60.0],
+            yaw: 0.0,
+            size: [30.0, 20.0],
+            texture: "shadow.tga".into(),
+            kind: DecalKind::Multiplicative,
+        },
+        &Level,
+    );
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key("road.tga", 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [255, 255, 255, 255].repeat(4),
+        },
+    );
+    textures.insert(
+        texture_key("shadow.tga", 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [20, 20, 20, 255].repeat(4),
+        },
+    );
+    let extras = zh_render::Extras::default();
+    let base = shaded_scene(&renderer, &built, &[], &textures, &extras);
+    let with_road = shaded_scene(&renderer, &built, &[road], &textures, &extras);
+    let with_decal = shaded_scene(&renderer, &built, &[decal], &textures, &extras);
+    let changed = |a: &[u8], b: &[u8], dark: bool| {
+        a.chunks_exact(4)
+            .zip(b.chunks_exact(4))
+            .filter(|(p, q)| {
+                let s = u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+                let t = u32::from(q[0]) + u32::from(q[1]) + u32::from(q[2]);
+                if dark {
+                    t + 60 < s
+                } else {
+                    t > s + 60
+                }
+            })
+            .count()
+    };
+    // The white road strip brightens the terrain along its length; the dark multiplicative decal
+    // darkens it.
+    assert!(changed(&base, &with_road, false) > 200, "road pixels");
+    assert!(changed(&base, &with_decal, true) > 50, "decal pixels");
 }

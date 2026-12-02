@@ -17,5 +17,7 @@ mod view;
 
 pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
 pub use exec::block_on;
-pub use renderer::{texture_key, Blend, BoxInstance, Renderer, Scene, TextureKey};
+pub use renderer::{
+    texture_key, Blend, BoxInstance, Extras, Renderer, Scene, ShroudImage, TextureKey,
+};
 pub use view::{default_tactical_camera, default_view_camera, view_projection, ViewDefaults};
