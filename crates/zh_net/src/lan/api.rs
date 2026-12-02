@@ -7,8 +7,8 @@
 //! player who left) is ported, and what they show on screen becomes a [`LanEvent`] the caller
 //! drains with [`LanApi::take_events`].
 //!
-//! Not in the reference, so not here: host migration. When the host leaves, `OnHostLeave`
-//! pops the lobby menu and every player goes back to the lobby.
+//! The reference has no host migration: when the host leaves, `OnHostLeave` pops the lobby
+//! menu and every player goes back to the lobby.
 //!
 //! Reference: `Core/GameEngine/Source/GameNetwork/LANAPI*.cpp`.
 //! Tests: `crates/zh_net/tests/lan_lobby_sim.rs` (in-memory network),

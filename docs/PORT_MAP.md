@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `220` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `204` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `221` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `205` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -540,6 +540,9 @@
 | `zh_net` | `crates/zh_net/src/file_transfer.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/frame_data.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/frame_metrics.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/lan/api.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/lan/game_info.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/lan/message.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/net_transport.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/network.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/packet.rs` | `implemented` |
@@ -586,6 +589,7 @@
 | `docs/golden_vectors/JOINS2_Modules.json` | - | no |
 | `docs/golden_vectors/JOINS_Modules.json` | - | no |
 | `docs/golden_vectors/L10_Dispatch.json` | - | no |
+| `docs/golden_vectors/LanLobby.json` | - | no |
 | `docs/golden_vectors/LaserRadiusUpdate.json` | 600 | no |
 | `docs/golden_vectors/LogicModuleData.json` | - | no |
 | `docs/golden_vectors/MapBlend.json` | - | no |
@@ -985,5 +989,6 @@
 | `zh_logic` | `crates/zh_logic/tests/golden_wp54_b.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_wp54_c.rs` | `active` |
 | `zh_logic` | `crates/zh_logic/tests/golden_wp55_fire.rs` | `active` |
+| `zh_net` | `crates/zh_net/tests/golden_lan_lobby.rs` | `active` |
 | `zh_net` | `crates/zh_net/tests/golden_net_frames.rs` | `active` |
 | `zh_net` | `crates/zh_net/tests/golden_net_packet.rs` | `active` |
