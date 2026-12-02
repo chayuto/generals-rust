@@ -86,7 +86,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_client_core/src/gadget_list.rs`
 
-- client: comment: The list box and combo box gadgets (slice U2): not ported.
+- client: comment: Left out: drawing, the audio (the host is asked for `GUIComboBoxClick` and `GUIClick`), images in a cell beyond keeping their handle, the text colour
 
 ### `crates/zh_client_core/src/transitions.rs`
 
