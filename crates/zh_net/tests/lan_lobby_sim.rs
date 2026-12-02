@@ -86,7 +86,7 @@ struct IpNet {
 }
 
 impl IpNet {
-    fn new(seed: u64, faults: Faults) -> Rc<RefCell<IpNet>> {
+    fn new(seed: u64, faults: Faults) -> Rc<RefCell<IpNet>> { // determinism-ok: test network shared between peers
         Rc::new(RefCell::new(IpNet {
             now_ms: 0,
             rng: Rng::new(seed),
@@ -170,7 +170,7 @@ struct IpTransport {
 }
 
 impl IpTransport {
-    fn new(net: &Rc<RefCell<IpNet>>, ip: u32) -> IpTransport {
+    fn new(net: &Rc<RefCell<IpNet>>, ip: u32) -> IpTransport { // determinism-ok: test network shared between peers
         net.borrow_mut().inbox.entry(ip).or_default();
         IpTransport {
             net: net.clone(),
