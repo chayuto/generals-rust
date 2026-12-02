@@ -1,4 +1,5 @@
-//! The list box and combo box gadgets (slice U2). Placeholder until ported.
+//! The list box and combo box gadgets (slice U2): not ported. A list box or combo box window
+//! gets no sub-windows and its callbacks ignore every message.
 
 use crate::gadget::*;
 use crate::window::*;
