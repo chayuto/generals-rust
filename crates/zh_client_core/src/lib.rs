@@ -41,6 +41,7 @@ pub mod terrain_mesh;
 pub mod place_xlat;
 pub mod pose;
 pub mod select_xlat;
+pub mod shroud;
 pub mod transitions;
 pub mod water;
 pub mod window;
