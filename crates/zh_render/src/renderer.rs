@@ -85,6 +85,8 @@ pub enum Blend {
     AlphaTest,
     Alpha,
     Additive,
+    /// Destination times source colour (`_PresetMultiplicativeShader`: the shadow decals).
+    Multiplicative,
 }
 
 impl Blend {
@@ -95,6 +97,7 @@ impl Blend {
             (_, 0) if shader::alpha_test(bits) => Blend::AlphaTest,
             (_, 0) => Blend::Opaque,
             (_, 1) => Blend::Additive,
+            (0, 2) => Blend::Multiplicative,
             _ => Blend::Alpha,
         }
     }
@@ -492,6 +495,14 @@ impl Renderer {
             },
             alpha: wgpu::BlendComponent::OVER,
         };
+        let multiplicative = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::Src,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::OVER,
+        };
         let mut models = BTreeMap::new();
         for (blend, fs, state, write) in [
             (Blend::Opaque, "fs_main", None, true),
@@ -503,6 +514,7 @@ impl Renderer {
                 false,
             ),
             (Blend::Additive, "fs_main", Some(additive), false),
+            (Blend::Multiplicative, "fs_main", Some(multiplicative), false),
         ] {
             models.insert(
                 blend,

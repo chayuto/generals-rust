@@ -28,9 +28,11 @@ use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::model_scene::ObjectDraw;
 use zh_client_core::roads::{build_roads, road_draw, MapTerrain, RoadType};
+use zh_client_core::shadow::{decal_draw, decal_kind, Decal, DecalKind};
 use zh_client_core::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
 use zh_common::types::FALSE;
+use zh_logic::object::thing_template::SHADOW_VOLUME;
 use zh_logic::spatial::PolygonTriggerList;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
@@ -254,6 +256,8 @@ fn main() -> Result<(), String> {
     let mut positions = Vec::new();
     let mut focus: Option<i32> = None;
     let mut hidden = 0;
+    let mut decals: Vec<Decal> = Vec::new();
+    let mut shadow_types: BTreeMap<i32, usize> = BTreeMap::new();
     let world = &session.state.sim.world;
     for id in 1..world.next_object_id {
         let Some(rec) = world
@@ -283,6 +287,47 @@ fn main() -> Result<(), String> {
         if shown == DrawShroud::Hidden {
             hidden += 1;
             continue;
+        }
+        // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
+        let template = rec
+            .thing
+            .get_template(&session.state.sim.rules.thing_factory);
+        *shadow_types.entry(template.get_shadow_type()).or_insert(0) += 1;
+        if shown != DrawShroud::Ghost && std::env::var("ZH_NO_SHADOWS").is_err() {
+            if let Some(kind) = decal_kind(template.get_shadow_type()) {
+                if template.shadow_size_x > 0.0 && template.shadow_size_y > 0.0 {
+                    let name = template.shadow_texture_name.as_str();
+                    decals.push(Decal {
+                        position: [p.x, p.y],
+                        yaw,
+                        size: [template.shadow_size_x, template.shadow_size_y],
+                        texture: if name.len() <= 1 {
+                            "shadow".into()
+                        } else {
+                            format!("{name}.tga")
+                        },
+                        kind,
+                    });
+                }
+            }
+        }
+        // Stand-in: a template with a volume shadow (`W3DVolumetricShadow`, not ported) gets a
+        // multiplicative blob the size of its footprint, under the same decal pipeline.
+        if shown != DrawShroud::Ghost
+            && std::env::var("ZH_NO_SHADOWS").is_err()
+            && template.get_shadow_type() & SHADOW_VOLUME != 0
+        {
+            let g = &rec.geometry;
+            decals.push(Decal {
+                position: [p.x, p.y],
+                yaw,
+                size: [
+                    (g.get_major_radius() * 2.2).max(8.0),
+                    (g.get_minor_radius() * 2.2).max(8.0),
+                ],
+                texture: "shadow.tga".into(),
+                kind: DecalKind::Multiplicative,
+            });
         }
         let mut drawn = client.object_draws(&session.state.sim, ObjectId(id), &mut assets, color);
         for d in &mut drawn {
@@ -337,6 +382,17 @@ fn main() -> Result<(), String> {
                 .map(|v| v.0);
             objects.extend(layers.iter().map(road_draw));
         }
+    }
+    if let Some(hm) = visual.height_map.as_ref() {
+        let terrain = MapTerrain {
+            height_map: hm,
+            mesh: &mesh,
+        };
+        eprintln!(
+            "shadows: {} decals, template shadow types {shadow_types:?}",
+            decals.len()
+        );
+        objects.extend(decals.iter().map(|d| decal_draw(d, &terrain)));
     }
     // The water areas of the map (`WaterRenderObjClass::renderWater`).
     let mut triggers = PolygonTriggerList::new();

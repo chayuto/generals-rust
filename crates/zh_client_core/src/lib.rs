@@ -42,6 +42,7 @@ pub mod place_xlat;
 pub mod pose;
 pub mod roads;
 pub mod select_xlat;
+pub mod shadow;
 pub mod shroud;
 pub mod transitions;
 pub mod water;
