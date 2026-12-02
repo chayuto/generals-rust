@@ -26,6 +26,8 @@ pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;
 pub mod meta_tables;
+pub mod mesh_prep;
+pub mod model_assets;
 pub mod model_draw;
 pub mod camera;
 pub mod model_state;

@@ -1,0 +1,16 @@
+{
+  "templates": 1718,
+  "models": 1076,
+  "meshes": 4729,
+  "vectors": [
+    { "seed": 0, "field": "bones", "count": 4729, "digest": "e255297c9c89947d" },
+    { "seed": 0, "field": "colors", "count": 72, "digest": "06681d914dbe4a5b" },
+    { "seed": 0, "field": "geometry", "count": 4729, "digest": "2b1a5e4adb77fdc6" },
+    { "seed": 0, "field": "lods", "count": 1062, "digest": "50eb1470b1aa2d03" },
+    { "seed": 0, "field": "materials", "count": 4729, "digest": "14bc2e5fd1d87e93" },
+    { "seed": 0, "field": "normals", "count": 4729, "digest": "71b196557221d3a0" },
+    { "seed": 0, "field": "shaders", "count": 4729, "digest": "9e29ac1d56d6869c" },
+    { "seed": 0, "field": "textures", "count": 4729, "digest": "de19f813556002f5" },
+    { "seed": 0, "field": "uvs", "count": 4729, "digest": "6c0bf663022915bd" }
+  ]
+}
