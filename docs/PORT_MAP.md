@@ -404,6 +404,8 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_small.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/in_game_ui.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/in_game_ui_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/live_client.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/live_effects.rs` | `implemented` |

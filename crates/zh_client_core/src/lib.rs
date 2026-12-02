@@ -31,6 +31,9 @@ mod fx_nuggets_tests;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
+pub mod in_game_ui;
+#[cfg(test)]
+mod in_game_ui_tests;
 pub mod input;
 pub mod live_client;
 pub mod live_effects;

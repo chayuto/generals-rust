@@ -101,6 +101,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Left out: drawing, the audio (the host is asked for `GUIComboBoxClick` and `GUIClick`), images in a cell beyond keeping their handle, the text colour
 
+### `crates/zh_client_core/src/in_game_ui.rs`
+
+- client: comment: Not ported here: drawing (the text is a string and a colour, the display strings are `zh_render` work), the mouse-over and command hint trees that pic
+
 ### `crates/zh_client_core/src/input.rs`
 
 - client: comment: Left out: the cursor, tooltip, capture and drawing parts of `Mouse`, which do not touch the message stream, and the non-US key name tables of `initKey
