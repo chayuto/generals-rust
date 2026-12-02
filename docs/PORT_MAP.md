@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `217` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `201` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `218` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `202` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -410,7 +410,10 @@
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/roads.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/select_xlat.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/shadow.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/shroud.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/terrain_mesh.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/water.rs` | `implemented` |
@@ -727,6 +730,7 @@
 | `docs/golden_vectors/SaveGame.json` | - | no |
 | `docs/golden_vectors/SaveGameObjects.json` | - | no |
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
+| `docs/golden_vectors/ShroudTexture.json` | - | no |
 | `docs/golden_vectors/StructureCollapseUpdate.json` | 240 | yes |
 | `docs/golden_vectors/TerrainLos.json` | - | no |
 | `docs/golden_vectors/TerrainMesh.json` | - | no |
@@ -778,6 +782,7 @@
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_mesh_retail.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_shroud_texture.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_terrain_mesh.rs` | `seeded (ignored)` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_window_layout.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |

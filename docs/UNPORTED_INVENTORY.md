@@ -100,6 +100,18 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: Reference: `vendor/GeneralsX/Core/GameEngine/Source/GameClient/MessageStream/LookAtXlat.cpp` (Release build: the `RTS_DEBUG` pitch, field-of-view and
 
+### `crates/zh_client_core/src/roads.rs`
+
+- client: comment: Not ported (the pieces are left as plain overlapping strips): `insertTeeIntersections` and the `loadTee`, `loadY`, `loadH` and four way pieces, `inser
+
+### `crates/zh_client_core/src/shadow.rs`
+
+- client: comment: Not ported: volume shadows (`W3DVolumetricShadow`), projected shadows (`W3DProjectedShadow` render-to-texture and the sun-direction projection), decal
+
+### `crates/zh_client_core/src/shroud.rs`
+
+- client: comment: Not ported: `DO_FOG_INTERPOLATION` is undefined in the reference, so cells change at once, and the debug-only `m_fogOfWarOn` 4-4-4-4 format is not bui
+
 ### `crates/zh_client_core/src/transitions.rs`
 
 - client: comment: A style whose behaviour is not ported (see the module doc), by its number.

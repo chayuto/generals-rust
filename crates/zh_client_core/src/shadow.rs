@@ -14,7 +14,7 @@
 use zh_assets::map::HeightMapData;
 use zh_common::io::map_object::MAP_HEIGHT_SCALE;
 use zh_common::math::gamemath::{gm_cosf, gm_sinf};
-use zh_common::math::gm_sqrtf;
+use zh_common::math::{gm_floorf, gm_sqrtf};
 use zh_logic::object::thing_template::{SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_DECAL};
 
 use crate::model_scene::{DrawGroup, DrawVertex, MeshDraw, ObjectDraw};
@@ -65,7 +65,7 @@ impl Ground for MapTerrain<'_> {
         let hm = self.height_map;
         let b = hm.border_size as f32;
         let (gx, gy) = (x / MAP_XY_FACTOR + b, y / MAP_XY_FACTOR + b);
-        let (ix, iy) = (gx.floor() as i32, gy.floor() as i32);
+        let (ix, iy) = (gm_floorf(gx) as i32, gm_floorf(gy) as i32);
         let (fx, fy) = (gx - ix as f32, gy - iy as f32);
         let z0 = height_at(hm, ix, iy);
         let z1 = height_at(hm, ix + 1, iy);
