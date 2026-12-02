@@ -178,32 +178,6 @@ def order_hit(frame, location, internal_dict):
             if "privateAttackObject" in name:
                 victim = frame.EvaluateExpression("(int)victim->m_id")
                 text += " victim %d" % victim.GetValueAsSigned()
-        elif "getPlayerStructureBounds" in name:
-            # The player whose structures are measured.
-            text += " player %d" % (frame.FindRegister("x2").GetValueAsUnsigned() & 0xffffffff)
-        elif "processBaseBuilding" in name:
-            # The player's build list, head first: place, rebuilds left, priority and object.
-            node = frame.EvaluateExpression("this->m_player->m_pBuildList")
-            entries = []
-            while node.GetValueAsUnsigned() and len(entries) < 60:
-                place = node.GetChildMemberWithName("m_location")
-                entries.append("(%s %s rebuilds %s priority %s object %s)" % (
-                    place.GetChildMemberWithName("x").GetValue(), place.GetChildMemberWithName("y").GetValue(),
-                    node.GetChildMemberWithName("m_numRebuilds").GetValue(),
-                    node.GetChildMemberWithName("m_priorityBuild").GetValue(),
-                    node.GetChildMemberWithName("m_objectID").GetValue()))
-                node = node.GetChildMemberWithName("m_nextBuildList")
-            text += " list " + " ".join(entries)
-        elif "addToPriorityBuildList" in name or "buildObjectNow" in name or "findDozer" in name or "isLocationLegalToBuild" in name:
-            # Where a structure is queued or built: the `Coord3D` argument.
-            import lldb, struct
-            process = frame.GetThread().GetProcess()
-            register = ("x3" if "buildObjectNow" in name else
-                        "x1" if "findDozer" in name or "isLocationLegalToBuild" in name else "x2")
-            err = lldb.SBError()
-            at = frame.FindRegister(register).GetValueAsUnsigned()
-            text += " at %s" % ", ".join("%.4f" % struct.unpack("<f", process.ReadMemory(at + 4 * i, 4, err))[0]
-                                         for i in range(3))
         elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
             # The object and the team it joins (`team` is null for none).
             text += " object %d team %d" % (
