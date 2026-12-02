@@ -40,6 +40,7 @@ pub mod model_state;
 pub mod terrain_mesh;
 pub mod place_xlat;
 pub mod pose;
+pub mod roads;
 pub mod select_xlat;
 pub mod shroud;
 pub mod transitions;

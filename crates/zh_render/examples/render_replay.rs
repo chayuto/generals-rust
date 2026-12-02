@@ -27,6 +27,7 @@ use zh_client_core::live_client::LiveClient;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::model_scene::ObjectDraw;
+use zh_client_core::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use zh_client_core::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
 use zh_common::types::FALSE;
@@ -158,6 +159,7 @@ fn main() -> Result<(), String> {
         yaw_degrees: loader.rules.global_data.camera_yaw,
         max_camera_height: loader.rules.global_data.max_camera_height,
     };
+    let road_types: Vec<_> = loader.rules.terrain_roads.roads.clone();
     let shroud_settings = ShroudSettings::from_global(&loader.rules.global_data);
     let water_sets = loader.stores.client.water_sets.clone();
     let water_transparency = loader.stores.client.water_transparency.clone();
@@ -304,6 +306,38 @@ fn main() -> Result<(), String> {
             });
         }
     }
+    // The roads of the map (`W3DRoadBuffer`).
+    let mut road_focus: Option<[f32; 3]> = None;
+    if std::env::var("ZH_NO_ROADS").is_err() {
+        if let Some(hm) = visual.height_map.as_ref() {
+            let find = |name: &str| {
+                road_types
+                    .iter()
+                    .find(|r| r.name == name)
+                    .map(|r| RoadType {
+                        id: r.id,
+                        texture: r.texture.clone(),
+                        width: r.road_width,
+                        width_in_texture: r.road_width_in_texture,
+                    })
+            };
+            let terrain = MapTerrain {
+                height_map: hm,
+                mesh: &mesh,
+            };
+            let layers = build_roads(&visual.objects, &find, &terrain);
+            eprintln!(
+                "roads: {} layers, {} triangles",
+                layers.len(),
+                layers.iter().map(|l| l.indices.len() / 3).sum::<usize>()
+            );
+            road_focus = layers
+                .first()
+                .and_then(|l| l.vertices.get(l.vertices.len() / 2))
+                .map(|v| v.0);
+            objects.extend(layers.iter().map(road_draw));
+        }
+    }
     // The water areas of the map (`WaterRenderObjClass::renderWater`).
     let mut triggers = PolygonTriggerList::new();
     let _ = triggers.parse_polygon_triggers_chunk_stream(
@@ -439,6 +473,10 @@ fn main() -> Result<(), String> {
             });
             target = [sum[0] / k, sum[1] / k, sum[2] / k];
         }
+    }
+    // `ZH_FOCUS_ROAD=1`: look at the middle of the first road layer.
+    if let (Ok(_), Some(p)) = (std::env::var("ZH_FOCUS_ROAD"), road_focus) {
+        target = p;
     }
     let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
     let t1 = Instant::now();
