@@ -415,7 +415,7 @@ impl ScriptEngine {
             at::TEAM_GUARD_SUPPLY_CENTER => {
                 if let Some(team) = self.team_named(world, &first) {
                     if let Some(p) = world.team_controlling_player(team) {
-                        world.ai_guard_supply_center(p, team, second.int_val);
+                        world.ai_guard_supply_center(p, self.current_player, team, second.int_val);
                     }
                 }
             }

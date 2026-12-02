@@ -1012,6 +1012,7 @@ fn matches_cpp_oracle_rows() {
         &mut ai,
         &mut p1,
         Some(Coord2D::new(700.0, 300.0)),
+        Some(Coord2D::new(700.0, 300.0)),
         extent,
         gt,
         100,
@@ -1858,7 +1859,10 @@ fn mutation_edge_cases_and_remaining_script_ops() {
             engine.execute_action(world, &mut a_dl);
             engine.execute_action(world, &mut a_sf);
             engine.execute_action(world, &mut a_sl);
+            // `getSkirmishEnemyPlayer` needs a current player: AiPlayer1, whose enemy is player 2.
+            engine.current_player = Some(1);
             engine.execute_action(world, &mut a_gs);
+            engine.current_player = None;
             engine.execute_action(world, &mut a_nt);
             assert!(engine.unported_actions.is_empty());
         },
@@ -1906,4 +1910,33 @@ fn build_by_supplies_faces_the_skirmish_enemy_not_the_ai_enemy() {
     // `getAiEnemy`'s structures only decide which supply source is worth taking.
     let moved = place(Some(Coord2D { x: 0.0, y: 300.0 }), Some(Coord2D { x: 600.0, y: 300.0 }));
     assert!(moved.x < 300.0, "{moved:?}");
+}
+
+/// `AIPlayer::guardSupplyCenter` (`AIPlayer.cpp:917-925`) offsets the guard position towards
+/// `TheScriptEngine->getSkirmishEnemyPlayer()`, while `findSupplyCenter` still weighs
+/// candidates against `getAiEnemy()`: the two centers are independent inputs.
+#[test]
+fn guard_supply_center_faces_the_skirmish_enemy_not_the_ai_enemy() {
+    let place = |towards: Option<Coord2D>, enemy_center: Option<Coord2D>| -> Coord3D {
+        let mut f = setup_world(true);
+        let extent = f.sim.terrain.terrain_logic().unwrap().maximum_pathfind_extent();
+        let t1 = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+        spawn(&mut f, "Warehouse", t1, Coord3D::new(300.0, 300.0, 0.0));
+        let gt_proto = f.teams.find_team_prototype("GuardTeam", &mut f.sim.rules.name_keys).unwrap();
+        let gt = f.teams.instance_ids(gt_proto)[0];
+        let g1 = spawn(&mut f, "UnitA", gt, Coord3D::new(100.0, 100.0, 0.0));
+        let mut ai = f.sim.world.ai_players.remove(&1).unwrap();
+        ai.base_center = Coord3D::new(500.0, 500.0, 0.0);
+        let mut p1 = f.sim.world.players.player(1).unwrap().clone();
+        guard_supply_center(&mut f.sim, &mut ai, &mut p1, enemy_center, towards, extent, gt, 0);
+        let slot = f.sim.world.objects.get(g1).unwrap().ai_slot.unwrap();
+        let unit_ai = f.sim.world.modules.payload(slot).unwrap().as_any().unwrap().downcast_ref::<AiUpdate>().unwrap();
+        unit_ai.location_to_guard
+    };
+    let west = place(Some(Coord2D::new(0.0, 300.0)), None);
+    let east = place(Some(Coord2D::new(600.0, 300.0)), None);
+    assert!(west.x < 300.0 && east.x > 300.0, "west {west:?} east {east:?}");
+    // `getAiEnemy`'s structures do not move the guard position.
+    let same = place(Some(Coord2D::new(0.0, 300.0)), Some(Coord2D::new(600.0, 300.0)));
+    assert!(same.x < 300.0, "{same:?}");
 }

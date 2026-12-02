@@ -655,6 +655,7 @@ impl ScriptWorld for World {
     fn ai_guard_supply_center(
         &mut self,
         _player: ScriptPlayer,
+        _current: Option<ScriptPlayer>,
         _team: ScriptTeamId,
         _min_supplies: Int,
     ) {

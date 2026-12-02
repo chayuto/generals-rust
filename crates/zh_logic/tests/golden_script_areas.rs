@@ -248,7 +248,7 @@ impl ScriptWorld for Scene {
     fn ai_set_team_delay_seconds(&mut self, _: ScriptPlayer, _: Int) {
         unimplemented!()
     }
-    fn ai_guard_supply_center(&mut self, _: ScriptPlayer, _: ScriptTeamId, _: Int) {
+    fn ai_guard_supply_center(&mut self, _: ScriptPlayer, _: Option<ScriptPlayer>, _: ScriptTeamId, _: Int) {
         unimplemented!()
     }
     fn ai_build_base_defense(&mut self, _: ScriptPlayer, _: bool) {

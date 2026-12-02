@@ -780,12 +780,16 @@ pub fn is_supply_source_safe(order: &crate::ai::ai_player::SupplyOrder<'_>, min_
     )
 }
 
-/// `AIPlayer::guardSupplyCenter` (`AIPlayer.cpp:893-931`).
+/// `AIPlayer::guardSupplyCenter` (`AIPlayer.cpp:893-931`). `enemy_center` is the middle
+/// of `getAiEnemy()`'s structures, which `findSupplyCenter` weighs candidates against;
+/// `towards_enemy` the middle of `TheScriptEngine->getSkirmishEnemyPlayer()`'s, which the
+/// guard position is offset towards (`AIPlayer.cpp:917-921`).
 pub fn guard_supply_center(
     sim: &mut SimContext,
     ai: &mut AiPlayer,
     player: &mut Player,
     enemy_center: Option<Coord2D>,
+    towards_enemy: Option<Coord2D>,
     pathfind_extent: Region3D,
     team: TeamId,
     min_supplies: Int,
@@ -802,7 +806,7 @@ pub fn guard_supply_center(
             ai,
             player,
             enemy_center,
-            towards_enemy: enemy_center,
+            towards_enemy: None,
             pathfind_extent,
         };
         find_supply_center(&order, min_supplies)
@@ -818,7 +822,7 @@ pub fn guard_supply_center(
     }) else {
         return;
     };
-    let enemy = enemy_center.unwrap_or_default();
+    let enemy = towards_enemy.unwrap_or_default();
     let mut offset = Coord3D {
         x: location.x - enemy.x,
         y: location.y - enemy.y,
