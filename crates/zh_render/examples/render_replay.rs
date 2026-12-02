@@ -27,6 +27,9 @@ use zh_client_core::live_client::LiveClient;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::model_scene::ObjectDraw;
+use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
+use zh_common::types::FALSE;
+use zh_logic::spatial::PolygonTriggerList;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
     build_atlas, default_view_camera, png, procedural_class_image, texture_key, view_projection,
@@ -147,6 +150,12 @@ fn main() -> Result<(), String> {
         yaw_degrees: loader.rules.global_data.camera_yaw,
         max_camera_height: loader.rules.global_data.max_camera_height,
     };
+    let water_sets = loader.stores.client.water_sets.clone();
+    let water_transparency = loader.stores.client.water_transparency.clone();
+    let water_extent = (
+        loader.rules.global_data.water_extent_x,
+        loader.rules.global_data.water_extent_y,
+    );
     let rules = ReplayGameRules::new(&loader);
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
@@ -190,8 +199,8 @@ fn main() -> Result<(), String> {
     let sim_time = t0.elapsed();
 
     // The terrain.
-    let visual = map::parse(&map::decompress(&map_bytes).map_err(|e| format!("{e:?}"))?)
-        .map_err(|e| format!("{e:?}"))?;
+    let raw_map = map::decompress(&map_bytes).map_err(|e| format!("{e:?}"))?;
+    let visual = map::parse(&raw_map).map_err(|e| format!("{e:?}"))?;
     let mesh =
         build_terrain_mesh(&visual, MeshOptions::default()).ok_or("the map has no terrain")?;
     let bt = visual.blend_tile_data.as_ref().unwrap();
@@ -267,6 +276,61 @@ fn main() -> Result<(), String> {
             });
         }
     }
+    // The water areas of the map (`WaterRenderObjClass::renderWater`).
+    let mut triggers = PolygonTriggerList::new();
+    let _ = triggers.parse_polygon_triggers_chunk_stream(
+        &raw_map,
+        water_extent.0 as i32,
+        water_extent.1 as i32,
+    );
+    let polygons: Vec<WaterPolygon> = triggers
+        .triggers()
+        .iter()
+        .filter(|t| t.is_water_area != FALSE)
+        .map(|t| WaterPolygon {
+            points: t.points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+            is_river: t.is_river != FALSE,
+            river_start: t.river_start,
+        })
+        .collect();
+    let tod = visual.lighting.as_ref().map_or(2, |l| l.time_of_day);
+    let tod_name = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"]
+        .get((tod - 1).max(0) as usize)
+        .copied()
+        .unwrap_or("AFTERNOON");
+    if !polygons.is_empty() && std::env::var("ZH_NO_WATER").is_err() {
+        let set = water_sets.get(tod_name).cloned().unwrap_or_default();
+        let d = set.water_diffuse_color;
+        let (ambient, lights) = visual.lighting.as_ref().map_or(([0.0; 3], Vec::new()), |g| {
+            let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize];
+            (
+                l[0].ambient,
+                (0..MeshOptions::default().num_global_lights)
+                    .map(|i| (l[i].diffuse, -l[i].light_pos[2]))
+                    .collect(),
+            )
+        });
+        let style = WaterStyle {
+            texture: water_transparency.standing_water_texture.clone(),
+            additive: water_transparency.additive_blend != FALSE,
+            standing_color: [
+                water_transparency.standing_water_color.red,
+                water_transparency.standing_water_color.green,
+                water_transparency.standing_water_color.blue,
+            ],
+            water_diffuse: [d.red, d.green, d.blue, d.alpha],
+            ambient,
+            lights,
+        };
+        let water = water_draw(&polygons, &style, 0.002 * session.frame() as f32);
+        eprintln!(
+            "water: {} polygons, {} rivers, texture {}",
+            polygons.len(),
+            polygons.iter().filter(|p| p.is_river).count(),
+            style.texture
+        );
+        objects.push(water);
+    }
     let mut textures: BTreeMap<TextureKey, Image> = BTreeMap::new();
     let mut texture_misses = 0;
     for obj in &objects {
@@ -333,6 +397,16 @@ fn main() -> Result<(), String> {
                 target = [p.x, p.y, p.z];
                 break;
             }
+        }
+    }
+    // `ZH_FOCUS_WATER=1`: look at the first water area.
+    if std::env::var("ZH_FOCUS_WATER").is_ok() {
+        if let Some(p) = polygons.first() {
+            let k = p.points.len().max(1) as f32;
+            let sum = p.points.iter().fold([0.0f32; 3], |a, q| {
+                [a[0] + q[0] as f32, a[1] + q[1] as f32, a[2] + q[2] as f32]
+            });
+            target = [sum[0] / k, sum[1] / k, sum[2] / k];
         }
     }
     let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);

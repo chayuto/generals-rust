@@ -521,6 +521,15 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        // Model textures repeat (`TextureFilterClass` addresses by repeat unless the file says
+        // clamp); the water texture runs over many repeats.
+        let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let uniform = self.buffer(&matrix_bytes(&scene.view_proj), wgpu::BufferUsages::UNIFORM);
         let terrain_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -657,7 +666,7 @@ impl Renderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
+                            resource: wgpu::BindingResource::Sampler(&repeat),
                         },
                     ],
                 });
