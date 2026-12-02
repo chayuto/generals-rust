@@ -1,5 +1,5 @@
 //! Plays a replay to frame N over the ported simulation and writes a PNG of the tactical view:
-//! the terrain of the replay's map with its tile textures, and a coloured box for each object.
+//! the terrain of the replay's map with its tile textures, and each object's model (posed, textured, in its player's colour), or a box where it has none.
 //!
 //!   cargo run --release -p zh_render --example render_replay -- <replay> <frame> <out.png> [width height]
 //!
@@ -9,7 +9,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use zh_assets::{map, tga};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use zh_assets::map;
 use zh_client_core::terrain_mesh::{build_terrain_mesh, MeshOptions};
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::file::OsDiskFileHost;
@@ -19,10 +21,53 @@ use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
+
+use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
+use zh_client_core::model_assets::ModelAssets;
+use zh_client_core::model_draw::MSEC_PER_LOGICFRAME_REAL;
+use zh_client_core::model_scene::{draw_model, root_transform, ObjectDraw, Playing};
+use zh_client_core::pose::{AnimClock, AnimMode};
+use zh_logic::object::model_bones::draw_specs;
+use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
-    build_atlas, default_tactical_camera, png, procedural_class_image, view_projection,
-    BoxInstance, Image, Renderer, Scene,
+    build_atlas, default_view_camera, png, procedural_class_image, texture_key, view_projection,
+    BoxInstance, Image, Renderer, Scene, TextureKey, ViewDefaults,
 };
+
+/// The texture a model names, as an RGBA image: `Art\Textures` as a TGA or a DDS, recoloured by
+/// the house colour when it is a `ZHC` texture.
+fn load_texture(
+    fs: &zh_common::io::big_file_system::BigFileSystem,
+    name: &str,
+    color: i32,
+) -> Option<Image> {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let mut image = None;
+    for dir in ["Art\\Textures", "Data\\English\\Art\\Textures"] {
+        for (ext, dds) in [("tga", false), ("dds", true)] {
+            let Some(f) = fs.open_file(&format!("{dir}\\{stem}.{ext}"), 0, ArchiveFilter::All)
+            else {
+                continue;
+            };
+            image = if dds {
+                dds_image(f.as_bytes())
+            } else {
+                tga_image(f.as_bytes())
+            };
+            if image.is_some() {
+                break;
+            }
+        }
+        if image.is_some() {
+            break;
+        }
+    }
+    let mut image = image?;
+    if is_colored(color) && is_house_color_texture(name) {
+        recolor_texture(name, &mut image.rgba, color);
+    }
+    Some(image)
+}
 
 /// The `Texture =` file of each `Terrain <name>` block of `Terrain.ini`, by lower-case name.
 fn terrain_textures(ini: &str) -> Vec<(String, String)> {
@@ -45,28 +90,6 @@ fn terrain_textures(ini: &str) -> Vec<(String, String)> {
         }
     }
     out
-}
-
-/// A TGA as a top-down RGBA image.
-fn tga_image(bytes: &[u8]) -> Option<Image> {
-    let t = tga::parse(bytes).ok()?;
-    let bpp = t.bytes_per_pixel();
-    if !(3..=4).contains(&bpp) || t.color_map_type != 0 {
-        return None;
-    }
-    let (w, h) = (usize::from(t.width), usize::from(t.height));
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for y in (0..h).rev() {
-        for x in 0..w {
-            let p = &t.pixels[(y * w + x) * bpp..];
-            rgba.extend_from_slice(&[p[2], p[1], p[0], if bpp == 4 { p[3] } else { 255 }]);
-        }
-    }
-    Some(Image {
-        width: w as u32,
-        height: h as u32,
-        rgba,
-    })
 }
 
 fn main() -> Result<(), String> {
@@ -94,9 +117,14 @@ fn main() -> Result<(), String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
 
     let t0 = Instant::now();
-    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let fs = Rc::new(mount_game_archives(&OsDiskFileHost, &game_dir));
     let mut loader = GameDataLoader::new();
     loader.load_startup(&fs);
+    let view_defaults = ViewDefaults {
+        pitch_degrees: loader.rules.global_data.camera_pitch,
+        yaw_degrees: loader.rules.global_data.camera_yaw,
+        max_camera_height: loader.rules.global_data.max_camera_height,
+    };
     let rules = ReplayGameRules::new(&loader);
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
@@ -148,7 +176,7 @@ fn main() -> Result<(), String> {
                 .map(|(_, f)| f.clone());
             let img = file
                 .and_then(|f| fs.open_file(&format!("Art\\Terrain\\{f}"), 0, ArchiveFilter::All))
-                .and_then(|f| tga_image(f.as_bytes()));
+                .and_then(|f| zh_render::texture::tga_image(f.as_bytes()));
             if img.is_none() {
                 missing += 1;
             }
@@ -157,9 +185,22 @@ fn main() -> Result<(), String> {
         .collect();
     let atlas = build_atlas(&mesh.atlas, &widths, &images);
 
-    // The objects.
+    // The objects: each drawable's model for its current condition, posed and coloured by its
+    // player; a box where the template has no model.
+    let t_models = Instant::now();
+    let reader = Rc::clone(&fs);
+    let mut assets = ModelAssets::new(move |path: &str| {
+        reader
+            .open_file(path, 0, ArchiveFilter::All)
+            .map(|f| f.as_bytes().to_vec())
+    });
     let mut boxes = Vec::new();
+    let mut objects: Vec<ObjectDraw> = Vec::new();
+    let mut positions = Vec::new();
+    let mut focus: Option<i32> = None;
     let world = &session.state.sim.world;
+    let rules = &session.state.sim.rules;
+    let now_ms = (session.frame() as f32 * MSEC_PER_LOGICFRAME_REAL) as u32;
     for id in 1..world.next_object_id {
         let Some(rec) = world
             .objects
@@ -169,43 +210,106 @@ fn main() -> Result<(), String> {
             continue;
         };
         let p = rec.thing.get_position();
-        let g = &rec.geometry;
-        let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
-        let tall = g.get_max_height_above_position().max(6.0);
-        const TEAMS: [[f32; 3]; 8] = [
-            [0.9, 0.2, 0.2],
-            [0.2, 0.4, 0.95],
-            [0.2, 0.8, 0.3],
-            [0.95, 0.85, 0.15],
-            [0.7, 0.3, 0.9],
-            [0.2, 0.85, 0.85],
-            [0.95, 0.55, 0.15],
-            [0.85, 0.85, 0.85],
-        ];
-        boxes.push(BoxInstance {
-            center: [p.x, p.y, p.z],
-            size: [major * 2.0, minor * 2.0, tall],
-            yaw: rec.thing.get_orientation(),
-            color: TEAMS[(rec.team_id.0.max(0) as usize) % TEAMS.len()],
-        });
+        let yaw = rec.thing.get_orientation();
+        let template = rec.thing.get_template(&rules.thing_factory);
+        let color = session
+            .state
+            .sim
+            .player_of_team(rec.team_id)
+            .map_or(0, |pl| pl.color);
+        // The camera looks over the first player's objects (the neutral ones are white).
+        if color & 0xff_ffff != 0xff_ffff && *focus.get_or_insert(color) == color {
+            positions.push([p.x, p.y, p.z]);
+        }
+        let scale = template.get_asset_scale();
+        let mut drew = false;
+        for (_, spec) in draw_specs(rules, template) {
+            let Some(n) = spec.find_best_info(&rec.model_condition) else {
+                continue;
+            };
+            let state = &spec.condition_states[n];
+            if state.model_name.is_empty() {
+                continue;
+            }
+            // The frame an animation that started with the game would show now.
+            let animation = state.first_animation.as_deref().and_then(|a| {
+                let name = a.to_ascii_lowercase();
+                let anim = assets.animation(&name)?;
+                let (frame, _) = AnimClock::new(0.0, AnimMode::Loop, 0).current_frame(
+                    anim.num_frames,
+                    anim.frame_rate as f32,
+                    now_ms,
+                );
+                Some((name, frame))
+            });
+            let root = root_transform([p.x, p.y, p.z], yaw);
+            let drawn = draw_model(
+                &mut assets,
+                &state.model_name.to_ascii_lowercase(),
+                animation
+                    .as_ref()
+                    .map(|(n, f)| Playing { name: n, frame: *f }),
+                &root,
+                scale,
+                color,
+            );
+            if let Some(d) = drawn.filter(|d| !d.meshes.is_empty()) {
+                objects.push(d);
+                drew = true;
+            }
+        }
+        if !drew {
+            let g = &rec.geometry;
+            let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
+            boxes.push(BoxInstance {
+                center: [p.x, p.y, p.z],
+                size: [
+                    major * 2.0,
+                    minor * 2.0,
+                    g.get_max_height_above_position().max(6.0),
+                ],
+                yaw,
+                color: [0.6, 0.6, 0.6],
+            });
+        }
     }
+    let mut textures: BTreeMap<TextureKey, Image> = BTreeMap::new();
+    let mut texture_misses = 0;
+    for obj in &objects {
+        for g in obj.meshes.iter().flat_map(|m| &m.groups) {
+            let Some(name) = &g.texture else { continue };
+            let key = texture_key(name, obj.house_color);
+            if !textures.contains_key(&key) {
+                match load_texture(&fs, name, key.1) {
+                    Some(img) => {
+                        textures.insert(key, img);
+                    }
+                    None => texture_misses += 1,
+                }
+            }
+        }
+    }
+    let model_time = t_models.elapsed();
+    let colours: std::collections::BTreeSet<i32> = objects.iter().map(|o| o.house_color).collect();
+    eprintln!(
+        "house colours: {colours:x?}; camera target over {} objects",
+        positions.len()
+    );
 
-    // The camera: over the middle of the objects.
-    let n = boxes.len().max(1) as f32;
-    let target = boxes.iter().fold([0.0f32; 3], |a, b| {
-        [
-            a[0] + b.center[0] / n,
-            a[1] + b.center[1] / n,
-            a[2] + b.center[2] / n,
-        ]
+    // The camera: the reference default view over the middle of the objects.
+    let n = positions.len().max(1) as f32;
+    let target = positions.iter().fold([0.0f32; 3], |a, b| {
+        [a[0] + b[0] / n, a[1] + b[1] / n, a[2] + b[2] / n]
     });
-    let camera = default_tactical_camera(target, 700.0, width as f32 / height as f32, 8000.0);
+    let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
     let t1 = Instant::now();
     let renderer = Renderer::new().ok_or("no GPU adapter")?;
     let scene = Scene {
         mesh: &mesh,
         atlas: &atlas,
         boxes: &boxes,
+        objects: &objects,
+        textures: &textures,
         view_proj: view_projection(&camera, 10.0),
         width,
         height,
@@ -215,13 +319,17 @@ fn main() -> Result<(), String> {
     let file = png::encode_rgba(width, height, &rgba);
     std::fs::write(&out, &file).map_err(|e| e.to_string())?;
     eprintln!(
-        "frame {} on {} cells, {} objects, {} of {} tile classes without a texture; sim {:.1}s, render {:.2}s on {}; {} bytes to {}",
+        "frame {} on {} cells, {} models and {} boxes, {} textures ({} missing), {} of {} tile classes without a texture; sim {:.1}s, models {:.2}s, render {:.2}s on {}; {} bytes to {}",
         session.frame(),
         mesh.cells_x * mesh.cells_y,
+        objects.len(),
         boxes.len(),
+        textures.len(),
+        texture_misses,
         missing,
         bt.texture_classes.len(),
         sim_time.as_secs_f32(),
+        model_time.as_secs_f32(),
         t1.elapsed().as_secs_f32(),
         renderer.adapter_name,
         file.len(),
