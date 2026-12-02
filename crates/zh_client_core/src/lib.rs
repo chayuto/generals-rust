@@ -16,6 +16,11 @@
 
 pub mod derived_draw;
 pub mod drawable;
+pub mod gadget;
+pub mod gadget_list;
+pub mod gadget_small;
+#[cfg(test)]
+mod gadget_tests;
 pub mod model_draw;
 pub mod camera;
 pub mod model_state;
