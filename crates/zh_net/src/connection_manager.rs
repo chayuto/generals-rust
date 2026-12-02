@@ -27,6 +27,10 @@
 use crate::command_list::{NetCommandList, NetCommandWrapperList};
 use crate::command_msg::{NetAck, NetCommandBody, NetCommandMsg, NetCommandRef};
 use crate::config::NetConfig;
+use crate::file_transfer::{
+    has_valid_transfer_file_content, has_valid_transfer_file_extension, portable_to_real,
+    FileTransfer, PathMapper, ReceivedFile,
+};
 use crate::disconnect_manager::{DisconnectEvent, DisconnectManager, DisconnectScreen};
 use crate::connection::{is_ack_type, Connection, User};
 use crate::defs::{NetCommandType, PlayerLeaveCode, WireFormat};
@@ -97,6 +101,8 @@ pub struct ConnectionManager {
     /// disconnect manager asks `TheNetwork->getExecutionFrame()`.
     exec_run_ahead: i32,
     exec_last_frame: i32,
+    files: FileTransfer,
+    path_mapper: Option<PathMapper>,
 }
 
 impl ConnectionManager {
@@ -130,6 +136,8 @@ impl ConnectionManager {
             dm: Some(DisconnectManager::new()),
             exec_run_ahead: 0,
             exec_last_frame: 0,
+            files: FileTransfer::new(),
+            path_mapper: None,
         };
         m.frame_metrics.init();
         m
@@ -877,7 +885,7 @@ impl ConnectionManager {
             return true;
         }
         if cmd_type == NetCommandType::Wrapper {
-            self.wrapper_list.process_wrapper(r);
+            self.process_wrapper(r);
             return false;
         }
         if cmd_type.is_synchronized() && r.command.execution_frame < self.clock.game_frame {
@@ -926,14 +934,160 @@ impl ConnectionManager {
             NetCommandBody::TimeOutGameStart
             | NetCommandBody::DisconnectChat { .. }
             | NetCommandBody::LoadComplete
-            | NetCommandBody::Chat { .. }
-            | NetCommandBody::File { .. }
-            | NetCommandBody::FileAnnounce { .. }
-            | NetCommandBody::FileProgress { .. } => {
+            | NetCommandBody::Chat { .. } => {
                 self.session_events.push(r.command.clone());
                 false
             }
+            NetCommandBody::File { .. } => {
+                self.process_file(&r.command);
+                false
+            }
+            NetCommandBody::FileAnnounce {
+                portable_filename,
+                file_id,
+                player_mask,
+            } => {
+                let portable = String::from_utf8_lossy(portable_filename).into_owned();
+                if let Some(real) = self.real_name(&portable) {
+                    self.files.process_announce(*file_id, real, *player_mask);
+                }
+                false
+            }
+            NetCommandBody::FileProgress { file_id, progress } => {
+                self.files.process_progress(pid as u32, *file_id, *progress);
+                false
+            }
             _ => false,
+        }
+    }
+
+    // ---- file transfer ------------------------------------------------------------------
+
+    /// How portable file names become real ones; the default is [`portable_to_real`].
+    pub fn set_path_mapper(&mut self, mapper: PathMapper) {
+        self.path_mapper = Some(mapper);
+    }
+
+    fn real_name(&self, portable: &str) -> Option<String> {
+        match &self.path_mapper {
+            Some(m) => m(portable),
+            None => portable_to_real(portable),
+        }
+    }
+
+    pub fn file_transfer(&self) -> &FileTransfer {
+        &self.files
+    }
+
+    /// The files that arrived whole since the last call, for the owner to write.
+    pub fn take_received_files(&mut self) -> Vec<ReceivedFile> {
+        self.files.take_received()
+    }
+
+    /// `getFileTransferProgress`.
+    pub fn file_transfer_progress(&self, player: usize, path: &str) -> i32 {
+        self.files.progress(player, path)
+    }
+
+    /// `sendFileAnnounce`: tells the other players a file of `size` bytes is coming for the
+    /// players in `player_mask`. Returns the file id, 0 for an empty or missing file.
+    pub fn send_file_announce(&mut self, path: &str, size: usize, player_mask: u8) -> u16 {
+        if size == 0 {
+            return 0;
+        }
+        let Some(real) = self.real_name(path) else {
+            return 0;
+        };
+        let local = self.local_slot as u8;
+        let announce_mask = 0xff ^ (1u8 << local);
+        let file_id = self.ids.next_id();
+        let msg = self.make_local_command(
+            NetCommandBody::FileAnnounce {
+                portable_filename: path.replace('\\', "/").into_bytes(),
+                file_id,
+                player_mask,
+            },
+            0,
+        );
+        // Set things up for the sender too.
+        self.files.process_announce(file_id, real, player_mask);
+        self.send_local_command(&msg, announce_mask);
+        file_id
+    }
+
+    /// `sendFile`: the file itself, to the players in `player_mask`, under the id its announce
+    /// gave. A file too big for a packet goes as wrappers.
+    pub fn send_file(&mut self, path: &str, data: &[u8], player_mask: u8, file_id: u16) {
+        if data.is_empty() {
+            return;
+        }
+        let mut msg = NetCommandMsg::new(NetCommandBody::File {
+            portable_filename: path.replace('\\', "/").into_bytes(),
+            data: data.to_vec(),
+        });
+        msg.player_id = self.local_slot as u8;
+        msg.id = file_id;
+        self.send_local_command(&msg, player_mask);
+    }
+
+    /// `processFile`: a file arrived. A bad name, extension or content drops it (the transfer
+    /// times out for the sender); a good one is for the owner to write, and the others are told
+    /// it is all here.
+    fn process_file(&mut self, msg: &NetCommandMsg) {
+        let NetCommandBody::File {
+            portable_filename,
+            data,
+        } = &msg.body
+        else {
+            return;
+        };
+        let portable = String::from_utf8_lossy(portable_filename).into_owned();
+        let Some(real) = self.real_name(&portable) else {
+            return;
+        };
+        if !has_valid_transfer_file_extension(&real)
+            || !has_valid_transfer_file_content(&real, data)
+        {
+            return;
+        }
+        self.files.push_received(ReceivedFile {
+            from_player: msg.player_id,
+            file_id: msg.id,
+            real_name: real,
+            data: data.clone(),
+        });
+        self.report_file_progress(msg.id, 100);
+    }
+
+    /// Records this peer's progress on a file and tells the others.
+    fn report_file_progress(&mut self, file_id: u16, progress: i32) {
+        let local = self.local_slot as u8;
+        self.files
+            .process_progress(local as u32, file_id, progress);
+        let msg = self.make_local_command(NetCommandBody::FileProgress { file_id, progress }, 0);
+        self.send_local_command(&msg, 0xff ^ (1u8 << local));
+    }
+
+    /// `processWrapper`: a piece of a command too big for a packet. For a file that was
+    /// announced, the share that is in is reported whenever it grows.
+    fn process_wrapper(&mut self, r: &NetCommandRef) {
+        let NetCommandBody::Wrapper(w) = &r.command.body else {
+            return;
+        };
+        let id = w.wrapped_command_id;
+        let local = self.local_slot as usize;
+        let known = self.files.is_announced(id);
+        let orig = if known {
+            self.files.progress_of_id(local, id)
+        } else {
+            0
+        };
+        self.wrapper_list.process_wrapper(r);
+        if known {
+            let new = self.wrapper_list.percent_complete(id);
+            if new > orig && new < 100 {
+                self.report_file_progress(id, new);
+            }
         }
     }
 
