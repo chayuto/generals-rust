@@ -204,6 +204,8 @@ fn synthetic_map_renders_as_recorded() {
         mesh: &built.mesh,
         atlas: &built.atlas,
         boxes: &built.boxes,
+        objects: &[],
+        textures: &Default::default(),
         view_proj: built.view_proj,
         width: WIDTH,
         height: HEIGHT,
@@ -247,4 +249,146 @@ fn synthetic_map_renders_as_recorded() {
         bad <= MAX_BAD_BLOCKS,
         "{bad} of 48 blocks differ by more than {TOLERANCE}: {sig:?}"
     );
+}
+
+// --- A synthetic skinned model (made here, no retail content) ---
+
+use std::collections::BTreeMap;
+use zh_client_core::mesh_prep::{Material, Pass, PreparedMesh, Stage};
+use zh_client_core::model_scene::{draw_mesh, ObjectDraw};
+use zh_client_core::pose::Matrix3D;
+use zh_client_core::pose::Pose;
+use zh_render::{texture_key, Image};
+
+/// A vertical slab of two columns of vertices: the left pair on bone 1, the right pair on bone
+/// 2, textured with a magenta image and shaded opaque (texturing on, culling on).
+fn slab() -> PreparedMesh {
+    let shader_bits = (3u32) | (1 << 3) | (1 << 4) | (1 << 10) | (1 << 14) | (1 << 16) | (1 << 19);
+    PreparedMesh {
+        name: "slab.body".into(),
+        skin: true,
+        vertices: vec![
+            [-20.0, 0.0, 0.0],
+            [-20.0, 0.0, 40.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 0.0, 40.0],
+        ],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        polygons: vec![[0, 2, 3], [0, 3, 1]],
+        bone_links: vec![1, 1, 2, 2],
+        textures: vec!["mag.tga".into()],
+        materials: vec![Material {
+            ambient: [1.0; 3],
+            diffuse: [1.0; 3],
+            emissive: [0.0; 3],
+            specular: [0.0; 3],
+            shininess: 0.0,
+            opacity: 1.0,
+        }],
+        passes: vec![Pass {
+            vertex_material: vec![0; 4],
+            shaders: vec![shader_bits; 2],
+            stages: [
+                Stage {
+                    uv: Some(vec![[0.0, 1.0], [0.0, 0.0], [1.0, 1.0], [1.0, 0.0]]),
+                    textures: Some(vec![Some(0); 2]),
+                },
+                Stage::default(),
+            ],
+        }],
+        ..PreparedMesh::default()
+    }
+}
+
+fn bone(x: f32, y: f32, z: f32) -> Pose {
+    Pose {
+        transform: Matrix3D([[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]),
+        visible: true,
+    }
+}
+
+/// The extent in pixels of the magenta the slab leaves: `(width, height, count)`.
+fn magenta_extent(rgba: &[u8]) -> (u32, u32, u32) {
+    let (mut x0, mut y0, mut x1, mut y1, mut n) = (WIDTH, HEIGHT, 0, 0, 0);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let i = ((y * WIDTH + x) * 4) as usize;
+            let (r, g, b) = (rgba[i], rgba[i + 1], rgba[i + 2]);
+            if r > 100 && b > 100 && g < 40 {
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+                n += 1;
+            }
+        }
+    }
+    if n == 0 {
+        (0, 0, 0)
+    } else {
+        (x1 - x0 + 1, y1 - y0 + 1, n)
+    }
+}
+
+#[test]
+fn skinned_model_follows_its_bones_and_takes_its_texture() {
+    // On the CPU first: bone 2 lifted by 30 moves the right vertices only.
+    let rest = [
+        bone(0.0, 0.0, 0.0),
+        bone(115.0, 95.0, 60.0),
+        bone(115.0, 95.0, 60.0),
+    ];
+    let bent = [
+        bone(0.0, 0.0, 0.0),
+        bone(115.0, 95.0, 60.0),
+        bone(115.0, 95.0, 90.0),
+    ];
+    let a = draw_mesh(&slab(), &rest, 0, 1.0, 0);
+    let b = draw_mesh(&slab(), &bent, 0, 1.0, 0);
+    assert_eq!(a[0].vertices[0].pos, b[0].vertices[0].pos);
+    assert_eq!(b[0].vertices[2].pos[2] - a[0].vertices[2].pos[2], 30.0);
+    assert_eq!(a[0].groups.len(), 1);
+    assert_eq!(a[0].groups[0].texture.as_deref(), Some("mag.tga"));
+
+    // Then on the GPU: both fill magenta, and the bent one reaches higher.
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key("mag.tga", 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [255, 0, 255, 255].repeat(4),
+        },
+    );
+    let draw = |parts| {
+        let objects = [ObjectDraw {
+            meshes: parts,
+            house_color: 0,
+        }];
+        let scene = Scene {
+            mesh: &built.mesh,
+            atlas: &built.atlas,
+            boxes: &[],
+            objects: &objects,
+            textures: &textures,
+            view_proj: built.view_proj,
+            width: WIDTH,
+            height: HEIGHT,
+            clear: [0.05, 0.07, 0.12],
+        };
+        magenta_extent(&renderer.render(&scene))
+    };
+    let (w0, h0, n0) = draw(a);
+    let (_, h1, n1) = draw(b);
+    assert!(
+        n0 > 200 && w0 > 8 && h0 > 8,
+        "the slab is visible: {w0}x{h0}, {n0} px"
+    );
+    assert!(h1 > h0 + 4, "the lifted bone raises the slab: {h0} -> {h1}");
+    assert!(n1 > n0, "{n0} -> {n1}");
 }

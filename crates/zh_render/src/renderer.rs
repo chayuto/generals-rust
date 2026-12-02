@@ -1,10 +1,98 @@
-//! The offscreen device and the two pipelines: terrain (base and blend layers from the atlas,
-//! lit by the baked vertex colour) and plain boxes.
+//! The offscreen device and its pipelines: terrain (base and blend layers from the atlas, lit by
+//! the baked vertex colour), plain boxes, and textured models in four blend modes.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 
 use wgpu::util::DeviceExt;
+use zh_client_core::house_color::is_house_color_texture;
+use zh_client_core::mesh_prep::shader;
+use zh_client_core::model_scene::ObjectDraw;
 use zh_client_core::terrain_mesh::TerrainMesh;
+
+/// A stand-in for the time-of-day object lighting (`TerrainObjectsLighting` of `GlobalData`): one
+/// sun and an ambient term, applied to the vertex normals.
+const MODEL_SHADER: &str = r#"
+struct Uniforms { view_proj: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct VsIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+};
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) light: f32,
+    @location(1) uv: vec2<f32>,
+    @location(2) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(v: VsIn) -> VsOut {
+    var o: VsOut;
+    o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
+    let sun = normalize(vec3<f32>(-0.4, -0.5, 0.75));
+    o.light = min(0.55 + 0.6 * abs(dot(normalize(v.normal), sun)), 1.15);
+    o.uv = v.uv;
+    o.color = v.color;
+    return o;
+}
+
+@fragment
+fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
+    let t = textureSample(tex, samp, i.uv);
+    return vec4<f32>(t.rgb * i.color.rgb * i.light, t.a * i.color.a);
+}
+
+// `ALPHATEST_ENABLE` with the reference's alpha reference of 0x60.
+@fragment
+fn fs_test(i: VsOut) -> @location(0) vec4<f32> {
+    let t = textureSample(tex, samp, i.uv);
+    if (t.a < 0.376) { discard; }
+    return vec4<f32>(t.rgb * i.color.rgb * i.light, 1.0);
+}
+"#;
+
+/// How a model batch blends (`ShaderClass` source and destination blend, alpha test).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Blend {
+    Opaque,
+    AlphaTest,
+    Alpha,
+    Additive,
+}
+
+impl Blend {
+    /// Which blend `ShaderClass::Get_Bits` asks for.
+    pub fn of_shader(bits: u32) -> Blend {
+        let (src, dst) = (shader::src_blend(bits), shader::dst_blend(bits));
+        match (src, dst) {
+            (_, 0) if shader::alpha_test(bits) => Blend::AlphaTest,
+            (_, 0) => Blend::Opaque,
+            (_, 1) => Blend::Additive,
+            _ => Blend::Alpha,
+        }
+    }
+}
+
+/// A texture of a model: its lower-case name and, for `ZHC` textures, the house colour made it.
+pub type TextureKey = (String, i32);
+
+/// The key a group's texture is found under.
+pub fn texture_key(name: &str, house_color: i32) -> TextureKey {
+    (
+        name.to_owned(),
+        if is_house_color_texture(name) {
+            house_color
+        } else {
+            0
+        },
+    )
+}
 
 use crate::atlas::Image;
 use crate::exec::block_on;
@@ -83,6 +171,10 @@ pub struct Scene<'a> {
     pub mesh: &'a TerrainMesh,
     pub atlas: &'a Image,
     pub boxes: &'a [BoxInstance],
+    /// Models already posed in world space, with the texture images they name (by
+    /// [`texture_key`]). A group without an image is drawn white.
+    pub objects: &'a [ObjectDraw],
+    pub textures: &'a BTreeMap<TextureKey, Image>,
     /// Row-major world-to-clip matrix (see [`crate::view_projection`]).
     pub view_proj: [[f32; 4]; 4],
     pub width: u32,
@@ -96,6 +188,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     terrain: wgpu::RenderPipeline,
     boxes: wgpu::RenderPipeline,
+    models: BTreeMap<Blend, wgpu::RenderPipeline>,
     terrain_layout: wgpu::BindGroupLayout,
     box_layout: wgpu::BindGroupLayout,
     /// The adapter's name, for logs.
@@ -236,7 +329,11 @@ impl Renderer {
                     source: &str,
                     layout: &wgpu::BindGroupLayout,
                     stride: u64,
-                    attrs: &[wgpu::VertexAttribute]| {
+                    attrs: &[wgpu::VertexAttribute],
+                    fs: &str,
+                    blend: Option<wgpu::BlendState>,
+                    depth_write: bool,
+                    compare: wgpu::CompareFunction| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -261,15 +358,19 @@ impl Renderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(compare),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -284,6 +385,10 @@ impl Renderer {
             &terrain_layout,
             32,
             &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x2, 3 => Float32x2],
+            "fs_main",
+            None,
+            true,
+            wgpu::CompareFunction::Less,
         );
         let boxes = make(
             "boxes",
@@ -291,12 +396,55 @@ impl Renderer {
             &box_layout,
             28,
             &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+            "fs_main",
+            None,
+            true,
+            wgpu::CompareFunction::Less,
         );
+        let model_attrs = wgpu::vertex_attr_array![
+            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4
+        ];
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let mut models = BTreeMap::new();
+        for (blend, fs, state, write) in [
+            (Blend::Opaque, "fs_main", None, true),
+            (Blend::AlphaTest, "fs_test", None, true),
+            (
+                Blend::Alpha,
+                "fs_main",
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
+            ),
+            (Blend::Additive, "fs_main", Some(additive), false),
+        ] {
+            models.insert(
+                blend,
+                make(
+                    "models",
+                    MODEL_SHADER,
+                    &terrain_layout,
+                    48,
+                    &model_attrs,
+                    fs,
+                    state,
+                    write,
+                    wgpu::CompareFunction::LessEqual,
+                ),
+            );
+        }
         Some(Renderer {
             device,
             queue,
             terrain,
             boxes,
+            models,
             terrain_layout,
             box_layout,
             adapter_name,
@@ -427,6 +575,103 @@ impl Renderer {
             wgpu::BufferUsages::INDEX,
         );
 
+        // Models: batches by blend and texture, the vertices each group uses.
+        type Batch = (Vec<f32>, Vec<u32>);
+        let mut batches: BTreeMap<(Blend, Option<TextureKey>), Batch> = BTreeMap::new();
+        for obj in scene.objects {
+            for mesh in &obj.meshes {
+                for g in &mesh.groups {
+                    let key = (
+                        Blend::of_shader(g.shader),
+                        g.texture.as_ref().map(|n| texture_key(n, obj.house_color)),
+                    );
+                    let (verts, idx) = batches.entry(key).or_default();
+                    let mut remap = vec![u32::MAX; mesh.vertices.len()];
+                    for &i in &g.indices {
+                        let slot = &mut remap[i as usize];
+                        if *slot == u32::MAX {
+                            *slot = (verts.len() / 12) as u32;
+                            let v = &mesh.vertices[i as usize];
+                            verts.extend_from_slice(&v.pos);
+                            verts.extend_from_slice(&v.normal);
+                            verts.extend_from_slice(&v.uv);
+                            verts.extend_from_slice(&v.color);
+                        }
+                        idx.push(*slot);
+                    }
+                }
+            }
+        }
+        let white = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+        };
+        let mut gpu_textures = Vec::new();
+        let mut groups: BTreeMap<Option<TextureKey>, wgpu::BindGroup> = BTreeMap::new();
+        let mut model_draws = Vec::new();
+        for ((blend, tex), (verts, idx)) in &batches {
+            if !groups.contains_key(tex) {
+                let image = tex
+                    .as_ref()
+                    .and_then(|k| scene.textures.get(k))
+                    .unwrap_or(&white);
+                let texture = self.device.create_texture_with_data(
+                    &self.queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some("model texture"),
+                        size: wgpu::Extent3d {
+                            width: image.width,
+                            height: image.height,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    &image.rgba,
+                );
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.terrain_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: uniform.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(
+                                &texture.create_view(&Default::default()),
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
+                    ],
+                });
+                gpu_textures.push(texture);
+                groups.insert(tex.clone(), group);
+            }
+            model_draws.push((
+                *blend,
+                tex.clone(),
+                self.buffer(&f32s(verts), wgpu::BufferUsages::VERTEX),
+                self.buffer(
+                    &idx.iter()
+                        .flat_map(|i| i.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                    wgpu::BufferUsages::INDEX,
+                ),
+                idx.len() as u32,
+            ));
+        }
+
         let bytes_per_row = (w * 4).div_ceil(256) * 256;
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -480,6 +725,14 @@ impl Renderer {
                 pass.set_vertex_buffer(0, box_vb.slice(..));
                 pass.set_index_buffer(box_ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..bi.len() as u32, 0, 0..1);
+            }
+            // `batches` is ordered opaque, alpha tested, blended, additive.
+            for (blend, tex, vb, ib, count) in &model_draws {
+                pass.set_pipeline(&self.models[blend]);
+                pass.set_bind_group(0, &groups[tex], &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..*count, 0, 0..1);
             }
         }
         encoder.copy_texture_to_buffer(

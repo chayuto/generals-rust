@@ -12,9 +12,10 @@ pub mod atlas;
 mod exec;
 pub mod png;
 mod renderer;
+pub mod texture;
 mod view;
 
 pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
 pub use exec::block_on;
-pub use renderer::{BoxInstance, Renderer, Scene};
+pub use renderer::{texture_key, Blend, BoxInstance, Renderer, Scene, TextureKey};
 pub use view::{default_tactical_camera, view_projection};
