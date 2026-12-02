@@ -25,6 +25,7 @@ pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
 pub mod input;
+pub mod live_client;
 pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;
@@ -41,6 +42,7 @@ pub mod place_xlat;
 pub mod pose;
 pub mod select_xlat;
 pub mod transitions;
+pub mod water;
 pub mod window;
 pub mod window_functions;
 pub mod window_script;

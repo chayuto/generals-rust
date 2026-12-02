@@ -41,8 +41,18 @@ impl<'a> AnimatedSkeleton<'a> {
     /// `Base_Update` or `Anim_Update`: the world matrix and visibility of every
     /// bone, the root at `root`.
     pub fn evaluate(&self, root: &Matrix3D, frame: f32) -> Vec<Pose> {
+        self.evaluate_controlled(root, frame, &[])
+    }
+
+    /// As [`Self::evaluate`] with `(bone, transform)` controls on captured bones.
+    pub fn evaluate_controlled(
+        &self,
+        root: &Matrix3D,
+        frame: f32,
+        controls: &[(usize, Matrix3D)],
+    ) -> Vec<Pose> {
         self.skeleton
-            .pose(root, self.animation.as_ref().map(|a| (a, frame)))
+            .pose_controlled(root, self.animation.as_ref().map(|a| (a, frame)), controls)
     }
 }
 

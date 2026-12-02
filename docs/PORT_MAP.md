@@ -400,6 +400,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/live_client.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/look_at.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/mesh_prep.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/meta_tables.rs` | `implemented` |
@@ -412,6 +413,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/select_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/terrain_mesh.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/water.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window_functions.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window_script.rs` | `implemented` |

@@ -167,31 +167,62 @@ pub struct Playing<'a> {
     pub frame: f32,
 }
 
-/// A model drawn at `root`. `None` when the model has no file.
-pub fn draw_model(
+/// A bone given a control transform (`Capture_Bone` and `Control_Bone`): the bone's name
+/// in the model's hierarchy, and the matrix that goes onto its own transform.
+#[derive(Clone, Debug)]
+pub struct BoneControl {
+    pub bone: String,
+    pub transform: Matrix3D,
+}
+
+/// A model in the pose it is drawn in: its bones in the world, and the render object.
+#[derive(Clone, Debug)]
+pub struct ModelPose {
+    /// The HLod, when the model is one; a plain mesh otherwise.
+    pub hlod: Option<HLod>,
+    /// The bones, the root first; a plain mesh has the root alone.
+    pub bones: Vec<Pose>,
+    /// The bone names, in bone order; empty for a plain mesh.
+    pub bone_names: Vec<String>,
+    /// The mesh of a model that is no HLod.
+    plain: Option<std::sync::Arc<PreparedMesh>>,
+}
+
+impl ModelPose {
+    /// The world transform of a bone by name (`Get_Bone_Index`, case-blind); `None` for the
+    /// root and for a name the model does not have, as the reference answers 0 for both.
+    pub fn bone_transform(&self, name: &str) -> Option<Matrix3D> {
+        let i = self
+            .bone_names
+            .iter()
+            .position(|b| b.eq_ignore_ascii_case(name))?;
+        (i != 0).then(|| self.bones[i].transform)
+    }
+}
+
+/// A model posed at `root`: the skeleton at the animation frame with the controlled bones
+/// (`handleClientTurretPositioning`) on top. `None` when the model has no file.
+pub fn pose_model(
     assets: &mut ModelAssets,
     model: &str,
     animation: Option<Playing>,
     root: &Matrix3D,
     scale: f32,
-    house_color: i32,
-) -> Option<ObjectDraw> {
-    let mut draw = ObjectDraw {
-        house_color,
-        ..ObjectDraw::default()
-    };
+    controls: &[BoneControl],
+) -> Option<ModelPose> {
     let hlod: Option<HLod> = assets.hlod(model).cloned();
     let Some(hlod) = hlod else {
         // A mesh with no skeleton, placed at the root.
         if let Some(Plain::Mesh(m)) = assets.plain(model).cloned() {
-            let bones = [Pose {
-                transform: *root,
-                visible: true,
-            }];
-            for part in draw_mesh(&m, &bones, 0, scale, house_color) {
-                draw.meshes.push(part);
-            }
-            return Some(draw);
+            return Some(ModelPose {
+                hlod: None,
+                bones: vec![Pose {
+                    transform: *root,
+                    visible: true,
+                }],
+                bone_names: Vec::new(),
+                plain: Some(m),
+            });
         }
         return None;
     };
@@ -203,8 +234,50 @@ pub fn draw_model(
     let anim = animation
         .as_ref()
         .and_then(|a| assets.animation(a.name).map(|x| (x, a.frame)));
+    let controlled: Vec<(usize, Matrix3D)> = controls
+        .iter()
+        .filter_map(|c| {
+            // A bone the tree lacks answers 0, the root, which is never captured.
+            let i = skeleton.bone_index(&c.bone);
+            (i != 0).then_some((i, c.transform))
+        })
+        .collect();
     let bones = AnimatedSkeleton::new(&skeleton, anim.as_ref().map(|(a, _)| a.as_ref()))
-        .evaluate(root, anim.as_ref().map_or(0.0, |(_, f)| *f));
+        .evaluate_controlled(
+            root,
+            anim.as_ref().map_or(0.0, |(_, f)| *f),
+            &controlled,
+        );
+    let bone_names = (0..skeleton.num_bones())
+        .map(|i| skeleton.bone_name(i).to_string())
+        .collect();
+    Some(ModelPose {
+        hlod: Some(hlod),
+        bones,
+        bone_names,
+        plain: None,
+    })
+}
+
+/// The triangles of a posed model.
+pub fn draw_posed(
+    assets: &mut ModelAssets,
+    pose: &ModelPose,
+    scale: f32,
+    house_color: i32,
+) -> ObjectDraw {
+    let mut draw = ObjectDraw {
+        house_color,
+        ..ObjectDraw::default()
+    };
+    let Some(hlod) = &pose.hlod else {
+        if let Some(m) = &pose.plain {
+            draw.meshes
+                .extend(draw_mesh(m, &pose.bones, 0, scale, house_color));
+        }
+        return draw;
+    };
+    let bones = &pose.bones;
     let level = hlod.lods.last();
     for sub in level
         .iter()
@@ -217,10 +290,23 @@ pub fn draw_model(
         }
         if let Some(Plain::Mesh(m)) = assets.sub_object(&sub.name.to_ascii_lowercase()) {
             draw.meshes
-                .extend(draw_mesh(&m, &bones, bone, scale, house_color));
+                .extend(draw_mesh(&m, bones, bone, scale, house_color));
         }
     }
-    Some(draw)
+    draw
+}
+
+/// A model drawn at `root`. `None` when the model has no file.
+pub fn draw_model(
+    assets: &mut ModelAssets,
+    model: &str,
+    animation: Option<Playing>,
+    root: &Matrix3D,
+    scale: f32,
+    house_color: i32,
+) -> Option<ObjectDraw> {
+    let pose = pose_model(assets, model, animation, root, scale, &[])?;
+    Some(draw_posed(assets, &pose, scale, house_color))
 }
 
 #[cfg(test)]

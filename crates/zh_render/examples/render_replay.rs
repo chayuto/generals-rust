@@ -23,11 +23,13 @@ use zh_logic::gamelogic::session::GameSession;
 use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
-use zh_client_core::model_assets::ModelAssets;
-use zh_client_core::model_draw::MSEC_PER_LOGICFRAME_REAL;
-use zh_client_core::model_scene::{draw_model, root_transform, ObjectDraw, Playing};
-use zh_client_core::pose::{AnimClock, AnimMode};
-use zh_logic::object::model_bones::draw_specs;
+use zh_client_core::live_client::LiveClient;
+use zh_client_core::model_assets::{ModelAssets, Plain};
+use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
+use zh_client_core::model_scene::ObjectDraw;
+use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
+use zh_common::types::FALSE;
+use zh_logic::spatial::PolygonTriggerList;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
     build_atlas, default_view_camera, png, procedural_class_image, texture_key, view_projection,
@@ -92,6 +94,29 @@ fn terrain_textures(ini: &str) -> Vec<(String, String)> {
     out
 }
 
+/// The asset manager as the client's draw modules ask it.
+struct AssetsEnv<'a>(&'a mut ModelAssets);
+
+impl RenderEnv for AssetsEnv<'_> {
+    fn render_kind(&mut self, model: &str) -> RenderKind {
+        let name = model.to_ascii_lowercase();
+        if self.0.hlod(&name).is_some() {
+            RenderKind::Hlod
+        } else if matches!(self.0.plain(&name), Some(Plain::Mesh(_))) {
+            RenderKind::Static
+        } else {
+            RenderKind::None
+        }
+    }
+    fn anim(&mut self, name: &str) -> Option<AnimInfo> {
+        let a = self.0.animation(&name.to_ascii_lowercase())?;
+        Some(AnimInfo {
+            num_frames: a.num_frames,
+            frame_rate: a.frame_rate as f32,
+        })
+    }
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (replay, frames, out) = match (args.next(), args.next(), args.next()) {
@@ -125,6 +150,12 @@ fn main() -> Result<(), String> {
         yaw_degrees: loader.rules.global_data.camera_yaw,
         max_camera_height: loader.rules.global_data.max_camera_height,
     };
+    let water_sets = loader.stores.client.water_sets.clone();
+    let water_transparency = loader.stores.client.water_transparency.clone();
+    let water_extent = (
+        loader.rules.global_data.water_extent_x,
+        loader.rules.global_data.water_extent_y,
+    );
     let rules = ReplayGameRules::new(&loader);
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
@@ -135,12 +166,27 @@ fn main() -> Result<(), String> {
     let map_bytes = parms.map.bytes.clone();
     let mut session = GameSession::start(loader, parms, Some(reader))
         .map_err(|e| format!("game did not start: {e:?}"))?;
+    // The models, and the client's drawables that follow the objects frame by frame.
+    let reader = Rc::clone(&fs);
+    let mut assets = ModelAssets::new(move |path: &str| {
+        reader
+            .open_file(path, 0, ArchiveFilter::All)
+            .map(|f| f.as_bytes().to_vec())
+    });
+    let mut client = LiveClient::new();
     let mut frozen = 0;
     while session.frame() < frames {
         let before = session.frame();
         session
             .step()
             .map_err(|e| format!("frame {before}: {e:?}"))?;
+        if session.frame() != before {
+            client.update(
+                &session.state.sim,
+                &mut AssetsEnv(&mut assets),
+                session.frame(),
+            );
+        }
         frozen = if session.frame() == before {
             frozen + 1
         } else {
@@ -153,8 +199,8 @@ fn main() -> Result<(), String> {
     let sim_time = t0.elapsed();
 
     // The terrain.
-    let visual = map::parse(&map::decompress(&map_bytes).map_err(|e| format!("{e:?}"))?)
-        .map_err(|e| format!("{e:?}"))?;
+    let raw_map = map::decompress(&map_bytes).map_err(|e| format!("{e:?}"))?;
+    let visual = map::parse(&raw_map).map_err(|e| format!("{e:?}"))?;
     let mesh =
         build_terrain_mesh(&visual, MeshOptions::default()).ok_or("the map has no terrain")?;
     let bt = visual.blend_tile_data.as_ref().unwrap();
@@ -188,19 +234,11 @@ fn main() -> Result<(), String> {
     // The objects: each drawable's model for its current condition, posed and coloured by its
     // player; a box where the template has no model.
     let t_models = Instant::now();
-    let reader = Rc::clone(&fs);
-    let mut assets = ModelAssets::new(move |path: &str| {
-        reader
-            .open_file(path, 0, ArchiveFilter::All)
-            .map(|f| f.as_bytes().to_vec())
-    });
     let mut boxes = Vec::new();
     let mut objects: Vec<ObjectDraw> = Vec::new();
     let mut positions = Vec::new();
     let mut focus: Option<i32> = None;
     let world = &session.state.sim.world;
-    let rules = &session.state.sim.rules;
-    let now_ms = (session.frame() as f32 * MSEC_PER_LOGICFRAME_REAL) as u32;
     for id in 1..world.next_object_id {
         let Some(rec) = world
             .objects
@@ -211,7 +249,6 @@ fn main() -> Result<(), String> {
         };
         let p = rec.thing.get_position();
         let yaw = rec.thing.get_orientation();
-        let template = rec.thing.get_template(&rules.thing_factory);
         let color = session
             .state
             .sim
@@ -221,43 +258,9 @@ fn main() -> Result<(), String> {
         if color & 0xff_ffff != 0xff_ffff && *focus.get_or_insert(color) == color {
             positions.push([p.x, p.y, p.z]);
         }
-        let scale = template.get_asset_scale();
-        let mut drew = false;
-        for (_, spec) in draw_specs(rules, template) {
-            let Some(n) = spec.find_best_info(&rec.model_condition) else {
-                continue;
-            };
-            let state = &spec.condition_states[n];
-            if state.model_name.is_empty() {
-                continue;
-            }
-            // The frame an animation that started with the game would show now.
-            let animation = state.first_animation.as_deref().and_then(|a| {
-                let name = a.to_ascii_lowercase();
-                let anim = assets.animation(&name)?;
-                let (frame, _) = AnimClock::new(0.0, AnimMode::Loop, 0).current_frame(
-                    anim.num_frames,
-                    anim.frame_rate as f32,
-                    now_ms,
-                );
-                Some((name, frame))
-            });
-            let root = root_transform([p.x, p.y, p.z], yaw);
-            let drawn = draw_model(
-                &mut assets,
-                &state.model_name.to_ascii_lowercase(),
-                animation
-                    .as_ref()
-                    .map(|(n, f)| Playing { name: n, frame: *f }),
-                &root,
-                scale,
-                color,
-            );
-            if let Some(d) = drawn.filter(|d| !d.meshes.is_empty()) {
-                objects.push(d);
-                drew = true;
-            }
-        }
+        let drawn = client.object_draws(&session.state.sim, ObjectId(id), &mut assets, color);
+        let drew = !drawn.is_empty();
+        objects.extend(drawn);
         if !drew {
             let g = &rec.geometry;
             let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
@@ -272,6 +275,61 @@ fn main() -> Result<(), String> {
                 color: [0.6, 0.6, 0.6],
             });
         }
+    }
+    // The water areas of the map (`WaterRenderObjClass::renderWater`).
+    let mut triggers = PolygonTriggerList::new();
+    let _ = triggers.parse_polygon_triggers_chunk_stream(
+        &raw_map,
+        water_extent.0 as i32,
+        water_extent.1 as i32,
+    );
+    let polygons: Vec<WaterPolygon> = triggers
+        .triggers()
+        .iter()
+        .filter(|t| t.is_water_area != FALSE)
+        .map(|t| WaterPolygon {
+            points: t.points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+            is_river: t.is_river != FALSE,
+            river_start: t.river_start,
+        })
+        .collect();
+    let tod = visual.lighting.as_ref().map_or(2, |l| l.time_of_day);
+    let tod_name = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"]
+        .get((tod - 1).max(0) as usize)
+        .copied()
+        .unwrap_or("AFTERNOON");
+    if !polygons.is_empty() && std::env::var("ZH_NO_WATER").is_err() {
+        let set = water_sets.get(tod_name).cloned().unwrap_or_default();
+        let d = set.water_diffuse_color;
+        let (ambient, lights) = visual.lighting.as_ref().map_or(([0.0; 3], Vec::new()), |g| {
+            let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize];
+            (
+                l[0].ambient,
+                (0..MeshOptions::default().num_global_lights)
+                    .map(|i| (l[i].diffuse, -l[i].light_pos[2]))
+                    .collect(),
+            )
+        });
+        let style = WaterStyle {
+            texture: water_transparency.standing_water_texture.clone(),
+            additive: water_transparency.additive_blend != FALSE,
+            standing_color: [
+                water_transparency.standing_water_color.red,
+                water_transparency.standing_water_color.green,
+                water_transparency.standing_water_color.blue,
+            ],
+            water_diffuse: [d.red, d.green, d.blue, d.alpha],
+            ambient,
+            lights,
+        };
+        let water = water_draw(&polygons, &style, 0.002 * session.frame() as f32);
+        eprintln!(
+            "water: {} polygons, {} rivers, texture {}",
+            polygons.len(),
+            polygons.iter().filter(|p| p.is_river).count(),
+            style.texture
+        );
+        objects.push(water);
     }
     let mut textures: BTreeMap<TextureKey, Image> = BTreeMap::new();
     let mut texture_misses = 0;
@@ -296,11 +354,61 @@ fn main() -> Result<(), String> {
         positions.len()
     );
 
+    let playing: Vec<f32> = client
+        .drawables()
+        .iter()
+        .flat_map(|d| &d.modules)
+        .filter_map(|m| m.playing.as_ref().map(|p| p.clock.frame))
+        .collect();
+    eprintln!(
+        "{} drawables, {} playing an animation, frames sum {:.1}",
+        client.drawables().len(),
+        playing.len(),
+        playing.iter().sum::<f32>()
+    );
+
     // The camera: the reference default view over the middle of the objects.
     let n = positions.len().max(1) as f32;
     let target = positions.iter().fold([0.0f32; 3], |a, b| {
         [a[0] + b[0] / n, a[1] + b[1] / n, a[2] + b[2] / n]
     });
+    // `ZH_FOCUS_TURRET=1`: look at the first object whose turret is turned away from its rest
+    // angle, and say which it is (a check that turrets follow their targets).
+    let mut target = target;
+    if std::env::var("ZH_FOCUS_TURRET").is_ok() {
+        let sim = &session.state.sim;
+        for id in 1..sim.world.next_object_id {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(ObjectId(id))
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let (a, pitch) = zh_client_core::live_client::turret_angles(sim, rec, 0);
+            if a.abs() > 0.2 {
+                let p = rec.thing.get_position();
+                eprintln!(
+                    "turret of object {id} ({}) at {a:.2} rad, pitch {pitch:.2}, body yaw {:.2}",
+                    rec.thing.get_template(&sim.rules.thing_factory).get_name(),
+                    rec.thing.get_orientation()
+                );
+                target = [p.x, p.y, p.z];
+                break;
+            }
+        }
+    }
+    // `ZH_FOCUS_WATER=1`: look at the first water area.
+    if std::env::var("ZH_FOCUS_WATER").is_ok() {
+        if let Some(p) = polygons.first() {
+            let k = p.points.len().max(1) as f32;
+            let sum = p.points.iter().fold([0.0f32; 3], |a, q| {
+                [a[0] + q[0] as f32, a[1] + q[1] as f32, a[2] + q[2] as f32]
+            });
+            target = [sum[0] / k, sum[1] / k, sum[2] / k];
+        }
+    }
     let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
     let t1 = Instant::now();
     let renderer = Renderer::new().ok_or("no GPU adapter")?;

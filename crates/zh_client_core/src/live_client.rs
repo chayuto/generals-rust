@@ -1,0 +1,286 @@
+//! The client's drawables kept in step with a running simulation, and the models they
+//! pose: `GameClient::update` over the logic's objects.
+//!
+//! [`LiveClient::update`] runs once per logic frame after the logic step. It makes a
+//! drawable for each object that has model draw modules (`ThingFactory::newDrawable`
+//! when the object is made), removes the drawables of the objects that are gone
+//! (`Drawable::~Drawable` with the object), and feeds each one the object's
+//! `ModelConditionFlags` and speed before [`DrawableArena::update`] runs
+//! (`Drawable::replaceModelConditionState`, `W3DModelDraw::doDrawModule`).
+//!
+//! The client reads the simulation through a shared reference and keeps its own client
+//! random stream ([`PrngState`]), so nothing it does can reach a logic result.
+//!
+//! [`LiveClient::object_draws`] poses each module of a drawable for drawing: the animation
+//! frame its clock has reached, the turret and barrel bones turned by the logic's turret angle
+//! and pitch (`W3DModelDraw::handleClientTurretPositioning`: `Capture_Bone` and
+//! `Control_Bone`, the angle about z and the pitch about y, each plus the state's art angle),
+//! and a module with `AttachToBoneInAnotherModule` moved by that bone's pristine offset
+//! (`adjustTransformMtx` with `CACHE_ATTACH_BONE`).
+//!
+//! Tests: the unit tests below (turret matrices); the replay run is the `render_replay`
+//! example.
+
+use std::collections::BTreeSet;
+
+use zh_common::math::{gm_cosf, gm_sinf};
+use zh_common::random_value::PrngState;
+use zh_common::types::{ObjectId, Real, UnsignedInt};
+use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_logic::object::model_bones::draw_specs;
+use zh_logic::object::model_draw::{ModelDrawSpec, TurretSpec};
+use zh_logic::sim::{ObjectRecord, SimContext};
+
+use crate::drawable::DrawableArena;
+use crate::model_assets::ModelAssets;
+use crate::model_draw::{DrawInputs, RenderEnv, RenderKind, MSEC_PER_LOGICFRAME_REAL};
+use crate::model_scene::{
+    draw_posed, pose_model, root_transform, BoneControl, ObjectDraw, Playing,
+};
+use crate::pose::Matrix3D;
+
+/// `Matrix3D::Rotate_Z` on the identity.
+pub fn rotation_z(angle: Real) -> Matrix3D {
+    let (s, c) = (gm_sinf(angle), gm_cosf(angle));
+    Matrix3D([[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])
+}
+
+/// `Matrix3D::Rotate_Y` on the identity.
+pub fn rotation_y(angle: Real) -> Matrix3D {
+    let (s, c) = (gm_sinf(angle), gm_cosf(angle));
+    Matrix3D([[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]])
+}
+
+/// The controls `handleClientTurretPositioning` gives one turret of a state, for the turret
+/// angle and pitch the logic reports.
+pub fn turret_controls(turret: &TurretSpec, angle: Real, pitch: Real) -> Vec<BoneControl> {
+    let mut out = Vec::new();
+    if !turret.angle_bone.is_empty() {
+        out.push(BoneControl {
+            bone: turret.angle_bone.clone(),
+            transform: rotation_z(angle + turret.art_angle),
+        });
+    }
+    if !turret.pitch_bone.is_empty() {
+        out.push(BoneControl {
+            bone: turret.pitch_bone.clone(),
+            transform: rotation_y(-(pitch + turret.art_pitch)),
+        });
+    }
+    out
+}
+
+/// `AIUpdateInterface::getTurretRotAndPitch`: `(0, 0)` without that turret.
+pub fn turret_angles(sim: &SimContext, rec: &ObjectRecord, turret: usize) -> (Real, Real) {
+    rec.ai_slot
+        .and_then(|slot| sim.world.modules.payload(slot))
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<AiUpdate>())
+        .and_then(|ai| ai.turrets.get(turret)?.as_deref())
+        .map_or((0.0, 0.0), |t| (t.get_turret_angle(), t.get_turret_pitch()))
+}
+
+/// The drawables of a running game.
+#[derive(Debug, Default)]
+pub struct LiveClient {
+    drawables: DrawableArena,
+    /// `GameClientRandomValue`'s stream, apart from the simulation's.
+    rng: PrngState,
+}
+
+impl LiveClient {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn drawables(&self) -> &DrawableArena {
+        &self.drawables
+    }
+
+    /// One client frame after logic frame `frame`.
+    pub fn update(&mut self, sim: &SimContext, env: &mut dyn RenderEnv, frame: UnsignedInt) {
+        let world = &sim.world;
+        let rules = &sim.rules;
+        let now_ms = (frame as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
+        let mut alive = BTreeSet::new();
+        for raw in 1..world.next_object_id {
+            let id = ObjectId(raw);
+            let Some(rec) = world
+                .objects
+                .slot_by_id(id)
+                .and_then(|s| world.objects.get(s))
+            else {
+                continue;
+            };
+            let template = rec.thing.get_template(&rules.thing_factory);
+            let specs: Vec<&ModelDrawSpec> = draw_specs(rules, template).map(|(_, s)| s).collect();
+            if specs.is_empty() {
+                continue;
+            }
+            alive.insert(id);
+            if self.drawables.get(id).is_none() {
+                let drawable = self.drawables.create(id, specs.len());
+                for (module, spec) in drawable.modules.iter_mut().zip(&specs) {
+                    // The draw module is made inside a logic update.
+                    module.state.in_logic_update = true;
+                    module
+                        .state
+                        .validate_for_time_and_weather(spec, false, false);
+                    module.state.in_logic_update = false;
+                }
+            }
+            let inputs = DrawInputs {
+                should_animate: true,
+                velocity: rec.physics.as_deref().map(|p| p.velocity_magnitude()),
+            };
+            self.drawables.update(
+                id,
+                &specs,
+                &rec.model_condition,
+                &inputs,
+                env,
+                &mut self.rng,
+                now_ms,
+            );
+        }
+        let gone: Vec<ObjectId> = self
+            .drawables
+            .iter()
+            .map(|d| d.object)
+            .filter(|o| !alive.contains(o))
+            .collect();
+        for id in gone {
+            self.drawables.destroy(id);
+        }
+    }
+
+    /// The triangles of each draw module of an object's drawable at its current state, in
+    /// draw module order. Empty without a drawable.
+    pub fn object_draws(
+        &self,
+        sim: &SimContext,
+        id: ObjectId,
+        assets: &mut ModelAssets,
+        house_color: i32,
+    ) -> Vec<ObjectDraw> {
+        let world = &sim.world;
+        let Some(rec) = world
+            .objects
+            .slot_by_id(id)
+            .and_then(|s| world.objects.get(s))
+        else {
+            return Vec::new();
+        };
+        let Some(drawable) = self.drawables.get(id) else {
+            return Vec::new();
+        };
+        let template = rec.thing.get_template(&sim.rules.thing_factory);
+        let scale = template.get_asset_scale();
+        let specs: Vec<&ModelDrawSpec> = draw_specs(&sim.rules, template)
+            .map(|(_, s)| s)
+            .collect();
+        let p = rec.thing.get_position();
+        let yaw = rec.thing.get_orientation();
+        // The models by module, to look the bones of the other modules up in.
+        let models: Vec<Option<String>> = drawable
+            .modules
+            .iter()
+            .zip(&specs)
+            .map(|(m, spec)| {
+                let cur = m.state.cur()?;
+                let name = &spec.state(cur).model_name;
+                (m.render != RenderKind::None && !name.is_empty())
+                    .then(|| name.to_ascii_lowercase())
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (i, (module, spec)) in drawable.modules.iter().zip(&specs).enumerate() {
+            let (Some(cur), Some(model)) = (module.state.cur(), &models[i]) else {
+                continue;
+            };
+            let info = spec.state(cur);
+            let mut controls = Vec::new();
+            if module.state.turrets_valid().contains(&cur) {
+                for (slot, turret) in info.turrets.iter().enumerate() {
+                    if !turret.angle_bone.is_empty() || !turret.pitch_bone.is_empty() {
+                        let (angle, pitch) = turret_angles(sim, rec, slot);
+                        controls.extend(turret_controls(turret, angle, pitch));
+                    }
+                }
+            }
+            let mut root = root_transform([p.x, p.y, p.z], yaw);
+            if !spec.attach_to_drawable_bone.is_empty() {
+                // The pristine position of the bone, in whichever module has it.
+                let offset = models.iter().enumerate().find_map(|(j, m)| {
+                    let m = m.as_ref().filter(|_| j != i)?;
+                    let rest = pose_model(assets, m, None, &Matrix3D::IDENTITY, scale, &[])?;
+                    let t = rest.bone_transform(&spec.attach_to_drawable_bone)?;
+                    Some([t.0[0][3], t.0[1][3], t.0[2][3]])
+                });
+                if let Some(o) = offset {
+                    for row in root.0.iter_mut() {
+                        row[3] += row[0] * o[0] + row[1] * o[1] + row[2] * o[2];
+                    }
+                }
+            }
+            let animation = module
+                .playing
+                .as_ref()
+                .map(|pl| (pl.name.to_ascii_lowercase(), pl.clock.frame));
+            let pose = pose_model(
+                assets,
+                model,
+                animation.as_ref().map(|(n, f)| Playing {
+                    name: n,
+                    frame: *f,
+                }),
+                &root,
+                scale,
+                &controls,
+            );
+            if let Some(pose) = pose {
+                let d = draw_posed(assets, &pose, scale, house_color);
+                if !d.meshes.is_empty() {
+                    out.push(d);
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turret_turns_about_z_and_its_pitch_raises_about_y() {
+        let t = TurretSpec {
+            angle_bone: "Turret".into(),
+            pitch_bone: "TurretEl".into(),
+            art_angle: 0.0,
+            art_pitch: 0.0,
+        };
+        let c = turret_controls(&t, std::f32::consts::FRAC_PI_2, 0.5);
+        assert_eq!(c.len(), 2);
+        // Rotated a quarter turn about z, the x axis maps to y.
+        let r = &c[0].transform.0;
+        assert!(r[0][0].abs() < 1e-6 && (r[1][0] - 1.0).abs() < 1e-6);
+        // `Rotate_Y(-pitch)`: the x axis keeps cos and gains -(-sin) = sin in z.
+        let q = &c[1].transform.0;
+        assert!((q[2][0] - gm_sinf(0.5)).abs() < 1e-6, "{q:?}");
+    }
+
+    #[test]
+    fn the_art_angle_adds_and_a_turret_without_bones_controls_nothing() {
+        let t = TurretSpec {
+            angle_bone: "Turret".into(),
+            art_angle: 1.0,
+            ..TurretSpec::default()
+        };
+        let c = turret_controls(&t, 0.5, 0.0);
+        assert_eq!(c.len(), 1);
+        assert!((c[0].transform.0[1][0] - gm_sinf(1.5)).abs() < 1e-6);
+        assert!(turret_controls(&TurretSpec::default(), 1.0, 1.0).is_empty());
+    }
+}
