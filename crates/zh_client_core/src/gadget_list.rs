@@ -271,8 +271,8 @@ impl WindowManager {
     /// `GadgetListboxCreateScrollbar`. The list has no title yet when it is made.
     fn create_scroll_bar(&mut self, listbox: WinId) {
         let (width, height) = self.windows[listbox.0].size;
-        let status =
-            self.windows[listbox.0].status & !(WIN_STATUS_BORDER | WIN_STATUS_HIDDEN | WIN_STATUS_NO_INPUT);
+        let status = self.windows[listbox.0].status
+            & !(WIN_STATUS_BORDER | WIN_STATUS_HIDDEN | WIN_STATUS_NO_INPUT);
         let (top, bottom) = (0, height);
         let (button_w, button_h) = (21, 22);
         let status = status | WIN_STATUS_IMAGE;
@@ -397,8 +397,11 @@ impl WindowManager {
             let c = &self.windows[win.0];
             (c.enabled_text, c.disabled_text, c.hilite_text)
         };
+        // `winSetFont` of a combo box sets the font of its edit box and list box.
+        let font = self.windows[win.0].font.clone();
         for part in [list, edit] {
             let p = &mut self.windows[part.0];
+            p.font = font.clone();
             p.enabled_text = en;
             p.disabled_text = dis;
             p.hilite_text = hil;
@@ -471,7 +474,13 @@ impl WindowManager {
     }
 
     /// `adjustDisplay`.
-    fn adjust_display(&mut self, host: &mut dyn GuiHost, w: WinId, adjustment: i32, update_slider: bool) {
+    fn adjust_display(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        adjustment: i32,
+        update_slider: bool,
+    ) {
         let mut entry = self.top_entry(w) + adjustment;
         let end_pos = self.ld(w).end_pos;
         if entry < 0 {
@@ -611,7 +620,13 @@ impl WindowManager {
             l.end_pos += 1;
         }
         let column = if column == -1 { 0 } else { column };
-        let width = self.ld(w).column_width.get(column as usize).copied().unwrap_or(0) - TEXT_WIDTH_OFFSET;
+        let width = self
+            .ld(w)
+            .column_width
+            .get(column as usize)
+            .copied()
+            .unwrap_or(0)
+            - TEXT_WIDTH_OFFSET;
         if row < 0 || row as usize >= self.ld(w).rows.len() {
             return -1;
         }
@@ -628,7 +643,8 @@ impl WindowManager {
             rows_added = 1;
         }
         let wrap = {
-            let cell = &mut self.ld_mut(w).rows[row as usize].cells.as_mut().unwrap()[column as usize];
+            let cell =
+                &mut self.ld_mut(w).rows[row as usize].cells.as_mut().unwrap()[column as usize];
             cell.cell_type = LISTBOX_TEXT;
             cell.color = color;
             if !one_line {
@@ -706,7 +722,13 @@ impl WindowManager {
     }
 
     /// `GLM_ADD_ENTRY`: the row the entry went to, or -1.
-    pub(crate) fn list_box_add(&mut self, host: &mut dyn GuiHost, w: WinId, add: &mut ListAdd, color: u32) -> i32 {
+    pub(crate) fn list_box_add(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        add: &mut ListAdd,
+        color: u32,
+    ) -> i32 {
         let (insert_pos, length, auto_purge) = {
             let l = self.ld(w);
             (l.insert_pos, l.list_length, l.auto_purge)
@@ -734,7 +756,15 @@ impl WindowManager {
         if success {
             match add.kind {
                 LISTBOX_TEXT => {
-                    added = self.add_text_entry(host, w, &add.text.clone(), color, add.row, add.column, add.overwrite)
+                    added = self.add_text_entry(
+                        host,
+                        w,
+                        &add.text.clone(),
+                        color,
+                        add.row,
+                        add.column,
+                        add.overwrite,
+                    )
                 }
                 LISTBOX_IMAGE => {
                     added = self.add_image_entry(
@@ -789,7 +819,7 @@ impl WindowManager {
         overwrite: bool,
     ) -> i32 {
         let text = if text.is_empty() { " " } else { text };
-        let mut add = ListAdd {
+        let add = ListAdd {
             row,
             column,
             kind: LISTBOX_TEXT,
@@ -805,7 +835,9 @@ impl WindowManager {
         };
         let offset = if was_full { 0 } else { 1 };
         let old_bottom = self.bottom_entry(w);
-        let index = self.list_box_add(host, w, &mut add, color);
+        let mut m = Msg::new(GLM_ADD_ENTRY, 0, color as isize);
+        m.add = Some(add);
+        let index = self.int_result(host, w, &mut m);
         if self.ld(w).scroll_if_at_end && index - old_bottom == offset && self.list_box_is_full(w) {
             self.list_box_set_bottom_visible_entry(host, w, index);
         }
@@ -825,7 +857,7 @@ impl WindowManager {
         width: i32,
         color: u32,
     ) -> i32 {
-        let mut add = ListAdd {
+        let add = ListAdd {
             row,
             column,
             kind: LISTBOX_IMAGE,
@@ -835,7 +867,9 @@ impl WindowManager {
             width,
             ..ListAdd::default()
         };
-        self.list_box_add(host, w, &mut add, color)
+        let mut m = Msg::new(GLM_ADD_ENTRY, 0, color as isize);
+        m.add = Some(add);
+        self.int_result(host, w, &mut m)
     }
 
     /// `GadgetListBoxIsFull`.
@@ -846,13 +880,23 @@ impl WindowManager {
     }
 
     /// `GadgetListBoxSetBottomVisibleEntry`.
-    pub fn list_box_set_bottom_visible_entry(&mut self, host: &mut dyn GuiHost, w: WinId, new_pos: i32) {
+    pub fn list_box_set_bottom_visible_entry(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        new_pos: i32,
+    ) {
         let prev = self.bottom_entry(w);
         self.adjust_display(host, w, new_pos - prev + 1, true);
     }
 
     /// `GadgetListBoxSetTopVisibleEntry`.
-    pub fn list_box_set_top_visible_entry(&mut self, host: &mut dyn GuiHost, w: WinId, new_pos: i32) {
+    pub fn list_box_set_top_visible_entry(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        new_pos: i32,
+    ) {
         let prev = self.top_entry(w);
         self.adjust_display(host, w, new_pos - prev, true);
     }
@@ -902,9 +946,10 @@ impl WindowManager {
             return (String::new(), 0);
         }
         match l.rows.get(row as usize).and_then(|r| r.cells.as_ref()) {
-            Some(cells) if cells[column as usize].cell_type == LISTBOX_TEXT => {
-                (cells[column as usize].text.clone(), cells[column as usize].color)
-            }
+            Some(cells) if cells[column as usize].cell_type == LISTBOX_TEXT => (
+                cells[column as usize].text.clone(),
+                cells[column as usize].color,
+            ),
             _ => (String::new(), 0),
         }
     }
@@ -926,7 +971,10 @@ impl WindowManager {
         let l = self.ld(w);
         if row >= 0 && row < l.end_pos {
             if let Some(cells) = l.rows[row as usize].cells.as_ref() {
-                return cells.get(column.max(0) as usize).map(|c| c.user_data).unwrap_or(0);
+                return cells
+                    .get(column.max(0) as usize)
+                    .map(|c| c.user_data)
+                    .unwrap_or(0);
             }
         }
         0
@@ -938,10 +986,16 @@ impl WindowManager {
     }
 
     /// `GadgetListBoxSetSelected( listbox, list, count )`: the system message `GLM_SET_SELECTION`.
-    pub fn list_box_set_selection(&mut self, host: &mut dyn GuiHost, w: WinId, list: &[i32], count: i32) {
+    pub fn list_box_set_selection(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        list: &[i32],
+        count: i32,
+    ) {
         let mut m = Msg::new(GLM_SET_SELECTION, 0, count as isize);
         m.list = list.to_vec();
-        self.list_box_system(host, w, &mut m);
+        self.send_system_msg(host, Some(w), &mut m);
     }
 
     /// `GadgetListBoxGetSelected`: the selected row of a single select list, the selected
@@ -949,7 +1003,11 @@ impl WindowManager {
     pub fn list_box_get_selected(&self, w: WinId) -> Vec<i32> {
         let l = self.ld(w);
         if l.multi_select {
-            l.selections.iter().copied().take_while(|&s| s >= 0).collect()
+            l.selections
+                .iter()
+                .copied()
+                .take_while(|&s| s >= 0)
+                .collect()
         } else {
             vec![l.select_pos]
         }
@@ -957,7 +1015,18 @@ impl WindowManager {
 
     /// `GadgetListBoxReset`.
     pub fn list_box_reset(&mut self, host: &mut dyn GuiHost, w: WinId) {
-        self.list_box_system(host, w, &mut Msg::new(GLM_DEL_ALL, 0, 0));
+        self.send_system_msg(host, Some(w), &mut Msg::new(GLM_DEL_ALL, 0, 0));
+    }
+
+    /// `(Int)winSendSystemMsg(...)` of a message a gadget answers with a number: what the
+    /// gadget put in `ret`, or whether a screen's callback took the message (1) or not (0).
+    fn int_result(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> i32 {
+        let h = self.send_system_msg(host, Some(w), m);
+        if matches!(self.windows[w.0].system, Callback::Builtin(_)) {
+            m.ret as i32
+        } else {
+            (h == Handled::Handled) as i32
+        }
     }
 
     /// `GadgetListBoxSetListLength`.
@@ -1014,7 +1083,13 @@ impl WindowManager {
     }
 
     /// `GadgetListBoxGetEntryBasedOnXY`: the row and the column under a point.
-    pub fn list_box_entry_at(&self, host: &mut dyn GuiHost, w: WinId, x: i32, y: i32) -> (i32, i32) {
+    pub fn list_box_entry_at(
+        &self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        x: i32,
+        y: i32,
+    ) -> (i32, i32) {
         let (i, oob) = self.find_row(host, w, y);
         if oob {
             return (-1, -1);
@@ -1039,7 +1114,12 @@ impl WindowManager {
 
     // ---- input ---------------------------------------------------------------------------------
 
-    pub(crate) fn list_box_input(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    pub(crate) fn list_box_input(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         let owner = self.owner_of(w);
         match m.msg {
             GWM_CHAR => {
@@ -1198,7 +1278,9 @@ impl WindowManager {
                     let l = self.ld(w);
                     (l.double_click_time, l.end_pos, l.force_select)
                 };
-                if last.wrapping_add(dct) > now && (i == old_pos || (old_pos == -1 && i >= 0 && i < end)) {
+                if last.wrapping_add(dct) > now
+                    && (i == old_pos || (old_pos == -1 && i >= 0 && i < end))
+                {
                     self.ld_mut(w).double_click_time = 0;
                     let temp = if old_pos == -1 { i } else { old_pos };
                     self.sys(host, owner, GLM_DOUBLE_CLICKED, w, temp as isize);
@@ -1218,7 +1300,9 @@ impl WindowManager {
             }
             GWM_RIGHT_DOWN => self.audio_feedback(host, w),
             GWM_RIGHT_UP => self.list_box_right_up(host, w, m),
-            GWM_MOUSE_ENTERING | GWM_MOUSE_LEAVING | GWM_LEFT_DRAG => self.list_box_track(host, w, m.msg),
+            GWM_MOUSE_ENTERING | GWM_MOUSE_LEAVING | GWM_LEFT_DRAG => {
+                self.list_box_track(host, w, m.msg)
+            }
             GWM_LEFT_DOWN => {
                 self.audio_feedback(host, w);
                 return Handled::Handled;
@@ -1270,7 +1354,12 @@ impl WindowManager {
         self.send_system_msg(host, owner, &mut out);
     }
 
-    pub(crate) fn list_box_multi_input(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    pub(crate) fn list_box_multi_input(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         let owner = self.owner_of(w);
         match m.msg {
             GWM_CHAR => {
@@ -1316,7 +1405,9 @@ impl WindowManager {
                     self.adjust_display(host, w, -1, true);
                 }
             }
-            GWM_MOUSE_ENTERING | GWM_MOUSE_LEAVING | GWM_LEFT_DRAG => self.list_box_track(host, w, m.msg),
+            GWM_MOUSE_ENTERING | GWM_MOUSE_LEAVING | GWM_LEFT_DRAG => {
+                self.list_box_track(host, w, m.msg)
+            }
             GWM_LEFT_DOWN => {
                 self.audio_feedback(host, w);
                 return Handled::Handled;
@@ -1331,10 +1422,19 @@ impl WindowManager {
     /// `winSetSize` with the resize message to the window's system callback.
     pub fn win_set_size_msg(&mut self, host: &mut dyn GuiHost, w: WinId, width: i32, height: i32) {
         self.win_set_size(w, width, height);
-        self.send_system_msg(host, Some(w), &mut Msg::new(GGM_RESIZED, width as isize, height as isize));
+        self.send_system_msg(
+            host,
+            Some(w),
+            &mut Msg::new(GGM_RESIZED, width as isize, height as isize),
+        );
     }
 
-    pub(crate) fn list_box_system(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    pub(crate) fn list_box_system(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         if self.list_data(w).is_none() {
             return Handled::Ignored;
         }
@@ -1522,7 +1622,11 @@ impl WindowManager {
             GGM_RESIZED => self.list_box_resized(host, w, m.d1 as i32, m.d2 as i32),
             GLM_UPDATE_DISPLAY => {
                 let at = m.d1 as i32;
-                let pos = if at > 0 { self.row_height_at(w, at - 1) + 1 } else { 0 };
+                let pos = if at > 0 {
+                    self.row_height_at(w, at - 1) + 1
+                } else {
+                    0
+                };
                 let l = self.ld_mut(w);
                 l.display_pos = pos;
                 if l.display_pos + l.display_height >= l.total_height {
@@ -1539,6 +1643,7 @@ impl WindowManager {
                 }
                 let id = self.windows[w.0].id as isize;
                 self.sys_i(host, owner, GGM_FOCUS_CHANGE, m.d1, id);
+                m.d2 = 1;
             }
             GSM_SLIDER_TRACK => {
                 let Some(s) = self.ld(w).slider else {
@@ -1569,7 +1674,12 @@ impl WindowManager {
     }
 
     /// `GLM_SET_SELECTION`.
-    fn list_box_set_selection_msg(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    fn list_box_set_selection_msg(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         let owner = self.owner_of(w);
         let count = m.d2 as i32;
         let first = m.list.first().copied().unwrap_or(-1);
@@ -1635,12 +1745,24 @@ impl WindowManager {
             }
             let (height_at, display_pos, display_height) = {
                 let l = self.ld(w);
-                (self.row_height_at(w, first), l.display_pos, l.display_height)
+                (
+                    self.row_height_at(w, first),
+                    l.display_pos,
+                    l.display_height,
+                )
             };
             if height_at < display_pos {
-                self.list_box_system(host, w, &mut Msg::new(GLM_UPDATE_DISPLAY, first as isize, 0));
+                self.list_box_system(
+                    host,
+                    w,
+                    &mut Msg::new(GLM_UPDATE_DISPLAY, first as isize, 0),
+                );
             } else if height_at > display_pos + display_height {
-                self.ld_mut(w).display_pos = if first > 0 { height_at - display_height } else { 0 };
+                self.ld_mut(w).display_pos = if first > 0 {
+                    height_at - display_height
+                } else {
+                    0
+                };
                 self.adjust_display(host, w, 0, true);
             }
         }
@@ -1652,7 +1774,9 @@ impl WindowManager {
     /// `GGM_RESIZED` of a list box.
     fn list_box_resized(&mut self, host: &mut dyn GuiHost, w: WinId, width: i32, height: i32) {
         let l = self.ld(w).clone();
-        let size_of = |mgr: &WindowManager, c: Option<WinId>| c.map(|c| mgr.windows[c.0].size).unwrap_or((0, 0));
+        let size_of = |mgr: &WindowManager, c: Option<WinId>| {
+            c.map(|c| mgr.windows[c.0].size).unwrap_or((0, 0))
+        };
         let down = size_of(self, l.down_button);
         let up = size_of(self, l.up_button);
         let slider = size_of(self, l.slider);
@@ -1709,7 +1833,12 @@ impl WindowManager {
         }
     }
 
-    pub(crate) fn combo_box_input(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    pub(crate) fn combo_box_input(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         let c = self.cd(w);
         let owner = self.owner_of(w);
         match m.msg {
@@ -1734,19 +1863,7 @@ impl WindowManager {
             }
             GWM_WHEEL_DOWN | GWM_WHEEL_UP | GWM_RIGHT_UP => {}
             GWM_LEFT_UP => self.combo_toggle_list(host, w, true),
-            GWM_MOUSE_ENTERING => {
-                if bit(self.windows[w.0].style, GWS_MOUSE_TRACK) {
-                    self.set_state(w, WIN_STATE_HILITED);
-                    self.sys(host, owner, GBM_MOUSE_ENTERING, w, 0);
-                    self.win_set_focus_msg(host, Some(w));
-                }
-            }
-            GWM_MOUSE_LEAVING => {
-                if bit(self.windows[w.0].style, GWS_MOUSE_TRACK) {
-                    self.clear_state(w, WIN_STATE_HILITED);
-                    self.sys(host, owner, GBM_MOUSE_LEAVING, w, 0);
-                }
-            }
+            // The enter and leave cases of the reference are commented out.
             GWM_LEFT_DRAG => {
                 if bit(self.windows[w.0].style, GWS_MOUSE_TRACK) {
                     self.sys(host, owner, GGM_LEFT_DRAG, w, 0);
@@ -1793,7 +1910,12 @@ impl WindowManager {
         self.win_set_lone_window_msg(host, Some(w));
     }
 
-    pub(crate) fn combo_box_system(&mut self, host: &mut dyn GuiHost, w: WinId, m: &mut Msg) -> Handled {
+    pub(crate) fn combo_box_system(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        m: &mut Msg,
+    ) -> Handled {
         let Some(c) = self.combo_data(w).cloned() else {
             return Handled::Ignored;
         };
@@ -1837,7 +1959,9 @@ impl WindowManager {
             }
             GCM_GET_SELECTION => {
                 m.d2 = match c.list_box {
-                    Some(l) => self.list_box_get_selected(l).first().copied().unwrap_or(-1) as isize,
+                    Some(l) => {
+                        self.list_box_get_selected(l).first().copied().unwrap_or(-1) as isize
+                    }
                     None => -1,
                 };
             }
@@ -1861,7 +1985,8 @@ impl WindowManager {
                     if m.d2 == -1 {
                         return Handled::Handled;
                     }
-                    let (text, _color) = self.list_box_get_text(c.list_box.unwrap(), m.d2 as i32, 0);
+                    let (text, _color) =
+                        self.list_box_get_text(c.list_box.unwrap(), m.d2 as i32, 0);
                     if let Some(e) = c.edit_box {
                         self.text_entry_set_text(host, e, &text);
                     }
@@ -1963,11 +2088,16 @@ impl WindowManager {
     // ---- the calls of the screens (`GadgetComboBox*`) ---------------------------------------------
 
     /// `GadgetComboBoxAddEntry`: the row the entry went to, or -1.
-    pub fn combo_box_add_entry(&mut self, host: &mut dyn GuiHost, w: WinId, text: &str, color: u32) -> i32 {
+    pub fn combo_box_add_entry(
+        &mut self,
+        host: &mut dyn GuiHost,
+        w: WinId,
+        text: &str,
+        color: u32,
+    ) -> i32 {
         let mut m = Msg::new(GCM_ADD_ENTRY, 0, color as isize);
         m.text = text.to_string();
-        self.send_system_msg(host, Some(w), &mut m);
-        m.ret as i32
+        self.int_result(host, w, &mut m)
     }
 
     /// `GadgetComboBoxGetText`.

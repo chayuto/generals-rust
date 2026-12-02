@@ -385,7 +385,7 @@ fn create_window(
 /// The draw data the script gives to the windows a list box or a combo box builds inside
 /// itself (`createGadget`, after `gogoGadgetListBox` / `gogoGadgetComboBox`).
 fn assign_part_draw_data(mgr: &mut WindowManager, win: WinId) {
-    use crate::window::MAX_DRAW_DATA;
+    use crate::window::{DrawData, MAX_DRAW_DATA};
     let style = mgr.window(win).style;
     let part = |mgr: &mut WindowManager, target: Option<WinId>, tokens: [&str; 3]| {
         let Some(t) = target else { return };

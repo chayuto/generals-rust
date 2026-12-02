@@ -311,6 +311,11 @@ impl WindowManager {
         }
     }
 
+    /// `m_currMouseRgn`: the window the mouse is in.
+    pub fn mouse_region(&self) -> Option<WinId> {
+        self.curr_mouse_rgn
+    }
+
     pub fn display_size(&self) -> (i32, i32) {
         self.display
     }
