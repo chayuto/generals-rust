@@ -243,9 +243,10 @@ impl PlaceEventTranslator {
         let (start, _) = ctx.host.place_points();
         let x = mouse.x.wrapping_sub(start.x);
         let y = mouse.y.wrapping_sub(start.y);
-        // `sqrt((x * x) + (y * y)) >= 5` over the integer sum
+        // `sqrt((x * x) + (y * y)) >= 5` for an integer sum is `sum >= 25` (a wrapped, negative
+        // sum is a NaN in the C++ and compares false either way)
         let sum = x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y));
-        if (sum as f64).sqrt() >= f64::from(PLACEMENT_DRAG_THRESHOLD_DIST) {
+        if sum >= PLACEMENT_DRAG_THRESHOLD_DIST * PLACEMENT_DRAG_THRESHOLD_DIST {
             ctx.host.place_set_end(mouse);
             return GameMessageDisposition::DestroyMessage;
         }
