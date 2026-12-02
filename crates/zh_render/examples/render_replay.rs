@@ -290,11 +290,51 @@ fn main() -> Result<(), String> {
         positions.len()
     );
 
+    let playing: Vec<f32> = client
+        .drawables()
+        .iter()
+        .flat_map(|d| &d.modules)
+        .filter_map(|m| m.playing.as_ref().map(|p| p.clock.frame))
+        .collect();
+    eprintln!(
+        "{} drawables, {} playing an animation, frames sum {:.1}",
+        client.drawables().len(),
+        playing.len(),
+        playing.iter().sum::<f32>()
+    );
+
     // The camera: the reference default view over the middle of the objects.
     let n = positions.len().max(1) as f32;
     let target = positions.iter().fold([0.0f32; 3], |a, b| {
         [a[0] + b[0] / n, a[1] + b[1] / n, a[2] + b[2] / n]
     });
+    // `ZH_FOCUS_TURRET=1`: look at the first object whose turret is turned away from its rest
+    // angle, and say which it is (a check that turrets follow their targets).
+    let mut target = target;
+    if std::env::var("ZH_FOCUS_TURRET").is_ok() {
+        let sim = &session.state.sim;
+        for id in 1..sim.world.next_object_id {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(ObjectId(id))
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let (a, pitch) = zh_client_core::live_client::turret_angles(sim, rec, 0);
+            if a.abs() > 0.2 {
+                let p = rec.thing.get_position();
+                eprintln!(
+                    "turret of object {id} ({}) at {a:.2} rad, pitch {pitch:.2}, body yaw {:.2}",
+                    rec.thing.get_template(&sim.rules.thing_factory).get_name(),
+                    rec.thing.get_orientation()
+                );
+                target = [p.x, p.y, p.z];
+                break;
+            }
+        }
+    }
     let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
     let t1 = Instant::now();
     let renderer = Renderer::new().ok_or("no GPU adapter")?;
