@@ -83,11 +83,11 @@ pub fn random_variable_value(rng: &mut PrngState, v: &GameClientRandomVariable) 
 /// The `cos(angle)` and `sin(angle)` of the emission code are the C library's, not `GameMath`'s
 /// (`Cos`/`Sin` in the wind code are). Particles are client-only and outside the CRC, and the
 /// oracle matches the platform `cosf`/`sinf` bit for bit, so these two call `std`.
-fn platform_cosf(x: Real) -> Real {
+pub(crate) fn platform_cosf(x: Real) -> Real {
     x.cos() // determinism-ok: client-only effect; the reference calls the platform libm here
 }
 
-fn platform_sinf(x: Real) -> Real {
+pub(crate) fn platform_sinf(x: Real) -> Real {
     x.sin() // determinism-ok: client-only effect; the reference calls the platform libm here
 }
 
@@ -479,6 +479,43 @@ impl ParticleSystem {
     pub fn set_local_transform(&mut self, m: &Matrix3D) {
         self.local_transform = *m;
         self.is_local_identity = false;
+    }
+
+    /// `rotateLocalTransformX`.
+    pub fn rotate_local_transform_x(&mut self, x: Real) {
+        self.local_transform.rotate_x(x);
+        self.is_local_identity = false;
+    }
+
+    /// `rotateLocalTransformY`.
+    pub fn rotate_local_transform_y(&mut self, y: Real) {
+        self.local_transform.rotate_y(y);
+        self.is_local_identity = false;
+    }
+
+    /// `rotateLocalTransformZ`.
+    pub fn rotate_local_transform_z(&mut self, z: Real) {
+        self.local_transform.rotate_z(z);
+        self.is_local_identity = false;
+    }
+
+    /// `setInitialDelay`.
+    pub fn set_initial_delay(&mut self, delay: UnsignedInt) {
+        self.delay_left = delay;
+    }
+
+    /// `setEmissionVolumeSphereRadius`.
+    pub fn set_emission_volume_sphere_radius(&mut self, radius: Real) {
+        if self.t.emission_volume_type == VOL_SPHERE {
+            self.t.emission_volume[0] = radius;
+        }
+    }
+
+    /// `setEmissionVolumeCylinderRadius`.
+    pub fn set_emission_volume_cylinder_radius(&mut self, radius: Real) {
+        if self.t.emission_volume_type == VOL_CYLINDER {
+            self.t.emission_volume[0] = radius;
+        }
     }
 
     pub fn attach_to_drawable(&mut self, id: u32) {

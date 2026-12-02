@@ -84,6 +84,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: The state the draw modules derived from `W3DModelDraw` compute each frame, with the rendering left out: tread scrolling (`W3DTankDraw`, also what `W3D
 
+### `crates/zh_client_core/src/fx_nuggets.rs`
+
+- client: comment: * `RayEffectFXNugget` and `FXListAtBonePosFXNugget` need an object's bones and the ray effect system and are not here.
+
 ### `crates/zh_client_core/src/gadget.rs`
 
 - client: comment: Left out: drawing, fonts and the audio (a click asks the host to play `GUIClick`), the tooltips, and the IME.

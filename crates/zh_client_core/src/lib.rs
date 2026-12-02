@@ -21,6 +21,9 @@ pub mod command_xlat;
 mod command_xlat_tests;
 pub mod derived_draw;
 pub mod drawable;
+pub mod fx_nuggets;
+#[cfg(test)]
+mod fx_nuggets_tests;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
