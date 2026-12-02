@@ -100,6 +100,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: Reference: `vendor/GeneralsX/Core/GameEngine/Source/GameClient/MessageStream/LookAtXlat.cpp` (Release build: the `RTS_DEBUG` pitch, field-of-view and
 
+### `crates/zh_client_core/src/particle_sys.rs`
+
+- client: comment: Not ported: `crc`/`xfer`/`loadPostProcess` (save games), `preloadAssets`, the smudge pass and the per-frame `drawSystems` caller (`TheFramePacer`); a
+
 ### `crates/zh_client_core/src/transitions.rs`
 
 - client: comment: A style whose behaviour is not ported (see the module doc), by its number.
