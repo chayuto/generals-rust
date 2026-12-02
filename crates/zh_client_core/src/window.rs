@@ -34,6 +34,12 @@ pub const WIN_STATUS_NO_INPUT: u32 = 0x0000_0200;
 pub const WIN_STATUS_NO_FOCUS: u32 = 0x0000_0400;
 pub const WIN_STATUS_DESTROYED: u32 = 0x0000_0800;
 pub const WIN_STATUS_NO_FLUSH: u32 = 0x0000_8000;
+pub const WIN_STATUS_RIGHT_CLICK: u32 = 0x0002_0000;
+pub const WIN_STATUS_CHECK_LIKE: u32 = 0x0008_0000;
+pub const WIN_STATUS_ON_MOUSE_DOWN: u32 = 0x0200_0000;
+/// `WinInstanceData::m_state`.
+pub const WIN_STATE_HILITED: u32 = 0x0000_0002;
+pub const WIN_STATE_SELECTED: u32 = 0x0000_0004;
 
 // `GameWindowStyle`, one bit per name of `WindowStyleNames`.
 pub const GWS_PUSH_BUTTON: u32 = 1 << 0;
@@ -187,6 +193,17 @@ pub struct GameWindow {
     pub hilite_text: TextDraw,
     pub callbacks: CallbackNames,
     pub gadget: GadgetData,
+    /// `WinInstanceData::m_state` (`WIN_STATE_*`).
+    pub state: u32,
+    /// `m_instData.m_owner`: where a gadget sends its messages.
+    pub owner: Option<WinId>,
+    /// `m_instData.m_text`.
+    pub text: String,
+    /// The window's system and input callbacks (slice U2, `gadget`).
+    pub system: crate::gadget::Callback,
+    pub input: crate::gadget::Callback,
+    /// `winGetUserData`: what a gadget keeps beside the instance data.
+    pub user: crate::gadget::UserData,
 }
 
 impl GameWindow {
@@ -216,6 +233,12 @@ impl GameWindow {
             hilite_text: TextDraw::default(),
             callbacks: CallbackNames::default(),
             gadget: GadgetData::None,
+            state: 0,
+            owner: None,
+            text: String::new(),
+            system: crate::gadget::Callback::Builtin(crate::gadget::Builtin::Default),
+            input: crate::gadget::Callback::Builtin(crate::gadget::Builtin::Default),
+            user: crate::gadget::UserData::None,
         }
     }
 
@@ -250,18 +273,22 @@ pub struct WindowLayout {
 /// `GameWindowManager`'s window state.
 #[derive(Debug)]
 pub struct WindowManager {
-    windows: Vec<GameWindow>,
+    pub(crate) windows: Vec<GameWindow>,
     /// `m_windowList`: top-level windows, front first.
-    list: Vec<WinId>,
+    pub(crate) list: Vec<WinId>,
     /// `m_modalHead`: the modal stack, head first.
-    modal: Vec<WinId>,
+    pub(crate) modal: Vec<WinId>,
     /// `m_destroyList`.
-    destroyed: Vec<WinId>,
+    pub(crate) destroyed: Vec<WinId>,
     layouts: Vec<WindowLayout>,
-    focus: Option<WinId>,
-    captor: Option<WinId>,
-    grab: Option<WinId>,
-    lone: Option<WinId>,
+    pub(crate) focus: Option<WinId>,
+    pub(crate) captor: Option<WinId>,
+    pub(crate) grab: Option<WinId>,
+    pub(crate) lone: Option<WinId>,
+    /// `m_currMouseRgn`: the window the mouse was last found over.
+    pub(crate) curr_mouse_rgn: Option<WinId>,
+    /// `m_tabList`.
+    pub(crate) tab_list: Vec<WinId>,
     /// `TheDisplay`'s size, which the layout loader scales to.
     display: (i32, i32),
 }
@@ -278,6 +305,8 @@ impl WindowManager {
             captor: None,
             grab: None,
             lone: None,
+            curr_mouse_rgn: None,
+            tab_list: Vec::new(),
             display: (display_width, display_height),
         }
     }

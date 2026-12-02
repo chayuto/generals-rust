@@ -344,8 +344,33 @@ fn create_window(
         gw.callbacks = cb;
         gw.gadget = gadget;
     }
+    // `gogoGadget*`: the gadget's callbacks, owner, data and inner windows; a radio button
+    // keeps the name key of the layout file ahead of the `:` of its name.
+    let screen = {
+        let n = &mgr.window(win).name;
+        let file = n.split(':').next().unwrap_or("");
+        names.name_to_key(file).0
+    };
+    mgr.init_gadget(win, screen);
+    // The callbacks the layout names (and the lexicon knows) replace the gadget's own.
+    {
+        let gw = mgr.window_mut(win);
+        if gw.callbacks.system_resolved {
+            if let Some(n) = gw.callbacks.system.clone() {
+                gw.system = crate::gadget::Callback::from_name(&n);
+            }
+        }
+        if gw.callbacks.input_resolved {
+            if let Some(n) = gw.callbacks.input.clone() {
+                gw.input = crate::gadget::Callback::from_name(&n);
+            }
+        }
+    }
     for child in w.windows() {
         create_window(mgr, child, Some(win), lexicon, names)?;
+    }
+    if mgr.window(win).style & GWS_TAB_CONTROL != 0 {
+        mgr.tab_control_fixup_sub_pane_list(win);
     }
     Ok(win)
 }
