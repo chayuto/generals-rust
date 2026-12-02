@@ -1832,14 +1832,37 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn ai_build_by_supplies(&mut self, player: ScriptPlayer, minimum_cash: Int, template: &str) {
+    fn ai_build_by_supplies(
+        &mut self,
+        player: ScriptPlayer,
+        current: Option<ScriptPlayer>,
+        minimum_cash: Int,
+        template: &str,
+    ) {
         if !self.ai_players.get_mut().contains_key(&player) {
             return;
         }
-        // `TheScriptEngine->getSkirmishEnemyPlayer()`: the player's current enemy (which
-        // `getAiEnemy` may make a skirmish AI choose), else the first human player.
-        let enemy = skirmish_enemy_of(player, self);
+        // `findSupplyCenter` weighs candidates against `getAiEnemy()`, which only a
+        // skirmish AI has.
+        let frame = self.sim.world.frame;
+        let enemy = get_ai_enemy(&mut self.ai_players.borrow_mut(), self, frame, player);
         let enemy_center = enemy.map(|enemy| middle(&self.structure_positions(enemy)));
+        // Anything but a cash generator goes up on the side facing
+        // `TheScriptEngine->getSkirmishEnemyPlayer()`: the *script engine's* current
+        // player's enemy, else the first human player. Not `player`'s `getAiEnemy`.
+        let cash_generator = self
+            .sim
+            .rules
+            .thing_factory
+            .find_template_final(template)
+            .is_none_or(|t| t.is_kind_of(KindOfType::CashGenerator) != FALSE);
+        let towards_enemy = if cash_generator {
+            None
+        } else {
+            current
+                .and_then(|current| skirmish_enemy_of(current, self))
+                .map(|enemy| middle(&self.structure_positions(enemy)))
+        };
         let pathfind_extent = self
             .sim
             .terrain
@@ -1858,6 +1881,7 @@ impl ScriptWorld for LiveWorld<'_> {
             ai,
             player: &mut copy,
             enemy_center,
+            towards_enemy,
             pathfind_extent,
         };
         build_by_supplies(&mut order, minimum_cash, template);
@@ -2024,6 +2048,7 @@ impl ScriptWorld for LiveWorld<'_> {
             ai,
             player: &mut player_copy,
             enemy_center,
+            towards_enemy: None,
             pathfind_extent,
         };
         is_supply_source_safe(&order, min_supplies)

@@ -381,7 +381,12 @@ impl ScriptEngine {
             }
             at::AI_PLAYER_BUILD_SUPPLY_CENTER => {
                 if let Some(p) = self.player_from_name(world, &first) {
-                    world.ai_build_by_supplies(p, third.int_val, &second.string_val);
+                    world.ai_build_by_supplies(
+                        p,
+                        self.current_player,
+                        third.int_val,
+                        &second.string_val,
+                    );
                 }
             }
             at::AI_PLAYER_BUILD_UPGRADE => {

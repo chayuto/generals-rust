@@ -633,7 +633,14 @@ impl ScriptWorld for World {
     }
     // Computer players are not part of the recording.
     fn ai_build_building(&mut self, _player: ScriptPlayer, _template: &str) {}
-    fn ai_build_by_supplies(&mut self, _player: ScriptPlayer, _cash: Int, _template: &str) {}
+    fn ai_build_by_supplies(
+        &mut self,
+        _player: ScriptPlayer,
+        _current: Option<ScriptPlayer>,
+        _cash: Int,
+        _template: &str,
+    ) {
+    }
     fn ai_build_building_nearest_team(
         &mut self,
         _player: ScriptPlayer,

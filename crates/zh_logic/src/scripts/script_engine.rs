@@ -310,8 +310,15 @@ pub trait ScriptWorld {
     // Orders to computer players; a player without an AI ignores them.
     /// `Player::buildSpecificBuilding`.
     fn ai_build_building(&mut self, player: ScriptPlayer, template: &str);
-    /// `Player::buildBySupplies`.
-    fn ai_build_by_supplies(&mut self, player: ScriptPlayer, minimum_cash: Int, template: &str);
+    /// `Player::buildBySupplies`. `current` is the script engine's current player, whose
+    /// `getSkirmishEnemyPlayer` the structure is built towards.
+    fn ai_build_by_supplies(
+        &mut self,
+        player: ScriptPlayer,
+        current: Option<ScriptPlayer>,
+        minimum_cash: Int,
+        template: &str,
+    );
     /// `Player::buildSpecificBuildingNearestTeam`.
     fn ai_build_building_nearest_team(
         &mut self,

@@ -942,6 +942,7 @@ fn matches_cpp_oracle_rows() {
                 ai: &mut ai,
                 player: &mut p1,
                 enemy_center: None,
+                towards_enemy: None,
                 pathfind_extent: extent,
             },
             100,
@@ -1867,4 +1868,42 @@ fn mutation_edge_cases_and_remaining_script_ops() {
     let g1_ai_slot = f3.sim.world.objects.get(g1).unwrap().ai_slot.unwrap();
     let g1_ai = f3.sim.world.modules.payload(g1_ai_slot).unwrap().as_any().unwrap().downcast_ref::<AiUpdate>().unwrap();
     assert!(g1_ai.location_to_guard.y > 300.0); // enemy center y = 500 > 300 -> guard shifts +y
+}
+
+/// `AIPlayer::buildBySupplies` (`AIPlayer.cpp:1913-1921`) puts a defensive structure on the side
+/// of the supply source that faces `TheScriptEngine->getSkirmishEnemyPlayer()`. That is not
+/// `getAiEnemy()`, which `findSupplyCenter` weighs candidates against: g1_173 and six more
+/// games in the generated batch told the two apart.
+#[test]
+fn build_by_supplies_faces_the_skirmish_enemy_not_the_ai_enemy() {
+    use zh_logic::ai::ai_player::{build_by_supplies, SupplyOrder};
+
+    let place = |towards: Option<Coord2D>, enemy_center: Option<Coord2D>| -> Coord3D {
+        let mut f = setup_world(true);
+        let extent = f.sim.terrain.terrain_logic().unwrap().maximum_pathfind_extent();
+        let t1 = f.sim.world.players.player(1).unwrap().default_team.unwrap();
+        spawn(&mut f, "Warehouse", t1, Coord3D::new(300.0, 300.0, 0.0));
+        let mut ai = f.sim.world.ai_players.remove(&1).unwrap();
+        ai.base_center = Coord3D::new(500.0, 500.0, 0.0);
+        let mut p1 = f.sim.world.players.player(1).unwrap().clone();
+        build_by_supplies(
+            &mut SupplyOrder {
+                sim: &f.sim,
+                ai: &mut ai,
+                player: &mut p1,
+                enemy_center,
+                towards_enemy: towards,
+                pathfind_extent: extent,
+            },
+            0,
+            "BaseDef",
+        );
+        p1.build_list.last().expect("a structure was listed").location
+    };
+    let west = place(Some(Coord2D { x: 0.0, y: 300.0 }), None);
+    let east = place(Some(Coord2D { x: 600.0, y: 300.0 }), None);
+    assert!(west.x < 300.0 && east.x > 300.0, "west {west:?} east {east:?}");
+    // `getAiEnemy`'s structures only decide which supply source is worth taking.
+    let moved = place(Some(Coord2D { x: 0.0, y: 300.0 }), Some(Coord2D { x: 600.0, y: 300.0 }));
+    assert!(moved.x < 300.0, "{moved:?}");
 }
