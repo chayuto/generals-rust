@@ -33,6 +33,7 @@ pub mod disconnect_manager;
 pub mod file_transfer;
 pub mod frame_data;
 pub mod frame_metrics;
+pub mod lan;
 pub mod net_transport;
 pub mod network;
 pub mod packet;
