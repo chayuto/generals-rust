@@ -788,7 +788,7 @@ impl ReplaySlot {
     }
 
     /// `GameSlot::setState`. A second `S=` list reaches slots already filled.
-    fn set_state(&mut self, state: i32, name: Vec<u32>, ip: u32) {
+    pub fn set_state(&mut self, state: i32, name: Vec<u32>, ip: u32) {
         let stays_ai =
             self.is_ai() && (slot_state::EASY_AI..=slot_state::BRUTAL_AI).contains(&state);
         if !stays_ai {
