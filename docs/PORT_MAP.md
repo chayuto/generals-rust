@@ -531,11 +531,14 @@
 | `zh_net` | `crates/zh_net/src/connection_manager.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/crc_check.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/defs.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/disconnect_manager.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/file_transfer.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/frame_data.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/frame_metrics.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/net_transport.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/network.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/packet.rs` | `implemented` |
+| `zh_net` | `crates/zh_net/src/session.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
