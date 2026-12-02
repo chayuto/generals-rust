@@ -549,19 +549,23 @@ impl WindowManager {
         self.adjust_display(host, w, 0, true);
     }
 
-    /// `moveRowsDown`: room for a row at `start`.
+    /// `moveRowsDown`: room for a row at `start`; the rows from there to the end move
+    /// down one place, the places past the end keep what they held.
     fn move_rows_down(&mut self, w: WinId, start: i32) {
         let l = self.ld_mut(w);
         let end = l.end_pos.max(0) as usize;
         let start_u = start.max(0) as usize;
-        if end < l.rows.len() && start_u <= end {
-            l.rows.insert(start_u, ListRow::default());
-            l.rows.truncate(l.list_length.max(0) as usize);
+        for k in (start_u..end).rev() {
+            if k + 1 < l.rows.len() {
+                l.rows[k + 1] = l.rows[k].clone();
+            }
         }
         l.end_pos += 1;
         l.insert_pos = l.end_pos;
         if let Some(r) = l.rows.get_mut(start_u) {
-            *r = ListRow::default();
+            r.cells = None;
+            r.height = 0;
+            r.list_height = 0;
         }
         if l.multi_select {
             for s in l.selections.iter_mut() {
@@ -1384,8 +1388,13 @@ impl WindowManager {
                 if l.end_pos <= at || at < 0 {
                     return Handled::Handled;
                 }
-                l.rows.remove(at as usize);
-                l.rows.push(ListRow::default());
+                // The cells go; the rows after the deleted one move up, and the last place
+                // keeps what it held (the row heights are not cleared either).
+                l.rows[at as usize].cells = None;
+                let end = l.end_pos as usize;
+                for k in at as usize..end - 1 {
+                    l.rows[k] = l.rows[k + 1].clone();
+                }
                 l.end_pos -= 1;
                 l.insert_pos = l.end_pos;
                 if l.multi_select {
@@ -1464,11 +1473,20 @@ impl WindowManager {
                 }
                 {
                     let l = self.ld_mut(w);
-                    let n_u = n as usize;
-                    l.rows.drain(0..n_u.min(l.rows.len()));
-                    l.rows.resize(l.list_length.max(0) as usize, ListRow::default());
+                    let (n_u, end) = (n as usize, l.end_pos as usize);
+                    for r in l.rows.iter_mut().take(n_u) {
+                        r.cells = None;
+                    }
+                    for k in 0..end - n_u {
+                        l.rows[k] = l.rows[k + n_u].clone();
+                    }
                     l.end_pos -= n;
                     l.insert_pos = l.end_pos;
+                    for i in 0..n_u {
+                        if let Some(r) = l.rows.get_mut(l.end_pos as usize + i) {
+                            r.cells = None;
+                        }
+                    }
                     if l.multi_select {
                         let mut i = 0;
                         while l.selections.get(i).copied().unwrap_or(-1) >= 0 {
