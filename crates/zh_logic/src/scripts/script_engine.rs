@@ -222,6 +222,12 @@ pub trait ScriptWorld {
     /// `setOrientation` (if given), then `setPosition`.
     fn place_object(&mut self, _id: ObjectId, _angle: Option<Real>, _at: &Coord3D) {}
     fn frame(&self) -> UnsignedInt;
+    /// The frame the world last made or destroyed an object that counts for the
+    /// script conditions (`GameLogic` side of `notifyOfObjectCreationOrDestruction`).
+    /// A world that keeps no such frame says 0.
+    fn object_count_changed_frame(&self) -> UnsignedInt {
+        0
+    }
     /// `GameLogicRandomValue(lo, hi)`.
     #[cfg_attr(feature = "call-sites", track_caller)]
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int;
@@ -1352,6 +1358,17 @@ impl ScriptEngine {
 
     /// One turn of the `executeActions` loop.
     pub fn execute_action(&mut self, world: &mut dyn ScriptWorld, action: &mut ScriptAction) {
+        self.execute_action_body(world, action);
+        // The reference hears of an object made or destroyed by the action at once
+        // (`Object.cpp:585`, `:612`), so a script that runs later in the same update
+        // sees the frame as changed and works its count conditions out again.
+        let counted = world.object_count_changed_frame();
+        if counted > self.frame_object_count_changed {
+            self.notify_of_object_creation_or_destruction(counted);
+        }
+    }
+
+    fn execute_action_body(&mut self, world: &mut dyn ScriptWorld, action: &mut ScriptAction) {
         match action.action_type {
             at::SET_COUNTER => self.set_counter(action),
             at::SET_TREE_SWAY => self.set_sway(action),

@@ -648,6 +648,10 @@ impl ScriptWorld for LiveWorld<'_> {
         self.sim.world.frame
     }
 
+    fn object_count_changed_frame(&self) -> UnsignedInt {
+        self.sim.world.object_count_changed_frame
+    }
+
     #[cfg_attr(feature = "call-sites", track_caller)]
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int {
         self.sim.world.rng.get_game_logic_random_value(lo, hi)
