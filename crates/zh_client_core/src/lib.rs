@@ -21,6 +21,9 @@ pub mod command_xlat;
 mod command_xlat_tests;
 pub mod derived_draw;
 pub mod drawable;
+pub mod fx_nuggets;
+#[cfg(test)]
+mod fx_nuggets_tests;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
@@ -39,6 +42,10 @@ pub mod camera;
 pub mod model_state;
 pub mod terrain_mesh;
 pub mod place_xlat;
+pub mod particle_draw;
+pub mod particle_sys;
+#[cfg(test)]
+mod particle_sys_tests;
 pub mod pose;
 pub mod roads;
 pub mod select_xlat;

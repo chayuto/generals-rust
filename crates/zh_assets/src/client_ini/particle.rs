@@ -131,6 +131,8 @@ impl ParticleSystemTemplate {
         Self {
             alpha_key,
             priority: 1,
+            // `ParticleSystemInfo::ParticleSystemInfo`: WIND_MOTION_NOT_USED.
+            wind_motion: 1,
             wind_angle_change_min: 0.15,
             wind_angle_change_max: 0.45,
             wind_motion_start_angle_max: PI / 4.0,
