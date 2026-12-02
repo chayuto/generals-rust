@@ -29,6 +29,7 @@ pub mod gadget_list;
 pub mod gadget_small;
 pub mod input;
 pub mod live_client;
+pub mod live_effects;
 pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;

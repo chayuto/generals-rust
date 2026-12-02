@@ -132,6 +132,10 @@ pub struct ModelConditionBoneSpec {
     flags: UnsignedInt,
     /// `m_publicBones`, without the module's `ExtraPublicBone`s.
     pub public_bones: Vec<String>,
+    /// `m_particleSysBones`: each `ParticleSysBone` as the lower-case bone name and the
+    /// particle system template's name (`None` is kept as written). The client makes the
+    /// systems (`W3DModelDraw::recalcBonesForClientParticleSystems`); the logic only parses them.
+    pub particle_bones: Vec<(String, String)>,
     pub weapons: [WeaponSlotBones; WEAPON_SLOTS],
     pub turrets: [TurretSpec; MAX_TURRETS],
     anims_copied_from_default: bool,
@@ -361,6 +365,11 @@ fn parse_state_field(
         "TurretArtPitch" => ini.parse_angle_real(&mut info.turrets[0].art_pitch)?,
         "AltTurretArtAngle" => ini.parse_angle_real(&mut info.turrets[1].art_angle)?,
         "AltTurretArtPitch" => ini.parse_angle_real(&mut info.turrets[1].art_pitch)?,
+        "ParticleSysBone" => {
+            let bone = ini.next_ascii_string()?.to_ascii_lowercase();
+            let system = ini.next_token(SEPS_DEFAULT)?.to_owned();
+            info.particle_bones.push((bone, system));
+        }
         "WeaponFireFXBone" => {
             let (slot, name) = weapon_bone_name(info, ini)?;
             info.weapons[slot].fire_fx = name;

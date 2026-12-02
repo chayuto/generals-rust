@@ -10,6 +10,7 @@
 
 pub mod atlas;
 mod exec;
+pub mod particles;
 pub mod png;
 mod renderer;
 pub mod texture;

@@ -9,8 +9,8 @@
 //! where the C++ cast is undefined). The shader is the template's `ParticleShaderType`; the
 //! host maps it to a blend mode with [`blend_for_shader`].
 //!
-//! This has unit tests only: it is a copy of state into arrays, and the drawing it feeds
-//! (`zh_render`) is not written.
+//! This has unit tests only: it is a copy of state into arrays. The drawing it feeds is
+//! `zh_render::particles`, with an image regression test.
 
 use zh_common::math::{Coord3D, PI};
 use zh_common::types::{Int, Real, UnsignedInt};

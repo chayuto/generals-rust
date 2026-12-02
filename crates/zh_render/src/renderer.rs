@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use wgpu::util::DeviceExt;
 use zh_client_core::house_color::is_house_color_texture;
 use zh_client_core::mesh_prep::shader;
+use zh_client_core::particle_draw::{ParticleBatch, ParticleBlend};
 use zh_client_core::model_scene::ObjectDraw;
 use zh_client_core::terrain_mesh::TerrainMesh;
 
@@ -120,6 +121,7 @@ pub fn texture_key(name: &str, house_color: i32) -> TextureKey {
 
 use crate::atlas::Image;
 use crate::exec::block_on;
+use crate::particles::{build_particle_mesh, CameraAxes, PARTICLE_SHADER, PARTICLE_VERTEX_FLOATS};
 
 const TERRAIN_SHADER: &str = r#"
 struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
@@ -231,6 +233,10 @@ pub struct Extras<'a> {
     pub shroud: Option<ShroudImage<'a>>,
     /// The fraction of its light a fogged ghost gets (`m_fogAlpha / m_clearAlpha`).
     pub fog_light: f32,
+    /// The particle systems' batches (`zh_client_core::particle_draw::gather_batches`), drawn
+    /// after everything else. Their textures come from the scene's texture map under
+    /// `texture_key(<lower-case file name>, 0)`; a batch without an image is drawn white.
+    pub particles: &'a [ParticleBatch],
 }
 
 impl Default for Extras<'_> {
@@ -238,6 +244,7 @@ impl Default for Extras<'_> {
         Self {
             shroud: None,
             fog_light: 127.0 / 255.0,
+            particles: &[],
         }
     }
 }
@@ -249,6 +256,8 @@ pub struct Renderer {
     terrain: wgpu::RenderPipeline,
     boxes: wgpu::RenderPipeline,
     models: BTreeMap<Blend, wgpu::RenderPipeline>,
+    /// The particle pipelines by [`particle_slot`].
+    particles: Vec<wgpu::RenderPipeline>,
     terrain_layout: wgpu::BindGroupLayout,
     box_layout: wgpu::BindGroupLayout,
     /// The adapter's name, for logs.
@@ -257,6 +266,16 @@ pub struct Renderer {
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// The index of a particle blend in `Renderer::particles`.
+fn particle_slot(b: ParticleBlend) -> usize {
+    match b {
+        ParticleBlend::Additive => 0,
+        ParticleBlend::Alpha => 1,
+        ParticleBlend::AlphaTest => 2,
+        ParticleBlend::Multiply => 3,
+    }
+}
 
 fn f32s(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
@@ -531,12 +550,46 @@ impl Renderer {
                 ),
             );
         }
+        // `_PresetAdditiveSpriteShader` (one, one), `_PresetAlphaSpriteShader`,
+        // `_PresetATestSpriteShader` (depth written) and `_PresetMultiplicativeSpriteShader`.
+        let one_one = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let particle_attrs =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4];
+        let particles = [
+            ("fs_add", Some(one_one), false),
+            ("fs_alpha", Some(wgpu::BlendState::ALPHA_BLENDING), false),
+            ("fs_test", None, true),
+            ("fs_mul", Some(multiplicative), false),
+        ]
+        .into_iter()
+        .map(|(fs, state, write)| {
+            make(
+                "particles",
+                PARTICLE_SHADER,
+                &terrain_layout,
+                (PARTICLE_VERTEX_FLOATS * 4) as u64,
+                &particle_attrs,
+                fs,
+                state,
+                write,
+                wgpu::CompareFunction::LessEqual,
+            )
+        })
+        .collect();
         Some(Renderer {
             device,
             queue,
             terrain,
             boxes,
             models,
+            particles,
             terrain_layout,
             box_layout,
             adapter_name,
@@ -836,6 +889,78 @@ impl Renderer {
             ));
         }
 
+        // Particles: their triangles in draw order, and a bind group a texture.
+        let axes = CameraAxes::from_view_proj(&scene.view_proj);
+        let particle_mesh = build_particle_mesh(extras.particles, &axes);
+        let particle_vb = self.buffer(
+            &f32s(&particle_mesh.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let clamp = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let mut particle_textures: Vec<wgpu::Texture> = Vec::new();
+        let mut particle_groups: BTreeMap<String, wgpu::BindGroup> = BTreeMap::new();
+        for run in &particle_mesh.runs {
+            if particle_groups.contains_key(&run.texture) {
+                continue;
+            }
+            let image = scene
+                .textures
+                .get(&texture_key(&run.texture.to_ascii_lowercase(), 0))
+                .unwrap_or(&white);
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("particle texture"),
+                    size: wgpu::Extent3d {
+                        width: image.width,
+                        height: image.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &image.rgba,
+            );
+            let view = texture.create_view(&Default::default());
+            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.terrain_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&clamp),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&shroud_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            });
+            particle_textures.push(texture);
+            particle_groups.insert(run.texture.clone(), group);
+        }
+
         let bytes_per_row = (w * 4).div_ceil(256) * 256;
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -897,6 +1022,15 @@ impl Renderer {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..*count, 0, 0..1);
+            }
+            // The particles come last (`DoParticles` from `WW3D::Flush`).
+            if !particle_mesh.runs.is_empty() {
+                pass.set_vertex_buffer(0, particle_vb.slice(..));
+                for run in &particle_mesh.runs {
+                    pass.set_pipeline(&self.particles[particle_slot(run.blend)]);
+                    pass.set_bind_group(0, &particle_groups[&run.texture], &[]);
+                    pass.draw(run.first..run.first + run.count, 0..1);
+                }
             }
         }
         encoder.copy_texture_to_buffer(

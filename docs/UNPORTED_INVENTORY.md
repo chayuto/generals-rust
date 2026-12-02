@@ -104,6 +104,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: Reference: `vendor/GeneralsX/Core/GameEngine/Source/GameClient/MessageStream/LookAtXlat.cpp` (Release build: the `RTS_DEBUG` pitch, field-of-view and
 
+### `crates/zh_client_core/src/particle_sys.rs`
+
+- client: comment: Not ported: `crc`/`xfer`/`loadPostProcess` (save games), `preloadAssets`, the smudge pass and the per-frame `drawSystems` caller (`TheFramePacer`); a
+
 ### `crates/zh_client_core/src/roads.rs`
 
 - client: comment: Not ported (the pieces are left as plain overlapping strips): `insertTeeIntersections` and the `loadTee`, `loadY`, `loadH` and four way pieces, `inser
@@ -115,10 +119,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_client_core/src/shroud.rs`
 
 - client: comment: Not ported: `DO_FOG_INTERPOLATION` is undefined in the reference, so cells change at once, and the debug-only `m_fogOfWarOn` 4-4-4-4 format is not bui
-
-### `crates/zh_client_core/src/particle_sys.rs`
-
-- client: comment: Not ported: `crc`/`xfer`/`loadPostProcess` (save games), `preloadAssets`, the smudge pass and the per-frame `drawSystems` caller (`TheFramePacer`); a
 
 ### `crates/zh_client_core/src/transitions.rs`
 
