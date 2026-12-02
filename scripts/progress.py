@@ -85,7 +85,7 @@ def markers(inventory_output):
             "unknown_markers": int(m.group(4))}
 
 
-CLIENT_CRATES = ("zh_assets", "zh_client_core")  # stages 2 to 5 so far
+CLIENT_CRATES = ("zh_assets", "zh_client_core", "zh_net")  # stages 2 to 6 so far
 
 
 def rust_lines(root):
