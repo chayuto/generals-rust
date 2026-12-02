@@ -14,10 +14,10 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 packets ported | 332 of 463 (72%) | all needed ones |
 | Stage 1 C++ lines in ported packets | 295,744 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
-| Generated games matching over their whole length | 147 of 200 recorded; median first difference at frame 14,700 | at least 200 recorded, all matching |
+| Generated games matching over their whole length | 148 of 200 recorded; median first difference at frame 14,900 | at least 200 recorded, all matching |
 | Game-state markers still open in the inventory | 101 (and 46 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 249,739 | - |
-| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`) | 29,305 | the client's C++ (221,386 lines) rewritten |
+| Rust lines in `crates/*/src` | 254,136 | - |
+| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`) | 33,510 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -50,6 +50,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-02 | U2 interface controls (all ten gadgets and input routing; 10,500 scripted events match C++ on every retail layout). Fix: a dead or observing player's team takes no unit. A build-placement fix that broke six games was reverted, and the gate now runs the 200 games before pushing | about 1.1M | 144 of 200 |
 | 2026-12-03 | U3 first part (keyboard, mouse, key bindings, camera keys; 12,900 messages match C++). Renderer on Metal (`wgpu`, owner-approved): terrain mesh matches C++ on all 171 maps; W3D models match C++ on every model in use; a replay frame renders offscreen with textured models, player colours and the reference camera | about 1.0M | 144 of 200 |
 | 2026-12-03 | Fixes: `buildBySupplies` uses the AI enemy for the supply choice and the script engine's skirmish enemy for the offset; a transport's riders are marked destroyed before they leave it | about 155k | 147 of 200 |
+| 2026-12-03 | Input orders (selection matches C++ on 9,426 messages; placement and click orders unit-tested); renderer: live animation, turrets, attached models, water. Fixes: `guardSupplyCenter` enemy; `canDoSpecialPowerAtLocation` ported | about 1.0M | 148 of 200 |
 
 ## Keeping this current
 
