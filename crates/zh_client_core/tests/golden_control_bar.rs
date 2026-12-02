@@ -9,7 +9,7 @@
 //! The rows come from inline INI, not from retail data, so the test needs no game files.
 
 use zh_client_core::control_bar::*;
-use zh_common::golden_json::{extract_vector_lines, get_i32, get_str};
+use zh_common::golden_json::{get_i32, get_str};
 use zh_common::types::{Int, ObjectId};
 use zh_logic::modules::module::CanMakeType;
 use zh_logic::rules::command_button::GuiCommandType as G;
@@ -93,6 +93,15 @@ impl ControlBarHost for Facts {
     }
 }
 
+/// The `{"cat": ...}` rows (`extract_vector_lines` wants `"seed"` rows).
+fn rows() -> Vec<&'static str> {
+    VECTORS
+        .lines()
+        .map(|l| l.trim().trim_end_matches(','))
+        .filter(|l| l.starts_with("{\"cat\""))
+        .collect()
+}
+
 fn availability_code(a: CommandAvailability) -> i32 {
     match a {
         CommandAvailability::Restricted => 0,
@@ -109,7 +118,7 @@ fn command_availability_matches_the_reference_for_every_case() {
     let mut cases = 0;
     let mut mismatches = Vec::new();
     let mut tally = [0i32; 6];
-    for line in extract_vector_lines(VECTORS) {
+    for line in rows() {
         if get_str(line, "cat") != Some("Case") {
             continue;
         }
@@ -170,7 +179,7 @@ fn command_availability_matches_the_reference_for_every_case() {
         }
         cases += 1;
     }
-    for line in extract_vector_lines(VECTORS) {
+    for line in rows() {
         if get_str(line, "cat") == Some("Setup") && get_str(line, "field") == Some("cases") {
             assert_eq!(get_i32(line, "count"), Some(cases), "case count");
         }
@@ -185,6 +194,7 @@ fn command_availability_matches_the_reference_for_every_case() {
             );
         }
     }
+    assert_eq!(cases, 864, "every case of the oracle is run");
     assert!(
         mismatches.is_empty(),
         "{} of {cases} cases differ; first: {:?}",

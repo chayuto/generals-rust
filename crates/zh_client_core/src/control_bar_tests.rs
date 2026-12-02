@@ -719,6 +719,34 @@ fn click_with_nothing_selected_goes_back_to_the_empty_context() {
 }
 
 #[test]
+fn sell_and_evacuate_work_on_a_disabled_object_but_not_a_subdued_one() {
+    use CommandAvailability as A;
+    let w = World::new();
+    let sell = CbButton::new("Sell", GuiCommandType::Sell);
+    let mut o = CbObject {
+        disabled: true,
+        ..Default::default()
+    };
+    assert_eq!(availability(&w, &sell, &o), A::Available);
+    o.subdued = true;
+    assert_eq!(availability(&w, &sell, &o), A::Restricted);
+    o.script_unsellable = true;
+    assert_eq!(availability(&w, &sell, &o), A::Hidden);
+    let evac = CbButton::new("Evac", GuiCommandType::Evacuate);
+    let mut o = CbObject {
+        disabled: true,
+        contain: Some(CbContain {
+            contain_count: 2,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(availability(&w, &evac, &o), A::Available);
+    o.contain.as_mut().unwrap().contain_count = 0;
+    assert_eq!(availability(&w, &evac, &o), A::Restricted);
+}
+
+#[test]
 fn flashing_buttons_toggle_every_ten_frames() {
     let mut w = World::new();
     let stop = w.add_button("Stop", GuiCommandType::Stop, 0);
