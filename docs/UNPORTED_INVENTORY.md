@@ -105,6 +105,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - client: comment: A style whose behaviour is not ported (see the module doc), by its number.
 - client: comment: The other twelve styles (`BUTTONFLASH`, `WINSCALEUP`, `MAINMENUSCALEUP`, `TYPETEXT`, `SCREENFADE`, `COUNTUP`, `FULLFADE`, `TEXTONFRAME`, `MAINMENUMEDI
 
+### `crates/zh_client_core/src/water.rs`
+
+- client: comment: Not here: the pixel shader's sparkle and noise stages, the soft shore edge (`ShowSoftWaterEdge` with the destination alpha), reflections, the shroud's
+
 ### `crates/zh_common/src/io/map_object.rs`
 
 - client: comment: The render objects, the editor colour and the tree id are client data and are left out.

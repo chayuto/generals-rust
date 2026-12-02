@@ -474,7 +474,10 @@ fn a_turret_bone_turned_between_frames_changes_the_image() {
     };
     let (w0, _, n0) = draw(a);
     let (w1, _, n1) = draw(b);
-    assert!(n0 > 200 && n1 > 100, "both frames show the slab: {n0}, {n1}");
+    assert!(
+        n0 > 200 && n1 > 100,
+        "both frames show the slab: {n0}, {n1}"
+    );
     // The pose changed what is drawn.
     assert!(
         w1.abs_diff(w0) >= 3 || n1.abs_diff(n0) > 100,
@@ -551,10 +554,16 @@ fn a_water_plane_covers_its_polygon_and_blends_by_its_alpha() {
     };
     let (strong, _) = draw(opaque);
     let (strong_half, any_half) = draw(water_draw(&[lake], &style(128), 0.0));
-    assert!(strong > 300, "an opaque plane shows its colour: {strong} px");
+    assert!(
+        strong > 300,
+        "an opaque plane shows its colour: {strong} px"
+    );
     assert!(
         strong_half * 4 < strong,
         "half alpha blends with what lies below: {strong_half} against {strong}"
     );
-    assert!(any_half > 200, "the blended water still tints: {any_half} px");
+    assert!(
+        any_half > 200,
+        "the blended water still tints: {any_half} px"
+    );
 }
