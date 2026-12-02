@@ -126,6 +126,8 @@ struct World {
     enemy: Option<ScriptPlayer>,
     ui: Vec<ScriptUiCommand>,
     calls: Vec<String>,
+    /// The frame an object was last made or destroyed (the sim's side of the count).
+    count_frame: UnsignedInt,
 }
 
 impl World {
@@ -156,6 +158,7 @@ impl World {
             enemy: None,
             ui: Vec::new(),
             calls: Vec::new(),
+            count_frame: 0,
         }
     }
 
@@ -299,6 +302,9 @@ impl World {
 impl ScriptWorld for World {
     fn frame(&self) -> UnsignedInt {
         self.frame
+    }
+    fn object_count_changed_frame(&self) -> UnsignedInt {
+        self.count_frame
     }
     fn logic_random(&mut self, lo: Int, hi: Int) -> Int {
         self.rng.get_game_logic_random_value(lo, hi)
@@ -534,6 +540,7 @@ impl ScriptWorld for World {
         self.calls.push(format!("destroy {}", id.0));
     }
     fn kill_object(&mut self, id: ObjectId) {
+        self.count_frame = self.frame;
         self.calls.push(format!("kill {}", id.0));
     }
     fn set_all_difficulty_bonuses(&mut self, enable: bool) {
@@ -2026,4 +2033,21 @@ fn a_team_can_stop_its_sequence_and_the_next_one_follows() {
     engine.update(&mut world);
     assert_eq!(engine.counter("b").map(|c| c.value), Some(1));
     assert!(engine.sequential.is_empty());
+}
+
+/// `Object.cpp:585`/`:612` tell the script engine at once, so the scripts that run after an
+/// action which made or destroyed an object in the same update already see the new frame
+/// (g1_141: a plane made by a script action, a later script's timer started a frame late).
+#[test]
+fn an_action_that_changes_the_object_count_is_heard_in_the_same_update() {
+    let mut world = small_world();
+    world.frame = 50;
+    let mut engine = ScriptEngine::new();
+    assert_eq!(engine.frame_object_count_changed, 0);
+    engine.calling_object = Some(ObjectId(2));
+    engine.execute_action(
+        &mut world,
+        &mut action(at::NAMED_KILL, vec![text("<This Object>")]),
+    );
+    assert_eq!(engine.frame_object_count_changed, 50);
 }
