@@ -15,7 +15,8 @@ use zh_client_core::command_xlat::{ActionType, CanAttackResult, CommandHost, Sel
 use zh_client_core::look_at::{ViewHost, ViewLocation};
 use zh_client_core::place_xlat::PlaceHost;
 use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost};
-use zh_client_core::xlat::ClientHost;
+use zh_client_core::xlat::{ClientHost, UiHint};
+use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_common::math::{Coord2D, Coord3D, ICoord2D, IRegion2D};
 use zh_common::types::{DrawableId, Int, ObjectId, Real, Relationship, UnsignedInt};
 use zh_logic::player::squad::is_selectable;
@@ -50,6 +51,10 @@ pub struct UiState {
     /// `Mouse::setCursor`'s index; `0` is the arrow.
     pub cursor: Int,
     pub mouse_locked: bool,
+    /// `m_dragSelectRegion` while a drag select is under way (`BeginAreaSelect` of the hint spy).
+    pub drag_region: Option<IRegion2D>,
+    /// `getMousedOverDrawableID`: the drawable under the cursor.
+    pub hovered: Option<ObjectId>,
 }
 
 /// What a pass of the translators can see and change.
@@ -415,6 +420,21 @@ impl CommandHost for AppHost<'_> {
 impl ClientHost for AppHost<'_> {
     fn is_in_replay_game(&self) -> bool {
         self.in_replay
+    }
+    /// The hints `InGameUI` keeps for the draw: the drag region (`setSelectionRegion`, cleared by
+    /// `endAreaSelectHint`) and the drawable the cursor is over (`m_mousedOverDrawableID`).
+    fn ui_hint(&mut self, hint: UiHint, msg: &GameMessage) {
+        match hint {
+            UiHint::BeginAreaSelect => {
+                self.ui.drag_region = Some(msg.get_argument(0).pixel_region);
+            }
+            UiHint::EndAreaSelect => self.ui.drag_region = None,
+            UiHint::Mouseover => {
+                self.ui.hovered = (msg.message_type() == GameMessageType::MsgMouseoverDrawableHint)
+                    .then(|| ObjectId(msg.get_argument(0).drawable_id.0));
+            }
+            _ => {}
+        }
     }
     fn local_player_active(&self) -> bool {
         true

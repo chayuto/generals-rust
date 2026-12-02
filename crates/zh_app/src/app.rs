@@ -20,10 +20,12 @@
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
 
+use zh_client_core::frame_scene::LayerToggles;
 use zh_client_core::live_client::LiveClient;
 use zh_client_core::live_effects::LiveEffects;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
+use zh_client_core::shroud::ShroudTracker;
 use zh_common::io::recorder::ReplayCommand;
 use zh_common::types::{Int, UnsignedInt};
 use zh_logic::gamelogic::session::{Checkpoint, GameSession};
@@ -145,6 +147,13 @@ pub struct App<L: Logic> {
     pub models: Option<Models>,
     /// The map's terrain, for drawing.
     pub scene: Option<crate::render::MapScene>,
+    /// The player whose shroud and fog the frame shows (`None` shows everything). A skirmish
+    /// shows the human's, a replay viewer chooses with `--player`.
+    pub shroud_player: Option<Int>,
+    /// `Drawable::m_shroudClearFrame`, per object, for the shroud player.
+    pub tracker: ShroudTracker,
+    /// Which layers a frame builds.
+    pub toggles: LayerToggles,
     /// The wall clock in milliseconds: the sum of the client frames' lengths.
     pub time_ms: UnsignedInt,
     /// Client frames run (`TheGameClient->getFrame()` counts logic frames; this counts draws).
@@ -178,12 +187,24 @@ impl<L: Logic> App<L> {
             effects: None,
             models: None,
             scene: None,
+            shroud_player: None,
+            tracker: ShroudTracker::default(),
+            toggles: LayerToggles::default(),
             time_ms: 0,
             client_frames: 0,
             edge_scroll: false,
             local_player,
             outbox: Vec::new(),
             sent: Vec::new(),
+        }
+    }
+
+    /// Chooses the player whose view the frame shows: its shroud and fog, and the effects it
+    /// can see (`None`: everything).
+    pub fn set_viewer(&mut self, player: Option<Int>) {
+        self.shroud_player = player;
+        if let Some(e) = self.effects.as_mut() {
+            e.local_player = player;
         }
     }
 
@@ -256,6 +277,9 @@ impl<L: Logic> App<L> {
         }
         if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
             effects.update(sim, &self.client, &mut models.assets, frame);
+        }
+        if let Some(player) = self.shroud_player {
+            self.tracker.observe(sim, player, frame);
         }
         // What was selected and has died is no longer selected.
         let dead = |id: zh_common::types::ObjectId| {

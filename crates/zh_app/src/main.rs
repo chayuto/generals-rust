@@ -16,7 +16,7 @@ use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
 use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app (--replay NAME | --skirmish MAP) [--frames A:B] [--every N] \
-[--out DIR] [--size WxH] [--human T] [--ai T] [--seed S] (--offscreen | --window)";
+[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] (--offscreen | --window)";
 
 #[derive(Default)]
 struct Args {
@@ -31,6 +31,8 @@ struct Args {
     seed: i32,
     offscreen: bool,
     window: bool,
+    /// `--player N`: show what player N sees (the shroud and fog of war).
+    player: Option<i32>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -80,6 +82,13 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                 a.seed = value("--seed")?
                     .parse()
                     .map_err(|_| "--seed S is a number")?
+            }
+            "--player" => {
+                a.player = Some(
+                    value("--player")?
+                        .parse()
+                        .map_err(|_| "--player N is a number")?,
+                )
             }
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
@@ -138,6 +147,7 @@ fn run() -> Result<(), String> {
     if let Some(name) = &args.replay {
         let bytes = retail.replay_bytes(name)?;
         let (mut app, frames) = retail.start_replay(&bytes, w, h, true)?;
+        app.set_viewer(args.player);
         return drive(&mut app, &args, Some(frames));
     }
     let map = args.skirmish.clone().unwrap_or_default();

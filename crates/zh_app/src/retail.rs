@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use zh_client_core::frame_scene::WaterRules;
 use zh_client_core::live_effects::{EventQueue, LiveEffects};
 use zh_client_core::model_assets::ModelAssets;
 use zh_client_core::particle_sys::ParticleSettings;
@@ -50,6 +51,7 @@ struct ClientData {
     templates:
         std::collections::BTreeMap<String, zh_assets::client_ini::particle::ParticleSystemTemplate>,
     fx_lists: std::collections::BTreeMap<String, zh_assets::client_ini::fx_list::FxList>,
+    water: WaterRules,
 }
 
 impl ClientData {
@@ -70,6 +72,10 @@ impl ClientData {
             },
             templates: loader.stores.client.particle_systems.clone(),
             fx_lists: loader.stores.client.fx_lists.clone(),
+            water: WaterRules {
+                sets: loader.stores.client.water_sets.clone(),
+                transparency: loader.stores.client.water_transparency.clone(),
+            },
         }
     }
 }
@@ -132,13 +138,23 @@ impl Retail {
             app.models = Some(Models {
                 assets: ModelAssets::new(move |path: &str| reader(path)),
             });
-            app.scene = Some(MapScene::build(map_bytes, read)?);
+            app.scene = Some(MapScene::build(
+                map_bytes,
+                read,
+                &app.logic.session.state.sim.rules,
+                &data.water,
+            )?);
             let events = EventQueue::new();
             app.logic.session.state.sim.client = events.sink();
             let mut effects =
                 LiveEffects::new(&data.templates, &data.fx_lists, data.particles, events);
             effects.local_player = None;
             app.effects = Some(effects);
+            // A skirmish shows what the human sees; a replay shows everything unless asked.
+            if app.logic.session.replay().is_none() {
+                let me = app.local_player;
+                app.set_viewer(Some(me));
+            }
         }
         Ok(app)
     }
