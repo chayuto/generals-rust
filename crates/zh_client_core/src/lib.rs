@@ -42,6 +42,7 @@ pub mod camera;
 pub mod model_state;
 pub mod terrain_mesh;
 pub mod place_xlat;
+pub mod particle_draw;
 pub mod particle_sys;
 #[cfg(test)]
 mod particle_sys_tests;

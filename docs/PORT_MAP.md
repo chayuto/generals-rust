@@ -410,6 +410,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_scene.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/particle_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
