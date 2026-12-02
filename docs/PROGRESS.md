@@ -16,8 +16,8 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Corpus games matching over their whole length | 24 of 24 | all |
 | Generated games matching over their whole length | 144 of 200 recorded; median first difference at frame 14,700 | at least 200 recorded, all matching |
 | Game-state markers still open in the inventory | 101 (and 46 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 243,287 | - |
-| of which client (`zh_assets`, `zh_client_core`, `zh_net`) | 22,939 | the client's C++ (221,386 lines) rewritten |
+| Rust lines in `crates/*/src` | 249,653 | - |
+| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`) | 29,305 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -28,7 +28,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 |---|---|---|
 | 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects. | `ROI_PLAN.md` "When Stage 1 is done" |
 | 2. Assets and client INI | Mostly done (2026-12-02): every retail client INI block parses (A2); `.str`, `.wnd`, visual `.map`, `.wak` and animated pointer readers read every retail file (A1); the bone catalogue matches C++ (A3). | every retail asset and client INI opens in Rust |
-| 3. Renderer | Started: `zh_client_core` has model state selection, the animation pose and clock (match C++); animation choice, derived draws and the camera are in progress (R1). The named crates are asked for before `R2`. | a replay plays back on screen |
+| 3. Renderer | In progress (macOS, Metal through `wgpu`): a replay frame renders offscreen with terrain, textured models, player colours and the reference camera; terrain and model data match C++. Missing: live animation frames, turrets and attachments, water, roads, shadows, shroud, effects. | a replay plays back on screen | a replay plays back on screen |
 | 4. Interface and input | Not started. | a solo skirmish runs end to end |
 | 5. Audio and video | Not started. | sound, music and videos play |
 | 6. Network | Started: `zh_net` has the packet codec, command lists, transport and the lockstep connection layer (N1, N2), checked against the C++ code. | a LAN game with no C++ |
@@ -48,6 +48,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-02 | Client, zero crates: A2 client INI (30 block kinds, 0 skipped; particle systems, FX lists and images match C++), A1 asset readers (`.str`, `.wnd`, visual `.map`, `.wak`, animated pointers; map chunks match C++), A3 bone catalogue checked on 1772 templates, R1 first part (`zh_client_core`: model state, pose and clock match C++) | about 1.3M | - |
 | 2026-12-02 | Client, zero crates: R1 rest (animation choice, derived draw states, camera; animation matches C++ on every retail module), N1 and N2 (`zh_net`: packet codec, lockstep connection layer; match the C++ code byte for byte and in a lossy-network simulator), U1 (window tree and layouts match C++ on every retail `.wnd`). Fixes: hijack takes the vehicle by team change; object count notices only from the C++ call sites, heard in the same script update | about 2.2M | 143 of 200 |
 | 2026-12-02 | U2 interface controls (all ten gadgets and input routing; 10,500 scripted events match C++ on every retail layout). Fix: a dead or observing player's team takes no unit. A build-placement fix that broke six games was reverted, and the gate now runs the 200 games before pushing | about 1.1M | 144 of 200 |
+| 2026-12-03 | U3 first part (keyboard, mouse, key bindings, camera keys; 12,900 messages match C++). Renderer on Metal (`wgpu`, owner-approved): terrain mesh matches C++ on all 171 maps; W3D models match C++ on every model in use; a replay frame renders offscreen with textured models, player colours and the reference camera | about 1.0M | 144 of 200 |
 
 ## Keeping this current
 
