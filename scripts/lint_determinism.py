@@ -101,6 +101,13 @@ RULES: Tuple[LintRule, ...] = (
 
 EXEMPT_MARKER = "determinism-ok:"
 
+# Rendering is presentation only and is not part of the lockstep simulation (docs/CLIENT_ARCHITECTURE_PLAN.md
+# R2), so `zh_render` may use std float methods (sin_cos, ...) and `str::parse` in its example. The
+# exemption is scoped to that one crate and to these two rules; every other rule still applies there
+# (no HashMap, BinaryHeap, mul_add, ...) and no other crate is exempt.
+RENDER_CRATE_SEGMENT = "crates/zh_render/"
+RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011"})
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -127,6 +134,8 @@ def lint_source_text(text: str, path: pathlib.Path) -> List[Violation]:
             continue
 
         for rule in RULES:
+            if rule.code in RENDER_EXEMPT_RULES and RENDER_CRATE_SEGMENT in path.as_posix():
+                continue
             target = raw_line if rule.code == "DET007" else code_part
             if rule.pattern.search(target):
                 violations.append(

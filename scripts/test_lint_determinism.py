@@ -70,6 +70,18 @@ class TestDeterminismLinter(unittest.TestCase):
             )
             self.assertEqual(violations[0].code, "DET003")
 
+    def test_zh_render_is_exempt_from_float_rules_only(self) -> None:
+        render = pathlib.Path("crates/zh_render/src/view.rs")
+        other = pathlib.Path("crates/zh_client_core/src/view.rs")
+        trig = "let (s, c) = yaw.sin_cos();"
+        self.assertEqual(linter.lint_source_text(trig, render), [])
+        self.assertEqual([v.code for v in linter.lint_source_text(trig, other)], ["DET003"])
+        # The exemption does not cover the other rules.
+        fma = "let x = a.mul_add(b, c);"
+        self.assertEqual([v.code for v in linter.lint_source_text(fma, render)], ["DET004"])
+        heap = "let m: HashMap<u32, u32> = HashMap::new();"
+        self.assertTrue(linter.lint_source_text(heap, render))
+
     def test_det004_rejects_mul_add_fma(self) -> None:
         bad_rs = "let rval = (rnd * mult).mul_add(delta, lo);"
         violations = linter.lint_source_text(bad_rs, self.dummy_path)
