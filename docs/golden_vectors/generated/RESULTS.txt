@@ -53,7 +53,7 @@ g1_050  dark mountain         2        18000   ChinaTankGeneral/M,GLADemolitionG
 g1_051  sand serpent          2        11000   America/M,ChinaInfantryGeneral/M                                                                                                                    match
 g1_052  desert fury           2        27000   AmericaSuperWeaponGeneral/M                                                                                                                         match
 g1_053  flash fire            2        36000   GLAStealthGeneral/H,AmericaAirForceGeneral/E                                                                                                        match
-g1_054  free fire zone        2        27000   ChinaTankGeneral/H,AmericaLaserGeneral/E                                                                                                            first difference at frame 9800 (aigroups)
+g1_054  free fire zone        2        27000   ChinaTankGeneral/H,AmericaLaserGeneral/E                                                                                                            match
 g1_055  hostile dawn          2        27000   ChinaInfantryGeneral/E,AmericaAirForceGeneral/M                                                                                                     match
 g1_056  mountainfox           3        45000   GLAToxinGeneral/H,AmericaSuperWeaponGeneral/E                                                                                                       match
 g1_057  leipzig lowlands      2        11000   GLA/H                                                                                                                                               match

@@ -14,10 +14,10 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 packets ported | 332 of 463 (72%) | all needed ones |
 | Stage 1 C++ lines in ported packets | 295,744 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
-| Generated games matching over their whole length | 143 of 200 recorded; median first difference at frame 14,500 | at least 200 recorded, all matching |
+| Generated games matching over their whole length | 144 of 200 recorded; median first difference at frame 14,700 | at least 200 recorded, all matching |
 | Game-state markers still open in the inventory | 101 (and 46 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 238,290 | - |
-| of which client (`zh_assets`, `zh_client_core`, `zh_net`) | 17,964 | the client's C++ (221,386 lines) rewritten |
+| Rust lines in `crates/*/src` | 243,287 | - |
+| of which client (`zh_assets`, `zh_client_core`, `zh_net`) | 22,939 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 295,744 of 600,115 lines are in ported code (**49%**). The 304,371 left would take roughly 91M to 137M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -47,6 +47,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-01 | Round 6: slaved drones scout to their master's path end; find-position counts destroyed objects; garrisoned range check; dead state notifies the script engine | about 900k | 142 of 200 |
 | 2026-12-02 | Client, zero crates: A2 client INI (30 block kinds, 0 skipped; particle systems, FX lists and images match C++), A1 asset readers (`.str`, `.wnd`, visual `.map`, `.wak`, animated pointers; map chunks match C++), A3 bone catalogue checked on 1772 templates, R1 first part (`zh_client_core`: model state, pose and clock match C++) | about 1.3M | - |
 | 2026-12-02 | Client, zero crates: R1 rest (animation choice, derived draw states, camera; animation matches C++ on every retail module), N1 and N2 (`zh_net`: packet codec, lockstep connection layer; match the C++ code byte for byte and in a lossy-network simulator), U1 (window tree and layouts match C++ on every retail `.wnd`). Fixes: hijack takes the vehicle by team change; object count notices only from the C++ call sites, heard in the same script update | about 2.2M | 143 of 200 |
+| 2026-12-02 | U2 interface controls (all ten gadgets and input routing; 10,500 scripted events match C++ on every retail layout). Fix: a dead or observing player's team takes no unit. A build-placement fix that broke six games was reverted, and the gate now runs the 200 games before pushing | about 1.1M | 144 of 200 |
 
 ## Keeping this current
 
