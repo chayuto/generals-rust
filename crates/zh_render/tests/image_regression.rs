@@ -785,3 +785,136 @@ fn a_synthetic_road_and_a_decal_shadow_show_over_the_terrain() {
     assert!(changed(&base, &with_road, false) > 200, "road pixels");
     assert!(changed(&base, &with_decal, true) > 50, "decal pixels");
 }
+
+/// A synthetic particle system of one shader with one particle at `pos`, as the manager makes it.
+fn particle_batches(
+    shader: i32,
+    pos: [f32; 3],
+    size: f32,
+    color: [f32; 3],
+) -> Vec<zh_client_core::particle_draw::ParticleBatch> {
+    use zh_assets::client_ini::particle::ParticleSystemTemplate;
+    use zh_client_core::particle_sys::{NoHost, ParticleSystemManager};
+    use zh_common::ini::GameClientRandomVariable;
+    use zh_common::math::{Coord3D, RGBColor};
+    use zh_common::random_value::DistributionType;
+    let constant = |v: f32| {
+        let mut r = GameClientRandomVariable::default();
+        r.set_range(v, v, DistributionType::Uniform);
+        r
+    };
+    let mut t = ParticleSystemTemplate::new();
+    t.shader_type = shader;
+    t.particle_type = 1;
+    t.particle_type_name = "Dot.tga".into();
+    t.burst_count = constant(1.0);
+    t.burst_delay = constant(99999.0);
+    t.lifetime = constant(100.0);
+    t.vel_damping = constant(1.0);
+    t.size_rate_damping = constant(1.0);
+    t.start_size = constant(size);
+    t.volume_particle_depth = 1;
+    t.alpha_key[0].var = constant(1.0);
+    t.color_key[0].color = RGBColor {
+        red: color[0],
+        green: color[1],
+        blue: color[2],
+    };
+    let mut m = ParticleSystemManager::new();
+    m.settings.max_particle_count = 100;
+    m.add_template("S", t);
+    let id = m.create_particle_system("S", true).unwrap();
+    m.system_mut(id)
+        .unwrap()
+        .set_position(&Coord3D::new(pos[0], pos[1], pos[2]));
+    m.frame = 1;
+    m.update(&NoHost);
+    zh_client_core::particle_draw::gather_batches(&m)
+}
+
+#[test]
+fn particles_draw_in_each_blend_mode_and_respect_the_shroud() {
+    use zh_client_core::particle_sys::{
+        SHADER_ADDITIVE, SHADER_ALPHA, SHADER_ALPHA_TEST, SHADER_MULTIPLY,
+    };
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let dot = |rgb: [u8; 3], a: u8| Image {
+        width: 2,
+        height: 2,
+        rgba: [rgb[0], rgb[1], rgb[2], a].repeat(4),
+    };
+    let pos = [115.0, 95.0, 95.0];
+    let black = [0u8, 0, 0, 255];
+    let render = |shader: Option<i32>, color: [f32; 3], texture: Image, shrouded: bool| {
+        let batches = shader.map_or(Vec::new(), |s| particle_batches(s, pos, 40.0, color));
+        let extras = zh_render::Extras {
+            shroud: shrouded.then_some(zh_render::ShroudImage {
+                width: 1,
+                height: 1,
+                rgba: &black,
+                offset: [0.0, 0.0],
+                scale: [0.0, 0.0],
+            }),
+            particles: &batches,
+            ..Default::default()
+        };
+        let mut textures = BTreeMap::new();
+        textures.insert(texture_key("dot.tga", 0), texture);
+        shaded_scene(&renderer, &built, &[], &textures, &extras)
+    };
+    let base = render(None, [0.0; 3], dot([0; 3], 0), false);
+    let draw = |shader: i32, color: [f32; 3], texture: Image| {
+        render(Some(shader), color, texture, false)
+    };
+    // Pixels whose channel `c` moved by more than 40 in the given direction.
+    let moved = |img: &[u8], c: usize, up: bool| {
+        base.chunks_exact(4)
+            .zip(img.chunks_exact(4))
+            .filter(|(p, q)| {
+                if up {
+                    i32::from(q[c]) > i32::from(p[c]) + 40
+                } else {
+                    i32::from(q[c]) + 40 < i32::from(p[c])
+                }
+            })
+            .count()
+    };
+    let changed = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(p, q)| p != q).count();
+
+    // Additive: one, one. A red particle adds red and nothing else.
+    let add = draw(SHADER_ADDITIVE, [1.0, 0.0, 0.0], dot([255; 3], 255));
+    assert!(moved(&add, 0, true) > 100, "additive adds red");
+    assert_eq!(moved(&add, 2, true), 0, "and no blue");
+    // Alpha: the particle's colour replaces the terrain where alpha is 1.
+    let alpha = draw(SHADER_ALPHA, [0.0, 0.0, 1.0], dot([255; 3], 255));
+    assert!(moved(&alpha, 2, true) > 100, "alpha blue");
+    assert!(moved(&alpha, 1, false) > 20, "removes green of the terrain");
+    // A half transparent texture blends: less change than the opaque one.
+    let half = draw(SHADER_ALPHA, [0.0, 0.0, 1.0], dot([255; 3], 100));
+    let blue_gain = |img: &[u8]| -> i64 {
+        base.chunks_exact(4)
+            .zip(img.chunks_exact(4))
+            .map(|(p, q)| i64::from(q[2]) - i64::from(p[2]))
+            .sum()
+    };
+    assert!(blue_gain(&half) > 0 && blue_gain(&half) < blue_gain(&alpha) * 3 / 4);
+    // Alpha test: texture alpha under 0x60 is discarded, above it the particle is opaque.
+    let low = draw(SHADER_ALPHA_TEST, [1.0, 0.0, 1.0], dot([255; 3], 80));
+    assert_eq!(changed(&base, &low), 0, "alpha 80 fails the test");
+    let high = draw(SHADER_ALPHA_TEST, [1.0, 0.0, 1.0], dot([255; 3], 200));
+    assert!(moved(&high, 2, true) > 100, "alpha 200 passes");
+    // Multiply: a dark particle darkens the terrain.
+    let mul = draw(SHADER_MULTIPLY, [1.0, 1.0, 1.0], dot([40; 3], 255));
+    assert!(moved(&mul, 1, false) > 100, "multiply darkens");
+    // A shroud that is black everywhere takes the particles away: the image is the shrouded
+    // terrain alone.
+    let dark_base = render(None, [0.0; 3], dot([0; 3], 0), true);
+    for shader in [SHADER_ADDITIVE, SHADER_ALPHA, SHADER_MULTIPLY, SHADER_ALPHA_TEST] {
+        let dark = render(Some(shader), [1.0, 0.0, 0.0], dot([255; 3], 255), true);
+        assert_eq!(changed(&dark_base, &dark), 0, "shroud hides shader {shader}");
+    }
+}
