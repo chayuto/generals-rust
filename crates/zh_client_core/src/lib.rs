@@ -25,8 +25,12 @@ pub mod input;
 pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;
+pub mod house_color;
 pub mod meta_tables;
+pub mod mesh_prep;
+pub mod model_assets;
 pub mod model_draw;
+pub mod model_scene;
 pub mod camera;
 pub mod model_state;
 pub mod terrain_mesh;

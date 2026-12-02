@@ -728,6 +728,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: A flat stand-in colour for a class without an image.
 
+### `crates/zh_render/src/renderer.rs`
+
+- client: comment: A stand-in for the time-of-day object lighting (`TerrainObjectsLighting` of `GlobalData`): one sun and an ambient term, applied to the vertex normals.
+
 ### `crates/zh_render/src/view.rs`
 
 - client: comment: A stand-in for the game's default tactical view: looking north at `target` from the south, 35 degrees down at `distance`, with a 50 degree horizontal
