@@ -28,6 +28,7 @@ pub mod drawable;
 pub mod fx_nuggets;
 #[cfg(test)]
 mod fx_nuggets_tests;
+pub mod frame_scene;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
