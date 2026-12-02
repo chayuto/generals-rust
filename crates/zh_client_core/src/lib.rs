@@ -17,6 +17,10 @@
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
 pub mod command_xlat;
+pub mod control_bar;
+pub mod control_bar_cmd;
+#[cfg(test)]
+mod control_bar_tests;
 #[cfg(test)]
 mod command_xlat_tests;
 pub mod derived_draw;
@@ -27,6 +31,9 @@ mod fx_nuggets_tests;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
+pub mod in_game_ui;
+#[cfg(test)]
+mod in_game_ui_tests;
 pub mod input;
 pub mod live_client;
 pub mod live_effects;
@@ -48,6 +55,9 @@ pub mod particle_sys;
 #[cfg(test)]
 mod particle_sys_tests;
 pub mod pose;
+pub mod radar;
+#[cfg(test)]
+mod radar_tests;
 pub mod roads;
 pub mod select_xlat;
 pub mod shadow;

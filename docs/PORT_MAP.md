@@ -392,6 +392,9 @@
 | `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat_tests.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar_cmd.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/control_bar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets.rs` | `implemented` |
@@ -401,6 +404,8 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_small.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/in_game_ui.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/in_game_ui_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/live_client.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/live_effects.rs` | `implemented` |
@@ -416,6 +421,8 @@
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/radar.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/radar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/roads.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/select_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/shadow.rs` | `implemented` |
@@ -572,6 +579,7 @@
 | `docs/golden_vectors/BUILD_VARIATIONS.json` | - | no |
 | `docs/golden_vectors/BoneFXUpdate.json` | - | no |
 | `docs/golden_vectors/ClientIni.json` | - | no |
+| `docs/golden_vectors/ControlBar.json` | - | no |
 | `docs/golden_vectors/EMPUpdate.json` | 400 | no |
 | `docs/golden_vectors/FIXES_ObjectWeapon.json` | - | no |
 | `docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json` | 240 | no |
@@ -791,6 +799,7 @@
 |---|---|---|
 | `zh_assets` | `crates/zh_assets/tests/golden_ast_assets.rs` | `active` |
 | `zh_assets` | `crates/zh_assets/tests/golden_map_blend.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_control_bar.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_fx_nuggets.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_gadgets.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_input_orders.rs` | `active` |
