@@ -1778,6 +1778,15 @@ pub trait SimApi: SimView {
         angle: Real,
     ) -> ObjectSlot;
     fn destroy_object(&mut self, slot: ObjectSlot);
+    /// `GameLogic::destroyObject` for an object whose container is the module running
+    /// now, which cannot be reached through the sim: `leave` takes the object out of that
+    /// container where `Object::onDestroy` would, after it is marked destroyed and
+    /// before its modules are deleted.
+    fn destroy_object_leaving(
+        &mut self,
+        slot: ObjectSlot,
+        leave: &mut dyn FnMut(&mut dyn SimApi),
+    );
     fn attempt_damage(&mut self, target: ObjectSlot, dmg: &mut DamageInfo);
     fn attempt_healing(&mut self, target: ObjectSlot, healing: &mut DamageInfo);
     fn attempt_healing_from_sole_benefactor(
@@ -4715,6 +4724,16 @@ impl SimContext {
     }
 
     pub fn destroy_object_now(&mut self, slot: ObjectSlot) {
+        self.destroy_object_now_leaving(slot, None);
+    }
+
+    /// `GameLogic::destroyObject`. `leave`, if given, takes the object out of its container
+    /// in place of the sim's own `removeFromContain`.
+    pub fn destroy_object_now_leaving(
+        &mut self,
+        slot: ObjectSlot,
+        leave: Option<&mut dyn FnMut(&mut dyn SimApi)>,
+    ) {
         let Some(obj) = self.world.objects.get(slot) else {
             return;
         };
@@ -4754,7 +4773,10 @@ impl SimContext {
         self.world.enqueue_destroy(slot);
         // `Object::onDestroy`: say goodbye to whoever contains us, notify modules (`on_delete`), then unlook/unshroud.
         if let Some(container) = self.world.objects.get(slot).and_then(|o| o.contained_by) {
-            self.contain_remove(container, slot, FALSE);
+            match leave {
+                Some(leave) => leave(self),
+                None => self.contain_remove(container, slot, FALSE),
+            }
         }
         let beh_slots: Vec<ModuleSlot> = self
             .world
@@ -8424,6 +8446,14 @@ impl SimApi for SimContext {
 
     fn destroy_object(&mut self, slot: ObjectSlot) {
         self.destroy_object_now(slot);
+    }
+
+    fn destroy_object_leaving(
+        &mut self,
+        slot: ObjectSlot,
+        leave: &mut dyn FnMut(&mut dyn SimApi),
+    ) {
+        self.destroy_object_now_leaving(slot, Some(leave));
     }
 
     fn attempt_damage(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {
@@ -14693,6 +14723,14 @@ impl SimApi for MockSimApi {
 
     fn destroy_object(&mut self, slot: ObjectSlot) {
         self.ctx.destroy_object(slot);
+    }
+
+    fn destroy_object_leaving(
+        &mut self,
+        slot: ObjectSlot,
+        leave: &mut dyn FnMut(&mut dyn SimApi),
+    ) {
+        self.ctx.destroy_object_leaving(slot, leave);
     }
 
     fn attempt_damage(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {

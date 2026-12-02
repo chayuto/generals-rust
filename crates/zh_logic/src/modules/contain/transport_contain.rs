@@ -571,10 +571,12 @@ pub fn transport_kill_riders_not_free_to_exit<T: TransportBehavior + ?Sized>(
             continue;
         }
         if destroy != FALSE {
-            // `Object::onDestroy` removes the rider from its container before the rider's
-            // own modules are told, which may unload what it carries.
-            t.remove_one(sim, ctx, rider, FALSE);
-            sim.destroy_object(rider);
+            // `GameLogic::destroyObject` marks the rider destroyed, and only then does
+            // `Object::onDestroy` take it out of this container, so it does not look from
+            // where it was left. We are the container, running now, so we do the removing.
+            sim.destroy_object_leaving(rider, &mut |sim| {
+                t.remove_one(sim, ctx, rider, FALSE);
+            });
         } else {
             kill_object(sim, rider, DamageType::Unresistable, death);
         }
