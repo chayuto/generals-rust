@@ -369,6 +369,7 @@ fn skinned_model_follows_its_bones_and_takes_its_texture() {
         let objects = [ObjectDraw {
             meshes: parts,
             house_color: 0,
+            ..ObjectDraw::default()
         }];
         let scene = Scene {
             mesh: &built.mesh,
@@ -458,6 +459,7 @@ fn a_turret_bone_turned_between_frames_changes_the_image() {
         let objects = [ObjectDraw {
             meshes: parts,
             house_color: 0,
+            ..ObjectDraw::default()
         }];
         let scene = Scene {
             mesh: &built.mesh,

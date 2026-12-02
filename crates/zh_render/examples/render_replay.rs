@@ -27,13 +27,14 @@ use zh_client_core::live_client::LiveClient;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::model_scene::ObjectDraw;
+use zh_client_core::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use zh_client_core::water::{water_draw, WaterPolygon, WaterStyle};
 use zh_common::types::FALSE;
 use zh_logic::spatial::PolygonTriggerList;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
     build_atlas, default_view_camera, png, procedural_class_image, texture_key, view_projection,
-    BoxInstance, Image, Renderer, Scene, TextureKey, ViewDefaults,
+    BoxInstance, Extras, Image, Renderer, Scene, ShroudImage, TextureKey, ViewDefaults,
 };
 
 /// The texture a model names, as an RGBA image: `Art\Textures` as a TGA or a DDS, recoloured by
@@ -118,7 +119,14 @@ impl RenderEnv for AssetsEnv<'_> {
 }
 
 fn main() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    // `--player N`: show what player N sees (the shroud and fog of war, the enemies hidden).
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut local_player: Option<i32> = None;
+    if let Some(at) = args.iter().position(|a| a == "--player") {
+        local_player = args.get(at + 1).and_then(|n| n.parse().ok());
+        args.drain(at..(at + 2).min(args.len()));
+    }
+    let mut args = args.into_iter();
     let (replay, frames, out) = match (args.next(), args.next(), args.next()) {
         (Some(r), Some(f), Some(o)) => (
             r,
@@ -150,6 +158,7 @@ fn main() -> Result<(), String> {
         yaw_degrees: loader.rules.global_data.camera_yaw,
         max_camera_height: loader.rules.global_data.max_camera_height,
     };
+    let shroud_settings = ShroudSettings::from_global(&loader.rules.global_data);
     let water_sets = loader.stores.client.water_sets.clone();
     let water_transparency = loader.stores.client.water_transparency.clone();
     let water_extent = (
@@ -174,6 +183,7 @@ fn main() -> Result<(), String> {
             .map(|f| f.as_bytes().to_vec())
     });
     let mut client = LiveClient::new();
+    let mut tracker = ShroudTracker::default();
     let mut frozen = 0;
     while session.frame() < frames {
         let before = session.frame();
@@ -186,6 +196,9 @@ fn main() -> Result<(), String> {
                 &mut AssetsEnv(&mut assets),
                 session.frame(),
             );
+            if let Some(player) = local_player {
+                tracker.observe(&session.state.sim, player, session.frame());
+            }
         }
         frozen = if session.frame() == before {
             frozen + 1
@@ -238,6 +251,7 @@ fn main() -> Result<(), String> {
     let mut objects: Vec<ObjectDraw> = Vec::new();
     let mut positions = Vec::new();
     let mut focus: Option<i32> = None;
+    let mut hidden = 0;
     let world = &session.state.sim.world;
     for id in 1..world.next_object_id {
         let Some(rec) = world
@@ -249,16 +263,30 @@ fn main() -> Result<(), String> {
         };
         let p = rec.thing.get_position();
         let yaw = rec.thing.get_orientation();
-        let color = session
-            .state
-            .sim
-            .player_of_team(rec.team_id)
-            .map_or(0, |pl| pl.color);
-        // The camera looks over the first player's objects (the neutral ones are white).
-        if color & 0xff_ffff != 0xff_ffff && *focus.get_or_insert(color) == color {
+        let owner = session.state.sim.player_of_team(rec.team_id);
+        let color = owner.map_or(0, |pl| pl.color);
+        // The camera looks over the first player's objects (the neutral ones are white), or over
+        // the local player's own.
+        let looked_at = match local_player {
+            Some(n) => owner.is_some_and(|pl| pl.index == n),
+            None => color & 0xff_ffff != 0xff_ffff && *focus.get_or_insert(color) == color,
+        };
+        if looked_at {
             positions.push([p.x, p.y, p.z]);
         }
-        let drawn = client.object_draws(&session.state.sim, ObjectId(id), &mut assets, color);
+        // What the local player sees of it: nothing under shroud, a ghost of a fogged structure.
+        let shown = local_player.map_or(DrawShroud::Clear, |n| {
+            tracker.status(&session.state.sim, ObjectId(id), n, session.frame())
+        });
+        if shown == DrawShroud::Hidden {
+            hidden += 1;
+            continue;
+        }
+        let mut drawn = client.object_draws(&session.state.sim, ObjectId(id), &mut assets, color);
+        for d in &mut drawn {
+            d.shrouded = shown == DrawShroud::Partial;
+            d.fogged = shown == DrawShroud::Ghost;
+        }
         let drew = !drawn.is_empty();
         objects.extend(drawn);
         if !drew {
@@ -301,15 +329,18 @@ fn main() -> Result<(), String> {
     if !polygons.is_empty() && std::env::var("ZH_NO_WATER").is_err() {
         let set = water_sets.get(tod_name).cloned().unwrap_or_default();
         let d = set.water_diffuse_color;
-        let (ambient, lights) = visual.lighting.as_ref().map_or(([0.0; 3], Vec::new()), |g| {
-            let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize];
-            (
-                l[0].ambient,
-                (0..MeshOptions::default().num_global_lights)
-                    .map(|i| (l[i].diffuse, -l[i].light_pos[2]))
-                    .collect(),
-            )
-        });
+        let (ambient, lights) = visual
+            .lighting
+            .as_ref()
+            .map_or(([0.0; 3], Vec::new()), |g| {
+                let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize];
+                (
+                    l[0].ambient,
+                    (0..MeshOptions::default().num_global_lights)
+                        .map(|i| (l[i].diffuse, -l[i].light_pos[2]))
+                        .collect(),
+                )
+            });
         let style = WaterStyle {
             texture: water_transparency.standing_water_texture.clone(),
             additive: water_transparency.additive_blend != FALSE,
@@ -423,11 +454,38 @@ fn main() -> Result<(), String> {
         height,
         clear: [0.05, 0.07, 0.12],
     };
-    let rgba = renderer.render(&scene);
+    let shroud =
+        local_player.map(|n| ShroudTexture::from_sim(&session.state.sim, n, shroud_settings));
+    let shroud_pixels = shroud.as_ref().map(|t| (t.render_rgba(), t.uv_transform()));
+    let extras = Extras {
+        shroud: shroud
+            .as_ref()
+            .zip(shroud_pixels.as_ref())
+            .map(|(t, (rgba, (offset, scale)))| ShroudImage {
+                width: t.texture_width,
+                height: t.texture_height,
+                rgba,
+                offset: *offset,
+                scale: *scale,
+            }),
+        fog_light: shroud_settings.fogged_light_fraction(),
+    };
+    if let Some(t) = &shroud {
+        let mut counts = [0usize; 256];
+        t.data
+            .iter()
+            .for_each(|&p| counts[zh_client_core::shroud::pixel_level(p) as usize] += 1);
+        let list: Vec<_> = counts.iter().enumerate().filter(|(_, c)| **c > 0).collect();
+        eprintln!(
+            "shroud {}x{} cells, levels {list:?}",
+            t.num_cells_x, t.num_cells_y
+        );
+    }
+    let rgba = renderer.render_with(&scene, &extras);
     let file = png::encode_rgba(width, height, &rgba);
     std::fs::write(&out, &file).map_err(|e| e.to_string())?;
     eprintln!(
-        "frame {} on {} cells, {} models and {} boxes, {} textures ({} missing), {} of {} tile classes without a texture; sim {:.1}s, models {:.2}s, render {:.2}s on {}; {} bytes to {}",
+        "player {local_player:?}: {hidden} objects hidden by shroud\nframe {} on {} cells, {} models and {} boxes, {} textures ({} missing), {} of {} tile classes without a texture; sim {:.1}s, models {:.2}s, render {:.2}s on {}; {} bytes to {}",
         session.frame(),
         mesh.cells_x * mesh.cells_y,
         objects.len(),

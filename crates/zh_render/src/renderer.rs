@@ -13,22 +13,38 @@ use zh_client_core::terrain_mesh::TerrainMesh;
 /// A stand-in for the time-of-day object lighting (`TerrainObjectsLighting` of `GlobalData`): one
 /// sun and an ambient term, applied to the vertex normals.
 const MODEL_SHADER: &str = r#"
-struct Uniforms { view_proj: mat4x4<f32> };
+// `shroud` is the uv offset (xy) and scale (zw) of a world position, `params.x` is 1 when a shroud
+// texture is bound, `params.y` the fogged light fraction.
+struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var shroud_tex: texture_2d<f32>;
+@group(0) @binding(4) var shroud_samp: sampler;
+
+// `ShroudTextureShader::set`: the world position through the shroud's texture transform, sampled
+// bilinearly and clamped.
+fn shroud_at(world: vec2<f32>) -> vec3<f32> {
+    if (u.params.x < 0.5) { return vec3<f32>(1.0); }
+    let uv = world * u.shroud.zw + u.shroud.xy;
+    return textureSampleLevel(shroud_tex, shroud_samp, uv, 0.0).rgb;
+}
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) color: vec4<f32>,
+    // Shrouded (1 or 0), light scale, lit by the sun (1 or 0).
+    @location(4) flags: vec3<f32>,
 };
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) light: f32,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) world: vec2<f32>,
+    @location(4) flags: vec3<f32>,
 };
 
 @vertex
@@ -36,16 +52,20 @@ fn vs_main(v: VsIn) -> VsOut {
     var o: VsOut;
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
     let sun = normalize(vec3<f32>(-0.4, -0.5, 0.75));
-    o.light = min(0.55 + 0.6 * abs(dot(normalize(v.normal), sun)), 1.15);
+    let sunlit = min(0.55 + 0.6 * abs(dot(normalize(v.normal), sun)), 1.15);
+    o.light = select(1.0, sunlit, v.flags.z > 0.5) * v.flags.y;
     o.uv = v.uv;
     o.color = v.color;
+    o.world = v.pos.xy;
+    o.flags = v.flags;
     return o;
 }
 
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let t = textureSample(tex, samp, i.uv);
-    return vec4<f32>(t.rgb * i.color.rgb * i.light, t.a * i.color.a);
+    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x);
+    return vec4<f32>(t.rgb * i.color.rgb * i.light * sh, t.a * i.color.a);
 }
 
 // `ALPHATEST_ENABLE` with the reference's alpha reference of 0x60.
@@ -53,7 +73,8 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 fn fs_test(i: VsOut) -> @location(0) vec4<f32> {
     let t = textureSample(tex, samp, i.uv);
     if (t.a < 0.376) { discard; }
-    return vec4<f32>(t.rgb * i.color.rgb * i.light, 1.0);
+    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x);
+    return vec4<f32>(t.rgb * i.color.rgb * i.light * sh, 1.0);
 }
 "#;
 
@@ -98,10 +119,18 @@ use crate::atlas::Image;
 use crate::exec::block_on;
 
 const TERRAIN_SHADER: &str = r#"
-struct Uniforms { view_proj: mat4x4<f32> };
+struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var shroud_tex: texture_2d<f32>;
+@group(0) @binding(4) var shroud_samp: sampler;
+
+fn shroud_at(world: vec2<f32>) -> vec3<f32> {
+    if (u.params.x < 0.5) { return vec3<f32>(1.0); }
+    let uv = world * u.shroud.zw + u.shroud.xy;
+    return textureSampleLevel(shroud_tex, shroud_samp, uv, 0.0).rgb;
+}
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
@@ -115,12 +144,14 @@ struct VsOut {
     @location(1) weight: f32,
     @location(2) uv1: vec2<f32>,
     @location(3) uv2: vec2<f32>,
+    @location(4) world: vec2<f32>,
 };
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
     var o: VsOut;
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
+    o.world = v.pos.xy;
     // The reference packs 0xAARRGGBB: the lighting in the colour, the blend weight in alpha.
     let b = f32(v.diffuse & 255u) / 255.0;
     let g = f32((v.diffuse >> 8u) & 255u) / 255.0;
@@ -136,7 +167,7 @@ fn vs_main(v: VsIn) -> VsOut {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
     let blend = textureSampleLevel(atlas, samp, i.uv2, 0.0).rgb;
-    return vec4<f32>(mix(base, blend, i.weight) * i.light, 1.0);
+    return vec4<f32>(mix(base, blend, i.weight) * i.light * shroud_at(i.world), 1.0);
 }
 "#;
 
@@ -180,6 +211,32 @@ pub struct Scene<'a> {
     pub width: u32,
     pub height: u32,
     pub clear: [f64; 3],
+}
+
+/// The shroud texture of the local player as `W3DShroud` leaves it, with the transform
+/// `ShroudTextureShader::set` builds (`uv = world xy * scale + offset`).
+pub struct ShroudImage<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+    pub offset: [f32; 2],
+    pub scale: [f32; 2],
+}
+
+/// What a frame may add to a [`Scene`].
+pub struct Extras<'a> {
+    pub shroud: Option<ShroudImage<'a>>,
+    /// The fraction of its light a fogged ghost gets (`m_fogAlpha / m_clearAlpha`).
+    pub fog_light: f32,
+}
+
+impl Default for Extras<'_> {
+    fn default() -> Self {
+        Self {
+            shroud: None,
+            fog_light: 127.0 / 255.0,
+        }
+    }
 }
 
 /// A device without a surface.
@@ -296,7 +353,7 @@ impl Renderer {
 
         let uniform_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -320,6 +377,23 @@ impl Renderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                // The shroud texture and its clamping sampler.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -408,7 +482,7 @@ impl Renderer {
             wgpu::CompareFunction::Less,
         );
         let model_attrs = wgpu::vertex_attr_array![
-            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4
+            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 4 => Float32x3
         ];
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -436,7 +510,7 @@ impl Renderer {
                     "models",
                     MODEL_SHADER,
                     &terrain_layout,
-                    48,
+                    60,
                     &model_attrs,
                     fs,
                     state,
@@ -468,6 +542,11 @@ impl Renderer {
 
     /// Renders `scene` and returns `width * height * 4` RGBA bytes, top row first.
     pub fn render(&self, scene: &Scene) -> Vec<u8> {
+        self.render_with(scene, &Extras::default())
+    }
+
+    /// [`render`](Self::render) with the shroud of the local player.
+    pub fn render_with(&self, scene: &Scene, extras: &Extras) -> Vec<u8> {
         let (w, h) = (scene.width, scene.height);
         let color = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("color"),
@@ -530,7 +609,44 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = self.buffer(&matrix_bytes(&scene.view_proj), wgpu::BufferUsages::UNIFORM);
+        // The matrix, then the shroud's uv offset and scale, then `params` (see `MODEL_SHADER`).
+        let (shroud_rgba, shroud_w, shroud_h, shroud_uv) = match &extras.shroud {
+            Some(s) => (s.rgba, s.width, s.height, [s.offset, s.scale]),
+            None => (&[255u8; 4][..], 1, 1, [[0.0; 2]; 2]),
+        };
+        let mut uniform_bytes = matrix_bytes(&scene.view_proj);
+        uniform_bytes.extend(f32s(&[
+            shroud_uv[0][0],
+            shroud_uv[0][1],
+            shroud_uv[1][0],
+            shroud_uv[1][1],
+            if extras.shroud.is_some() { 1.0 } else { 0.0 },
+            extras.fog_light,
+            0.0,
+            0.0,
+        ]));
+        let uniform = self.buffer(&uniform_bytes, wgpu::BufferUsages::UNIFORM);
+        let shroud_texture = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("shroud"),
+                size: wgpu::Extent3d {
+                    width: shroud_w,
+                    height: shroud_h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            shroud_rgba,
+        );
+        let shroud_view = shroud_texture.create_view(&Default::default());
+        // `W3DShroud::ReAcquireResources`: clamped addressing, no mip maps, bilinear.
         let terrain_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.terrain_layout,
@@ -547,6 +663,14 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&shroud_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
@@ -605,12 +729,17 @@ impl Renderer {
                     for &i in &g.indices {
                         let slot = &mut remap[i as usize];
                         if *slot == u32::MAX {
-                            *slot = (verts.len() / 12) as u32;
+                            *slot = (verts.len() / 15) as u32;
                             let v = &mesh.vertices[i as usize];
                             verts.extend_from_slice(&v.pos);
                             verts.extend_from_slice(&v.normal);
                             verts.extend_from_slice(&v.uv);
                             verts.extend_from_slice(&v.color);
+                            verts.extend_from_slice(&[
+                                if obj.shrouded { 1.0 } else { 0.0 },
+                                if obj.fogged { extras.fog_light } else { 1.0 },
+                                if obj.unlit { 0.0 } else { 1.0 },
+                            ]);
                         }
                         idx.push(*slot);
                     }
@@ -667,6 +796,14 @@ impl Renderer {
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: wgpu::BindingResource::Sampler(&repeat),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::TextureView(&shroud_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
                         },
                     ],
                 });

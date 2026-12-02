@@ -51,6 +51,13 @@ pub struct ObjectDraw {
     pub meshes: Vec<MeshDraw>,
     /// `0xRRGGBB`, `0` for none; the textures named `ZHC...` take it.
     pub house_color: i32,
+    /// Darkened by the shroud texture where it covers (`W3DShroudMaterialPass`): water, and
+    /// drawables not entirely in clear cells.
+    pub shrouded: bool,
+    /// A fogged ghost: lit by the fogged light environment (`RTS3DScene::m_foggedLightEnv`).
+    pub fogged: bool,
+    /// Vertex colours only, no sun (terrain-lit decals such as roads and shadows).
+    pub unlit: bool,
 }
 
 fn transform_point(m: &Matrix3D, p: [f32; 3]) -> [f32; 3] {
