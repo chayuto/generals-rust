@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use zh_common::io::recorder::{ReplayError, ReplayReader};
+use zh_common::io::recorder::{ReplayCommand, ReplayError, ReplayReader};
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, ObjectId, UnsignedInt};
 
@@ -112,11 +112,16 @@ pub struct GameSession<'r> {
     next_unchecked_id: Int,
     replay: Option<ReplayReader<'r>>,
     cadence: CrcCadence,
+    /// Commands for the next frame's command list from outside the replay: what `TheCommandList`
+    /// holds in a game without a recording (the local player's orders, or the network layer's
+    /// relayed ones). Empty in a replay game, and the replay game does not take them.
+    pub pending_commands: Vec<ReplayCommand>,
 }
 
 /// The unported parts of a frame the session does carry out.
 struct Seams<'s, 'r> {
     replay: &'s mut Option<ReplayReader<'r>>,
+    pending: &'s mut Vec<ReplayCommand>,
     commands: &'s mut CommandState,
     unported: &'s mut BTreeMap<&'static str, u32>,
     scripts: &'s mut GameScripts,
@@ -195,6 +200,14 @@ impl FrameSeams for Seams<'_, '_> {
 
     fn command_list(&mut self, sim: &mut SimContext) {
         let Some(replay) = self.replay.as_mut() else {
+            for message in std::mem::take(self.pending) {
+                if message.is_delivered() {
+                    let game = CommandGame {
+                        scripts: &mut self.scripts.engine,
+                    };
+                    dispatch_game_command(sim, game, self.commands, &message);
+                }
+            }
             return;
         };
         for message in replay.commands_for_frame(sim.world.frame) {
@@ -236,6 +249,7 @@ impl<'r> GameSession<'r> {
             skipped_modules: BTreeMap::new(),
             replay,
             cadence,
+            pending_commands: Vec::new(),
         })
     }
 
@@ -311,6 +325,7 @@ impl<'r> GameSession<'r> {
         } = &mut self.state;
         let mut seams = Seams {
             replay: &mut self.replay,
+            pending: &mut self.pending_commands,
             commands: &mut self.commands,
             unported: &mut self.frame_unported,
             scripts,

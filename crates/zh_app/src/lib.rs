@@ -1,0 +1,32 @@
+//! `zh_app`: the game loop that joins the pieces (U4-U6 of `docs/CLIENT_ARCHITECTURE_PLAN.md`).
+//!
+//! - [`app`]: [`App`], one struct owning the simulation, the live client, the input chain and the
+//!   view, and the frame loop in the reference's order (`GameEngine::update`).
+//! - [`pacer`]: the frame pacer: the logic at 30 a second whatever the client rate.
+//! - [`view`]: the tactical view's camera state.
+//! - [`host`]: the client's answers to its translators (`InGameUI`, `TheTacticalView`).
+//! - [`input_chain`]: devices to raw messages to the translators to commands for the logic.
+//! - [`skirmish`] and [`retail`]: starting a game from a map and a setup, or from a replay,
+//!   over the installed game's files.
+//! - [`render`]: a frame of the game as pixels, offscreen.
+//! - [`window`]: the `winit` event loop and the surface it presents on (`--window`).
+//!
+//! This crate is presentation and input. It is not part of the lockstep simulation: it reads the
+//! simulation by shared reference, and its only way into it is the command list. Floating point
+//! is used freely here.
+
+pub mod app;
+pub mod host;
+pub mod input_chain;
+pub mod keys;
+pub mod pacer;
+pub mod render;
+pub mod retail;
+pub mod skirmish;
+pub mod view;
+pub mod window;
+
+pub use app::{App, Logic, SessionLogic, TickReport};
+pub use input_chain::{InputChain, InputEvent};
+pub use pacer::FramePacer;
+pub use view::{TacticalView, ViewSettings};

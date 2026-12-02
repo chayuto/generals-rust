@@ -67,6 +67,30 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 <!-- index:begin -->
 
+### `crates/zh_app/src/app.rs`
+
+- not-needed: comment: The simulation, for the client to read; `None` for a stand-in.
+
+### `crates/zh_app/src/host.rs`
+
+- client: comment: The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is not ported to the client side yet): any enemy, with at least o
+
+### `crates/zh_app/src/input_chain.rs`
+
+- client: comment: Left out: the window translator (10) and `GUICommandTranslator` (40), which need the window manager and the control bar.
+
+### `crates/zh_app/src/render.rs`
+
+- client: comment: Left out of this first slice (the example has them): the roads, the water areas, the decal and volume shadows, the shroud and fog of war, and the sele
+
+### `crates/zh_app/src/view.rs`
+
+- client: comment: Not ported here: the scripted camera (waypoint paths, shake, letterbox, `useRealZoomCam`), the camera area constraints and the clip above the terrain.
+
+### `crates/zh_app/src/window.rs`
+
+- client: comment: Left out: the cursor image, fullscreen and the window's options, a pause when the window loses focus, text input, and drawing straight into the surfac
+
 ### `crates/zh_assets/src/model.rs`
 
 - not-needed: comment: Past the end of LOD 0 it reads out of bounds; the sub-object's bone stands in.

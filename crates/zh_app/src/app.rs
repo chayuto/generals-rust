@@ -1,0 +1,287 @@
+//! `App`: one struct that owns the simulation, the live client, the input chain and the view, and
+//! the frame loop that runs them in the reference's order.
+//!
+//! One client frame is `GameEngine::update` (`vendor/GeneralsX/GeneralsMD/Code/GameEngine/Source/
+//! Common/GameEngine.cpp`):
+//!
+//! 1. `FramePacer::update`: the frame's length.
+//! 2. `GameClient::update`: the frame tick, the keyboard and the mouse make their raw messages.
+//! 3. `TheMessageStream->propagateMessages`: the translators (selection, camera, orders) turn them
+//!    into commands.
+//! 4. `canUpdateGameLogic`: when the pacer says a logic frame is due, `GameLogic::update` runs the
+//!    commands of this frame, and then the client follows the logic (`GameClient::step`: the
+//!    drawables take the new object state, the effects play what the logic fired).
+//!
+//! The logic frame rate is the pacer's: 30 a second whatever the client frame rate. Drawing is
+//! separate ([`crate::render`]) and runs once per client frame at most.
+//!
+//! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
+//! audio, the shell and the control bar, the pause and speed controls, the time-frozen and
+//! halted-game rules of a script, and interpolating the objects between logic frames by the
+//! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
+
+use zh_client_core::live_client::LiveClient;
+use zh_client_core::live_effects::LiveEffects;
+use zh_client_core::model_assets::{ModelAssets, Plain};
+use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
+use zh_common::io::recorder::ReplayCommand;
+use zh_common::types::{Int, UnsignedInt};
+use zh_logic::gamelogic::session::{Checkpoint, GameSession};
+use zh_logic::sim::SimContext;
+
+use crate::host::{AppHost, UiState};
+use crate::input_chain::{InputChain, InputEvent};
+use crate::pacer::FramePacer;
+use crate::view::TacticalView;
+
+/// What the loop needs of the game logic: a game that steps a frame at a time.
+pub trait Logic {
+    /// `TheGameLogic->getFrame()`.
+    fn frame(&self) -> UnsignedInt;
+    /// One `GameLogic::update`, running `commands` on this frame's command list.
+    fn step(&mut self, commands: Vec<ReplayCommand>) -> Result<(), String>;
+    /// The simulation, for the client to read; `None` for a stand-in.
+    fn sim(&self) -> Option<&SimContext>;
+    /// `TheGameLogic->isInReplayGame()`.
+    fn is_replay(&self) -> bool;
+}
+
+/// A real game: a [`GameSession`], recording the CRC checkpoints it takes.
+pub struct SessionLogic<'r> {
+    pub session: GameSession<'r>,
+    pub checkpoints: Vec<Checkpoint>,
+}
+
+impl<'r> SessionLogic<'r> {
+    pub fn new(session: GameSession<'r>) -> Self {
+        Self {
+            session,
+            checkpoints: Vec::new(),
+        }
+    }
+}
+
+impl Logic for SessionLogic<'_> {
+    fn frame(&self) -> UnsignedInt {
+        self.session.frame()
+    }
+    fn step(&mut self, commands: Vec<ReplayCommand>) -> Result<(), String> {
+        // A replay game runs the recording's commands only: what the viewer's input makes is
+        // for the viewer's own view (the selection, the camera) and goes no further.
+        if self.session.replay().is_none() {
+            self.session.pending_commands.extend(commands);
+        }
+        let frame = self.session.frame();
+        let checkpoint = self
+            .session
+            .step()
+            .map_err(|e| format!("frame {frame}: {e:?}"))?;
+        self.checkpoints.extend(checkpoint);
+        Ok(())
+    }
+    fn sim(&self) -> Option<&SimContext> {
+        Some(&self.session.state.sim)
+    }
+    fn is_replay(&self) -> bool {
+        self.session.replay().is_some()
+    }
+}
+
+/// The models the client's draw modules ask about (`W3DAssetManager`), by file reader.
+pub struct Models {
+    pub assets: ModelAssets,
+}
+
+impl RenderEnv for Models {
+    fn render_kind(&mut self, model: &str) -> RenderKind {
+        let name = model.to_ascii_lowercase();
+        if self.assets.hlod(&name).is_some() {
+            RenderKind::Hlod
+        } else if matches!(self.assets.plain(&name), Some(Plain::Mesh(_))) {
+            RenderKind::Static
+        } else {
+            RenderKind::None
+        }
+    }
+    fn anim(&mut self, name: &str) -> Option<AnimInfo> {
+        let a = self.assets.animation(&name.to_ascii_lowercase())?;
+        Some(AnimInfo {
+            num_frames: a.num_frames,
+            frame_rate: a.frame_rate as f32,
+        })
+    }
+}
+
+/// A world without models: every draw module renders as nothing.
+struct NoModels;
+
+impl RenderEnv for NoModels {
+    fn render_kind(&mut self, _model: &str) -> RenderKind {
+        RenderKind::None
+    }
+    fn anim(&mut self, _name: &str) -> Option<AnimInfo> {
+        None
+    }
+}
+
+/// What one client frame did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TickReport {
+    /// A logic frame ran.
+    pub logic_stepped: bool,
+    /// The commands the translators sent to the logic.
+    pub commands: usize,
+}
+
+/// The game, whole.
+pub struct App<L: Logic> {
+    pub logic: L,
+    pub pacer: FramePacer,
+    pub view: TacticalView,
+    pub ui: UiState,
+    pub input: InputChain,
+    pub client: LiveClient,
+    pub effects: Option<LiveEffects>,
+    pub models: Option<Models>,
+    /// The map's terrain, for drawing.
+    pub scene: Option<crate::render::MapScene>,
+    /// The wall clock in milliseconds: the sum of the client frames' lengths.
+    pub time_ms: UnsignedInt,
+    /// Client frames run (`TheGameClient->getFrame()` counts logic frames; this counts draws).
+    pub client_frames: UnsignedInt,
+    /// Whether the cursor at the screen's edge scrolls the view (a window sets it).
+    pub edge_scroll: bool,
+    /// The player whose commands the local input makes.
+    pub local_player: Int,
+    /// Commands for the logic's next frame.
+    outbox: Vec<ReplayCommand>,
+    /// Every command the translators sent to the logic, for a test to look at.
+    pub sent: Vec<(UnsignedInt, ReplayCommand)>,
+}
+
+impl<L: Logic> App<L> {
+    pub fn new(logic: L, view: TacticalView) -> Self {
+        let (w, h) = (view.width, view.height);
+        let local_player = logic.sim().map_or(0, |s| s.world.players.local_player());
+        let mut pacer = FramePacer::new();
+        let in_replay = logic.is_replay();
+        // A replay's `TiVO` fast forward is a key press away; the plain pace is the default.
+        pacer.fast_mode = false;
+        let _ = in_replay;
+        Self {
+            logic,
+            pacer,
+            view,
+            ui: UiState::default(),
+            input: InputChain::new(w, h),
+            client: LiveClient::new(),
+            effects: None,
+            models: None,
+            scene: None,
+            time_ms: 0,
+            client_frames: 0,
+            edge_scroll: false,
+            local_player,
+            outbox: Vec::new(),
+            sent: Vec::new(),
+        }
+    }
+
+    /// Queues a device event (a window's, or a script's) for the next client frame.
+    pub fn input(&mut self, event: InputEvent) {
+        self.input.push(event, self.time_ms);
+    }
+
+    /// `getLogicFramePhase`: how far this client frame is from the last logic frame to the next.
+    pub fn logic_frame_phase(&self) -> f32 {
+        self.pacer.logic_frame_phase()
+    }
+
+    /// Resizes the view and the cursor's bounds.
+    pub fn resize(&mut self, width: Int, height: Int) {
+        self.view.resize(width, height);
+        self.input.resize(width, height);
+    }
+
+    /// One client frame of `dt` seconds (`GameEngine::update`).
+    pub fn tick(&mut self, dt: f32) -> Result<TickReport, String> {
+        self.pacer.update(dt);
+        self.time_ms = self
+            .time_ms
+            .wrapping_add((dt * 1000.0).round() as UnsignedInt);
+        // GameClient::update: raw messages from the devices.
+        self.input.poll(self.time_ms, self.client_frames);
+        // TheMessageStream->propagateMessages.
+        let in_replay = self.logic.is_replay();
+        let commands = {
+            let mut host = AppHost {
+                sim: self.logic.sim(),
+                ui: &mut self.ui,
+                view: &mut self.view,
+                time_ms: self.time_ms,
+                edge_scroll: self.edge_scroll,
+                base_over_update_fps_ratio: self.pacer.base_over_update_fps_ratio(),
+                in_replay,
+            };
+            self.input.propagate(&mut host, self.local_player)
+        };
+        let mut report = TickReport {
+            commands: commands.len(),
+            ..TickReport::default()
+        };
+        let frame = self.logic.frame();
+        self.sent
+            .extend(commands.iter().cloned().map(|c| (frame, c)));
+        self.outbox.extend(commands);
+        // GameEngine::update: the logic, when the pacer says it is due, then the client's step.
+        if self.pacer.can_update_logic(true) {
+            let commands = std::mem::take(&mut self.outbox);
+            self.logic.step(commands)?;
+            self.client_step();
+            report.logic_stepped = true;
+        }
+        self.client_frames += 1;
+        Ok(report)
+    }
+
+    /// `GameClient::step`: the drawables and the effects follow the logic frame that just ran.
+    fn client_step(&mut self) {
+        let frame = self.logic.frame();
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        match self.models.as_mut() {
+            Some(models) => self.client.update(sim, models, frame),
+            None => self.client.update(sim, &mut NoModels, frame),
+        }
+        if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
+            effects.update(sim, &self.client, &mut models.assets, frame);
+        }
+        // What was selected and has died is no longer selected.
+        let dead = |id: zh_common::types::ObjectId| {
+            sim.world
+                .objects
+                .slot_by_id(id)
+                .and_then(|s| sim.world.objects.get(s))
+                .map_or(true, |r| r.is_effectively_dead() != 0)
+        };
+        self.ui.selected.retain(|&id| !dead(id));
+    }
+
+    /// Runs client frames of `dt` seconds until `frames` logic frames have run (or `max_ticks`
+    /// client frames have passed). Returns the client frames it took.
+    pub fn run_logic_frames(
+        &mut self,
+        frames: UnsignedInt,
+        dt: f32,
+        max_ticks: u32,
+    ) -> Result<u32, String> {
+        let target = self.logic.frame() + frames;
+        let mut ticks = 0;
+        while self.logic.frame() < target && ticks < max_ticks {
+            self.tick(dt)?;
+            ticks += 1;
+        }
+        Ok(ticks)
+    }
+}

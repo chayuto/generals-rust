@@ -105,7 +105,11 @@ EXEMPT_MARKER = "determinism-ok:"
 # R2), so `zh_render` may use std float methods (sin_cos, ...) and `str::parse` in its example. The
 # exemption is scoped to that one crate and to these two rules; every other rule still applies there
 # (no HashMap, BinaryHeap, mul_add, ...) and no other crate is exempt.
-RENDER_CRATE_SEGMENT = "crates/zh_render/"
+#
+# `zh_app` (the game loop, the window and the camera) is exempt in the same way and for the same
+# reason: it is presentation and input, not part of the lockstep simulation. It reads the
+# simulation by shared reference and reaches it only through the command list.
+RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/")
 RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011"})
 
 
@@ -134,7 +138,9 @@ def lint_source_text(text: str, path: pathlib.Path) -> List[Violation]:
             continue
 
         for rule in RULES:
-            if rule.code in RENDER_EXEMPT_RULES and RENDER_CRATE_SEGMENT in path.as_posix():
+            if rule.code in RENDER_EXEMPT_RULES and any(
+                seg in path.as_posix() for seg in RENDER_CRATE_SEGMENTS
+            ):
                 continue
             target = raw_line if rule.code == "DET007" else code_part
             if rule.pattern.search(target):
