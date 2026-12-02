@@ -248,7 +248,7 @@ pub fn build_particle_mesh(batches: &[ParticleBatch], axes: &CameraAxes) -> Part
 }
 
 /// The shader of the pass: the vertex colour times the texture, per blend. The shroud texture
-/// (when bound) dims what stands in shrouded cells: additive and multiplicative particles fade
+/// (when bound) dims particles over shrouded cells: additive and multiplicative particles fade
 /// towards nothing, translucent ones by their alpha.
 pub const PARTICLE_SHADER: &str = r#"
 struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };

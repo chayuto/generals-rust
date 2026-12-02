@@ -403,6 +403,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/live_client.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/live_effects.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/look_at.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/mesh_prep.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/meta_tables.rs` | `implemented` |
@@ -544,6 +545,7 @@
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/particles.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/renderer.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/texture.rs` | `implemented` |
