@@ -29,6 +29,7 @@ pub mod meta_tables;
 pub mod model_draw;
 pub mod camera;
 pub mod model_state;
+pub mod terrain_mesh;
 pub mod pose;
 pub mod transitions;
 pub mod window;
