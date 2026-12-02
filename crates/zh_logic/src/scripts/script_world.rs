@@ -16,7 +16,7 @@
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_condition_state::{ConditionObject, ContainReading, LastDamage, Sighting};
-use super::script_engine::{AttackOrder, MapChange};
+use super::script_engine::{skirmish_enemy_of, AttackOrder, MapChange};
 use crate::gamelogic::global_data::PlayerType;
 use crate::ai::ai_group::send_order;
 use crate::ai::command_button_order::group_do_command_button;
@@ -1836,9 +1836,9 @@ impl ScriptWorld for LiveWorld<'_> {
         if !self.ai_players.get_mut().contains_key(&player) {
             return;
         }
-        // `getAiEnemy`, which may make the AI choose one; only a skirmish AI does.
-        let frame = self.sim.world.frame;
-        let enemy = get_ai_enemy(&mut self.ai_players.borrow_mut(), self, frame, player);
+        // `TheScriptEngine->getSkirmishEnemyPlayer()`: the player's current enemy (which
+        // `getAiEnemy` may make a skirmish AI choose), else the first human player.
+        let enemy = skirmish_enemy_of(player, self);
         let enemy_center = enemy.map(|enemy| middle(&self.structure_positions(enemy)));
         let pathfind_extent = self
             .sim
