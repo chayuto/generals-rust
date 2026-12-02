@@ -752,6 +752,12 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - unknown: comment: Seams, each a callee that is not ported: - [`ElevatedLayers`]: the pathfinder's wall and the bridges.
 
+### `crates/zh_net/src/disconnect_manager.rs`
+
+- not-needed: comment: The GameSpy pinger (`ThePinger`) is not here: the ping counters read zero.
+- client: comment: `TheDisconnectMenu`: what the screen shows, per other player in the menu's order (the local slot is left out, so menu position `i` is slot `i` below t
+- not-needed: comment: `getPingFrame`, `getPingsSent`, `getPingsReceived`: the GameSpy pinger is not ported.
+
 ### `crates/zh_render/src/atlas.rs`
 
 - not-needed: comment: A flat stand-in colour for a class without an image.

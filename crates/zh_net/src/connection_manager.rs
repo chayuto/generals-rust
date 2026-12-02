@@ -14,10 +14,12 @@
 //! transport is a [`NetTransport`]; the command id counter is an owned
 //! [`CommandIdGenerator`], one per peer. Nothing reads the wall clock.
 //!
-//! Belonging to later slices (N3 and N4) rather than this one: the `DisconnectManager` timeout
-//! and vote flow, the `Network` bridge to `GameLogic` and the file transfer. The commands they own arrive in
-//! [`ConnectionManager::take_session_events`] unprocessed, and a `DisconnectPlayer` command
-//! (what `quit_game` sends) is carried out as `DisconnectManager::processDisconnectPlayer` does.
+//! The `DisconnectManager` (slice N3, `disconnect_manager.rs`) is owned here as in the reference:
+//! `update` runs it while the game is on, `all_commands_ready` asks it whether the frame may go
+//! on, and the commands of its range are handed to it. It calls back into this type, so the
+//! manager is taken out of its field for the length of each call (`with_dm`) and put back; it
+//! never reaches itself through this type. The file transfer, chat and load-complete commands
+//! arrive in [`ConnectionManager::take_session_events`].
 //!
 //! Packet: slice N2 of docs/CLIENT_ARCHITECTURE_PLAN.md. Tests:
 //! `crates/zh_net/tests/lockstep_sim.rs`, `crates/zh_net/tests/golden_net_frames.rs`.
@@ -25,6 +27,11 @@
 use crate::command_list::{NetCommandList, NetCommandWrapperList};
 use crate::command_msg::{NetAck, NetCommandBody, NetCommandMsg, NetCommandRef};
 use crate::config::NetConfig;
+use crate::file_transfer::{
+    has_valid_transfer_file_content, has_valid_transfer_file_extension, portable_to_real,
+    FileTransfer, PathMapper, ReceivedFile,
+};
+use crate::disconnect_manager::{DisconnectEvent, DisconnectManager, DisconnectScreen};
 use crate::connection::{is_ack_type, Connection, User};
 use crate::defs::{NetCommandType, PlayerLeaveCode, WireFormat};
 use crate::frame_data::{FrameDataManager, FrameDataReturnType};
@@ -89,6 +96,13 @@ pub struct ConnectionManager {
     keep_alive_start_time: i64,
     session_events: Vec<NetCommandMsg>,
     fmt: WireFormat,
+    dm: Option<DisconnectManager>,
+    /// `Network::m_runAhead` and `m_lastExecutionFrame`, as the owner last set them: the
+    /// disconnect manager asks `TheNetwork->getExecutionFrame()`.
+    exec_run_ahead: i32,
+    exec_last_frame: i32,
+    files: FileTransfer,
+    path_mapper: Option<PathMapper>,
 }
 
 impl ConnectionManager {
@@ -119,6 +133,11 @@ impl ConnectionManager {
             keep_alive_start_time: 0,
             session_events: Vec::new(),
             fmt: WireFormat::default(),
+            dm: Some(DisconnectManager::new()),
+            exec_run_ahead: 0,
+            exec_last_frame: 0,
+            files: FileTransfer::new(),
+            path_mapper: None,
         };
         m.frame_metrics.init();
         m
@@ -143,6 +162,97 @@ impl ConnectionManager {
 
     pub fn clock(&self) -> Tick {
         self.clock
+    }
+
+    pub fn config(&self) -> &NetConfig {
+        &self.cfg
+    }
+
+    /// `getPlayerName`: empty for a slot that is not connected.
+    pub fn player_name(&self, slot: usize) -> String {
+        if slot as u32 == self.local_slot {
+            return self.local_user.name.clone();
+        }
+        match self.connections.get(slot).and_then(|c| c.as_ref()) {
+            Some(c) if !c.is_quitting() => c.user().map(|u| u.name.clone()).unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    /// Hands over `Network::m_runAhead` and `m_lastExecutionFrame` for [`Self::execution_frame`].
+    pub fn set_execution_state(&mut self, run_ahead: i32, last_execution_frame: i32) {
+        self.exec_run_ahead = run_ahead;
+        self.exec_last_frame = last_execution_frame;
+    }
+
+    /// `m_lastExecutionFrame` after the calls made here.
+    pub fn last_execution_frame(&self) -> i32 {
+        self.exec_last_frame
+    }
+
+    /// `Network::getExecutionFrame` for the disconnect manager.
+    pub fn execution_frame(&mut self) -> i32 {
+        let logic_frame = self.clock.game_frame as i32 + self.exec_run_ahead;
+        if logic_frame > self.exec_last_frame {
+            self.exec_last_frame = logic_frame;
+            return logic_frame;
+        }
+        self.exec_last_frame
+    }
+
+    /// Runs `f` on the disconnect manager with this manager, which it calls back into.
+    fn with_dm<R>(
+        &mut self,
+        f: impl FnOnce(&mut DisconnectManager, &mut ConnectionManager) -> R,
+    ) -> Option<R> {
+        let mut dm = self.dm.take()?;
+        let r = f(&mut dm, self);
+        self.dm = Some(dm);
+        Some(r)
+    }
+
+    pub fn disconnect_manager(&self) -> &DisconnectManager {
+        self.dm.as_ref().expect("disconnect manager is in use")
+    }
+
+    /// The disconnect screen's state (`TheDisconnectMenu`).
+    pub fn disconnect_screen(&self) -> &DisconnectScreen {
+        self.disconnect_manager().screen()
+    }
+
+    /// What the disconnect manager decided since the last call.
+    pub fn take_disconnect_events(&mut self) -> Vec<DisconnectEvent> {
+        self.dm
+            .as_mut()
+            .map(|d| d.take_events())
+            .unwrap_or_default()
+    }
+
+    /// `DisconnectManager::disconnectPlayer`: drops the player now, as a `DisconnectPlayer`
+    /// command does.
+    pub fn disconnect_player_from_manager(&mut self, slot: i32) {
+        self.with_dm(|dm, con| dm.disconnect_player(slot, con));
+    }
+
+    /// `voteForPlayerDisconnect`: `slot` is the player's place in the disconnect menu.
+    pub fn vote_for_player_disconnect(&mut self, slot: i32) {
+        self.with_dm(|dm, con| dm.vote_for_player_disconnect(slot, con));
+    }
+
+    /// `notifyOthersOfCurrentFrame`.
+    pub fn notify_others_of_current_frame(&mut self) {
+        self.with_dm(|dm, con| dm.notify_others_of_current_frame(con));
+    }
+
+    /// `notifyOthersOfNewFrame`.
+    pub fn notify_others_of_new_frame(&mut self, frame: u32) {
+        self.with_dm(|dm, con| dm.notify_others_of_new_frame(frame, con));
+    }
+
+    /// `handleAllCommandsReady`: the frame is ready, so the disconnect screen comes down.
+    pub fn handle_all_commands_ready(&mut self) {
+        let frame = self.clock.game_frame;
+        self.with_dm(|dm, con| dm.all_commands_ready(frame, con));
     }
 
     /// `parseUserList`: a connection and a frame data manager for every human slot but the local
@@ -588,7 +698,7 @@ impl ConnectionManager {
 
     /// `allCommandsReady`: whether every player still in the game has all of the commands of
     /// `frame`. A frame with more commands than announced is cleared (and not ready).
-    pub fn all_commands_ready(&mut self, frame: u32, _just_testing: bool) -> bool {
+    pub fn all_commands_ready(&mut self, frame: u32, just_testing: bool) -> bool {
         let mut retval = true;
         let mut frame_ret_val = FrameDataReturnType::NotReady;
         let mut i = 0;
@@ -621,6 +731,17 @@ impl ConnectionManager {
                 }
             }
         }
+        if retval && !just_testing {
+            // The disconnect manager can keep this frame from running, to wait for a new
+            // packet router or the like.
+            let game_frame = self.clock.game_frame;
+            retval = self
+                .with_dm(|dm, con| {
+                    dm.all_commands_ready(game_frame, con);
+                    dm.allowed_to_continue()
+                })
+                .unwrap_or(true);
+        }
         retval
     }
 
@@ -641,13 +762,16 @@ impl ConnectionManager {
     // ---- receiving ----------------------------------------------------------------------
 
     /// `update`: receive, relay what is for others, keep alive, send. Run once per network tick.
-    pub fn update(&mut self, _is_in_game: bool, clock: Tick) {
+    pub fn update(&mut self, is_in_game: bool, clock: Tick) {
         self.clock = clock;
         if self.local_addr == 0 || self.local_port == 0 {
             return;
         }
         if let Some(t) = self.transport.as_mut() {
             t.do_recv();
+        }
+        if is_in_game {
+            self.with_dm(|dm, con| dm.update(con));
         }
         self.do_relay();
         self.do_keep_alive();
@@ -761,7 +885,7 @@ impl ConnectionManager {
             return true;
         }
         if cmd_type == NetCommandType::Wrapper {
-            self.wrapper_list.process_wrapper(r);
+            self.process_wrapper(r);
             return false;
         }
         if cmd_type.is_synchronized() && r.command.execution_frame < self.clock.game_frame {
@@ -810,42 +934,166 @@ impl ConnectionManager {
             NetCommandBody::TimeOutGameStart
             | NetCommandBody::DisconnectChat { .. }
             | NetCommandBody::LoadComplete
-            | NetCommandBody::Chat { .. }
-            | NetCommandBody::File { .. }
-            | NetCommandBody::FileAnnounce { .. }
-            | NetCommandBody::FileProgress { .. } => {
+            | NetCommandBody::Chat { .. } => {
                 self.session_events.push(r.command.clone());
+                false
+            }
+            NetCommandBody::File { .. } => {
+                self.process_file(&r.command);
+                false
+            }
+            NetCommandBody::FileAnnounce {
+                portable_filename,
+                file_id,
+                player_mask,
+            } => {
+                let portable = String::from_utf8_lossy(portable_filename).into_owned();
+                if let Some(real) = self.real_name(&portable) {
+                    self.files.process_announce(*file_id, real, *player_mask);
+                }
+                false
+            }
+            NetCommandBody::FileProgress { file_id, progress } => {
+                self.files.process_progress(pid as u32, *file_id, *progress);
                 false
             }
             _ => false,
         }
     }
 
-    /// `DisconnectManager::processDisconnectCommand`, for the part that is in this slice: a
-    /// `DisconnectPlayer` command drops the player. The votes, frames and screen are N3's, and
-    /// go to the session events.
-    fn process_disconnect_command(&mut self, r: &NetCommandRef) {
-        if let NetCommandBody::DisconnectPlayer { slot, .. } = &r.command.body {
-            self.disconnect_player_from_manager(*slot as i32);
-        } else {
-            self.session_events.push(r.command.clone());
+    // ---- file transfer ------------------------------------------------------------------
+
+    /// How portable file names become real ones; the default is [`portable_to_real`].
+    pub fn set_path_mapper(&mut self, mapper: PathMapper) {
+        self.path_mapper = Some(mapper);
+    }
+
+    fn real_name(&self, portable: &str) -> Option<String> {
+        match &self.path_mapper {
+            Some(m) => m(portable),
+            None => portable_to_real(portable),
         }
     }
 
-    /// `DisconnectManager::disconnectPlayer`: drops the player, and re-sends what is pending if
-    /// it was the packet router.
-    pub fn disconnect_player_from_manager(&mut self, slot: i32) {
-        if !(0..SLOTS as i32).contains(&slot) {
+    pub fn file_transfer(&self) -> &FileTransfer {
+        &self.files
+    }
+
+    /// The files that arrived whole since the last call, for the owner to write.
+    pub fn take_received_files(&mut self) -> Vec<ReceivedFile> {
+        self.files.take_received()
+    }
+
+    /// `getFileTransferProgress`.
+    pub fn file_transfer_progress(&self, player: usize, path: &str) -> i32 {
+        self.files.progress(player, path)
+    }
+
+    /// `sendFileAnnounce`: tells the other players a file of `size` bytes is coming for the
+    /// players in `player_mask`. Returns the file id, 0 for an empty or missing file.
+    pub fn send_file_announce(&mut self, path: &str, size: usize, player_mask: u8) -> u16 {
+        if size == 0 {
+            return 0;
+        }
+        let Some(real) = self.real_name(path) else {
+            return 0;
+        };
+        let local = self.local_slot as u8;
+        let announce_mask = 0xff ^ (1u8 << local);
+        let file_id = self.ids.next_id();
+        let msg = self.make_local_command(
+            NetCommandBody::FileAnnounce {
+                portable_filename: path.replace('\\', "/").into_bytes(),
+                file_id,
+                player_mask,
+            },
+            0,
+        );
+        // Set things up for the sender too.
+        self.files.process_announce(file_id, real, player_mask);
+        self.send_local_command(&msg, announce_mask);
+        file_id
+    }
+
+    /// `sendFile`: the file itself, to the players in `player_mask`, under the id its announce
+    /// gave. A file too big for a packet goes as wrappers.
+    pub fn send_file(&mut self, path: &str, data: &[u8], player_mask: u8, file_id: u16) {
+        if data.is_empty() {
             return;
         }
-        // `translatedSlotPosition` is -1 for the local slot.
-        if slot as u32 == self.local_slot {
+        let mut msg = NetCommandMsg::new(NetCommandBody::File {
+            portable_filename: path.replace('\\', "/").into_bytes(),
+            data: data.to_vec(),
+        });
+        msg.player_id = self.local_slot as u8;
+        msg.id = file_id;
+        self.send_local_command(&msg, player_mask);
+    }
+
+    /// `processFile`: a file arrived. A bad name, extension or content drops it (the transfer
+    /// times out for the sender); a good one is for the owner to write, and the others are told
+    /// it is all here.
+    fn process_file(&mut self, msg: &NetCommandMsg) {
+        let NetCommandBody::File {
+            portable_filename,
+            data,
+        } = &msg.body
+        else {
+            return;
+        };
+        let portable = String::from_utf8_lossy(portable_filename).into_owned();
+        let Some(real) = self.real_name(&portable) else {
+            return;
+        };
+        if !has_valid_transfer_file_extension(&real)
+            || !has_valid_transfer_file_content(&real, data)
+        {
             return;
         }
-        let code = self.disconnect_player(slot);
-        if code == PlayerLeaveCode::PacketRouter {
-            self.resend_pending_commands();
+        self.files.push_received(ReceivedFile {
+            from_player: msg.player_id,
+            file_id: msg.id,
+            real_name: real,
+            data: data.clone(),
+        });
+        self.report_file_progress(msg.id, 100);
+    }
+
+    /// Records this peer's progress on a file and tells the others.
+    fn report_file_progress(&mut self, file_id: u16, progress: i32) {
+        let local = self.local_slot as u8;
+        self.files
+            .process_progress(local as u32, file_id, progress);
+        let msg = self.make_local_command(NetCommandBody::FileProgress { file_id, progress }, 0);
+        self.send_local_command(&msg, 0xff ^ (1u8 << local));
+    }
+
+    /// `processWrapper`: a piece of a command too big for a packet. For a file that was
+    /// announced, the share that is in is reported whenever it grows.
+    fn process_wrapper(&mut self, r: &NetCommandRef) {
+        let NetCommandBody::Wrapper(w) = &r.command.body else {
+            return;
+        };
+        let id = w.wrapped_command_id;
+        let local = self.local_slot as usize;
+        let known = self.files.is_announced(id);
+        let orig = if known {
+            self.files.progress_of_id(local, id)
+        } else {
+            0
+        };
+        self.wrapper_list.process_wrapper(r);
+        if known {
+            let new = self.wrapper_list.percent_complete(id);
+            if new > orig && new < 100 {
+                self.report_file_progress(id, new);
+            }
         }
+    }
+
+    /// `DisconnectManager::processDisconnectCommand`.
+    fn process_disconnect_command(&mut self, r: &NetCommandRef) {
+        self.with_dm(|dm, con| dm.process_disconnect_command(&r.command, con));
     }
 
     /// `processAck`.

@@ -426,6 +426,8 @@ fn the_packet_router_quitting_is_replaced_and_pending_commands_are_resent() {
 fn a_silent_peer_stops_the_game_until_it_is_dropped() {
     let mut cfg = SimConfig::new(3, 25, Faults::NONE);
     cfg.crc_interval = 3;
+    // The disconnect flow (tests/disconnect_sim.rs) is out of the way: this test drops by hand.
+    cfg.net.player_timeout_ms = 1_000_000_000;
     let mut sim = Sim::new(&cfg);
     assert!(sim.run_until(600_000, |s| s.min_frame() >= 120));
     // Peer 2 goes dark.
