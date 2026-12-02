@@ -66,7 +66,11 @@ impl Logic for SessionLogic<'_> {
         self.session.frame()
     }
     fn step(&mut self, commands: Vec<ReplayCommand>) -> Result<(), String> {
-        self.session.pending_commands.extend(commands);
+        // A replay game runs the recording's commands only: what the viewer's input makes is
+        // for the viewer's own view (the selection, the camera) and goes no further.
+        if self.session.replay().is_none() {
+            self.session.pending_commands.extend(commands);
+        }
         let frame = self.session.frame();
         let checkpoint = self
             .session
