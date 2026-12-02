@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::game_dir;
 use zh_assets::client_ini::image::ImageCollection;
 use zh_assets::wnd::{self, Field};
-use zh_client_core::window::{DrawData, WinId, WindowManager, GWS_COMBO_BOX};
+use zh_client_core::window::{DrawData, WinId, WindowManager};
 use zh_client_core::window_script::{create_from_script, FunctionLexicon};
 use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::golden_json::{get_str, get_u32};
@@ -56,7 +56,6 @@ struct Emitter<'a> {
     key: String,
     lines: &'a mut Vec<String>,
     paths: BTreeMap<WinId, String>,
-    combos: BTreeSet<String>,
 }
 
 impl Emitter<'_> {
@@ -73,9 +72,6 @@ impl Emitter<'_> {
         let mgr = self.mgr;
         let w = mgr.window(id);
         self.paths.insert(id, path.clone());
-        if w.style & GWS_COMBO_BOX != 0 {
-            self.combos.insert(path.clone());
-        }
         let (sx, sy) = mgr.win_get_screen_position(id);
         let named = w.children.iter().filter(|&&c| self.named(c)).count();
         self.put(
@@ -129,17 +125,11 @@ impl Emitter<'_> {
         }
     }
 
-    /// The path of the nearest script-named window at or above `w`; a combo box, and
-    /// anything in one, is `combo`: the windows a combo box builds inside itself decide
-    /// what a click on it finds, and they are gadget behaviour (slice U2).
+    /// The path of the nearest script-named window at or above `w`.
     fn path_of(&self, mut w: Option<WinId>) -> String {
         while let Some(id) = w {
             if let Some(p) = self.paths.get(&id) {
-                return if self.combos.contains(p) {
-                    "combo".to_string()
-                } else {
-                    p.clone()
-                };
+                return p.clone();
             }
             w = self.mgr.window(id).parent;
         }
@@ -213,7 +203,6 @@ fn retail_layouts_build_the_trees_of_the_reference() {
                 key: key.clone(),
                 lines: &mut lines,
                 paths: BTreeMap::new(),
-                combos: BTreeSet::new(),
             };
             let mut idx = 0;
             for &top in mgr.top_level() {

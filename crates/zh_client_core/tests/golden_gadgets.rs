@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use common::game_dir;
 use zh_assets::wnd;
 use zh_client_core::gadget::*;
+use zh_client_core::gadget_list::*;
 use zh_client_core::window::*;
 use zh_client_core::window_script::{create_from_script, FunctionLexicon};
 use zh_common::core::name_key_generator::NameKeyGenerator;
@@ -36,6 +37,18 @@ struct Recorder {
 }
 
 impl GuiHost for Recorder {
+    /// The measure of the oracle's display strings: 7 pixels a character, 12 a line, at
+    /// most two lines.
+    fn text_height(&mut self, text: &str, word_wrap: i32) -> i32 {
+        let len = text.chars().count() as i32;
+        let lines = if word_wrap > 0 {
+            ((7 * len + word_wrap - 1) / word_wrap).max(1)
+        } else {
+            1
+        };
+        12 * lines.min(2)
+    }
+
     fn system(&mut self, _mgr: &mut WindowManager, win: WinId, m: &mut Msg) -> Handled {
         let d1 = match m.from {
             Some(f) => format!("w:{}", self.paths[&f]),
@@ -44,6 +57,8 @@ impl GuiHost for Recorder {
         // Placeholders as in the oracle: a pointer, and a name key.
         let second = if m.msg == GWM_INPUT_FOCUS || m.msg == GGM_FOCUS_CHANGE {
             "_".to_string()
+        } else if m.msg == GLM_RIGHT_CLICKED {
+            format!("{},{},{}", m.d2 as i32, unpack_x(m.ret), unpack_y(m.ret))
         } else {
             (m.d2 as i32).to_string()
         };
@@ -83,6 +98,63 @@ fn state_line(mgr: &WindowManager, all: &[WinId], rec: &Recorder) -> String {
         );
         let style = w.style;
         match &w.user {
+            UserData::List(l) => {
+                let path = |p: Option<WinId>| p.map(|p| rec.paths[&p].clone()).unwrap_or("-".into());
+                s += &format!(
+                    ",L{},{},{},{},{},{},{},{},w",
+                    l.list_length,
+                    l.columns,
+                    l.total_height,
+                    l.end_pos,
+                    l.insert_pos,
+                    l.select_pos,
+                    l.display_height,
+                    l.display_pos
+                );
+                for c in 0..l.columns {
+                    s += &format!("{}.", l.column_width.get(c as usize).copied().unwrap_or(-1));
+                }
+                s += ",s";
+                if l.multi_select {
+                    for &v in l.selections.iter().take_while(|&&v| v >= 0) {
+                        s += &format!("{v}.");
+                    }
+                }
+                s += &format!(
+                    ",p{};{};{}",
+                    path(l.up_button),
+                    path(l.down_button),
+                    path(l.slider)
+                );
+                for (i, r) in l.rows.iter().enumerate() {
+                    if i as i32 >= l.list_length || i as i32 >= l.end_pos + 2 {
+                        break;
+                    }
+                    s += &format!(",r{}.{}", r.list_height, r.height);
+                    if let Some(cells) = &r.cells {
+                        for c in cells.iter().take(l.columns as usize) {
+                            s += &format!(";{}.{:x}.{}.", c.cell_type, c.color, c.user_data);
+                            if c.cell_type == LISTBOX_TEXT {
+                                s += &text_hex(&c.text);
+                            }
+                        }
+                    }
+                }
+            }
+            UserData::Combo(c) => {
+                let p = |p: Option<WinId>| rec.paths[&p.unwrap()].clone();
+                s += &format!(
+                    ",C{},{},{},{},{},{};{};{}",
+                    c.is_editable as i32,
+                    c.entry_count,
+                    c.dont_hide as i32,
+                    c.max_display,
+                    c.max_chars,
+                    p(c.drop_down_button),
+                    p(c.edit_box),
+                    p(c.list_box)
+                );
+            }
             UserData::Slider(d) if style & (GWS_VERT_SLIDER | GWS_HORZ_SLIDER) != 0 => {
                 s += &format!(
                     ",S{},{},{},{:x}",
@@ -172,10 +244,153 @@ fn mouse(mgr: &mut WindowManager, rec: &mut Recorder, msg: u32, x: i32, y: i32, 
     mgr.win_process_mouse_event(rec, msg, (x, y), (dx, dy));
 }
 
+/// A key press can send a list box into a loop that never ends when the list is too short
+/// to scroll a row into view; while one is, keys are replaced by a mouse move.
+fn keys_ok(mgr: &WindowManager, all: &[WinId]) -> bool {
+    all.iter().all(|&w| match mgr.list_data(w) {
+        Some(l) => l.display_height >= 40,
+        None => true,
+    })
+}
+
+const LTEXTS: [&str; 5] = ["", "abc", "42", "Hello World", "zebra"];
+
+fn run_list_event(
+    mgr: &mut WindowManager,
+    rec: &mut Recorder,
+    rng: &mut Rng,
+    all: &[WinId],
+    t: WinId,
+    w_: i32,
+    h_: i32,
+) {
+    let style = mgr.window(t).style;
+    let (sx, sy) = mgr.win_get_screen_position(t);
+    let (w, h) = mgr.window(t).size;
+    let px = sx + (rng.next() % (w + 1) as u32) as i32;
+    let py = sy + (rng.next() % (h + 1) as u32) as i32;
+    match rng.next() % 13 {
+        0 | 1 => mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0),
+        2 | 3 => {
+            mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            mouse(mgr, rec, GWM_LEFT_DOWN, px, py, 0, 0);
+            mouse(mgr, rec, GWM_LEFT_UP, px, py, 0, 0);
+        }
+        4 => {
+            mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            for _ in 0..2 {
+                mouse(mgr, rec, GWM_LEFT_DOWN, px, py, 0, 0);
+                mouse(mgr, rec, GWM_LEFT_UP, px, py, 0, 0);
+            }
+        }
+        5 => {
+            mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            mouse(mgr, rec, GWM_RIGHT_DOWN, px, py, 0, 0);
+            mouse(mgr, rec, GWM_RIGHT_UP, px, py, 0, 0);
+        }
+        6 => {
+            let key = KEYS[(rng.next() % 7) as usize];
+            let state = if rng.next() & 1 != 0 {
+                KEY_STATE_DOWN
+            } else {
+                KEY_STATE_UP
+            };
+            if keys_ok(mgr, all) {
+                mgr.win_set_focus_msg(rec, Some(t));
+                mgr.win_process_key(rec, key, state);
+            } else {
+                mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            }
+        }
+        7 => {
+            mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            let m = if rng.next() & 1 != 0 {
+                GWM_WHEEL_UP
+            } else {
+                GWM_WHEEL_DOWN
+            };
+            mouse(mgr, rec, m, px, py, 0, 0);
+        }
+        8..=10 => {
+            if style & GWS_SCROLL_LISTBOX != 0 {
+                let l = mgr.list_data(t).unwrap().clone();
+                let d = rng.next() % 8;
+                let can_add = l.insert_pos < l.list_length - 1 && l.display_height >= 40;
+                if d < 4 {
+                    let text = LTEXTS[(rng.next() % 5) as usize];
+                    let color = rng.next();
+                    let mode = rng.next() % 4;
+                    if can_add {
+                        if mode == 2 && l.end_pos > 0 {
+                            let row = (rng.next() % l.end_pos as u32) as i32;
+                            let column = (rng.next() % l.columns as u32) as i32;
+                            mgr.list_box_add_entry_text(rec, t, text, color, row, column, true);
+                        } else if mode == 3 && l.end_pos > 0 {
+                            let row = (rng.next() % l.end_pos as u32) as i32;
+                            mgr.list_box_add_entry_text(rec, t, text, color, row, 0, false);
+                        } else {
+                            mgr.list_box_add_entry_text(rec, t, text, color, -1, 0, true);
+                        }
+                    }
+                } else if d == 4 {
+                    let idx = (rng.next() % (l.end_pos + 2) as u32) as i32 - 1;
+                    mgr.list_box_set_selected(rec, t, idx);
+                } else if d == 5 {
+                    if l.end_pos > 0 {
+                        let n = 1 + rng.next() % l.end_pos as u32;
+                        mgr.send_system_msg(rec, Some(t), &mut Msg::new(GLM_SCROLL_BUFFER, n as isize, 0));
+                    }
+                } else if d == 6 {
+                    let at = (rng.next() % (l.end_pos + 1) as u32) as i32;
+                    mgr.list_box_set_top_visible_entry(rec, t, at);
+                } else if rng.next() % 4 == 0 {
+                    mgr.list_box_reset(rec, t);
+                }
+            } else {
+                let entry_count = mgr.combo_data(t).unwrap().entry_count;
+                let d = rng.next() % 6;
+                if d < 3 {
+                    let text = LTEXTS[(rng.next() % 5) as usize];
+                    let color = rng.next();
+                    if entry_count < 200 {
+                        mgr.combo_box_add_entry(rec, t, text, color);
+                    }
+                } else if d == 3 {
+                    let idx = (rng.next() % (entry_count + 2) as u32) as i32 - 1;
+                    let flag = (rng.next() & 1) as isize;
+                    mgr.send_system_msg(rec, Some(t), &mut Msg::new(GCM_SET_SELECTION, idx as isize, flag));
+                } else if d == 4 {
+                    mgr.combo_box_reset(rec, t);
+                } else {
+                    let mut m = Msg::new(GCM_SET_TEXT, 0, 0);
+                    m.text = TEXTS[(rng.next() % 4) as usize].to_string();
+                    mgr.send_system_msg(rec, Some(t), &mut m);
+                }
+            }
+        }
+        11 => {
+            let qx = sx + (rng.next() % (w + 1) as u32) as i32;
+            let qy = sy + (rng.next() % (h + 1) as u32) as i32;
+            mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            mouse(mgr, rec, GWM_LEFT_DOWN, px, py, 0, 0);
+            mouse(mgr, rec, GWM_LEFT_DRAG, qx, qy, qx - px, qy - py);
+            mouse(mgr, rec, GWM_LEFT_UP, qx, qy, 0, 0);
+        }
+        _ => {
+            let x = (rng.next() % w_ as u32) as i32;
+            let y = (rng.next() % h_ as u32) as i32;
+            mouse(mgr, rec, GWM_MOUSE_POS, x, y, 0, 0);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_event(
     mgr: &mut WindowManager,
     rec: &mut Recorder,
     rng: &mut Rng,
+    all: &[WinId],
+    key_count: u32,
     t: WinId,
     w_: i32,
     h_: i32,
@@ -206,14 +421,18 @@ fn run_event(
             mouse(mgr, rec, GWM_RIGHT_UP, px, py, 0, 0);
         }
         6 => {
-            let key = KEYS[(rng.next() % 11) as usize];
+            let key = KEYS[(rng.next() % key_count) as usize];
             let state = if rng.next() & 1 != 0 {
                 KEY_STATE_DOWN
             } else {
                 KEY_STATE_UP
             };
-            mgr.win_set_focus_msg(rec, Some(t));
-            mgr.win_process_key(rec, key, state);
+            if keys_ok(mgr, all) {
+                mgr.win_set_focus_msg(rec, Some(t));
+                mgr.win_process_key(rec, key, state);
+            } else {
+                mouse(mgr, rec, GWM_MOUSE_POS, px, py, 0, 0);
+            }
         }
         7 => {
             if style & GWS_ENTRY_FIELD != 0 {
@@ -224,7 +443,7 @@ fn run_event(
             }
         }
         8 => {
-            if style & (GWS_VERT_SLIDER | GWS_HORZ_SLIDER) != 0 {
+            if style & (GWS_VERT_SLIDER | GWS_HORZ_SLIDER) != 0 && style & GWS_SCROLL_LISTBOX == 0 {
                 let (mn, mx) = {
                     let s = match &mgr.window(t).user {
                         UserData::Slider(s) => s.clone(),
@@ -279,10 +498,12 @@ fn retail_gadgets_behave_as_the_reference() {
         | GWS_PROGRESS_BAR
         | GWS_STATIC_TEXT
         | GWS_ENTRY_FIELD
-        | GWS_TAB_CONTROL;
+        | GWS_TAB_CONTROL
+        | GWS_SCROLL_LISTBOX
+        | GWS_COMBO_BOX;
 
     let mut lines: Vec<String> = Vec::new();
-    let (mut used, mut skipped, mut targets_total) = (0, 0, 0);
+    let (mut used, skipped, mut targets_total) = (0, 0, 0);
     let paths: Vec<String> = fs
         .get_file_list_in_directory("Window\\", "*.wnd")
         .into_iter()
@@ -305,24 +526,21 @@ fn retail_gadgets_behave_as_the_reference() {
         for (i, &top) in mgr.top_level().to_vec().iter().enumerate() {
             walk(&mgr, top, i.to_string(), &mut all, &mut rec);
         }
-        if all
+        let has_list = all
             .iter()
-            .any(|&w| mgr.window(w).style & (GWS_SCROLL_LISTBOX | GWS_COMBO_BOX) != 0)
-        {
-            lines.push(format!("Stat|{file_key}|Skipped=list"));
-            skipped += 1;
-            continue;
-        }
+            .any(|&w| mgr.window(w).style & (GWS_SCROLL_LISTBOX | GWS_COMBO_BOX) != 0);
+        let key_count = if has_list { 7 } else { 11 };
         used += 1;
         if let Ok(t) = std::env::var("GADGETS_TRACE") {
             if lower.contains(&t) {
                 for &w in &all {
                     let g = mgr.window(w);
                     eprintln!(
-                        "{} style {:x} status {:x} {:?}/{:?} sys {:?} in {:?}",
+                        "{} style {:x} status {:x} state {:x} {:?}/{:?} sys {:?} in {:?}",
                         rec.paths[&w],
                         g.style,
                         g.status,
+                        g.state,
                         g.callbacks.system,
                         g.callbacks.input,
                         g.system,
@@ -343,7 +561,11 @@ fn retail_gadgets_behave_as_the_reference() {
             let mut rng = Rng(fnv32(&lower) ^ (ti as u32).wrapping_mul(7919));
             for e in 0..20 {
                 rec.msgs.clear();
-                run_event(&mut mgr, &mut rec, &mut rng, t, w_, h_);
+                if mgr.window(t).style & (GWS_SCROLL_LISTBOX | GWS_COMBO_BOX) != 0 {
+                    run_list_event(&mut mgr, &mut rec, &mut rng, &all, t, w_, h_);
+                } else {
+                    run_event(&mut mgr, &mut rec, &mut rng, &all, key_count, t, w_, h_);
+                }
                 let key = format!("{file_key}#{}#e{e}", rec.paths[&t]);
                 lines.push(format!("State|{key}|All={}", state_line(&mgr, &all, &rec)));
                 let m: String = rec.msgs.iter().map(|s| format!("{s};")).collect();

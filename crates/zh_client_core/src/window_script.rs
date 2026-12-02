@@ -352,6 +352,7 @@ fn create_window(
         names.name_to_key(file).0
     };
     mgr.init_gadget(win, screen);
+    assign_part_draw_data(mgr, win);
     // The callbacks the layout names (and the lexicon knows) replace the gadget's own.
     {
         let gw = mgr.window_mut(win);
@@ -379,6 +380,113 @@ fn create_window(
         mgr.tab_control_fixup_sub_pane_list(win);
     }
     Ok(win)
+}
+
+/// The draw data the script gives to the windows a list box or a combo box builds inside
+/// itself (`createGadget`, after `gogoGadgetListBox` / `gogoGadgetComboBox`).
+fn assign_part_draw_data(mgr: &mut WindowManager, win: WinId) {
+    use crate::window::{DrawData, MAX_DRAW_DATA};
+    let style = mgr.window(win).style;
+    let part = |mgr: &mut WindowManager, target: Option<WinId>, tokens: [&str; 3]| {
+        let Some(t) = target else { return };
+        let get = |mgr: &WindowManager, tok: &str| -> [DrawData; MAX_DRAW_DATA] {
+            let mut out: [DrawData; MAX_DRAW_DATA] = Default::default();
+            if let Some(v) = mgr.window(win).part_draw.get(tok) {
+                for (slot, e) in out.iter_mut().zip(v) {
+                    *slot = e.clone();
+                }
+            }
+            out
+        };
+        let (e, d, h) = (
+            get(mgr, tokens[0]),
+            get(mgr, tokens[1]),
+            get(mgr, tokens[2]),
+        );
+        let w = mgr.window_mut(t);
+        w.enabled_draw = e;
+        w.disabled_draw = d;
+        w.hilite_draw = h;
+    };
+    let list_parts = |mgr: &mut WindowManager, list: WinId| {
+        let Some(l) = mgr.list_data(list).cloned() else {
+            return;
+        };
+        part(
+            mgr,
+            l.up_button,
+            [
+                "LISTBOXENABLEDUPBUTTONDRAWDATA",
+                "LISTBOXDISABLEDUPBUTTONDRAWDATA",
+                "LISTBOXHILITEUPBUTTONDRAWDATA",
+            ],
+        );
+        part(
+            mgr,
+            l.down_button,
+            [
+                "LISTBOXENABLEDDOWNBUTTONDRAWDATA",
+                "LISTBOXDISABLEDDOWNBUTTONDRAWDATA",
+                "LISTBOXHILITEDOWNBUTTONDRAWDATA",
+            ],
+        );
+        part(
+            mgr,
+            l.slider,
+            [
+                "LISTBOXENABLEDSLIDERDRAWDATA",
+                "LISTBOXDISABLEDSLIDERDRAWDATA",
+                "LISTBOXHILITESLIDERDRAWDATA",
+            ],
+        );
+        let thumb = l.slider.and_then(|s| mgr.window(s).children.first().copied());
+        part(
+            mgr,
+            thumb,
+            [
+                "SLIDERTHUMBENABLEDDRAWDATA",
+                "SLIDERTHUMBDISABLEDDRAWDATA",
+                "SLIDERTHUMBHILITEDRAWDATA",
+            ],
+        );
+    };
+    if style & GWS_SCROLL_LISTBOX != 0 {
+        list_parts(mgr, win);
+    } else if style & GWS_COMBO_BOX != 0 {
+        let Some(c) = mgr.combo_data(win).cloned() else {
+            return;
+        };
+        part(
+            mgr,
+            c.drop_down_button,
+            [
+                "COMBOBOXDROPDOWNBUTTONENABLEDDRAWDATA",
+                "COMBOBOXDROPDOWNBUTTONDISABLEDDRAWDATA",
+                "COMBOBOXDROPDOWNBUTTONHILITEDRAWDATA",
+            ],
+        );
+        part(
+            mgr,
+            c.edit_box,
+            [
+                "COMBOBOXEDITBOXENABLEDDRAWDATA",
+                "COMBOBOXEDITBOXDISABLEDDRAWDATA",
+                "COMBOBOXEDITBOXHILITEDRAWDATA",
+            ],
+        );
+        part(
+            mgr,
+            c.list_box,
+            [
+                "COMBOBOXLISTBOXENABLEDDRAWDATA",
+                "COMBOBOXLISTBOXDISABLEDDRAWDATA",
+                "COMBOBOXLISTBOXHILITEDRAWDATA",
+            ],
+        );
+        if let Some(l) = c.list_box {
+            list_parts(mgr, l);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,12 +1,14 @@
 // Local-only oracle for the gadget behaviour of slice U2 (docs/CLIENT_ARCHITECTURE_PLAN.md):
 // every retail `Window\*.wnd` layout is loaded at 800x600 with winCreateFromScript, the
 // screens' own callbacks are replaced by recorders, and each gadget (push button, check box,
-// radio button, sliders, progress bar, static text, text entry, tab control) is fed a seeded
+// radio button, sliders, progress bar, static text, text entry, tab control, list box, combo box) is fed a seeded
 // script of events through the real winProcessMouseEvent / winProcessKey / winSendSystemMsg /
 // winSendInputMsg. After each event one line holds the state of every window of the file and one
 // line the messages the recorders saw; the digest is a count and FNV-1a 64 per (category, field)
-// as in gen_window_layout.cpp. Files that hold a list box or a combo box are skipped until those
-// gadgets are ported. The retail data itself is never written to the output.
+// as in gen_window_layout.cpp. List boxes and combo boxes also get data messages (rows added to
+// them, selections, scrolling), double clicks and wheel turns; the display strings measure text
+// as 12 pixels a line and 7 a character so that the row heights are not all zero (the dummy
+// strings of the headless build answer 0). The retail data itself is never written to the output.
 //   argv[1]: digest JSON. ZH_DIR: game directory (default $HOME/Games/generalszh).
 //   ORACLE_DUMP: optional file for the lines (do not commit).
 // Build: python3 scripts/build_oracle.py tests/cpp_harness/gen_gadgets.cpp -o <bin>
@@ -33,6 +35,10 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetSlider.h"
+#include "GameClient/GadgetListBox.h"
+#include "GameClient/GadgetComboBox.h"
+#include "GameClient/GadgetTextEntry.h"
+#include "GameClient/DisplayStringManager.h"
 #include "GameClient/GadgetTabControl.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/GameWindow.h"
@@ -50,6 +56,33 @@ public:
         return UnicodeString::TheEmptyString;
     }
     UnicodeString fetch(AsciiString label, Bool* exists = nullptr) override { return fetch(label.str(), exists); }
+};
+
+// Display strings that measure text: 7 pixels a character, 12 a line, at most two lines.
+static std::map<DisplayString*, int> g_wrap;
+class OracleDS : public DisplayStringDummy {
+    MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(OracleDS, "DisplayStringDummy")
+public:
+    void setWordWrap(Int wrap) override { g_wrap[this] = wrap; }
+    void getSize(Int* width, Int* height) override {
+        const int len = getTextLength();
+        const int wrap = g_wrap.count(this) ? g_wrap[this] : 0;
+        int lines = 1;
+        if (wrap > 0) lines = std::max(1, (7 * len + wrap - 1) / wrap);
+        if (width) *width = 7 * len;
+        if (height) *height = 12 * std::min(2, lines);
+    }
+};
+EMPTY_DTOR(OracleDS)
+class OracleDSM : public DisplayStringManagerDummy {
+public:
+    DisplayString* newDisplayString() override {
+        DisplayString* str = newInstance(OracleDS);
+        g_wrap[str] = 0;
+        setDefaultFont(str);
+        link(str);
+        return str;
+    }
 };
 
 class OracleDisplay : public Display {
@@ -118,7 +151,11 @@ static WindowMsgHandledType recSystem(GameWindow* w, UnsignedInt msg, WindowMsgD
     if (msg == GBM_SELECTED && d2 < 256)
         for (auto& k : DI)
             if ((int)d2 == k[0]) shown = k[1];
-    const std::string second = (msg == GWM_INPUT_FOCUS || msg == GGM_FOCUS_CHANGE) ? "_" : I(shown);
+    std::string second = (msg == GWM_INPUT_FOCUS || msg == GGM_FOCUS_CHANGE) ? "_" : I(shown);
+    if (msg == GLM_RIGHT_CLICKED) {
+        const RightClickStruct* rc = (const RightClickStruct*)d2;
+        second = I(rc->pos) + "," + I(rc->mouseX) + "," + I(rc->mouseY);
+    }
     g_msgs.push_back(g_paths[w] + ":" + I(msg) + ":" + ptrOrInt(d1) + ":" + second);
     return MSG_HANDLED;
 }
@@ -134,7 +171,7 @@ static bool builtinSystem(GameWinSystemFunc f) {
 static bool builtinInput(GameWinInputFunc f) {
     return f == GameWinDefaultInput || f == GadgetPushButtonInput || f == GadgetCheckBoxInput ||
            f == GadgetRadioButtonInput || f == GadgetHorizontalSliderInput || f == GadgetVerticalSliderInput ||
-           f == GadgetListBoxInput || f == GadgetComboBoxInput || f == GadgetStaticTextInput ||
+           f == GadgetListBoxInput || f == GadgetListBoxMultiInput || f == GadgetComboBoxInput || f == GadgetStaticTextInput ||
            f == GadgetTextEntryInput || f == GadgetTabControlInput;
 }
 
@@ -166,7 +203,30 @@ static std::string stateLine() {
         const UnsignedInt style = w->winGetStyle();
         s += X(w->winGetStatus()) + "," + X(d->m_state) + "," + I(w->m_region.lo.x) + "," + I(w->m_region.lo.y) + "," +
              I(w->m_region.hi.x) + "," + I(w->m_region.hi.y) + "," + textHex(d->getText());
-        if (style & GWS_ALL_SLIDER) {
+        if (style & GWS_SCROLL_LISTBOX) {
+            ListboxData* ld = (ListboxData*)w->winGetUserData();
+            s += ",L" + I(ld->listLength) + "," + I(ld->columns) + "," + I(ld->totalHeight) + "," + I(ld->endPos) + "," +
+                 I(ld->insertPos) + "," + I(ld->selectPos) + "," + I(ld->displayHeight) + "," + I(ld->displayPos) + ",w";
+            for (int c = 0; c < ld->columns; ++c) s += I(ld->columnWidth ? ld->columnWidth[c] : -1) + ".";
+            s += ",s";
+            if (ld->multiSelect)
+                for (int i = 0; i < ld->listLength && ld->selections[i] >= 0; ++i) s += I(ld->selections[i]) + ".";
+            s += ",p" + (ld->upButton ? g_paths[ld->upButton] : "-") + ";" + (ld->downButton ? g_paths[ld->downButton] : "-") + ";" +
+                 (ld->slider ? g_paths[ld->slider] : "-");
+            for (int i = 0; i < ld->listLength && i < ld->endPos + 2; ++i) {
+                s += ",r" + I(ld->listData[i].listHeight) + "." + I(ld->listData[i].height);
+                if (ld->listData[i].cell)
+                    for (int c = 0; c < ld->columns; ++c) {
+                        const ListEntryCell& cell = ld->listData[i].cell[c];
+                        s += ";" + I(cell.cellType) + "." + X((unsigned)cell.color) + "." + I((long long)(intptr_t)cell.userData) + ".";
+                        if (cell.cellType == LISTBOX_TEXT && cell.data) s += textHex(((DisplayString*)cell.data)->getText());
+                    }
+            }
+        } else if (style & GWS_COMBO_BOX) {
+            ComboBoxData* cd = (ComboBoxData*)w->winGetUserData();
+            s += ",C" + I(cd->isEditable) + "," + I(cd->entryCount) + "," + I(cd->dontHide) + "," + I(cd->maxDisplay) + "," +
+                 I(cd->maxChars) + "," + g_paths[cd->dropDownButton] + ";" + g_paths[cd->editBox] + ";" + g_paths[cd->listBox];
+        } else if (style & GWS_ALL_SLIDER) {
             SliderData* sd = (SliderData*)w->winGetUserData();
             uint32_t bits;
             memcpy(&bits, &sd->numTicks, 4);
@@ -211,6 +271,118 @@ static void mouse(GameWindowMessage msg, int x, int y, int dx = 0, int dy = 0) {
     TheWindowManager->winProcessMouseEvent(msg, &pos, &delta);
 }
 
+// A key press can send a list box into a loop that never ends when the list is too short to
+// scroll a row into view; while one is, keys are replaced by a mouse move.
+static bool keysOk() {
+    for (GameWindow* w : g_all)
+        if ((w->winGetStyle() & GWS_SCROLL_LISTBOX) && ((ListboxData*)w->winGetUserData())->displayHeight < 40) return false;
+    return true;
+}
+
+static const wchar_t* const LTEXTS[] = {L"", L"abc", L"42", L"Hello World", L"zebra"};
+
+static void runListEvent(GameWindow* t, int W, int H_) {
+    const UnsignedInt style = t->winGetStyle();
+    int sx, sy, w, h;
+    t->winGetScreenPosition(&sx, &sy);
+    t->winGetSize(&w, &h);
+    const int px = sx + (int)(nextRng() % (w + 1)), py = sy + (int)(nextRng() % (h + 1));
+    switch (nextRng() % 13) {
+        case 0:
+        case 1: mouse(GWM_MOUSE_POS, px, py); break;
+        case 2:
+        case 3:
+            mouse(GWM_MOUSE_POS, px, py);
+            mouse(GWM_LEFT_DOWN, px, py);
+            mouse(GWM_LEFT_UP, px, py);
+            break;
+        case 4:
+            mouse(GWM_MOUSE_POS, px, py);
+            mouse(GWM_LEFT_DOWN, px, py);
+            mouse(GWM_LEFT_UP, px, py);
+            mouse(GWM_LEFT_DOWN, px, py);
+            mouse(GWM_LEFT_UP, px, py);
+            break;
+        case 5:
+            mouse(GWM_MOUSE_POS, px, py);
+            mouse(GWM_RIGHT_DOWN, px, py);
+            mouse(GWM_RIGHT_UP, px, py);
+            break;
+        case 6: {
+            const int key = KEYS[nextRng() % 7];
+            const int state = (nextRng() & 1) ? KEY_STATE_DOWN : KEY_STATE_UP;
+            if (keysOk()) {
+                TheWindowManager->winSetFocus(t);
+                TheWindowManager->winProcessKey((UnsignedByte)key, (UnsignedByte)state);
+            } else
+                mouse(GWM_MOUSE_POS, px, py);
+            break;
+        }
+        case 7:
+            mouse(GWM_MOUSE_POS, px, py);
+            mouse((nextRng() & 1) ? GWM_WHEEL_UP : GWM_WHEEL_DOWN, px, py);
+            break;
+        case 8:
+        case 9:
+        case 10:
+            if (style & GWS_SCROLL_LISTBOX) {
+                ListboxData* ld = (ListboxData*)t->winGetUserData();
+                const int d = nextRng() % 8;
+                const bool canAdd = ld->insertPos < ld->listLength - 1 && ld->displayHeight >= 40;
+                if (d < 4) {
+                    UnicodeString text(LTEXTS[nextRng() % 5]);
+                    const unsigned color = nextRng();
+                    const int mode = nextRng() % 4;
+                    if (canAdd) {
+                        if (mode == 2 && ld->endPos > 0) {
+                            const int row = (int)(nextRng() % ld->endPos);
+                            const int column = (int)(nextRng() % ld->columns);
+                            GadgetListBoxAddEntryText(t, text, color, row, column, TRUE);
+                        } else if (mode == 3 && ld->endPos > 0) {
+                            const int row = (int)(nextRng() % ld->endPos);
+                            GadgetListBoxAddEntryText(t, text, color, row, 0, FALSE);
+                        } else
+                            GadgetListBoxAddEntryText(t, text, color, -1, 0, TRUE);
+                    }
+                } else if (d == 4) {
+                    GadgetListBoxSetSelected(t, (int)(nextRng() % (ld->endPos + 2)) - 1);
+                } else if (d == 5) {
+                    if (ld->endPos > 0) TheWindowManager->winSendSystemMsg(t, GLM_SCROLL_BUFFER, (WindowMsgData)(1 + nextRng() % ld->endPos), 0);
+                } else if (d == 6) {
+                    GadgetListBoxSetTopVisibleEntry(t, (int)(nextRng() % (ld->endPos + 1)));
+                } else {
+                    if (nextRng() % 4 == 0) GadgetListBoxReset(t);
+                }
+            } else {
+                ComboBoxData* cd = (ComboBoxData*)t->winGetUserData();
+                const int d = nextRng() % 6;
+                if (d < 3) {
+                    UnicodeString text(LTEXTS[nextRng() % 5]);
+                    const unsigned color = nextRng();
+                    if (cd->entryCount < 200) GadgetComboBoxAddEntry(t, text, color);
+                } else if (d == 3) {
+                    const int idx = (int)(nextRng() % (cd->entryCount + 2)) - 1;
+                    TheWindowManager->winSendSystemMsg(t, GCM_SET_SELECTION, (WindowMsgData)idx, (nextRng() & 1) ? TRUE : FALSE);
+                } else if (d == 4) {
+                    GadgetComboBoxReset(t);
+                } else {
+                    UnicodeString u(TEXTS[nextRng() % 4]);
+                    TheWindowManager->winSendSystemMsg(t, GCM_SET_TEXT, (WindowMsgData)&u, 0);
+                }
+            }
+            break;
+        case 11: {
+            const int qx = sx + (int)(nextRng() % (w + 1)), qy = sy + (int)(nextRng() % (h + 1));
+            mouse(GWM_MOUSE_POS, px, py);
+            mouse(GWM_LEFT_DOWN, px, py);
+            mouse(GWM_LEFT_DRAG, qx, qy, qx - px, qy - py);
+            mouse(GWM_LEFT_UP, qx, qy);
+            break;
+        }
+        default: mouse(GWM_MOUSE_POS, (int)(nextRng() % W), (int)(nextRng() % H_)); break;
+    }
+}
+
 static void runEvent(GameWindow* t, int e, int W, int H_) {
     (void)e;
     const UnsignedInt style = t->winGetStyle();
@@ -241,10 +413,13 @@ static void runEvent(GameWindow* t, int e, int W, int H_) {
             mouse(GWM_RIGHT_UP, px, py);
             break;
         case 6: {
-            const int key = KEYS[nextRng() % 11];
+            const int key = KEYS[nextRng() % (g_hasList ? 7 : 11)];
             const int state = (nextRng() & 1) ? KEY_STATE_DOWN : KEY_STATE_UP;
-            TheWindowManager->winSetFocus(t);
-            TheWindowManager->winProcessKey((UnsignedByte)key, (UnsignedByte)state);
+            if (keysOk()) {
+                TheWindowManager->winSetFocus(t);
+                TheWindowManager->winProcessKey((UnsignedByte)key, (UnsignedByte)state);
+            } else
+                mouse(GWM_MOUSE_POS, px, py);
             break;
         }
         case 7:
@@ -254,7 +429,7 @@ static void runEvent(GameWindow* t, int e, int W, int H_) {
                 mouse(GWM_MOUSE_POS, px, py);
             break;
         case 8: {
-            if (style & GWS_ALL_SLIDER) {
+            if ((style & GWS_ALL_SLIDER) && !(style & GWS_SCROLL_LISTBOX)) {
                 SliderData* sd = (SliderData*)t->winGetUserData();
                 const int span = sd->maxVal - sd->minVal + 5;
                 TheWindowManager->winSendSystemMsg(t, GSM_SET_SLIDER, (WindowMsgData)(sd->minVal - 2 + (int)(nextRng() % span)), 0);
@@ -303,7 +478,7 @@ int main(int argc, char** argv) {
     TheFunctionLexicon->init();
     TheFontLibrary = new FontLibraryDummy;
     TheFontLibrary->init();
-    TheDisplayStringManager = new DisplayStringManagerDummy;
+    TheDisplayStringManager = new OracleDSM;
     TheHeaderTemplateManager = new HeaderTemplateManager;
     OracleDisplay* display = new OracleDisplay;
     TheDisplay = display;
@@ -330,15 +505,13 @@ int main(int argc, char** argv) {
         g_hasList = false;
         int idx = 0;
         for (GameWindow* w = TheWindowManager->winGetWindowList(); w; w = w->winGetNext()) walk(w, I(idx++));
-        if (g_hasList) {
-            put("Stat", fileKey, "Skipped", "list");
-            ++skipped;
-        } else {
+        {
             ++used;
             std::vector<GameWindow*> targets;
             for (GameWindow* w : g_all)
                 if (w->winGetStyle() & (GWS_PUSH_BUTTON | GWS_CHECK_BOX | GWS_RADIO_BUTTON | GWS_ALL_SLIDER |
-                                        GWS_PROGRESS_BAR | GWS_STATIC_TEXT | GWS_ENTRY_FIELD | GWS_TAB_CONTROL))
+                                        GWS_PROGRESS_BAR | GWS_STATIC_TEXT | GWS_ENTRY_FIELD | GWS_TAB_CONTROL |
+                                        GWS_SCROLL_LISTBOX | GWS_COMBO_BOX))
                     targets.push_back(w);
             if (targets.size() > 10) targets.resize(10);
             targetsTotal += (int)targets.size();
@@ -347,7 +520,10 @@ int main(int argc, char** argv) {
                 g_rng = fnv32(lower) ^ (uint32_t)(ti * 7919u);
                 for (int e = 0; e < 20; ++e) {
                     g_msgs.clear();
-                    runEvent(targets[ti], e, W, H_);
+                    if (targets[ti]->winGetStyle() & (GWS_SCROLL_LISTBOX | GWS_COMBO_BOX))
+                        runListEvent(targets[ti], W, H_);
+                    else
+                        runEvent(targets[ti], e, W, H_);
                     const std::string key = fileKey + "#" + g_paths[targets[ti]] + "#e" + I(e);
                     put("State", key, "All", stateLine());
                     std::string m;
@@ -389,5 +565,6 @@ int main(int argc, char** argv) {
     }
     fprintf(out, "]\n");
     fclose(out);
+    fflush(stdout);
     _Exit(0);
 }

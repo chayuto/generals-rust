@@ -10,7 +10,7 @@
 // The line format is mirrored by crates/zh_client_core/tests/golden_window_layout.rs.
 //
 // Only windows the script names (`NAME = ...`) are digested: the sub-windows a gadget makes
-// inside itself (scroll bars, slider thumbs, combo box parts) are gadget behaviour, slice U2.
+// inside itself (scroll bars, slider thumbs, combo box parts) are unnamed and so are not listed; a hit on one counts for the window that holds it.
 // Draw callbacks are never called; the display is a fixed-size stub.
 #include <algorithm>
 #include <cstdio>
@@ -105,11 +105,6 @@ static std::string drawRow(const WinDrawData* d) {
 }
 
 static std::map<GameWindow*, std::string> g_paths;
-// Combo boxes build windows inside themselves that decide what a click on them finds (slice
-// U2): a hit on one, or on nothing inside one, is recorded as "combo".
-static std::set<std::string> g_comboPaths;
-struct Rect { int x, y, w, h; };
-static std::vector<Rect> g_comboRects;
 
 // The script-named windows below `win`, in list order.
 static void emit(const std::string& fileKey, GameWindow* win, const std::string& path) {
@@ -120,10 +115,6 @@ static void emit(const std::string& fileKey, GameWindow* win, const std::string&
     win->winGetScreenPosition(&sx, &sy);
     win->winGetPosition(&x, &y);
     win->winGetSize(&w, &h);
-    if (win->winGetStyle() & GWS_COMBO_BOX) {
-        g_comboPaths.insert(fileKey + "#" + path);
-        g_comboRects.push_back({sx, sy, w, h});
-    }
     int named = 0;
     for (GameWindow* c = win->winGetChild(); c; c = c->winGetNext())
         if (c->winGetInstanceData()->m_decoratedNameString.isNotEmpty()) ++named;
@@ -158,10 +149,9 @@ static std::string pathOf(const std::string& fileKey, GameWindow* w, int px, int
             break;
         }
     }
-    if (g_comboPaths.count(fileKey + "#" + found)) return "combo";
-    if (!w)
-        for (const Rect& r : g_comboRects)
-            if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return "combo";
+    (void)fileKey;
+    (void)px;
+    (void)py;
     return found;
 }
 
@@ -238,8 +228,6 @@ int main(int argc, char** argv) {
                     info.updateNameString.str() + "," + (info.update ? "1" : "0") + "|" +
                     info.shutdownNameString.str() + "," + (info.shutdown ? "1" : "0"));
             g_paths.clear();
-            g_comboPaths.clear();
-            g_comboRects.clear();
             // The file-level windows in list order (each was linked in front of the last).
             int idx = 0;
             for (GameWindow* w = TheWindowManager->winGetWindowList(); w; w = w->winGetNext())
