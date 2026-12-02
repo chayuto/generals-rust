@@ -22,6 +22,7 @@ pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
 pub mod input;
+pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;
 pub mod meta_tables;

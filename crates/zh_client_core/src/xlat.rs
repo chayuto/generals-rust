@@ -30,6 +30,7 @@ use crate::input::{
     KEY_STATE_DOWN, KEY_STATE_LALT, KEY_STATE_LCONTROL, KEY_STATE_LSHIFT, KEY_STATE_SHIFT,
     KEY_STATE_UP,
 };
+use crate::look_at::ViewHost;
 use crate::meta_tables::{KEY_CODES, META_DEFAULTS, META_TYPE_NAMES};
 
 pub const MOD_NONE: i32 = 0;
@@ -90,7 +91,7 @@ pub enum UiHint {
 /// What the translators ask of the rest of the client and of the game (`TheGameClient`,
 /// `TheGameLogic`, `ThePlayerList`, `TheShell`, `TheInGameUI`, `TheMouse`). The client
 /// answers these later; the defaults are an idle, running game.
-pub trait ClientHost {
+pub trait ClientHost: ViewHost {
     /// `TheGameClient->getFrame()`.
     fn client_frame(&self) -> UnsignedInt {
         1
@@ -120,6 +121,7 @@ pub trait ClientHost {
 /// A host with the default answers.
 #[derive(Debug, Default)]
 pub struct DefaultHost;
+impl ViewHost for DefaultHost {}
 impl ClientHost for DefaultHost {}
 
 /// What a translator can reach: the stream, the input devices and the host.
@@ -628,5 +630,204 @@ impl ClientTranslator for HintSpyTranslator {
         } else {
             GameMessageDisposition::KeepMessage
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{MouseButtonState, MouseIO, KEY_A, KEY_LCTRL};
+
+    #[derive(Default)]
+    struct Host {
+        hot_keys: Vec<String>,
+        eat: bool,
+    }
+    impl ViewHost for Host {}
+    impl ClientHost for Host {
+        fn execute_hot_key(&mut self, key: &str) -> bool {
+            self.hot_keys.push(key.to_string());
+            self.eat
+        }
+    }
+
+    fn key_up(key: u8, state: u16) -> GameMessage {
+        let mut m = GameMessage::new(GameMessageType::MsgRawKeyUp, 0);
+        m.append_integer_argument(key as Int);
+        m.append_integer_argument(state as Int);
+        m
+    }
+
+    /// Inserts a message after the first raw key up it sees, once.
+    struct Tag(GameMessageType, bool);
+    impl ClientTranslator for Tag {
+        fn translate_game_message(
+            &mut self,
+            msg: &GameMessage,
+            ctx: &mut XlatCtx<'_>,
+        ) -> GameMessageDisposition {
+            if msg.message_type() == GameMessageType::MsgRawKeyUp && !self.1 {
+                self.1 = true;
+                ctx.insert_message(self.0, msg.id());
+            }
+            GameMessageDisposition::KeepMessage
+        }
+    }
+
+    #[test]
+    fn translators_run_by_priority_and_see_what_earlier_ones_insert() {
+        let mut stream = ClientStream::new();
+        let a = stream.attach_translator(Box::new(Tag(GameMessageType::MsgMetaOptions, false)), 50);
+        let b = stream.attach_translator(Box::new(HintSpyTranslator), 100);
+        let c = stream.attach_translator(Box::new(HotKeyTranslator), 25);
+        assert_eq!(stream.translator_ids(), vec![c, a, b]);
+        stream.list.append_message(key_up(KEY_LCTRL, KEY_STATE_UP));
+        let (kb, mouse) = (Keyboard::new(), Mouse::new());
+        let mut host = Host::default();
+        let out = stream.propagate_messages(&kb, &mouse, &mut host);
+        let types: Vec<_> = out.iter().map(|m| m.message_type()).collect();
+        assert_eq!(
+            types,
+            vec![
+                GameMessageType::MsgRawKeyUp,
+                GameMessageType::MsgMetaOptions
+            ]
+        );
+    }
+
+    #[test]
+    fn hot_key_needs_a_plain_key_up_and_is_eaten_when_pressed() {
+        let kb = Keyboard::new();
+        let mouse = Mouse::new();
+        let mut host = Host {
+            eat: true,
+            ..Host::default()
+        };
+        let mut list = GameMessageList::new();
+        let mut hk = HotKeyTranslator;
+        let mut ctx = XlatCtx {
+            list: &mut list,
+            keyboard: &kb,
+            mouse: &mouse,
+            host: &mut host,
+        };
+        assert_eq!(
+            hk.translate_game_message(&key_up(KEY_A, KEY_STATE_UP), &mut ctx),
+            GameMessageDisposition::DestroyMessage
+        );
+        assert_eq!(
+            hk.translate_game_message(&key_up(KEY_A, KEY_STATE_UP | KEY_STATE_LCONTROL), &mut ctx),
+            GameMessageDisposition::KeepMessage
+        );
+        assert_eq!(host.hot_keys, vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn a_held_key_repeats_after_the_delay_and_then_every_interval() {
+        let mut kb = Keyboard::new();
+        let mut list = GameMessageList::new();
+        kb.push_device_key(KEY_A, KEY_STATE_DOWN);
+        kb.update(1000, &mut list);
+        kb.create_stream_messages(&mut list);
+        assert_eq!(list.messages().len(), 1);
+        for (now, count) in [(1332u32, 1usize), (1333, 2), (1350, 2), (1366, 3)] {
+            kb.update(now, &mut list);
+            kb.create_stream_messages(&mut list);
+            assert_eq!(list.messages().len(), count, "at {now}");
+        }
+        let last = list.messages().last().unwrap();
+        assert_eq!(
+            last.get_argument(1).integer as u16,
+            KEY_STATE_DOWN | KEY_STATE_AUTOREPEAT
+        );
+    }
+
+    #[test]
+    fn mouse_drag_and_wheel_messages() {
+        let mut mouse = Mouse::new();
+        mouse.max_x = 799;
+        mouse.max_y = 599;
+        mouse.input_moves_absolute = true;
+        let io = |x, y, left, wheel| MouseIO {
+            pos: ICoord2D { x, y },
+            time: 7,
+            wheel_pos: wheel,
+            left_state: left,
+            right_state: MouseButtonState::None,
+            middle_state: MouseButtonState::None,
+            ..MouseIO::default()
+        };
+        let mut list = GameMessageList::new();
+        mouse.push_device_event(io(10, 20, MouseButtonState::Down, 0));
+        mouse.update();
+        mouse.create_stream_messages(0, &mut list);
+        mouse.push_device_event(io(900, 20, MouseButtonState::None, 120));
+        mouse.update();
+        mouse.create_stream_messages(0, &mut list);
+        let types: Vec<_> = list.messages().iter().map(|m| m.message_type()).collect();
+        use GameMessageType as T;
+        assert_eq!(
+            types,
+            vec![
+                T::MsgRawMousePosition,
+                T::MsgRawMouseLeftButtonDown,
+                T::MsgRawMousePosition,
+                T::MsgRawMouseLeftDrag,
+                T::MsgRawMouseWheel
+            ]
+        );
+        // The pointer is held at the right limit and the wheel is a number of notches.
+        assert_eq!(list.messages()[3].get_argument(0).pixel.x, 799);
+        assert_eq!(list.messages()[4].get_argument(1).real, 1.0);
+    }
+
+    #[test]
+    fn click_messages_collapse_a_region_inside_the_drag_tolerance() {
+        let (kb, mouse) = (Keyboard::new(), Mouse::new());
+        let mut stream = ClientStream::new();
+        stream.attach_translator(
+            Box::new(MetaEventTranslator::new(MetaMap::new(), 8)),
+            PRIORITY_META_EVENT,
+        );
+        let mk = |t, x, y| {
+            let mut m = GameMessage::new(t, 0);
+            m.append_pixel_argument(ICoord2D { x, y });
+            m.append_integer_argument(0);
+            m.append_integer_argument(0);
+            m
+        };
+        stream
+            .list
+            .append_message(mk(GameMessageType::MsgRawMouseLeftButtonDown, 100, 100));
+        stream
+            .list
+            .append_message(mk(GameMessageType::MsgRawMouseLeftButtonUp, 103, 99));
+        stream
+            .list
+            .append_message(mk(GameMessageType::MsgRawMouseRightButtonDown, 100, 100));
+        stream
+            .list
+            .append_message(mk(GameMessageType::MsgRawMouseRightButtonUp, 140, 90));
+        let out = stream.propagate_messages(&kb, &mouse, &mut Host::default());
+        let clicks: Vec<_> = out
+            .iter()
+            .filter(|m| {
+                matches!(
+                    m.message_type(),
+                    GameMessageType::MsgMouseLeftClick | GameMessageType::MsgMouseRightClick
+                )
+            })
+            .collect();
+        assert_eq!(clicks.len(), 2);
+        let left = clicks[0].get_argument(0).pixel_region;
+        assert_eq!(
+            (left.lo, left.hi),
+            (ICoord2D { x: 100, y: 99 }, ICoord2D { x: 100, y: 99 })
+        );
+        let right = clicks[1].get_argument(0).pixel_region;
+        assert_eq!(
+            (right.lo, right.hi),
+            (ICoord2D { x: 100, y: 90 }, ICoord2D { x: 140, y: 100 })
+        );
     }
 }

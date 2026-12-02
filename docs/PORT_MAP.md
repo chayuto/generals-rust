@@ -397,6 +397,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_small.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/input.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/look_at.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/meta_tables.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |

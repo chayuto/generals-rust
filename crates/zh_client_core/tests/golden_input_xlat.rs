@@ -79,6 +79,8 @@ struct Host {
     hints: Vec<String>,
 }
 
+impl zh_client_core::look_at::ViewHost for Host {}
+
 impl ClientHost for Host {
     fn client_frame(&self) -> u32 {
         5
