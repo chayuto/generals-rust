@@ -334,10 +334,12 @@ pub trait ScriptWorld {
     fn ai_select_skillset(&mut self, player: ScriptPlayer, skillset: Int);
     /// `Player::setTeamDelaySeconds`.
     fn ai_set_team_delay_seconds(&mut self, player: ScriptPlayer, delay: Int);
-    /// `Player::guardSupplyCenter`.
+    /// `Player::guardSupplyCenter`. `current` is the script engine's current player,
+    /// whose `getSkirmishEnemyPlayer` the guards are placed towards.
     fn ai_guard_supply_center(
         &mut self,
         player: ScriptPlayer,
+        current: Option<ScriptPlayer>,
         team: ScriptTeamId,
         min_supplies: Int,
     );

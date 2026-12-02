@@ -591,7 +591,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/player/action_manager.rs`
 
-- state: comment: Not ported: `canDoSpecialPower` and `canDoSpecialPowerAtLocation`, `canOverrideSpecialPowerDestination`, `canFireWeapon` and its forms (client questio
+- state: comment: Not ported: `canDoSpecialPower`, `canOverrideSpecialPowerDestination`, `canFireWeapon` and its forms (client questions, and the last needs the attack
 
 ### `crates/zh_logic/src/player/build_assistant.rs`
 

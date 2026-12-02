@@ -1950,6 +1950,7 @@ impl ScriptWorld for LiveWorld<'_> {
     fn ai_guard_supply_center(
         &mut self,
         player: ScriptPlayer,
+        current: Option<ScriptPlayer>,
         team: ScriptTeamId,
         min_supplies: Int,
     ) {
@@ -1958,6 +1959,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
         let enemy_center =
             supply_guard_enemy_center(self.sim, &mut self.ai_players.borrow_mut(), self, player);
+        // `guardSupplyCenter` faces `getSkirmishEnemyPlayer()`, not `getAiEnemy()`.
+        let towards_enemy = current
+            .and_then(|current| skirmish_enemy_of(current, self))
+            .map(|enemy| middle(&self.structure_positions(enemy)));
         let pathfind_extent = self
             .sim
             .terrain
@@ -1976,6 +1981,7 @@ impl ScriptWorld for LiveWorld<'_> {
             ai,
             &mut copy,
             enemy_center,
+            towards_enemy,
             pathfind_extent,
             team_id(team),
             min_supplies,

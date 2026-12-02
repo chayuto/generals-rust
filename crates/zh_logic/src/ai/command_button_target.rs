@@ -15,6 +15,11 @@ use crate::rules::command_button::{
 };
 use crate::rules::special_power_types::SpecialPowerType;
 use crate::sim::{SimApi, SimContext, SimView};
+use crate::player::build_assistant::{is_location_legal_to_build, LegalBuildCode, PlacementQuery};
+use crate::spatial::partition_shroud::CellShroudStatus;
+use crate::object::thing::ThingTerrainAccess;
+use crate::player::seams::AiKind;
+use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{UnsignedInt, FALSE};
 
 /// `NEED_TARGET_POS`.
@@ -42,6 +47,171 @@ fn can_do_special_power(sim: &SimContext, source: ObjectSlot, power: UnsignedInt
                     | P::LaunchBaikonurRocket
             )
         })
+}
+
+/// `ActionManager::canDoSpecialPowerAtLocation` (`ActionManager.cpp:1474`) without the source
+/// requirements (`checkSourceRequirements` is false for a command button): the power module
+/// must exist, then the power decides on the terrain, the shroud or the map.
+pub fn can_do_special_power_at_location(
+    sim: &mut SimContext,
+    source: ObjectSlot,
+    loc: &Coord3D,
+    power: UnsignedInt,
+) -> bool {
+    use SpecialPowerType as P;
+    let Some(module) = sim.find_special_power_module(source, power) else {
+        return false;
+    };
+    let Some(kind) = sim
+        .rules
+        .special_power_store
+        .find_special_power_template_by_id(power)
+        .map(|t| t.special_power_type())
+    else {
+        return false;
+    };
+    // The terrain type, where it is cared about; the checks go on.
+    if matches!(
+        kind,
+        P::ParadropAmerica | P::InfaParadropAmerica | P::CrateDrop | P::TankParadrop
+    ) && sim.terrain.terrain_logic().is_some_and(|t| {
+        t.is_underwater(loc.x, loc.y, None, None) != FALSE
+    }) {
+        return false;
+    }
+    let player = sim
+        .object(source)
+        .and_then(|o| sim.controlling_player(o.team_id));
+    let not_shrouded = |sim: &SimContext| {
+        sim.world
+            .partition
+            .shroud_status_at(player.unwrap_or(-1), loc)
+            != CellShroudStatus::Shrouded
+    };
+    match kind {
+        // Damaging powers are refused in the shroud; the fog is fine.
+        P::DaisyCutter
+        | P::AirfDaisyCutter
+        | P::ParadropAmerica
+        | P::TankParadrop
+        | P::InfaParadropAmerica
+        | P::CarpetBomb
+        | P::ChinaCarpetBomb
+        | P::LeafletDrop
+        | P::EarlyLeafletDrop
+        | P::EarlyChinaCarpetBomb
+        | P::AirfCarpetBomb
+        | P::SuprCruiseMissile
+        | P::ClusterMines
+        | P::NukeClusterMines
+        | P::EmpPulse
+        | P::CrateDrop
+        | P::NapalmStrike
+        | P::BlackMarketNuke
+        | P::AnthraxBomb
+        | P::TerrorCell
+        | P::Ambush
+        | P::NeutronMissile
+        | P::NukeNeutronMissile
+        | P::SupwNeutronMissile
+        | P::ScudStorm
+        | P::A10ThunderboltStrike
+        | P::AirfA10ThunderboltStrike
+        | P::SpectreGunship
+        | P::AirfSpectreGunship
+        | P::RepairVehicles
+        | P::EarlyRepairVehicles
+        | P::GpsScrambler
+        | P::SlthGpsScrambler
+        | P::ArtilleryBarrage
+        | P::Frenzy
+        | P::EarlyFrenzy
+        | P::ParticleUplinkCannon
+        | P::SupwParticleUplinkCannon
+        | P::LazrParticleUplinkCannon
+        | P::CleanupArea
+        | P::BattleshipBombardment => not_shrouded(sim),
+        // These can be used anywhere on the map.
+        P::SpySatellite | P::RadarVanScan | P::SpyDrone | P::HelixNapalmBomb => sim
+            .terrain
+            .terrain_logic()
+            .is_some_and(|t| {
+                t.extent()
+                    .contains_within_coord2d(&Coord2D { x: loc.x, y: loc.y })
+                    != FALSE
+            }),
+        P::LaunchBaikonurRocket => true,
+        // These need an object target.
+        P::MissileDefenderLaserGuidedMissiles
+        | P::HackerDisableBuilding
+        | P::TankHunterTntAttack
+        | P::BoobyTrap
+        | P::CashHack
+        | P::Defector
+        | P::BlackLotusCaptureBuilding
+        | P::BlackLotusDisableVehicleHack
+        | P::BlackLotusStealCashHack
+        | P::InfantryCaptureBuilding
+        | P::DetonateDirtyNuke
+        | P::DisguiseAsVehicle
+        | P::RemoteCharges
+        | P::TimedCharges
+        | P::CashBounty
+        | P::ChangeBattlePlans => false,
+        // A power that spawns a building must be able to place it (the retail-compatible
+        // check only looks at the shroud).
+        P::SneakAttack => {
+            if cfg!(feature = "retail-crc") {
+                return not_shrouded(sim);
+            }
+            let name = sim
+                .dispatch_module(module, |m, sim, ctx| {
+                    m.as_special_power_mut()
+                        .and_then(|s| s.get_reference_thing_template_name(sim, ctx))
+                })
+                .ok()
+                .flatten();
+            let Some(what) = name
+                .as_deref()
+                .and_then(|n| sim.rules.thing_factory.find_template_id(n))
+            else {
+                return false;
+            };
+            let Some(angle) = name
+                .as_deref()
+                .and_then(|n| sim.rules.thing_factory.find_template_final(n))
+                .map(|t| t.get_placement_view_angle())
+            else {
+                return false;
+            };
+            let skirmish_ai = player
+                .and_then(|p| sim.world.players.player(p))
+                .is_some_and(|p| p.ai == Some(AiKind::Skirmish));
+            let extent = sim
+                .terrain
+                .terrain_logic()
+                .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+            use crate::player::build_assistant::legal_options::*;
+            is_location_legal_to_build(
+                sim,
+                &PlacementQuery {
+                    pos: loc,
+                    what,
+                    angle,
+                    options: USE_QUICK_PATHFIND
+                        | TERRAIN_RESTRICTIONS
+                        | CLEAR_PATH
+                        | NO_OBJECT_OVERLAP
+                        | SHROUD_REVEALED
+                        | IGNORE_STEALTHED,
+                    builder: Some(source),
+                    skirmish_ai,
+                    pathfind_extent: &extent,
+                },
+            ) == LegalBuildCode::Ok
+        }
+        _ => false,
+    }
 }
 
 /// `CommandButton::isValidToUseOn` for a script, with no target location. The
@@ -105,10 +275,17 @@ pub fn is_valid_to_use_on(
         ));
     }
     if options & NEED_TARGET_POS != 0 {
-        if target.is_none() || power.is_none() {
+        // Without a location the target's position is used; neither: refused.
+        let Some(pos) = target
+            .and_then(|t| sim.object(t))
+            .map(|o| *o.thing.get_position())
+        else {
             return Ok(false);
-        }
-        return Err("ActionManager::canDoSpecialPowerAtLocation");
+        };
+        let Some(power) = power else {
+            return Ok(false);
+        };
+        return Ok(can_do_special_power_at_location(sim, source, &pos, power));
     }
     Ok(power.is_some_and(|power| can_do_special_power(sim, source, power)))
 }

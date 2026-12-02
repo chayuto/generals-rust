@@ -2,7 +2,10 @@
 //! `packets/phase6/PKT-401_ActionManager.md`. Golden test:
 //! `tests/golden_s19_action_manager.rs` (direct vectors over pairs of objects).
 //!
-//! Not ported: `canDoSpecialPower` and `canDoSpecialPowerAtLocation`, `canOverrideSpecialPowerDestination`,
+//! Ported elsewhere: `canDoSpecialPowerAtLocation` without the source requirements, in
+//! `ai::command_button_target::can_do_special_power_at_location` (the form a command button asks).
+//!
+//! Not ported: `canDoSpecialPower`, `canOverrideSpecialPowerDestination`,
 //! `canFireWeapon` and its forms (client questions, and the last needs the attack
 //! check for a named weapon slot). `canPickUpPrisoner` is compiled out of the
 //! reference. `canBribeUnit` and `canCutBuildingPower` always refuse.
