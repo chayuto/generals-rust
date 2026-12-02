@@ -39,7 +39,7 @@ These need `vendor/GeneralsX` (`env:local-full` only):
 
 This is a bit-exact port of the Zero Hour `GameLogic`/`Common` simulation from `vendor/GeneralsX`, a gitignored local clone at the commit pinned in AGENTS.md. The port is correct only if it matches the C++ `XferCRC` / `GameLogic::getCRC()` bit-for-bit. That's why the code is deliberately shaped like the C++: it uses the `Int`/`Real`/`Bool` aliases from `zh_common::types` and keeps the C++ field order and evaluation order.
 
-**Crates.** The workspace has no external dependencies; keep it that way. `zh_common::golden_json` is a hand-rolled JSON reader for this reason.
+**Crates.** `zh_common`, `zh_logic`, `zh_assets`, `zh_client_core`, `zh_net`, `zh_ffi` and `zh_sim` have no external dependencies; keep it that way. The only approved exceptions are `wgpu` and `winit`, in `zh_render` and `zh_app` only (owner, 2026-12-02, `docs/OPEN_DECISIONS.md` item 12); ask before adding any other. `zh_common::golden_json` is a hand-rolled JSON reader for this reason.
 - `zh_common` is the foundation:
   - `types`, `crc`
   - `random_value`: the logic, client and audio PRNG streams
