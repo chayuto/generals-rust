@@ -1,0 +1,20 @@
+//! `zh_render`: the offscreen renderer of R2 (`docs/CLIENT_ARCHITECTURE_PLAN.md`).
+//!
+//! It draws the terrain mesh of `zh_client_core::terrain_mesh` with its tile atlas and blend layer,
+//! and plain coloured boxes for objects, into an offscreen texture (no window, no surface) and
+//! returns the pixels or a PNG. Rendering is presentation only and is not part of the lockstep
+//! simulation, so floating point is used freely here.
+//!
+//! `wgpu` is approved for this crate only (`docs/OPEN_DECISIONS.md` item 12). When no GPU adapter
+//! exists (CI's Linux runner), [`Renderer::new`] returns `None` and callers skip.
+
+pub mod atlas;
+mod exec;
+pub mod png;
+mod renderer;
+mod view;
+
+pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
+pub use exec::block_on;
+pub use renderer::{BoxInstance, Renderer, Scene};
+pub use view::{default_tactical_camera, view_projection};

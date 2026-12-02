@@ -1,0 +1,20 @@
+[package]
+name = "zh_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Offscreen terrain and object renderer on wgpu (R2 of docs/CLIENT_ARCHITECTURE_PLAN.md). The only crate with external dependencies."
+
+[dependencies]
+zh_assets = { path = "../zh_assets" }
+zh_client_core = { path = "../zh_client_core" }
+zh_common = { path = "../zh_common" }
+# Owner decision 2026-12-02 (docs/OPEN_DECISIONS.md item 12): wgpu is approved for this crate only,
+# pinned exactly. Owner direction 2026-12-02: macOS only for now, so only the Metal backend is
+# built. On other platforms no adapter exists and the GPU tests skip.
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+
+[dev-dependencies]
+zh_logic = { path = "../zh_logic" }
+zh_sim = { path = "../zh_sim" }

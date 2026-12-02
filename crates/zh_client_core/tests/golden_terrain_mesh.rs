@@ -34,7 +34,11 @@ fn floats(v: impl Iterator<Item = f32>) -> String {
 fn lines_of(key: &str, m: &map::MapVisual, lines: &mut Vec<String>) {
     let mesh = build_terrain_mesh(m, MeshOptions::default()).unwrap();
     let a = &mesh.atlas;
-    let pos = |p: &[(i32, i32)]| p.iter().map(|(x, y)| format!("{x}x{y};")).collect::<String>();
+    let pos = |p: &[(i32, i32)]| {
+        p.iter()
+            .map(|(x, y)| format!("{x}x{y};"))
+            .collect::<String>()
+    };
     let mut put = |field: &str, value: String| lines.push(format!("{field}|{key}={value}"));
     put(
         "atlas",
@@ -55,7 +59,11 @@ fn lines_of(key: &str, m: &map::MapVisual, lines: &mut Vec<String>) {
         "positions",
         floats(mesh.vertices.iter().flat_map(|v| [v.x, v.y, v.z])),
     );
-    let d: Vec<u8> = mesh.vertices.iter().flat_map(|v| v.diffuse.to_le_bytes()).collect();
+    let d: Vec<u8> = mesh
+        .vertices
+        .iter()
+        .flat_map(|v| v.diffuse.to_le_bytes())
+        .collect();
     put("diffuse", format!("{:016x}", fnv(&d)));
     put(
         "uv_base",
@@ -125,5 +133,8 @@ fn terrain_mesh_matches_the_reference_for_every_retail_map() {
             "{field}: digest"
         );
     }
-    eprintln!("terrain mesh: {maps} maps, {} fields match the oracle", digests.len());
+    eprintln!(
+        "terrain mesh: {maps} maps, {} fields match the oracle",
+        digests.len()
+    );
 }
