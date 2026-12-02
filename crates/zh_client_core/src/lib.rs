@@ -35,6 +35,7 @@ pub mod camera;
 pub mod model_state;
 pub mod terrain_mesh;
 pub mod pose;
+pub mod select_xlat;
 pub mod transitions;
 pub mod window;
 pub mod window_functions;
