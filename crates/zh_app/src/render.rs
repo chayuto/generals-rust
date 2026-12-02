@@ -7,7 +7,7 @@
 //! selection circles and health bars. A frame shows retail content, so never commit one.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use zh_assets::map;
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
@@ -24,7 +24,7 @@ use zh_render::{
 use crate::app::{App, Logic};
 
 /// Reads a file of the installed game by its archive path (`Art\Textures\x.tga`).
-pub type FileReader = Rc<dyn Fn(&str) -> Option<Vec<u8>>>;
+pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
 
 /// The map's terrain, and the textures the frames have loaded.
 pub struct MapScene {

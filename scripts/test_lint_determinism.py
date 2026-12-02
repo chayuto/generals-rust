@@ -82,6 +82,13 @@ class TestDeterminismLinter(unittest.TestCase):
         heap = "let m: HashMap<u32, u32> = HashMap::new();"
         self.assertTrue(linter.lint_source_text(heap, render))
 
+    def test_zh_app_is_exempt_from_float_rules_only(self) -> None:
+        app = pathlib.Path("crates/zh_app/src/view.rs")
+        trig = "let (s, c) = yaw.sin_cos();"
+        self.assertEqual(linter.lint_source_text(trig, app), [])
+        self.assertEqual([v.code for v in linter.lint_source_text("let x = a.mul_add(b, c);", app)], ["DET004"])
+        self.assertTrue(linter.lint_source_text("let m: HashMap<u32, u32> = HashMap::new();", app))
+
     def test_det004_rejects_mul_add_fma(self) -> None:
         bad_rs = "let rval = (rnd * mult).mul_add(delta, lo);"
         violations = linter.lint_source_text(bad_rs, self.dummy_path)

@@ -5,7 +5,7 @@
 //! example read it. Nothing from it is written anywhere.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use zh_client_core::live_effects::{EventQueue, LiveEffects};
 use zh_client_core::model_assets::ModelAssets;
@@ -28,7 +28,7 @@ use crate::view::{TacticalView, ViewSettings};
 
 /// The installed game: its archives, mounted.
 pub struct Retail {
-    pub fs: Rc<BigFileSystem>,
+    pub fs: Arc<BigFileSystem>,
     pub game_dir: String,
     pub user_dir: String,
 }
@@ -79,7 +79,7 @@ impl Retail {
     pub fn open() -> Result<Self, String> {
         let (game_dir, user_dir) =
             install_dirs().ok_or("the game is not installed (set ZH_DIR and ZH_USER_DIR)")?;
-        let fs = Rc::new(mount_game_archives(&OsDiskFileHost, &game_dir));
+        let fs = Arc::new(mount_game_archives(&OsDiskFileHost, &game_dir));
         Ok(Self {
             fs,
             game_dir,
@@ -107,8 +107,8 @@ impl Retail {
 
     /// A reader of the archives' files, for the models and the textures.
     pub fn file_reader(&self) -> FileReader {
-        let fs = Rc::clone(&self.fs);
-        Rc::new(move |path: &str| {
+        let fs = Arc::clone(&self.fs);
+        Arc::new(move |path: &str| {
             fs.open_file(path, 0, ArchiveFilter::All)
                 .map(|f| f.as_bytes().to_vec())
         })
@@ -128,7 +128,7 @@ impl Retail {
         let mut app = App::new(SessionLogic::new(session), view);
         if draw {
             let read = self.file_reader();
-            let reader = Rc::clone(&read);
+            let reader = Arc::clone(&read);
             app.models = Some(Models {
                 assets: ModelAssets::new(move |path: &str| reader(path)),
             });

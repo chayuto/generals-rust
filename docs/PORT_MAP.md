@@ -364,6 +364,16 @@
 
 | Crate | Source File | Status |
 |---|---|---|
+| `zh_app` | `crates/zh_app/src/app.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/window.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/chunk.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/client_ini/audio.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/client_ini/command_map.rs` | `implemented` |
@@ -550,6 +560,7 @@
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/particles.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/present.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/renderer.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/texture.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/view.rs` | `implemented` |
