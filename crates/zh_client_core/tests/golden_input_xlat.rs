@@ -82,6 +82,7 @@ struct Host {
 impl zh_client_core::look_at::ViewHost for Host {}
 
 impl zh_client_core::select_xlat::SelectionHost for Host {}
+impl zh_client_core::place_xlat::PlaceHost for Host {}
 impl ClientHost for Host {
     fn client_frame(&self) -> u32 {
         5

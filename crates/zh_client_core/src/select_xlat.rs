@@ -452,7 +452,7 @@ pub fn context_command_for_new_selection(
     if host.use_alternate_mouse() {
         return false;
     }
-    let mut evaluates = |host: &mut dyn crate::xlat::ClientHost, id: Option<DrawableId>| -> bool {
+    let evaluates = |host: &mut dyn crate::xlat::ClientHost, id: Option<DrawableId>| -> bool {
         match id {
             Some(id) => host.evaluate_context_command_only(id) != GameMessageType::MsgInvalid,
             None => false,

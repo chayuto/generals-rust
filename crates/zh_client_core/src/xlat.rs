@@ -91,7 +91,9 @@ pub enum UiHint {
 /// What the translators ask of the rest of the client and of the game (`TheGameClient`,
 /// `TheGameLogic`, `ThePlayerList`, `TheShell`, `TheInGameUI`, `TheMouse`). The client
 /// answers these later; the defaults are an idle, running game.
-pub trait ClientHost: ViewHost + crate::select_xlat::SelectionHost {
+pub trait ClientHost:
+    ViewHost + crate::select_xlat::SelectionHost + crate::place_xlat::PlaceHost
+{
     /// `TheGameClient->getFrame()`.
     fn client_frame(&self) -> UnsignedInt {
         1
@@ -123,6 +125,7 @@ pub trait ClientHost: ViewHost + crate::select_xlat::SelectionHost {
 pub struct DefaultHost;
 impl ViewHost for DefaultHost {}
 impl crate::select_xlat::SelectionHost for DefaultHost {}
+impl crate::place_xlat::PlaceHost for DefaultHost {}
 impl ClientHost for DefaultHost {}
 
 /// What a translator can reach: the stream, the input devices and the host.
@@ -660,6 +663,7 @@ mod tests {
     }
     impl ViewHost for Host {}
     impl crate::select_xlat::SelectionHost for Host {}
+    impl crate::place_xlat::PlaceHost for Host {}
     impl ClientHost for Host {
         fn execute_hot_key(&mut self, key: &str) -> bool {
             self.hot_keys.push(key.to_string());
