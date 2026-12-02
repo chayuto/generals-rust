@@ -12,6 +12,9 @@ default = []
 # the reference's `RETAIL_COMPATIBLE_NETWORKING=1`. On: the larger UDP payload and the
 # wrapping command id order of the reference's non-retail branches.
 modern-networking = []
+# The reference's `RETAIL_COMPATIBLE_CRC`: `MSG_SELF_DESTRUCT` from a dropped player keeps its assets.
+retail-crc = ["zh_common/retail-crc", "zh_logic/retail-crc"]
 
 [dependencies]
 zh_common = { path = "../zh_common" }
+zh_logic = { path = "../zh_logic" }

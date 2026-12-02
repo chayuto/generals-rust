@@ -13,6 +13,7 @@
 //! - `connection`: `Connection.cpp` and `User.cpp`.
 //! - `connection_manager`: `ConnectionManager.cpp` (the `DisconnectManager` flow is N3, below).
 //! - `network`: the lockstep driver of `Network.cpp`.
+//! - `session`: the `GameMessage` bridge between `Network` and the game logic (slice N3).
 //! - `disconnect_manager`: `DisconnectManager.cpp`, the stall, timeout, vote and drop flow (slice N3).
 //! - `crc_check`: the CRC comparison of `GameLogic::processCommandList`.
 //! - `config`, `net_transport`: the globals the reference reads, and the transport seam.
@@ -33,6 +34,7 @@ pub mod frame_metrics;
 pub mod net_transport;
 pub mod network;
 pub mod packet;
+pub mod session;
 pub mod transport;
 
 pub use command_list::{NetCommandList, NetCommandWrapperList};
@@ -48,3 +50,4 @@ pub use frame_data::{FrameData, FrameDataManager, FrameDataReturnType};
 pub use frame_metrics::FrameMetrics;
 pub use net_transport::NetTransport;
 pub use network::{FrameCommand, NetUpdate, Network};
+pub use session::{NetSession, SessionTick};
