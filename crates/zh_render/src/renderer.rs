@@ -276,6 +276,12 @@ fn box_vertices(b: &BoxInstance) -> (Vec<f32>, Vec<u32>) {
 impl Renderer {
     /// A device on the default adapter, or `None` when the machine has no usable GPU adapter.
     pub fn new() -> Option<Renderer> {
+        // Only the Metal backend is built (macOS first; Windows and Linux are a deferred
+        // extension, OPEN_DECISIONS.md item 12). Elsewhere wgpu has no backend and panics in
+        // `Instance::new`, so there is no adapter to ask for.
+        if !cfg!(target_vendor = "apple") {
+            return None;
+        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
