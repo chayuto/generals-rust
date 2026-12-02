@@ -88,6 +88,14 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Left out: drawing, the audio (the host is asked for `GUIComboBoxClick` and `GUIClick`), images in a cell beyond keeping their handle, the text colour
 
+### `crates/zh_client_core/src/input.rs`
+
+- client: comment: Left out: the cursor, tooltip, capture and drawing parts of `Mouse`, which do not touch the message stream, and the non-US key name tables of `initKey
+
+### `crates/zh_client_core/src/look_at.rs`
+
+- not-needed: comment: Reference: `vendor/GeneralsX/Core/GameEngine/Source/GameClient/MessageStream/LookAtXlat.cpp` (Release build: the `RTS_DEBUG` pitch, field-of-view and
+
 ### `crates/zh_client_core/src/transitions.rs`
 
 - client: comment: A style whose behaviour is not ported (see the module doc), by its number.

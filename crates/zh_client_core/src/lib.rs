@@ -10,6 +10,8 @@
 //! - [`model_draw`]: which animation plays and from which frame, per frame.
 //! - [`camera`]: the tactical view's camera, frustum and ray picking.
 //! - [`drawable`]: one drawable per object, with no rendering.
+//! - [`input`] and [`xlat`] (slice U3): the keyboard and mouse as raw messages, and the client's
+//!   `MessageStream` translators (`MetaEventTranslator`, `HotKeyTranslator`, `HintSpyTranslator`, ...).
 //!
 //! Nothing here writes to the simulation. No packet: device code, golden tests in
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
@@ -19,8 +21,11 @@ pub mod drawable;
 pub mod gadget;
 pub mod gadget_list;
 pub mod gadget_small;
+pub mod input;
+pub mod look_at;
 #[cfg(test)]
 mod gadget_tests;
+pub mod meta_tables;
 pub mod model_draw;
 pub mod camera;
 pub mod model_state;
@@ -29,3 +34,4 @@ pub mod transitions;
 pub mod window;
 pub mod window_functions;
 pub mod window_script;
+pub mod xlat;
