@@ -92,6 +92,20 @@ impl Skeleton {
 
     /// `Base_Update`, or `Anim_Update` when there is an animation.
     pub fn pose(&self, root: &Matrix3D, animation: Option<(&BoundAnimation, f32)>) -> Vec<Pose> {
+        self.pose_controlled(root, animation, &[])
+    }
+
+    /// `Base_Update` or `Anim_Update` with captured bones: `Capture_Bone` and
+    /// `Control_Bone` give a bone a transform that `PivotClass::Capture_Update`
+    /// multiplies onto the bone's own (base and animation) transform, and the bone is
+    /// visible whatever the animation says. `controls` are `(bone, transform)`; the
+    /// reference's turrets use them (`handleClientTurretPositioning`).
+    pub fn pose_controlled(
+        &self,
+        root: &Matrix3D,
+        animation: Option<(&BoundAnimation, f32)>,
+        controls: &[(usize, Matrix3D)],
+    ) -> Vec<Pose> {
         let mut out = vec![Pose {
             transform: *root,
             visible: true,
@@ -108,6 +122,11 @@ impl Skeleton {
                     m = Matrix3D::mul(&m, &Matrix3D::from_quat(q));
                     visible = anim.visible(i, frame);
                 }
+            }
+            // The root (bone 0) is never captured: the reference's loop starts at 1.
+            if let Some((_, c)) = controls.iter().rev().find(|(bone, _)| *bone == i) {
+                m = Matrix3D::mul(&m, c);
+                visible = true;
             }
             out.push(Pose {
                 transform: m,
@@ -356,5 +375,45 @@ impl PristineBones {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::w3d::anim::{Hierarchy, Pivot};
+
+    fn pivot(name: &str, parent: i32, x: f32) -> Pivot {
+        Pivot {
+            name: name.into(),
+            parent,
+            translation: [x, 0.0, 0.0],
+            euler: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        }
+    }
+
+    /// `Control_Bone` multiplies onto the bone's own transform and carries its children.
+    #[test]
+    fn a_controlled_bone_turns_the_bones_below_it() {
+        let tree = Hierarchy {
+            pivots: vec![pivot("root", -1, 0.0), pivot("turret", 0, 1.0), pivot("gun", 1, 1.0)],
+            ..Hierarchy::default()
+        };
+        let sk = Skeleton::new(&tree);
+        let at = |poses: &[Pose], i: usize| {
+            let m = &poses[i].transform.0;
+            [m[0][3], m[1][3], m[2][3]]
+        };
+        let rest = sk.pose(&Matrix3D::IDENTITY, None);
+        assert_eq!(at(&rest, 2), [2.0, 0.0, 0.0]);
+        // A quarter turn about z at the turret bone.
+        let quarter = Matrix3D([[0.0, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
+        let turned = sk.pose_controlled(&Matrix3D::IDENTITY, None, &[(1, quarter)]);
+        assert_eq!(at(&turned, 1), [1.0, 0.0, 0.0]);
+        assert_eq!(at(&turned, 2), [1.0, 1.0, 0.0]);
+        // The root is never controlled.
+        let root = sk.pose_controlled(&Matrix3D::IDENTITY, None, &[(0, quarter)]);
+        assert_eq!(at(&root, 2), [2.0, 0.0, 0.0]);
     }
 }

@@ -23,11 +23,10 @@ use zh_logic::gamelogic::session::GameSession;
 use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
-use zh_client_core::model_assets::ModelAssets;
-use zh_client_core::model_draw::MSEC_PER_LOGICFRAME_REAL;
-use zh_client_core::model_scene::{draw_model, root_transform, ObjectDraw, Playing};
-use zh_client_core::pose::{AnimClock, AnimMode};
-use zh_logic::object::model_bones::draw_specs;
+use zh_client_core::live_client::LiveClient;
+use zh_client_core::model_assets::{ModelAssets, Plain};
+use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
+use zh_client_core::model_scene::ObjectDraw;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
     build_atlas, default_view_camera, png, procedural_class_image, texture_key, view_projection,
@@ -92,6 +91,29 @@ fn terrain_textures(ini: &str) -> Vec<(String, String)> {
     out
 }
 
+/// The asset manager as the client's draw modules ask it.
+struct AssetsEnv<'a>(&'a mut ModelAssets);
+
+impl RenderEnv for AssetsEnv<'_> {
+    fn render_kind(&mut self, model: &str) -> RenderKind {
+        let name = model.to_ascii_lowercase();
+        if self.0.hlod(&name).is_some() {
+            RenderKind::Hlod
+        } else if matches!(self.0.plain(&name), Some(Plain::Mesh(_))) {
+            RenderKind::Static
+        } else {
+            RenderKind::None
+        }
+    }
+    fn anim(&mut self, name: &str) -> Option<AnimInfo> {
+        let a = self.0.animation(&name.to_ascii_lowercase())?;
+        Some(AnimInfo {
+            num_frames: a.num_frames,
+            frame_rate: a.frame_rate as f32,
+        })
+    }
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (replay, frames, out) = match (args.next(), args.next(), args.next()) {
@@ -135,12 +157,27 @@ fn main() -> Result<(), String> {
     let map_bytes = parms.map.bytes.clone();
     let mut session = GameSession::start(loader, parms, Some(reader))
         .map_err(|e| format!("game did not start: {e:?}"))?;
+    // The models, and the client's drawables that follow the objects frame by frame.
+    let reader = Rc::clone(&fs);
+    let mut assets = ModelAssets::new(move |path: &str| {
+        reader
+            .open_file(path, 0, ArchiveFilter::All)
+            .map(|f| f.as_bytes().to_vec())
+    });
+    let mut client = LiveClient::new();
     let mut frozen = 0;
     while session.frame() < frames {
         let before = session.frame();
         session
             .step()
             .map_err(|e| format!("frame {before}: {e:?}"))?;
+        if session.frame() != before {
+            client.update(
+                &session.state.sim,
+                &mut AssetsEnv(&mut assets),
+                session.frame(),
+            );
+        }
         frozen = if session.frame() == before {
             frozen + 1
         } else {
@@ -188,19 +225,11 @@ fn main() -> Result<(), String> {
     // The objects: each drawable's model for its current condition, posed and coloured by its
     // player; a box where the template has no model.
     let t_models = Instant::now();
-    let reader = Rc::clone(&fs);
-    let mut assets = ModelAssets::new(move |path: &str| {
-        reader
-            .open_file(path, 0, ArchiveFilter::All)
-            .map(|f| f.as_bytes().to_vec())
-    });
     let mut boxes = Vec::new();
     let mut objects: Vec<ObjectDraw> = Vec::new();
     let mut positions = Vec::new();
     let mut focus: Option<i32> = None;
     let world = &session.state.sim.world;
-    let rules = &session.state.sim.rules;
-    let now_ms = (session.frame() as f32 * MSEC_PER_LOGICFRAME_REAL) as u32;
     for id in 1..world.next_object_id {
         let Some(rec) = world
             .objects
@@ -211,7 +240,6 @@ fn main() -> Result<(), String> {
         };
         let p = rec.thing.get_position();
         let yaw = rec.thing.get_orientation();
-        let template = rec.thing.get_template(&rules.thing_factory);
         let color = session
             .state
             .sim
@@ -221,43 +249,9 @@ fn main() -> Result<(), String> {
         if color & 0xff_ffff != 0xff_ffff && *focus.get_or_insert(color) == color {
             positions.push([p.x, p.y, p.z]);
         }
-        let scale = template.get_asset_scale();
-        let mut drew = false;
-        for (_, spec) in draw_specs(rules, template) {
-            let Some(n) = spec.find_best_info(&rec.model_condition) else {
-                continue;
-            };
-            let state = &spec.condition_states[n];
-            if state.model_name.is_empty() {
-                continue;
-            }
-            // The frame an animation that started with the game would show now.
-            let animation = state.first_animation.as_deref().and_then(|a| {
-                let name = a.to_ascii_lowercase();
-                let anim = assets.animation(&name)?;
-                let (frame, _) = AnimClock::new(0.0, AnimMode::Loop, 0).current_frame(
-                    anim.num_frames,
-                    anim.frame_rate as f32,
-                    now_ms,
-                );
-                Some((name, frame))
-            });
-            let root = root_transform([p.x, p.y, p.z], yaw);
-            let drawn = draw_model(
-                &mut assets,
-                &state.model_name.to_ascii_lowercase(),
-                animation
-                    .as_ref()
-                    .map(|(n, f)| Playing { name: n, frame: *f }),
-                &root,
-                scale,
-                color,
-            );
-            if let Some(d) = drawn.filter(|d| !d.meshes.is_empty()) {
-                objects.push(d);
-                drew = true;
-            }
-        }
+        let drawn = client.object_draws(&session.state.sim, ObjectId(id), &mut assets, color);
+        let drew = !drawn.is_empty();
+        objects.extend(drawn);
         if !drew {
             let g = &rec.geometry;
             let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
