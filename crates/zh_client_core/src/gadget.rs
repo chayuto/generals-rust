@@ -160,6 +160,13 @@ pub struct Msg {
     pub d2: isize,
     pub from: Option<WinId>,
     pub text: String,
+    /// What a callback that answers with a number returns (`GLM_ADD_ENTRY` and
+    /// `GCM_ADD_ENTRY` the row, `GLM_GET_TEXT` the colour, `GLM_GET_ITEM_DATA` the data).
+    pub ret: isize,
+    /// The `AddMessageStruct` of `GLM_ADD_ENTRY`.
+    pub add: Option<crate::gadget_list::ListAdd>,
+    /// The selection list of `GLM_SET_SELECTION` and the one `GLM_GET_SELECTION` answers.
+    pub list: Vec<i32>,
 }
 
 impl Msg {
@@ -205,6 +212,8 @@ pub enum Builtin {
     HorzSlider,
     VertSlider,
     ListBox,
+    /// `GadgetListBoxMultiInput`.
+    ListBoxMulti,
     ComboBox,
     ProgressBar,
     StaticText,
@@ -235,6 +244,7 @@ impl Callback {
             "GadgetHorizontalSliderSystem" | "GadgetHorizontalSliderInput" => HorzSlider,
             "GadgetVerticalSliderSystem" | "GadgetVerticalSliderInput" => VertSlider,
             "GadgetListBoxSystem" | "GadgetListBoxInput" => ListBox,
+            "GadgetListBoxMultiInput" => ListBoxMulti,
             "GadgetComboBoxSystem" | "GadgetComboBoxInput" => ComboBox,
             "GadgetProgressBarSystem" => ProgressBar,
             "GadgetStaticTextSystem" | "GadgetStaticTextInput" => StaticText,
@@ -322,6 +332,38 @@ pub trait GuiHost {
     }
     /// An audio event by name (`GUIClick`).
     fn sound(&mut self, _name: &str) {}
+    /// `timeGetTime`, in milliseconds. The default is a fixed late time, so the first click
+    /// on a list box is never a double click and one soon after it always is.
+    fn time_ms(&mut self) -> u32 {
+        1_000_000
+    }
+    /// `GetDoubleClickTime`.
+    fn double_click_ms(&mut self) -> u32 {
+        500
+    }
+    /// `GameWindowManager::winFontHeight`; the dummy font library of the reference answers
+    /// the point size.
+    fn font_height(&mut self, font: &FontSpec) -> i32 {
+        font.size
+    }
+    /// The font a gadget gets when its layout names none (`assignDefaultGadgetLook`).
+    fn default_font(&mut self) -> FontSpec {
+        FontSpec {
+            name: "Times New Roman".to_string(),
+            size: 14,
+            bold: 0,
+        }
+    }
+    /// `DisplayString::getSize` height of `text` wrapped at `word_wrap` pixels (0: no
+    /// wrapping); the dummy display strings of the reference answer 0.
+    fn text_height(&mut self, _text: &str, _word_wrap: i32) -> i32 {
+        0
+    }
+    /// The characters the key `key` types, over the shift states
+    /// (`Keyboard::getPrintableKey`).
+    fn printable_chars(&mut self, _key: i32) -> Vec<char> {
+        Vec::new()
+    }
 }
 
 /// A host that ignores everything.
@@ -418,7 +460,7 @@ impl WindowManager {
             StaticText => self.static_text_system(w, m),
             TextEntry => self.text_entry_system(host, w, m),
             TabControl => self.tab_control_system(host, w, m),
-            ListBox => self.list_box_system(host, w, m),
+            ListBox | ListBoxMulti => self.list_box_system(host, w, m),
             ComboBox => self.combo_box_system(host, w, m),
             PassSelectedButtonsToParent => {
                 if matches!(
@@ -460,6 +502,7 @@ impl WindowManager {
             TextEntry => self.text_entry_input(host, w, m),
             TabControl => self.tab_control_input(host, w, m),
             ListBox => self.list_box_input(host, w, m),
+            ListBoxMulti => self.list_box_multi_input(host, w, m),
             ComboBox => self.combo_box_input(host, w, m),
             Default | ProgressBar | PassSelectedButtonsToParent | PassMessagesToParent => {
                 Handled::Ignored
@@ -864,14 +907,20 @@ impl WindowManager {
 
     /// `gogoGadgetSlider` after the slider window: the thumb button and the tick count.
     fn create_slider(&mut self, slider: WinId, gadget: &GadgetData) {
+        let (min_val, max_val) = match gadget {
+            GadgetData::Slider { min_val, max_val } => (*min_val, *max_val),
+            _ => (0, 0),
+        };
+        self.create_slider_parts(slider, min_val, max_val);
+    }
+
+    /// The thumb and the data of a slider (`gogoGadgetSlider`), also for the one inside a
+    /// list box.
+    pub(crate) fn create_slider_parts(&mut self, slider: WinId, min_val: i32, mut max_val: i32) {
         self.windows[slider.0].status |= WIN_STATUS_TAB_STOP;
         let style = self.windows[slider.0].style;
         let status = self.windows[slider.0].status;
         let (width, height) = self.windows[slider.0].size;
-        let (min_val, mut max_val) = match gadget {
-            GadgetData::Slider { min_val, max_val } => (*min_val, *max_val),
-            _ => (0, 0),
-        };
         let horz = bit(style, GWS_HORZ_SLIDER);
         let thumb_status =
             (status | WIN_STATUS_ENABLED | WIN_STATUS_DRAGGABLE) & !WIN_STATUS_HIDDEN;
