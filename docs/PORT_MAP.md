@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`332` implemented, `3` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `214` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `198` Rust suites (`crates/*/tests/golden_*.rs`)
+- **Golden Vector Oracles:** `215` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `199` Rust suites (`crates/*/tests/golden_*.rs`)
 
 ## Phase Summary
 
@@ -402,6 +402,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/model_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/model_state.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/terrain_mesh.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window_functions.rs` | `implemented` |
@@ -523,6 +524,11 @@
 | `zh_net` | `crates/zh_net/src/network.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/packet.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/renderer.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/view.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/trace.rs` | `implemented` |
 
@@ -710,6 +716,7 @@
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
 | `docs/golden_vectors/StructureCollapseUpdate.json` | 240 | yes |
 | `docs/golden_vectors/TerrainLos.json` | - | no |
+| `docs/golden_vectors/TerrainMesh.json` | - | no |
 | `docs/golden_vectors/WP2_1_Xfer.json` | 1000 | no |
 | `docs/golden_vectors/WP2_2a_GameMath.json` | 2000 | no |
 | `docs/golden_vectors/WP3_1_Economy.json` | 1000 | no |
@@ -756,6 +763,7 @@
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_anim.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_pose.rs` | `active` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_model_state.rs` | `active` |
+| `zh_client_core` | `crates/zh_client_core/tests/golden_terrain_mesh.rs` | `seeded (ignored)` |
 | `zh_client_core` | `crates/zh_client_core/tests/golden_window_layout.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_gamemath.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt001_002.rs` | `active` |

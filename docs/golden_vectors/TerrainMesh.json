@@ -1,0 +1,13 @@
+{
+  "maps": 171,
+  "failed": 0,
+  "vectors": [
+    { "seed": 0, "field": "atlas", "count": 171, "digest": "c64bd8553187926d" },
+    { "seed": 0, "field": "counts", "count": 171, "digest": "611a81637be209f2" },
+    { "seed": 0, "field": "diffuse", "count": 171, "digest": "37711867ead582d4" },
+    { "seed": 0, "field": "indices", "count": 1, "digest": "19baa34e3a542ccc" },
+    { "seed": 0, "field": "positions", "count": 171, "digest": "7683ef05948f2f2a" },
+    { "seed": 0, "field": "uv_base", "count": 171, "digest": "4c5186b9d449b456" },
+    { "seed": 0, "field": "uv_blend", "count": 171, "digest": "ba22c5ee44ba526f" }
+  ]
+}

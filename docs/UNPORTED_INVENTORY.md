@@ -724,6 +724,14 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - unknown: comment: Seams, each a callee that is not ported: - [`ElevatedLayers`]: the pathfinder's wall and the bridges.
 
+### `crates/zh_render/src/atlas.rs`
+
+- not-needed: comment: A flat stand-in colour for a class without an image.
+
+### `crates/zh_render/src/view.rs`
+
+- client: comment: A stand-in for the game's default tactical view: looking north at `target` from the south, 35 degrees down at `distance`, with a 50 degree horizontal
+
 ### `crates/zh_sim/src/main.rs`
 
 - not-needed: comment: A checkpoint of the frame that first reached unported code is already suspect, and without `--keep-going` it is not printed.
