@@ -60,6 +60,9 @@ pub struct ClientIni {
     pub online_chat_colors: game::OnlineChatColors,
     pub map_cache: BTreeMap<String, game::MapMetaData>,
     pub command_map: BTreeMap<String, command_map::MetaMapRec>,
+    /// The names of `command_map` in the order their blocks first appeared (the reference keeps
+    /// the records in a list, and the order decides which of two matching bindings acts).
+    pub command_map_order: Vec<String>,
     pub videos: BTreeMap<String, world::Video>,
     pub static_lod: BTreeMap<String, world::StaticGameLodInfo>,
     pub dynamic_lod: BTreeMap<String, world::DynamicGameLodInfo>,
@@ -231,6 +234,9 @@ impl ClientIni {
             }
             "CommandMap" => {
                 let name = ini.next_token(SEPS_DEFAULT)?.to_owned();
+                if !self.command_map.contains_key(&name) {
+                    self.command_map_order.push(name.clone());
+                }
                 let rec = self.command_map.entry(name.clone()).or_default();
                 rec.name = name;
                 rec.init_from_ini(ini)?;
