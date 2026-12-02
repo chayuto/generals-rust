@@ -3,13 +3,14 @@
 //! [`Presenter`] owns a `wgpu` surface for any window that provides raw window handles (a `winit`
 //! window in an `Arc`), a device of its own, and writes the RGBA pixels of a frame that
 //! [`crate::Renderer`] drew offscreen into the surface's texture. That costs a read back and an
-//! upload a frame, which a first slice accepts; drawing straight into the surface is the later
-//! step.
+//! upload a frame. [`SurfaceRenderer`] is the direct path: the renderer's own device owns the
+//! surface and the frame is drawn straight into the surface's texture, with no read back.
 //!
 //! macOS (Metal) only for now, as the renderer is. This code is compiled but needs a window and a
 //! display, so no test here opens one: the byte conversion alone is tested.
 
 use crate::exec::block_on;
+use crate::{Extras, Renderer, Scene};
 
 /// Whether a surface format stores blue before red.
 fn is_bgra(format: wgpu::TextureFormat) -> bool {
@@ -131,9 +132,123 @@ impl Presenter {
     }
 }
 
+/// The surface format to draw in: an 8 bit format that is not sRGB (the renderer's colours are
+/// already the display's, as offscreen pictures are), or the first the surface offers.
+pub fn pick_surface_format(offered: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    [
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Rgba8Unorm,
+    ]
+    .into_iter()
+    .find(|f| offered.contains(f))
+    .or_else(|| offered.first().copied())
+}
+
+/// A renderer that draws straight into a window's surface: one device for both, the pipelines
+/// built for the surface's format, and no read back (`zh_app --window`).
+///
+/// Like [`Presenter`] it is compiled but needs a window and a display, so no test opens one.
+pub struct SurfaceRenderer {
+    renderer: Renderer,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+}
+
+impl SurfaceRenderer {
+    /// A renderer for `window` at `width` by `height` physical pixels, or `None` when no adapter
+    /// can draw on it.
+    pub fn new(
+        window: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+    ) -> Option<SurfaceRenderer> {
+        if !cfg!(target_vendor = "apple") {
+            return None;
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let surface = instance.create_surface(window).ok()?;
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: Some(&surface),
+            apply_limit_buckets: false,
+        }))
+        .ok()?;
+        let adapter_name = adapter.get_info().name;
+        let (device, queue) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let mut config = surface.get_default_config(&adapter, width.max(1), height.max(1))?;
+        config.format = pick_surface_format(&surface.get_capabilities(&adapter).formats)?;
+        config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        surface.configure(&device, &config);
+        let renderer = Renderer::with_device(device, queue, adapter_name, config.format);
+        Some(SurfaceRenderer {
+            renderer,
+            surface,
+            config,
+        })
+    }
+
+    /// The surface's size in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    /// The adapter's name, for logs.
+    pub fn adapter_name(&self) -> &str {
+        &self.renderer.adapter_name
+    }
+
+    /// Reconfigures the surface for a resized window.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
+        self.surface.configure(self.renderer.device(), &self.config);
+    }
+
+    /// Draws `scene` (of the surface's size) into the surface and shows it. `false` when the
+    /// surface had no texture to give (the window is hidden or was resized): the caller draws the
+    /// next frame as usual.
+    pub fn render(&mut self, scene: &Scene, extras: &Extras) -> bool {
+        if (scene.width, scene.height) != self.size() {
+            return false;
+        }
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(self.renderer.device(), &self.config);
+                return false;
+            }
+            _ => return false,
+        };
+        let view = frame.texture.create_view(&Default::default());
+        self.renderer.render_to_view(scene, extras, &view);
+        self.renderer.queue().present(frame);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_surface_format_is_plain_8_bit_when_offered() {
+        use wgpu::TextureFormat as F;
+        assert_eq!(
+            pick_surface_format(&[F::Bgra8UnormSrgb, F::Bgra8Unorm, F::Rgba16Float]),
+            Some(F::Bgra8Unorm)
+        );
+        assert_eq!(
+            pick_surface_format(&[F::Rgba16Float, F::Bgra8UnormSrgb]),
+            Some(F::Rgba16Float)
+        );
+        assert_eq!(pick_surface_format(&[]), None);
+    }
 
     #[test]
     fn bgra_surfaces_get_blue_first_and_every_pixel_is_opaque() {

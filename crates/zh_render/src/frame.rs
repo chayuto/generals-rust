@@ -31,6 +31,8 @@ pub fn frame_extras(layers: &FrameLayers) -> Extras<'_> {
         }),
         fog_light: layers.fog_light,
         particles: &layers.batches,
+        overlay: &[],
+        overlay_textures: &[],
     }
 }
 

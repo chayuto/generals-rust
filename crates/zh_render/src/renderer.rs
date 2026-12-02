@@ -7,8 +7,8 @@ use std::sync::mpsc;
 use wgpu::util::DeviceExt;
 use zh_client_core::house_color::is_house_color_texture;
 use zh_client_core::mesh_prep::shader;
-use zh_client_core::particle_draw::{ParticleBatch, ParticleBlend};
 use zh_client_core::model_scene::ObjectDraw;
+use zh_client_core::particle_draw::{ParticleBatch, ParticleBlend};
 use zh_client_core::terrain_mesh::TerrainMesh;
 
 /// A stand-in for the time-of-day object lighting (`TerrainObjectsLighting` of `GlobalData`): one
@@ -121,6 +121,7 @@ pub fn texture_key(name: &str, house_color: i32) -> TextureKey {
 
 use crate::atlas::Image;
 use crate::exec::block_on;
+use crate::overlay::{OverlayPipeline, OverlayQuad, OverlayTexture};
 use crate::particles::{build_particle_mesh, CameraAxes, PARTICLE_SHADER, PARTICLE_VERTEX_FLOATS};
 
 const TERRAIN_SHADER: &str = r#"
@@ -237,6 +238,10 @@ pub struct Extras<'a> {
     /// after everything else. Their textures come from the scene's texture map under
     /// `texture_key(<lower-case file name>, 0)`; a batch without an image is drawn white.
     pub particles: &'a [ParticleBatch],
+    /// The 2D layer over the frame (health bars, the drag box, the control bar), drawn last.
+    pub overlay: &'a [OverlayQuad],
+    /// The textures of the overlay's quads.
+    pub overlay_textures: &'a [OverlayTexture<'a>],
 }
 
 impl Default for Extras<'_> {
@@ -245,6 +250,8 @@ impl Default for Extras<'_> {
             shroud: None,
             fog_light: 127.0 / 255.0,
             particles: &[],
+            overlay: &[],
+            overlay_textures: &[],
         }
     }
 }
@@ -260,6 +267,9 @@ pub struct Renderer {
     particles: Vec<wgpu::RenderPipeline>,
     terrain_layout: wgpu::BindGroupLayout,
     box_layout: wgpu::BindGroupLayout,
+    overlay: OverlayPipeline,
+    /// The colour target's format the pipelines were built for.
+    format: wgpu::TextureFormat,
     /// The adapter's name, for logs.
     pub adapter_name: String,
 }
@@ -372,7 +382,17 @@ impl Renderer {
         let adapter_name = adapter.get_info().name;
         let (device, queue) =
             block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some(Self::with_device(device, queue, adapter_name, COLOR_FORMAT))
+    }
 
+    /// A renderer on a device the caller made (the one a window's surface was made for), with
+    /// pipelines that draw into `format`.
+    pub(crate) fn with_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        adapter_name: String,
+        format: wgpu::TextureFormat,
+    ) -> Renderer {
         let uniform_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -463,7 +483,7 @@ impl Renderer {
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: COLOR_FORMAT,
+                        format,
                         blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -533,7 +553,12 @@ impl Renderer {
                 false,
             ),
             (Blend::Additive, "fs_main", Some(additive), false),
-            (Blend::Multiplicative, "fs_main", Some(multiplicative), false),
+            (
+                Blend::Multiplicative,
+                "fs_main",
+                Some(multiplicative),
+                false,
+            ),
         ] {
             models.insert(
                 blend,
@@ -583,7 +608,8 @@ impl Renderer {
             )
         })
         .collect();
-        Some(Renderer {
+        let overlay = OverlayPipeline::new(&device, format);
+        Renderer {
             device,
             queue,
             terrain,
@@ -592,8 +618,18 @@ impl Renderer {
             particles,
             terrain_layout,
             box_layout,
+            overlay,
+            format,
             adapter_name,
-        })
+        }
+    }
+
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    pub(crate) fn queue(&self) -> &wgpu::Queue {
+        &self.queue
     }
 
     fn buffer(&self, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -612,20 +648,43 @@ impl Renderer {
 
     /// [`render`](Self::render) with the shroud of the local player.
     pub fn render_with(&self, scene: &Scene, extras: &Extras) -> Vec<u8> {
+        self.render_inner(scene, extras, None)
+    }
+
+    /// Draws `scene` straight into `target` (a window surface's texture view, in this renderer's
+    /// colour format and `scene.width` by `scene.height`) and submits: no read back.
+    pub(crate) fn render_to_view(
+        &self,
+        scene: &Scene,
+        extras: &Extras,
+        target: &wgpu::TextureView,
+    ) {
+        self.render_inner(scene, extras, Some(target));
+    }
+
+    /// Both paths: into a texture of its own, read back as RGBA, when `target` is `None`.
+    fn render_inner(
+        &self,
+        scene: &Scene,
+        extras: &Extras,
+        target: Option<&wgpu::TextureView>,
+    ) -> Vec<u8> {
         let (w, h) = (scene.width, scene.height);
-        let color = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("color"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: COLOR_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+        let color = target.is_none().then(|| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("color"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
         });
         let depth = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -892,10 +951,7 @@ impl Renderer {
         // Particles: their triangles in draw order, and a bind group a texture.
         let axes = CameraAxes::from_view_proj(&scene.view_proj);
         let particle_mesh = build_particle_mesh(extras.particles, &axes);
-        let particle_vb = self.buffer(
-            &f32s(&particle_mesh.vertices),
-            wgpu::BufferUsages::VERTEX,
-        );
+        let particle_vb = self.buffer(&f32s(&particle_mesh.vertices), wgpu::BufferUsages::VERTEX);
         let clamp = self.device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -962,21 +1018,24 @@ impl Renderer {
         }
 
         let bytes_per_row = (w * 4).div_ceil(256) * 256;
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(bytes_per_row) * u64::from(h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+        let readback = color.as_ref().map(|_| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback"),
+                size: u64::from(bytes_per_row) * u64::from(h),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
         });
 
+        let own_view = color.as_ref().map(|c| c.create_view(&Default::default()));
+        let target_view = target.or(own_view.as_ref()).expect("a target");
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
-            let color_view = color.create_view(&Default::default());
             let depth_view = depth.create_view(&Default::default());
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
+                    view: target_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1033,6 +1092,19 @@ impl Renderer {
                 }
             }
         }
+        self.overlay.encode(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            target_view,
+            (w, h),
+            extras.overlay,
+            extras.overlay_textures,
+        );
+        let (Some(color), Some(readback)) = (color, readback) else {
+            self.queue.submit(Some(encoder.finish()));
+            return Vec::new();
+        };
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
