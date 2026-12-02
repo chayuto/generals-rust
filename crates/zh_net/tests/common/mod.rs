@@ -181,8 +181,7 @@ pub struct VirtualTransport {
 }
 
 impl VirtualTransport {
-    pub fn new(net: Rc<RefCell<VirtualNet>>, slot: usize) -> VirtualTransport {
-        // determinism-ok: test network shared between peers, not simulation state
+    pub fn new(net: Rc<RefCell<VirtualNet>>, slot: usize) -> VirtualTransport { // determinism-ok: test network shared between peers, not simulation state
         VirtualTransport {
             net,
             slot,
