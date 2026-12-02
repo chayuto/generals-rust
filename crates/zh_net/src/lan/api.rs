@@ -207,6 +207,19 @@ impl LanApi {
         }
     }
 
+    /// `LANAPI::init`: what the lobby menu runs when it opens. We are in the lobby, with no game
+    /// and no action pending. Games already heard of stay in the list.
+    pub fn init(&mut self) {
+        self.game_start_time = 0;
+        self.game_start_seconds = 0;
+        self.pending_action = PendingAction::None;
+        self.expiration = 0;
+        self.in_lobby = true;
+        self.is_in_lan_menu = true;
+        self.current = None;
+        self.direct_connect_remote_ip = 0;
+    }
+
     /// The broadcast addresses of the machine's subnets (`getSubnetBroadcastAddresses`). With
     /// none, everything goes to `INADDR_BROADCAST`.
     pub fn set_subnet_broadcasts(&mut self, addrs: Vec<u32>) {
