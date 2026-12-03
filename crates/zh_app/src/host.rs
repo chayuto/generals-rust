@@ -589,6 +589,16 @@ impl CommandHost for AppHost<'_> {
         };
         let needs_object = command.options & COMMAND_OPTION_NEED_OBJECT_TARGET != 0;
         match command.command {
+            GuiCommandType::SpecialPowerFromShortcut => {
+                let Some(power) = self.gui_button().and_then(|b| b.special_power_id) else {
+                    return false;
+                };
+                if needs_object && target.is_none() {
+                    return false;
+                }
+                let local = sim.world.players.local_player();
+                crate::bar_host::most_ready_power_object(sim, local, power).is_some()
+            }
             GuiCommandType::SpecialPower => {
                 let Some(power) = self.gui_button().and_then(|b| b.special_power_id) else {
                     return false;
@@ -629,6 +639,17 @@ impl CommandHost for AppHost<'_> {
                     pos,
                     ObjectId::INVALID,
                 ),
+                None => IssuedOrder::default(),
+            },
+            GuiCommandType::SpecialPowerFromShortcut => match b.special_power_id {
+                Some(p) => {
+                    let local = self.sim.map_or(0, |s| s.world.players.local_player());
+                    let source = self
+                        .sim
+                        .and_then(|s| crate::bar_host::most_ready_power_object(s, local, p))
+                        .unwrap_or(ObjectId::INVALID);
+                    special_power_order(p as Int, b.options, ty, target, pos, source)
+                }
                 None => IssuedOrder::default(),
             },
             GuiCommandType::FireWeapon => fire_weapon_order(

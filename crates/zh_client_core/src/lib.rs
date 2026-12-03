@@ -57,13 +57,17 @@ pub mod particle_sys;
 #[cfg(test)]
 mod particle_sys_tests;
 pub mod pose;
+pub mod pose_trail;
 pub mod radar;
 #[cfg(test)]
 mod radar_tests;
 pub mod roads;
+pub mod scorch;
 pub mod select_xlat;
 pub mod shadow;
+pub mod shadow_volume;
 pub mod shroud;
+pub mod tracer;
 pub mod transitions;
 pub mod water;
 pub mod window;

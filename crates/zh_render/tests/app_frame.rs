@@ -112,6 +112,7 @@ fn an_app_frame_draws_roads_water_shroud_and_the_overlay() {
             ambient: [0.0; 3],
             lights: Vec::new(),
         }),
+        ..MapLayers::default()
     };
     let _ = WaterRules::default();
 

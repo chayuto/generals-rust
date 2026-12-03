@@ -33,6 +33,8 @@ pub fn frame_extras(layers: &FrameLayers) -> Extras<'_> {
         particles: &layers.batches,
         overlay: &[],
         overlay_textures: &[],
+        shadow_volumes: &layers.shadow_volumes,
+        shadow_color: crate::DEFAULT_SHADOW_COLOR,
     }
 }
 

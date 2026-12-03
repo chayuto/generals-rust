@@ -361,6 +361,7 @@ fn main() -> Result<(), String> {
     for b in &batches {
         by_blend[b.shader.clamp(0, 4) as usize] += b.points.len();
     }
+    eprintln!("tracers in flight: {}, scorch marks: {}", effects.tracers.len(), effects.scorches.len());
     eprintln!(
         "effects: {} systems, {} particles ({} additive, {} alpha, {} alpha-test, {} multiply); fx played: {} fire, {} detonation, {} triggered, {} damage, {} model systems; missing lists {:?}; queues: {} triggered, {} damage",
         effects.particles.particle_system_count(),

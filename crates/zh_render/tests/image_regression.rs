@@ -91,7 +91,10 @@ struct Built {
 }
 
 fn build() -> Built {
-    let map = synthetic_map(24, 20);
+    build_map(synthetic_map(24, 20))
+}
+
+fn build_map(map: zh_assets::map::MapVisual) -> Built {
     let mesh = build_terrain_mesh(&map, MeshOptions::default()).unwrap();
     let bt = map.blend_tile_data.as_ref().unwrap();
     let widths: Vec<i32> = bt.texture_classes.iter().map(|c| c.width).collect();
@@ -917,4 +920,188 @@ fn particles_draw_in_each_blend_mode_and_respect_the_shroud() {
         let dark = render(Some(shader), [1.0, 0.0, 0.0], dot([255; 3], 255), true);
         assert_eq!(changed(&dark_base, &dark), 0, "shroud hides shader {shader}");
     }
+}
+
+// ---- volume shadows (synthetic) ----
+
+/// A cube of edge `s` with its base centre at `c`, as a drawn model (opaque, outward faces).
+fn cube_draw(c: [f32; 3], s: f32) -> ObjectDraw {
+    use zh_client_core::model_scene::{DrawGroup, DrawVertex, MeshDraw};
+    let h = s / 2.0;
+    let corner = |i: u32| {
+        [
+            c[0] + if i & 1 == 0 { -h } else { h },
+            c[1] + if i & 2 == 0 { -h } else { h },
+            c[2] + if i & 4 == 0 { 0.0 } else { s },
+        ]
+    };
+    let vertices = (0..8)
+        .map(|i| DrawVertex {
+            pos: corner(i),
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+            color: [1.0; 4],
+        })
+        .collect();
+    // Corner index bits: x = 1, y = 2, z = 4. Faces counter-clockwise seen from outside.
+    let quads: [[u32; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let indices = quads
+        .iter()
+        .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
+        .collect();
+    ObjectDraw {
+        meshes: vec![MeshDraw {
+            vertices,
+            groups: vec![DrawGroup {
+                texture: None,
+                shader: 0,
+                indices,
+            }],
+        }],
+        ..ObjectDraw::default()
+    }
+}
+
+#[test]
+fn a_volume_shadow_darkens_the_ground_along_the_sun_and_nothing_else() {
+    use zh_client_core::shadow_volume::{light_position, object_volume};
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let light = light_position([-0.5, 0.3, -0.8]);
+    // A cube flying clear of the ground (terrain is at 90 on the synthetic map), so its shadow
+    // falls on the ground apart from it.
+    let cube = cube_draw([115.0, 60.0, 130.0], 14.0);
+    let volume = object_volume(&cube, light, 80.0);
+    assert!(volume.len() >= 6 * 4, "at least the four sides");
+    let none = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &Default::default());
+    let extras = zh_render::Extras {
+        shadow_volumes: &volume,
+        ..Default::default()
+    };
+    let shaded = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &extras);
+    // The shade multiplies by 0xa0 / 255 = 0.627 where it lands, and changes nothing elsewhere.
+    let mut darkened = 0;
+    for (p, q) in none.chunks_exact(4).zip(shaded.chunks_exact(4)) {
+        if p == q {
+            continue;
+        }
+        darkened += 1;
+        for k in 0..3 {
+            let want = f32::from(p[k]) * 160.0 / 255.0;
+            assert!(
+                (f32::from(q[k]) - want).abs() <= 2.0,
+                "{:?} -> {:?}, expected {want}",
+                p,
+                q
+            );
+        }
+    }
+    assert!(darkened > 100, "the shadow covers some ground: {darkened}");
+    // No volumes, no shade.
+    let again = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &Default::default());
+    assert_eq!(none, again);
+}
+
+// ---- the extra-blend pass (synthetic) ----
+
+#[test]
+fn the_extra_blend_pass_draws_a_third_tile_over_marked_cells() {
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let plain = build();
+    assert!(plain.mesh.extra.is_empty());
+    let mut map = synthetic_map(24, 20);
+    {
+        // A run of cells with a horizontal third blend (the sand class's tile).
+        let bt = map.blend_tile_data.as_mut().unwrap();
+        for x in 8..14 {
+            bt.extra_blend_tile_ndxes[9 * 24 + x] = 1;
+        }
+    }
+    let with = build_map(map);
+    assert_eq!(with.mesh.extra.len(), 6, "one cell each");
+    let a = shaded_scene(&renderer, &plain, &[], &BTreeMap::new(), &Default::default());
+    let b = shaded_scene(&renderer, &with, &[], &BTreeMap::new(), &Default::default());
+    let changed = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| p != q).count();
+    assert!(changed > 10, "the marked cells show the third tile: {changed}");
+    // The base terrain is untouched elsewhere: the changed pixels sit in a band.
+    assert!(changed < (WIDTH * HEIGHT / 4) as usize, "only those cells: {changed}");
+}
+
+// ---- scorch marks and tracers (synthetic) ----
+
+#[test]
+fn a_scorch_mark_darkens_the_ground_and_a_tracer_draws_a_flat_coloured_line() {
+    use zh_client_core::fx_nuggets::TracerRequest;
+    use zh_client_core::scorch::{scorch_draw, Scorches};
+    use zh_client_core::tracer::{tracer_draw, LiveTracer};
+    use zh_common::math::{Coord3D, RGBColor};
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let hm = synthetic_map(24, 20).height_map.unwrap();
+    let mut scorches = Scorches::default();
+    scorches.add([115.0, 95.0, 0.0], 30.0, 4);
+    let mark = scorch_draw(&scorches, &hm, [0.5; 3], &|_, _| false).unwrap();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key(zh_client_core::scorch::SCORCH_TEXTURE, 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [5, 5, 5, 255].repeat(4),
+        },
+    );
+    let none = shaded_scene(&renderer, &built, &[], &textures, &Default::default());
+    let marked = shaded_scene(&renderer, &built, &[mark], &textures, &Default::default());
+    let darker = none
+        .chunks_exact(4)
+        .zip(marked.chunks_exact(4))
+        .filter(|(p, q)| {
+            u32::from(q[0]) + u32::from(q[1]) + u32::from(q[2]) + 60
+                < u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])
+        })
+        .count();
+    assert!(darker > 60, "the mark darkens the ground: {darker}");
+
+    let tracer = LiveTracer {
+        request: TracerRequest {
+            template: "GenericTracer".into(),
+            position: Coord3D::new(95.0, 95.0, 75.0),
+            direction: Coord3D::new(1.0, 0.0, 0.0),
+            speed: 0.0,
+            length: 40.0,
+            width: 6.0,
+            color: RGBColor {
+                red: 1.0,
+                green: 0.0,
+                blue: 1.0,
+            },
+            expiration_frame: 50,
+        },
+        born: 10,
+    };
+    let line = tracer_draw(&tracer, 10).unwrap();
+    let with_line = shaded_scene(&renderer, &built, &[line], &textures, &Default::default());
+    let magenta = with_line
+        .chunks_exact(4)
+        .filter(|p| p[0] > 240 && p[1] < 15 && p[2] > 240)
+        .count();
+    assert!(magenta > 20, "the tracer is a flat magenta line: {magenta}");
+    // Once expired it is gone.
+    assert!(tracer_draw(&tracer, 50).is_none());
 }

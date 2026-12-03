@@ -14,6 +14,9 @@ zh_common = { path = "../zh_common" }
 # pinned exactly. Owner direction 2026-12-02: macOS only for now, so only the Metal backend is
 # built. On other platforms no adapter exists and the GPU tests skip.
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+# Owner decision 2026-12-03: fontdue is approved for font rasterising, in zh_render and zh_app only,
+# pinned exactly. It brings ttf-parser and hashbrown (the default features otherwise).
+fontdue = { version = "=0.9.5", default-features = false, features = ["hashbrown"] }
 
 [dev-dependencies]
 zh_logic = { path = "../zh_logic" }

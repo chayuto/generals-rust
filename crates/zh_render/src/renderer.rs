@@ -175,6 +175,14 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let blend = textureSampleLevel(atlas, samp, i.uv2, 0.0).rgb;
     return vec4<f32>(mix(base, blend, i.weight) * i.light * shroud_at(i.world), 1.0);
 }
+
+// The extra-blend pass (`renderExtraBlendTiles`): the third tile of a three-way blend over the
+// finished terrain, its vertex alpha the weight.
+@fragment
+fn fs_extra(i: VsOut) -> @location(0) vec4<f32> {
+    let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
+    return vec4<f32>(base * i.light * shroud_at(i.world), i.weight);
+}
 "#;
 
 const BOX_SHADER: &str = r#"
@@ -191,6 +199,31 @@ fn vs_main(v: VsIn) -> VsOut {
 }
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> { return i.color; }
+"#;
+
+/// The volume shadows' two passes. The volumes are drawn without colour: where a ray from the eye
+/// enters a volume in front of the scene the stencil goes up, where it leaves one it goes down
+/// (`renderShadows`: `STENCILPASS` increment for one face side, decrement for the other, z-pass). A
+/// full-screen quad then multiplies what is left with a nonzero stencil by the shadow colour
+/// (`renderStencilShadows`: `SRCBLEND = DESTCOLOR`, `DESTBLEND = ZERO`, `STENCILFUNC` on the count).
+const VOLUME_SHADER: &str = r#"
+struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32>, shadow: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@vertex
+fn vs_volume(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return u.view_proj * vec4<f32>(pos, 1.0);
+}
+@fragment
+fn fs_volume() -> @location(0) vec4<f32> { return vec4<f32>(0.0); }
+@vertex
+fn vs_quad(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    // One triangle covering the screen.
+    let x = f32((i << 1u) & 2u) * 2.0 - 1.0;
+    let y = f32(i & 2u) * 2.0 - 1.0;
+    return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs_quad() -> @location(0) vec4<f32> { return vec4<f32>(u.shadow.rgb, 1.0); }
 "#;
 
 /// A plain coloured box standing for an object: `center` is the middle of the base, `size` the
@@ -242,7 +275,15 @@ pub struct Extras<'a> {
     pub overlay: &'a [OverlayQuad],
     /// The textures of the overlay's quads.
     pub overlay_textures: &'a [OverlayTexture<'a>],
+    /// The shadow volumes of the models that cast them (`zh_client_core::shadow_volume`): world
+    /// space triangles, three vertices each, open at both ends.
+    pub shadow_volumes: &'a [[f32; 3]],
+    /// What the shadow multiplies the scene by (`W3DShadowManager::m_shadowColor`, `0x7fa0a0a0`).
+    pub shadow_color: [f32; 3],
 }
+
+/// `m_shadowColor` as the reference initialises it: `0xa0` a channel.
+pub const DEFAULT_SHADOW_COLOR: [f32; 3] = [160.0 / 255.0; 3];
 
 impl Default for Extras<'_> {
     fn default() -> Self {
@@ -252,6 +293,8 @@ impl Default for Extras<'_> {
             particles: &[],
             overlay: &[],
             overlay_textures: &[],
+            shadow_volumes: &[],
+            shadow_color: DEFAULT_SHADOW_COLOR,
         }
     }
 }
@@ -261,7 +304,12 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     terrain: wgpu::RenderPipeline,
+    /// The extra-blend cells, alpha blended over the terrain.
+    terrain_extra: wgpu::RenderPipeline,
     boxes: wgpu::RenderPipeline,
+    /// Shadow volumes into the stencil, then the full-screen darkening where it counts.
+    volume: wgpu::RenderPipeline,
+    shade: wgpu::RenderPipeline,
     models: BTreeMap<Blend, wgpu::RenderPipeline>,
     /// The particle pipelines by [`particle_slot`].
     particles: Vec<wgpu::RenderPipeline>,
@@ -275,7 +323,8 @@ pub struct Renderer {
 }
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// With a stencil aspect: the volume shadows count in it (`W3DVolumetricShadowManager`).
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 /// The index of a particle blend in `Renderer::particles`.
 fn particle_slot(b: ParticleBlend) -> usize {
@@ -512,6 +561,17 @@ impl Renderer {
             true,
             wgpu::CompareFunction::Less,
         );
+        let terrain_extra = make(
+            "terrain extra blend",
+            TERRAIN_SHADER,
+            &terrain_layout,
+            32,
+            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x2, 3 => Float32x2],
+            "fs_extra",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+            wgpu::CompareFunction::LessEqual,
+        );
         let boxes = make(
             "boxes",
             BOX_SHADER,
@@ -608,12 +668,114 @@ impl Renderer {
             )
         })
         .collect();
+        let volume_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("volume shadows"),
+            source: wgpu::ShaderSource::Wgsl(VOLUME_SHADER.into()),
+        });
+        let volume_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("volume shadows"),
+            bind_group_layouts: &[Some(&box_layout)],
+            immediate_size: 0,
+        });
+        let face = |op: wgpu::StencilOperation| wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Always,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: op,
+        };
+        let volume = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("volume shadows"),
+            layout: Some(&volume_layout),
+            vertex: wgpu::VertexState {
+                module: &volume_module,
+                entry_point: Some("vs_volume"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 12,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &volume_module,
+                entry_point: Some("fs_volume"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }),
+            // Both face sides, one counting up and the other down (wrapping, so the winding of
+            // the volume does not matter: a shadowed pixel is a nonzero count either way).
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState {
+                    front: face(wgpu::StencilOperation::IncrementWrap),
+                    back: face(wgpu::StencilOperation::DecrementWrap),
+                    read_mask: 0xff,
+                    write_mask: 0xff,
+                },
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let keep_if_counted = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::NotEqual,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let shade = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("volume shadow fill"),
+            layout: Some(&volume_layout),
+            vertex: wgpu::VertexState {
+                module: &volume_module,
+                entry_point: Some("vs_quad"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &volume_module,
+                entry_point: Some("fs_quad"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(multiplicative),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState {
+                    front: keep_if_counted,
+                    back: keep_if_counted,
+                    read_mask: 0xff,
+                    write_mask: 0,
+                },
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let overlay = OverlayPipeline::new(&device, format);
         Renderer {
             device,
             queue,
             terrain,
+            terrain_extra,
             boxes,
+            volume,
+            shade,
             models,
             particles,
             terrain_layout,
@@ -748,6 +910,10 @@ impl Renderer {
             extras.fog_light,
             0.0,
             0.0,
+            extras.shadow_color[0],
+            extras.shadow_color[1],
+            extras.shadow_color[2],
+            1.0,
         ]));
         let uniform = self.buffer(&uniform_bytes, wgpu::BufferUsages::UNIFORM);
         let shroud_texture = self.device.create_texture_with_data(
@@ -824,6 +990,27 @@ impl Renderer {
                 .collect::<Vec<u8>>(),
             wgpu::BufferUsages::INDEX,
         );
+
+        // The extra-blend cells (three-way blends): the same 32 byte vertices.
+        let extra_indices = zh_client_core::terrain_mesh::extra_indices(&scene.mesh.extra);
+        let extra_buffers = (!extra_indices.is_empty()).then(|| {
+            let mut bytes = Vec::with_capacity(scene.mesh.extra.len() * 4 * 32);
+            for v in scene.mesh.extra.iter().flat_map(|c| &c.vertices) {
+                bytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
+                bytes.extend_from_slice(&v.diffuse.to_le_bytes());
+                bytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
+            }
+            (
+                self.buffer(&bytes, wgpu::BufferUsages::VERTEX),
+                self.buffer(
+                    &extra_indices
+                        .iter()
+                        .flat_map(|i| i.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                    wgpu::BufferUsages::INDEX,
+                ),
+            )
+        });
 
         let (mut bv, mut bi) = (Vec::new(), Vec::<u32>::new());
         for b in scene.boxes {
@@ -948,6 +1135,11 @@ impl Renderer {
             ));
         }
 
+        let volume_vb = (!extras.shadow_volumes.is_empty()).then(|| {
+            let flat: Vec<f32> = extras.shadow_volumes.iter().flatten().copied().collect();
+            self.buffer(&f32s(&flat), wgpu::BufferUsages::VERTEX)
+        });
+
         // Particles: their triangles in draw order, and a bind group a texture.
         let axes = CameraAxes::from_view_proj(&scene.view_proj);
         let particle_mesh = build_particle_mesh(extras.particles, &axes);
@@ -1054,7 +1246,10 @@ impl Renderer {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
                     }),
-                    stencil_ops: None,
+                    stencil_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0),
+                        store: wgpu::StoreOp::Store,
+                    }),
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -1066,6 +1261,13 @@ impl Renderer {
                 pass.set_vertex_buffer(0, terrain_vb.slice(..));
                 pass.set_index_buffer(terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..terrain_indices.len() as u32, 0, 0..1);
+            }
+            if let Some((vb, ib)) = &extra_buffers {
+                pass.set_pipeline(&self.terrain_extra);
+                pass.set_bind_group(0, &terrain_group, &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..extra_indices.len() as u32, 0, 0..1);
             }
             if !bi.is_empty() {
                 pass.set_pipeline(&self.boxes);
@@ -1081,6 +1283,17 @@ impl Renderer {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..*count, 0, 0..1);
+            }
+            // The volume shadows (`W3DVolumetricShadowManager::renderShadows`), over the scene.
+            if let Some(vb) = &volume_vb {
+                pass.set_pipeline(&self.volume);
+                pass.set_bind_group(0, &box_group, &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.draw(0..extras.shadow_volumes.len() as u32, 0..1);
+                pass.set_pipeline(&self.shade);
+                pass.set_bind_group(0, &box_group, &[]);
+                pass.set_stencil_reference(0);
+                pass.draw(0..3, 0..1);
             }
             // The particles come last (`DoParticles` from `WW3D::Flush`).
             if !particle_mesh.runs.is_empty() {

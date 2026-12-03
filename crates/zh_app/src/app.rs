@@ -15,8 +15,11 @@
 //! The logic frame rate is the pacer's: 30 a second whatever the client frame rate. Drawing is
 //! separate ([`crate::render`]) and runs once per client frame at most.
 //!
-//! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
-//! audio, the shell, the pause and speed controls, the time-frozen and
+//! A network game ([`crate::net_game::NetLogic`]) takes the place of step 4: the local commands go
+//! out through `zh_net`, and the logic runs a frame only when the lockstep gate says all
+//! players' commands for it are in.
+//!
+//! Not in the loop yet: audio, the pause and speed controls, the time-frozen and
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
 
@@ -47,12 +50,42 @@ pub trait Logic {
     fn sim(&self) -> Option<&SimContext>;
     /// `TheGameLogic->isInReplayGame()`.
     fn is_replay(&self) -> bool;
+    /// Whether the game runs over the network: the logic then runs when the network says every
+    /// player's commands for the frame are in, not when the pacer says a frame is due.
+    fn networked(&self) -> bool {
+        false
+    }
+    /// `GameEngine::update`'s decision after the translators ran: `outbox` holds the commands the
+    /// local player made, `due` is the pacer's answer, `now_ms` the wall clock and `fps` the
+    /// client's frame rate. Returns whether a logic frame ran. A local game runs the frame when
+    /// it is due; a network game sends the commands out and runs when `Network` says so, with
+    /// every player's commands.
+    fn drive(
+        &mut self,
+        _now_ms: UnsignedInt,
+        _fps: f32,
+        outbox: &mut Vec<ReplayCommand>,
+        due: bool,
+    ) -> Result<bool, String> {
+        if due {
+            let commands = std::mem::take(outbox);
+            self.step(commands)?;
+        }
+        Ok(due)
+    }
+    /// What the logic has to tell the player since the last call (a CRC mismatch, a player who
+    /// left): `InGameUI::message`.
+    fn take_notices(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A real game: a [`GameSession`], recording the CRC checkpoints it takes.
 pub struct SessionLogic<'r> {
     pub session: GameSession<'r>,
     pub checkpoints: Vec<Checkpoint>,
+    /// The network side of a LAN game; `None` in a local game or a replay.
+    pub net: Option<crate::net_game::NetGate>,
 }
 
 impl<'r> SessionLogic<'r> {
@@ -60,6 +93,7 @@ impl<'r> SessionLogic<'r> {
         Self {
             session,
             checkpoints: Vec::new(),
+            net: None,
         }
     }
 }
@@ -87,6 +121,30 @@ impl Logic for SessionLogic<'_> {
     }
     fn is_replay(&self) -> bool {
         self.session.replay().is_some()
+    }
+    fn networked(&self) -> bool {
+        self.net.is_some()
+    }
+    fn drive(
+        &mut self,
+        now_ms: UnsignedInt,
+        fps: f32,
+        outbox: &mut Vec<ReplayCommand>,
+        due: bool,
+    ) -> Result<bool, String> {
+        let Some(mut gate) = self.net.take() else {
+            if due {
+                let commands = std::mem::take(outbox);
+                self.step(commands)?;
+            }
+            return Ok(due);
+        };
+        let ran = gate.drive(self, now_ms, fps, outbox);
+        self.net = Some(gate);
+        ran
+    }
+    fn take_notices(&mut self) -> Vec<String> {
+        self.net.as_mut().map_or_else(Vec::new, |n| n.take_notices())
     }
 }
 
@@ -167,12 +225,17 @@ pub struct App<L: Logic> {
     pub edge_scroll: bool,
     /// The player whose commands the local input makes.
     pub local_player: Int,
+    /// `m_keyboardScrollFactor`, from the options (stored; the camera translator keeps its own
+    /// speed for now).
+    pub keyboard_scroll_factor: f32,
     /// Commands for the logic's next frame.
     outbox: Vec<ReplayCommand>,
     /// Left button events over the control bar, for the next client frame.
     bar_events: Vec<(BarMouse, Int, Int)>,
     /// Orders given by a click on the radar, for the next client frame.
     radar_messages: Vec<zh_logic::gamelogic::message_stream::GameMessage>,
+    /// The in-game messages the logic asked for (`InGameUI::message`), oldest first.
+    pub notices: Vec<String>,
     /// Every command the translators sent to the logic, for a test to look at.
     pub sent: Vec<(UnsignedInt, ReplayCommand)>,
 }
@@ -205,9 +268,11 @@ impl<L: Logic> App<L> {
             client_frames: 0,
             edge_scroll: false,
             local_player,
+            keyboard_scroll_factor: 0.5,
             outbox: Vec::new(),
             bar_events: Vec::new(),
             radar_messages: Vec::new(),
+            notices: Vec::new(),
             sent: Vec::new(),
         }
     }
@@ -219,6 +284,13 @@ impl<L: Logic> App<L> {
         if let Some(e) = self.effects.as_mut() {
             e.local_player = player;
         }
+    }
+
+    /// Applies the player's options (`OptionsMenu`'s `saveOptions`): the right button scheme and
+    /// the scroll speed.
+    pub fn apply_options(&mut self, options: &crate::options::Options) {
+        self.ui.alternate_mouse = options.alternate_mouse;
+        self.keyboard_scroll_factor = options.keyboard_scroll_factor();
     }
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
@@ -288,7 +360,7 @@ impl<L: Logic> App<L> {
             }
         }
         // Escape drops a pending target mode or placement. The reference has no such key (Escape
-        // opens its quit menu, which this app does not have yet); the right click is the
+        // opens its quit menu, which `Program` opens when there is nothing to drop); the right click is the
         // reference's way, and this is the app's convenience on top.
         if let InputEvent::KeyDown(zh_client_core::input::KEY_ESC) = event {
             if self.ui.gui_command.is_some() || self.ui.pending_build.is_some() {
@@ -330,6 +402,10 @@ impl<L: Logic> App<L> {
                 for (kind, x, y) in events {
                     messages.extend(bar.mouse_event(sim, &mut self.ui, kind, x, y));
                 }
+                // The idle worker button looks at the worker it selects.
+                if let Some(at) = bar.pending_look_at.take() {
+                    self.view.look_at(at);
+                }
             }
             messages
         };
@@ -361,12 +437,19 @@ impl<L: Logic> App<L> {
             .extend(commands.iter().cloned().map(|c| (frame, c)));
         self.outbox.extend(commands);
         // GameEngine::update: the logic, when the pacer says it is due, then the client's step.
-        if self.pacer.can_update_logic(true) {
-            let commands = std::mem::take(&mut self.outbox);
-            self.logic.step(commands)?;
+        // A network game's frame is the network's to allow (`canUpdateNetworkGameLogic`); the
+        // pacer is asked only in a local game.
+        let due = !self.logic.networked() && self.pacer.can_update_logic(true);
+        let fps = if dt > 0.0 { 1.0 / dt } else { 30.0 };
+        if self
+            .logic
+            .drive(self.time_ms, fps, &mut self.outbox, due)?
+        {
             self.client_step();
             report.logic_stepped = true;
         }
+        let notices = self.logic.take_notices();
+        self.notices.extend(notices);
         // The radar is made once the map and the simulation are there, and follows the logic.
         if let (None, Some(sim), Some(_)) = (&self.radar, self.logic.sim(), &self.control_bar) {
             self.radar = Some(crate::radar_ui::RadarUi::new(sim, self.scene.as_ref()));
@@ -377,7 +460,9 @@ impl<L: Logic> App<L> {
             radar.observe(sim, sim.world.frame);
         }
         // `ControlBar::update`: the bar follows the selection and the logic's new state.
+        let multiplayer = self.logic.networked();
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            bar.multiplayer = multiplayer;
             bar.update(sim, &mut self.ui, self.client_frames);
         }
         self.client_frames += 1;

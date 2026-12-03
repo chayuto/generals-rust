@@ -630,9 +630,23 @@ pub struct TerrainMesh {
     /// `cells_x * cells_y * 4` vertices, cell `(i, j)` at `4 * (j * cells_x + i)`.
     pub vertices: Vec<Vertex>,
     pub atlas: AtlasLayout,
+    /// The cells of the extra-blend pass (three-way blends), which `zh_render` draws over the
+    /// terrain with alpha blending.
+    pub extra: Vec<ExtraCell>,
+    /// Which cells the reference flips its triangles in (`m_cellFlipState`), one a cell in the
+    /// order of `vertices`.
+    pub flips: Vec<bool>,
 }
 
 impl TerrainMesh {
+    /// `WorldHeightMap::getFlipState` for the cell at height map index `(x, y)`.
+    pub fn flip_state(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x as usize >= self.cells_x || y as usize >= self.cells_y {
+            return false;
+        }
+        self.flips[y as usize * self.cells_x + x as usize]
+    }
+
     /// The indices of the whole mesh, in the reference's order a cell: `0 2 3  0 1 2`.
     pub fn indices(&self) -> Vec<u32> {
         let mut out = Vec::with_capacity(self.cells_x * self.cells_y * 6);
@@ -678,6 +692,7 @@ pub fn build_with_atlas(
     let cells_x = (mx - 1).max(0) as usize;
     let cells_y = (my - 1).max(0) as usize;
     let mut vertices = Vec::with_capacity(cells_x * cells_y * 4);
+    let mut flips = Vec::with_capacity(cells_x * cells_y);
     let h = |x: i32, y: i32| i32::from(hm.data[(x + mx * y) as usize]);
     // `getXWithOrigin` with the origin at zero.
     let wrap = |v: i32, extent: i32| {
@@ -745,17 +760,33 @@ pub fn build_with_atlas(
                     v2: va[k],
                 };
             }
+            flips.push(flip);
             if flip {
                 quad.rotate_left(1);
             }
             vertices.extend_from_slice(&quad);
         }
     }
+    // The extra-blend pass reads the corner light the cells were given (`getStaticDiffuse`); the
+    // first vertex of a cell stands for its corner (it is the next corner in a flipped cell).
+    let static_diffuse = |x: i32, y: i32| -> u32 {
+        if cells_x == 0 || cells_y == 0 {
+            return 0;
+        }
+        let (x, y) = (
+            x.clamp(0, cells_x as i32 - 1) as usize,
+            y.clamp(0, cells_y as i32 - 1) as usize,
+        );
+        vertices[4 * (y * cells_x + x)].diffuse
+    };
+    let extra = uv.extra_cells(&static_diffuse);
     TerrainMesh {
         cells_x,
         cells_y,
         vertices,
         atlas,
+        extra,
+        flips,
     }
 }
 
@@ -898,5 +929,364 @@ mod tests {
         assert!(xs.iter().all(|&x| x == 0.0 || x == 10.0));
         assert!(m.vertices.iter().all(|v| (v.diffuse >> 24) == 0 || (v.diffuse >> 24) == 255));
         assert!(m.vertices.iter().any(|v| (v.diffuse & 0x00ff_ffff) != 0));
+    }
+}
+
+// ---- the extra-blend pass and the alpha ramp tiles ----
+
+/// The corner alphas of a blended tile and whether the cell's triangles flip: the common body of
+/// `getAlphaUVData` and `getExtraAlphaUVData`.
+fn blend_corner_alpha(b: &zh_assets::map::BlendTileInfo) -> ([u8; 4], bool) {
+    let mut alpha = [0u8; 4];
+    let mut need_flip = false;
+    let inverted = b.inverted & INVERTED_MASK != 0;
+    let long = b.long_diagonal != 0;
+    if b.horiz != 0 {
+        need_flip = b.inverted & FLIPPED_MASK != 0;
+        if inverted {
+            alpha[0] = 255;
+            alpha[3] = 255;
+        } else {
+            alpha[1] = 255;
+            alpha[2] = 255;
+        }
+    }
+    if b.vert != 0 {
+        need_flip = b.inverted & FLIPPED_MASK != 0;
+        if inverted {
+            alpha[0] = 255;
+            alpha[1] = 255;
+        } else {
+            alpha[2] = 255;
+            alpha[3] = 255;
+        }
+    }
+    if b.right_diagonal != 0 {
+        if inverted {
+            alpha[1] = 255;
+            if long {
+                alpha[0] = 255;
+                alpha[2] = 255;
+            }
+        } else {
+            need_flip = true;
+            alpha[2] = 255;
+            if long {
+                alpha[1] = 255;
+                alpha[3] = 255;
+            }
+        }
+    }
+    if b.left_diagonal != 0 {
+        if inverted {
+            need_flip = true;
+            alpha[0] = 255;
+            if long {
+                alpha[1] = 255;
+                alpha[3] = 255;
+            }
+        } else {
+            alpha[3] = 255;
+            if long {
+                alpha[0] = 255;
+                alpha[2] = 255;
+            }
+        }
+    }
+    if b.custom_blend_edge_class >= 0 {
+        // The pinned tree draws no custom edge: it clears the alpha (nothing reads the edge texture).
+        alpha = [0; 4];
+        need_flip = false;
+    }
+    (alpha, need_flip)
+}
+
+/// One cell of the extra-blend pass (`HeightMapRenderObjClass::renderExtraBlendTiles`): the third
+/// tile of a three-way blend, drawn over the cell after the terrain with alpha blending.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtraCell {
+    /// The cell's four vertices (`diffuse` alpha is the blend weight, the colour is the static
+    /// light of the corner; `u1`, `v1` address the tile, `u2`, `v2` are zero).
+    pub vertices: [Vertex; 4],
+    /// The triangles run `1 3 0  1 2 3` instead of `0 2 3  0 1 2`.
+    pub flip: bool,
+}
+
+impl UvSource<'_> {
+    /// `getExtraAlphaUVData`: the corner alphas, the flip and whether the cell was stretched for a
+    /// cliff, or `None` when the cell has no extra blend.
+    pub fn extra_alpha_uv_data(
+        &self,
+        x: i32,
+        y: i32,
+        u: &mut [f32; 4],
+        v: &mut [f32; 4],
+    ) -> Option<([u8; 4], bool, bool)> {
+        let ndx = y * self.hm.width + x;
+        if ndx < 0 || ndx >= self.hm.data_size || self.bt.tile_ndxes.is_empty() {
+            return None;
+        }
+        let blend_ndx = *self.bt.extra_blend_tile_ndxes.get(ndx as usize)?;
+        if blend_ndx == 0 {
+            return None;
+        }
+        let b = self.bt.blended_tiles.get(blend_ndx as usize)?;
+        let cliff = self.uv_for_tile_index(ndx, b.blend_ndx as i16, u, v);
+        let (alpha, flip) = blend_corner_alpha(b);
+        Some((alpha, flip, cliff))
+    }
+
+    /// The cells of the extra-blend pass, in cell order. `static_diffuse(x, y)` is the light of a
+    /// cell corner (`getStaticDiffuse`).
+    pub fn extra_cells(&self, static_diffuse: &dyn Fn(i32, i32) -> u32) -> Vec<ExtraCell> {
+        let (mx, my) = (self.hm.width, self.hm.height);
+        let border = self.hm.border_size;
+        let s = MAP_HEIGHT_SCALE;
+        let mut out = Vec::new();
+        for y in 0..(my - 1).max(0) {
+            for x in 0..(mx - 1).max(0) {
+                let (mut u, mut v) = ([0.0f32; 4], [0.0f32; 4]);
+                let Some((alpha, mut flip, cliff)) = self.extra_alpha_uv_data(x, y, &mut u, &mut v)
+                else {
+                    continue;
+                };
+                let h = |dx: i32, dy: i32| f32::from(self.hm.data[((x + dx) + mx * (y + dy)) as usize]);
+                let (p0, p1, p2, p3) = (h(0, 0) * s, h(1, 0) * s, h(1, 1) * s, h(0, 1) * s);
+                // Cliffs sometimes force a flip.
+                if cliff && (p0 - p2).abs() > (p1 - p3).abs() {
+                    flip = true;
+                }
+                let corner = |k: usize, dx: i32, dy: i32, z: f32| Vertex {
+                    x: (x + dx - border) as f32 * MAP_XY_FACTOR,
+                    y: (y + dy - border) as f32 * MAP_XY_FACTOR,
+                    z,
+                    diffuse: (u32::from(alpha[k]) << 24)
+                        | (static_diffuse(x + dx, y + dy) & 0x00ff_ffff),
+                    u1: u[k],
+                    v1: v[k],
+                    u2: 0.0,
+                    v2: 0.0,
+                };
+                out.push(ExtraCell {
+                    vertices: [
+                        corner(0, 0, 0, p0),
+                        corner(1, 1, 0, p1),
+                        corner(2, 1, 1, p2),
+                        corner(3, 0, 1, p3),
+                    ],
+                    flip,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// The indices of the extra-blend cells, six a cell as `renderExtraBlendTiles` writes them.
+pub fn extra_indices(cells: &[ExtraCell]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(cells.len() * 6);
+    for (n, c) in cells.iter().enumerate() {
+        let i = n as u32 * 4;
+        if c.flip {
+            out.extend_from_slice(&[i + 1, i + 3, i, i + 1, i + 2, i + 3]);
+        } else {
+            out.extend_from_slice(&[i, i + 2, i + 3, i, i + 1, i + 2]);
+        }
+    }
+    out
+}
+
+/// `NUM_ALPHA_TILES`.
+pub const NUM_ALPHA_TILES: usize = 12;
+const K_HORIZ: usize = 0;
+const K_VERT: usize = 1;
+const K_LDIAG: usize = 2;
+const K_RDIAG: usize = 3;
+const K_LLDIAG: usize = 4;
+const K_LRDIAG: usize = 5;
+const K_INV: usize = 6;
+
+/// Which of the twelve alpha ramp tiles a blend uses (`getRGBAlphaDataForWidth`).
+pub fn alpha_tile_index(b: &zh_assets::map::BlendTileInfo) -> usize {
+    let mut k = 0;
+    if b.horiz != 0 {
+        k = K_HORIZ;
+    } else if b.vert != 0 {
+        k = K_VERT;
+    } else if b.right_diagonal != 0 {
+        k = if b.long_diagonal != 0 { K_LRDIAG } else { K_RDIAG };
+    } else if b.left_diagonal != 0 {
+        k = if b.long_diagonal != 0 { K_LLDIAG } else { K_LDIAG };
+    }
+    if b.inverted != 0 {
+        k += K_INV;
+    }
+    k
+}
+
+/// `setupAlphaTiles`: the alpha of the ramp tile `k` (`0..NUM_ALPHA_TILES`) for a square of
+/// `extent` pixels, row by row. `255 - ramp`, where the ramp rises across the tile in the
+/// blend's direction (horizontal, vertical, a diagonal or a long diagonal, inverted from `K_INV`).
+/// The reference makes these for its flat terrain texture (`getFlatTexture`); the terrain mesh's
+/// per-vertex alpha (`blend_corner_alpha`) is the same ramp interpolated over the cell.
+pub fn alpha_ramp_tile(k: usize, extent: i32) -> Vec<u8> {
+    let inverted = k >= K_INV;
+    let base = if inverted { k - K_INV } else { k };
+    let mut out = Vec::with_capacity((extent * extent).max(0) as usize);
+    for j in 0..extent {
+        for i in 0..extent {
+            let (mut h, mut v) = (i, j);
+            let mut alpha = 255;
+            match base {
+                K_HORIZ => {
+                    if !inverted {
+                        h = extent - h - 1;
+                    }
+                    alpha = alpha * h / (extent - 1);
+                }
+                K_VERT => {
+                    if !inverted {
+                        v = extent - v - 1;
+                    }
+                    alpha = alpha * v / (extent - 1);
+                }
+                K_RDIAG | K_LRDIAG => {
+                    h = extent - h - 1;
+                    if !inverted {
+                        v = extent - v - 1;
+                    }
+                    v += h;
+                    if base == K_LRDIAG {
+                        v -= extent;
+                    }
+                    alpha = alpha * v / (extent - 1);
+                }
+                K_LDIAG | K_LLDIAG => {
+                    if !inverted {
+                        v = extent - v - 1;
+                    }
+                    v += h;
+                    if base == K_LLDIAG {
+                        v -= extent;
+                    }
+                    alpha = alpha * v / (extent - 1);
+                }
+                _ => {}
+            }
+            out.push((255 - alpha.clamp(0, 255)) as u8);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod extra_blend_tests {
+    use super::*;
+    use zh_assets::map::BlendTileInfo;
+
+    fn info(f: impl FnOnce(&mut BlendTileInfo)) -> BlendTileInfo {
+        let mut b = BlendTileInfo {
+            blend_ndx: 0,
+            horiz: 0,
+            vert: 0,
+            right_diagonal: 0,
+            left_diagonal: 0,
+            inverted: 0,
+            long_diagonal: 0,
+            custom_blend_edge_class: -1,
+        };
+        f(&mut b);
+        b
+    }
+
+    #[test]
+    fn corner_alphas_follow_the_blend_direction() {
+        let (a, f) = blend_corner_alpha(&info(|b| b.horiz = 1));
+        assert_eq!((a, f), ([0, 255, 255, 0], false));
+        let (a, _) = blend_corner_alpha(&info(|b| {
+            b.horiz = 1;
+            b.inverted = 1;
+        }));
+        assert_eq!(a, [255, 0, 0, 255]);
+        let (a, _) = blend_corner_alpha(&info(|b| b.vert = 1));
+        assert_eq!(a, [0, 0, 255, 255]);
+        // A right diagonal that is not inverted has to flip the cell's triangles.
+        let (a, f) = blend_corner_alpha(&info(|b| b.right_diagonal = 1));
+        assert_eq!((a, f), ([0, 0, 255, 0], true));
+        let (a, f) = blend_corner_alpha(&info(|b| {
+            b.left_diagonal = 1;
+            b.long_diagonal = 1;
+        }));
+        assert_eq!((a, f), ([255, 0, 255, 255], false));
+        // A forced flip bit on a straight blend.
+        let (_, f) = blend_corner_alpha(&info(|b| {
+            b.vert = 1;
+            b.inverted = 2;
+        }));
+        assert!(f);
+    }
+
+    #[test]
+    fn a_custom_edge_blend_draws_nothing() {
+        let (a, f) = blend_corner_alpha(&info(|b| {
+            b.right_diagonal = 1;
+            b.custom_blend_edge_class = 3;
+        }));
+        assert_eq!((a, f), ([0; 4], false));
+    }
+
+    #[test]
+    fn the_alpha_tile_is_chosen_by_direction_and_inversion() {
+        assert_eq!(alpha_tile_index(&info(|b| b.horiz = 1)), 0);
+        assert_eq!(alpha_tile_index(&info(|b| b.vert = 1)), 1);
+        assert_eq!(alpha_tile_index(&info(|b| b.left_diagonal = 1)), 2);
+        assert_eq!(alpha_tile_index(&info(|b| b.right_diagonal = 1)), 3);
+        assert_eq!(
+            alpha_tile_index(&info(|b| {
+                b.left_diagonal = 1;
+                b.long_diagonal = 1;
+            })),
+            4
+        );
+        assert_eq!(
+            alpha_tile_index(&info(|b| {
+                b.right_diagonal = 1;
+                b.long_diagonal = 1;
+            })),
+            5
+        );
+        assert_eq!(
+            alpha_tile_index(&info(|b| {
+                b.vert = 1;
+                b.inverted = 1;
+            })),
+            7
+        );
+        assert_eq!(NUM_ALPHA_TILES, K_INV * 2);
+    }
+
+    #[test]
+    fn the_ramp_tiles_run_across_their_square() {
+        let n = 8;
+        let t = alpha_ramp_tile(K_HORIZ, n);
+        let at = |t: &[u8], x: i32, y: i32| t[(y * n + x) as usize];
+        // Uninverted horizontal: the weight (255 - ramp) is full on the left edge, empty on the
+        // right, and the same on every row.
+        assert_eq!(at(&t, 0, 3), 0);
+        assert_eq!(at(&t, n - 1, 3), 255);
+        assert_eq!(at(&t, 0, 0), at(&t, 0, 7));
+        let inv = alpha_ramp_tile(K_HORIZ + K_INV, n);
+        assert_eq!(at(&inv, 0, 0), 255);
+        assert_eq!(at(&inv, n - 1, 0), 0);
+        // A vertical one runs down the rows.
+        let v = alpha_ramp_tile(K_VERT, n);
+        assert_eq!((at(&v, 2, 0), at(&v, 2, n - 1)), (0, 255));
+        // The ramp is monotonic along its direction.
+        let row: Vec<u8> = (0..n).map(|x| at(&t, x, 0)).collect();
+        assert!(row.windows(2).all(|w| w[0] <= w[1]), "{row:?}");
+        // A diagonal ramp reaches both ends.
+        let d = alpha_ramp_tile(K_RDIAG, n);
+        assert!(d.contains(&0) && d.contains(&255));
+        assert_eq!(d.len(), (n * n) as usize);
     }
 }

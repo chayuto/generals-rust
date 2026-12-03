@@ -189,6 +189,26 @@ pub fn with_frame<L: Logic, R>(
     height: u32,
     f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
 ) -> Result<R, String> {
+    with_frame_over(app, width, height, None, f)
+}
+
+/// The shell's quads and their textures, drawn over the whole frame (the in-game quit menu).
+pub type OverFrame<'a> = (
+    &'a [zh_render::OverlayQuad],
+    Vec<zh_render::OverlayTexture<'a>>,
+);
+
+/// [`with_frame`] with a 2D layer of the shell over the control bar and the selection feedback.
+pub fn with_frame_over<L: Logic, R>(
+    app: &mut App<L>,
+    width: u32,
+    height: u32,
+    over: Option<OverFrame<'_>>,
+    f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
+) -> Result<R, String> {
+    // Objects are drawn between the last two logic frames by the frame's phase of the step
+    // (`zh_client_core::pose_trail`).
+    app.client.interpolation = Some(app.logic_frame_phase());
     let App {
         logic,
         view,
@@ -202,6 +222,7 @@ pub fn with_frame<L: Logic, R>(
         ui,
         control_bar,
         radar,
+        input,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
@@ -237,12 +258,16 @@ pub fn with_frame<L: Logic, R>(
     // The control bar under the selection feedback's rectangles, over the frame.
     let bar_textures;
     if let Some(bar) = control_bar.as_mut() {
+        let mouse = input.mouse.position();
+        bar.set_hover(Some((mouse.x, mouse.y)));
+        bar.feed_messages(&ui.messages, sim.world.frame);
         let mut quads = bar.quads(width as i32, height as i32);
         let mut textures = bar.overlay_textures();
         if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
             radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);
             textures.push(zh_render::OverlayTexture {
                 id: crate::radar_ui::RADAR_TEXTURE_ID,
+                version: 0,
                 image: &radar.terrain,
             });
         }
@@ -251,6 +276,11 @@ pub fn with_frame<L: Logic, R>(
         bar_textures = textures;
     } else {
         bar_textures = Vec::new();
+    }
+    let mut bar_textures = bar_textures;
+    if let Some((quads, textures)) = over {
+        overlay.extend_from_slice(quads);
+        bar_textures.extend(textures);
     }
     let frame = zh_render::Scene {
         mesh: &scene.mesh,

@@ -10,16 +10,18 @@
 //! `CommandButton`); the art of a button (`ButtonImage`) is not in the logic's rules, so
 //! [`ButtonArt`] reads it from the same INI text.
 //!
-//! Not answered (the defaults of the traits stand): sciences and the purchase-science window,
-//! special powers and their shortcut bar, weapons, containers' inventory, rally points, the
-//! upgrade store (a player or object upgrade button is shown and always affordable), the
+//! Answered for the general (`general_ui`): sciences, the purchase-science command sets, special
+//! power readiness and the most ready object of a shortcut power.
+//!
+//! Not answered (the defaults of the traits stand): weapons, containers' inventory, rally points,
+//! the upgrade store (a player or object upgrade button is shown and always affordable), the
 //! `isMoving` and dozer-task questions, and the voice responses.
 
 use std::collections::BTreeMap;
 
 use zh_client_core::control_bar::{
     Buildable, ButtonId, CbButton, CbObject, CbProduction, CbProductionQueue, ControlBarHost,
-    ThingId, UpgradeId, SCIENCE_INVALID,
+    PowerState, ThingId, UpgradeId, SCIENCE_INVALID,
 };
 use zh_client_core::control_bar_cmd::CommandUiHost;
 use zh_common::types::{DrawableId, Int, ObjectId, Relationship, UnsignedInt};
@@ -41,6 +43,29 @@ use crate::host::{kind_mask, PendingPlace, UiState};
 #[derive(Debug, Clone, Default)]
 pub struct ButtonArt {
     images: BTreeMap<String, String>,
+    /// `TextLabel` and `DescriptLabel` of each button, the string table's labels for its
+    /// tooltip (`CommandButton::getTextLabel`, `getDescriptionLabel`).
+    labels: BTreeMap<String, (String, String)>,
+    /// The `Science` names of each button (`CommandButton::getScienceVec`), which the logic's
+    /// loader does not keep.
+    sciences: BTreeMap<String, Vec<String>>,
+    /// What the control bar reads of each `PlayerTemplate`, by the template's name.
+    templates: BTreeMap<String, TemplateInfo>,
+    /// The `ButtonImage` of each `Upgrade` (`UpgradeTemplate::getButtonImage`), for the upgrade
+    /// cameos.
+    upgrade_images: BTreeMap<String, String>,
+}
+
+/// What the control bar reads of a `PlayerTemplate`: the purchase-science command sets of the
+/// three ranks and the special power shortcut bar.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TemplateInfo {
+    pub rank1: String,
+    pub rank3: String,
+    pub rank8: String,
+    pub shortcut_set: String,
+    pub shortcut_window: String,
+    pub shortcut_count: Int,
 }
 
 impl ButtonArt {
@@ -49,6 +74,8 @@ impl ButtonArt {
     /// replace earlier ones' image, as a button defined again does.
     pub fn parse(text: &str) -> Self {
         let mut images = BTreeMap::new();
+        let mut labels: BTreeMap<String, (String, String)> = BTreeMap::new();
+        let mut sciences: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut current: Option<String> = None;
         for raw in text.lines() {
             let line = raw.split(';').next().unwrap_or("").trim();
@@ -66,6 +93,28 @@ impl ButtonArt {
                 Some(name) => {
                     if first.eq_ignore_ascii_case("End") {
                         current = None;
+                    } else if first == "TextLabel" || first == "DescriptLabel" {
+                        let value = line
+                            .split_once('=')
+                            .map_or("", |(_, v)| v)
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_owned();
+                        let e = labels.entry(name.clone()).or_default();
+                        if first == "TextLabel" {
+                            e.0 = value;
+                        } else {
+                            e.1 = value;
+                        }
+                    } else if first == "Science" {
+                        let names = line
+                            .split_once('=')
+                            .map_or("", |(_, v)| v)
+                            .split_whitespace()
+                            .map(str::to_owned)
+                            .collect();
+                        sciences.insert(name.clone(), names);
                     } else if first == "ButtonImage" {
                         let value = line
                             .split_once('=')
@@ -80,12 +129,80 @@ impl ButtonArt {
                 }
             }
         }
-        Self { images }
+        Self {
+            images,
+            labels,
+            sciences,
+            templates: BTreeMap::new(),
+            upgrade_images: BTreeMap::new(),
+        }
+    }
+
+    /// Reads the `Upgrade` blocks of an INI file's text for their `ButtonImage`.
+    pub fn parse_upgrades(text: &str) -> Self {
+        let mut art = Self::default();
+        let mut current: Option<String> = None;
+        for raw in text.lines() {
+            let line = raw.split(';').next().unwrap_or("").trim();
+            let mut words = line.split_whitespace();
+            let first = words.next().unwrap_or("");
+            match &current {
+                None => {
+                    if first == "Upgrade" {
+                        current = words.next().map(str::to_owned);
+                    }
+                }
+                Some(name) => {
+                    if first.eq_ignore_ascii_case("End") {
+                        current = None;
+                    } else if first == "ButtonImage" {
+                        if let Some(v) = line
+                            .split_once('=')
+                            .and_then(|(_, v)| v.split_whitespace().next())
+                        {
+                            art.upgrade_images.insert(name.clone(), v.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        art
+    }
+
+    /// The `ButtonImage` of an upgrade.
+    pub fn upgrade_image(&self, upgrade: &str) -> Option<&str> {
+        self.upgrade_images.get(upgrade).map(String::as_str)
+    }
+
+    /// The `Science` names of a button.
+    pub fn sciences(&self, button: &str) -> &[String] {
+        self.sciences.get(button).map_or(&[], Vec::as_slice)
+    }
+
+    /// Records a player template's control bar settings.
+    pub fn add_template(&mut self, name: &str, info: TemplateInfo) {
+        self.templates.insert(name.to_owned(), info);
+    }
+
+    /// The control bar settings of a player template.
+    pub fn template(&self, name: &str) -> Option<&TemplateInfo> {
+        self.templates.get(name)
     }
 
     /// Adds another file's buttons over these.
     pub fn extend(&mut self, other: ButtonArt) {
         self.images.extend(other.images);
+        self.labels.extend(other.labels);
+        self.sciences.extend(other.sciences);
+        self.templates.extend(other.templates);
+        self.upgrade_images.extend(other.upgrade_images);
+    }
+
+    /// The text label and description label of a button, as the string table knows them.
+    pub fn labels(&self, button: &str) -> Option<(&str, &str)> {
+        self.labels
+            .get(button)
+            .map(|(t, d)| (t.as_str(), d.as_str()))
     }
 
     /// The image name of a button.
@@ -106,6 +223,103 @@ impl ButtonArt {
 pub struct BarHost<'a> {
     pub sim: &'a SimContext,
     pub ui: &'a mut UiState,
+    /// The art and the template settings the logic's rules do not keep.
+    pub art: &'a ButtonArt,
+}
+
+/// How ready a special power module is, read without changing anything
+/// (`SpecialPowerModule::isReady`, `getPercentReady` and `getReadyFrame`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PowerReady {
+    pub ready: bool,
+    pub percent: f32,
+    pub ready_frame: UnsignedInt,
+}
+
+/// `Player::findMostReadyShortcutSpecialPowerOfType`, for the power with this template id: the
+/// first object of the player whose power is ready, or else the one that is ready soonest (a
+/// disabled one only as a last resort).
+pub fn most_ready_power_object(
+    sim: &SimContext,
+    player: Int,
+    power_id: u32,
+) -> Option<ObjectId> {
+    let team = sim.world.players.player(player)?.default_team?;
+    let now = sim.world.frame;
+    let mut best: Option<(u32, ObjectId)> = None;
+    for slot in sim.controlling_player_objects(team) {
+        let Some(rec) = sim.world.objects.get(slot) else {
+            continue;
+        };
+        if rec.status.test(ObjectStatusType::UnderConstruction.as_i32()) != 0
+            || rec.status.test(ObjectStatusType::Sold.as_i32()) != 0
+            || rec.is_effectively_dead() != 0
+        {
+            continue;
+        }
+        let Some(r) = power_ready(sim, slot, power_id) else {
+            continue;
+        };
+        let frame = if rec.is_disabled() != 0 {
+            u32::MAX - 10
+        } else {
+            r.ready_frame
+        };
+        if frame < now {
+            return Some(rec.id);
+        }
+        if best.map_or(true, |(f, _)| frame < f) {
+            best = Some((frame, rec.id));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// The readiness of the power with this template id on an object, when it has the module.
+pub fn power_ready(
+    sim: &SimContext,
+    slot: zh_logic::arena::ObjectSlot,
+    power_id: UnsignedInt,
+) -> Option<PowerReady> {
+    let ms = sim.find_special_power_module(slot, power_id)?;
+    let facet = sim.world.modules.payload(ms)?.as_special_power()?;
+    let template = sim
+        .rules
+        .special_power_store
+        .find_special_power_template_by_id(power_id)?;
+    let now = sim.world.frame;
+    if sim.special_power_uses_delay() == 0 {
+        return Some(PowerReady {
+            ready: true,
+            percent: 1.0,
+            ready_frame: 0,
+        });
+    }
+    let ready_frame = if template.is_shared_n_sync() != 0 {
+        // The player's timer; a power with none starts ready.
+        let team = sim.world.objects.get(slot)?.team_id;
+        sim.player_of_team(team)
+            .and_then(|p| {
+                p.special_power_timers
+                    .iter()
+                    .find(|t| t.template_id == power_id)
+                    .map(|t| t.ready_frame)
+            })
+            .unwrap_or(now)
+    } else {
+        facet.get_raw_ready_frame()
+    };
+    let ready = now >= ready_frame;
+    let percent = if ready {
+        1.0
+    } else {
+        1.0 - (ready_frame.wrapping_sub(now) as f32) / (template.reload_time().max(1) as f32)
+    };
+    Some(PowerReady {
+        ready,
+        percent,
+        ready_frame,
+    })
 }
 
 impl BarHost<'_> {
@@ -194,6 +408,17 @@ impl BarHost<'_> {
                 })
                 .collect(),
         });
+        // `OCLUpdate::getRemainingFrames` and `getCountdownPercent`.
+        let ocl = rec.behaviors.iter().find_map(|(ms, _)| {
+            self.sim
+                .world
+                .modules
+                .payload(*ms)?
+                .as_any()?
+                .downcast_ref::<zh_logic::modules::update::ocl_update::OclUpdate>()
+        });
+        let now = self.sim.world.frame;
+        let ocl_total = ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(o.timer_started_frame));
         let has_ai = rec.ai_slot.is_some();
         let dozer = template.is_kind_of(KindOfType::Dozer) != 0;
         Some(CbObject {
@@ -217,8 +442,48 @@ impl BarHost<'_> {
             controller_is_computer: sim.player_is_human(rec.team_id) == 0,
             template: u32::from(template.get_template_id()),
             dead: rec.is_effectively_dead() != 0,
+            has_ocl_update: ocl.is_some(),
+            ocl_remaining_frames: ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(now)),
+            ocl_percent: ocl.map_or(0.0, |o| {
+                if ocl_total > 0 {
+                    1.0 - (o.next_creation_frame.wrapping_sub(now) as f32) / ocl_total as f32
+                } else {
+                    1.0
+                }
+            }),
             ..CbObject::default()
         })
+    }
+
+    /// The player the bar is for.
+    fn local_player(&self) -> Option<&zh_logic::player::player::Player> {
+        self.sim.world.players.player(self.local())
+    }
+
+    /// The settings of the local player's template.
+    pub fn template(&self) -> Option<&TemplateInfo> {
+        let key = self.local_player()?.template_name_key?;
+        self.art.template(self.sim.rules.name_keys.key_to_name(key))
+    }
+
+    /// `CommandButton::getScienceVec`.
+    fn science_vec(&self, button: &str) -> Vec<Int> {
+        self.art
+            .sciences(button)
+            .iter()
+            .map(|n| {
+                self.sim
+                    .rules
+                    .name_keys
+                    .lookup_key(n)
+                    .map_or(SCIENCE_INVALID, |k| k.0 as Int)
+            })
+            .collect()
+    }
+
+    /// `Player::findMostReadyShortcutSpecialPowerOfType` for the local player.
+    pub fn most_ready_power_object(&self, power_id: u32) -> Option<ObjectId> {
+        most_ready_power_object(self.sim, self.local(), power_id)
     }
 
     fn thing_by_id(
@@ -280,8 +545,47 @@ impl ControlBarHost for BarHost<'_> {
                 .lookup_key(&b.upgrade)
                 .map(|k| k.0 as UpgradeId);
         }
-        out.power_required_science = SCIENCE_INVALID;
+        out.sciences = self.science_vec(&b.name);
+        out.power_required_science = b
+            .special_power_id
+            .and_then(|id| {
+                sim.rules
+                    .special_power_store
+                    .find_special_power_template_by_id(id)
+            })
+            .map_or(SCIENCE_INVALID, |t| t.required_science());
         Some(out)
+    }
+    fn local_has_science(&self, science: Int) -> bool {
+        self.local_player().is_some_and(|p| p.has_science(science))
+    }
+    fn power_state(&self, obj: ObjectId, button: &CbButton) -> PowerState {
+        let (Some(power), Some(slot)) = (
+            button.special_power,
+            self.sim.world.objects.slot_by_id(obj),
+        ) else {
+            return PowerState::NoModule;
+        };
+        match power_ready(self.sim, slot, power as u32) {
+            None => PowerState::NoModule,
+            Some(r) if !r.ready => PowerState::NotReady((r.percent * 100.0) as Int),
+            Some(_) => PowerState::Ready,
+        }
+    }
+    fn shortcut_power_object(&self, button: &CbButton) -> Option<ObjectId> {
+        self.most_ready_power_object(button.special_power? as u32)
+    }
+    fn purchase_button_for_science(&self, science: Int) -> Option<ButtonId> {
+        let t = self.template()?;
+        let store = &self.sim.rules.command_store;
+        [&t.rank1, &t.rank3, &t.rank8].into_iter().find_map(|set| {
+            store.find_command_set(set)?.buttons.iter().flatten().copied().find(|&b| {
+                store.button(b).is_some_and(|btn| {
+                    btn.command == GuiCommandType::PurchaseScience
+                        && self.science_vec(&btn.name).first() == Some(&science)
+                })
+            })
+        })
     }
     fn command_set(&self, name: &str) -> Option<[Option<ButtonId>; MAX_COMMANDS_PER_SET]> {
         self.sim
@@ -375,6 +679,34 @@ impl CommandUiHost for BarHost<'_> {
     fn object_exists(&self, id: ObjectId) -> bool {
         self.record(id).is_some()
     }
+    fn can_purchase_science(&self, science: Int) -> bool {
+        // `!hasScience && playerHasPrereqsForScience && cost <= purchase points`.
+        self.local_player().is_some_and(|p| {
+            !p.has_science(science)
+                && self
+                    .sim
+                    .rules
+                    .science_store
+                    .player_has_prereqs_for_science(p, science)
+                && self.sim.rules.science_store.get_science_purchase_cost(science)
+                    <= p.science_purchase_points
+        })
+    }
+    fn local_objects_equivalent_to(&self, thing: ThingId) -> Vec<ObjectId> {
+        let Some(team) = self.local_team() else {
+            return Vec::new();
+        };
+        self.sim
+            .controlling_player_objects(team)
+            .into_iter()
+            .filter_map(|s| self.sim.world.objects.get(s))
+            .filter(|r| {
+                u32::from(r.thing.get_template(&self.sim.rules.thing_factory).get_template_id())
+                    == thing
+            })
+            .map(|r| r.id)
+            .collect()
+    }
 }
 
 /// Whether a command is one the bar turns into a message at once (a click on it needs no
@@ -415,5 +747,43 @@ End
         assert_eq!(art.image("Command_Stop"), None);
         assert_eq!(art.image("Command_AttackMove"), Some("SSAttackMove"));
         assert_eq!(art.len(), 2);
+    }
+
+    #[test]
+    fn the_science_lines_of_a_button_and_the_upgrade_images_are_read() {
+        let text = "\
+CommandButton Command_PurchaseScienceParadrop1
+  Command = PURCHASE_SCIENCE
+  Science = SCIENCE_Paradrop1 SCIENCE_Paradrop2 ; a chain
+  ButtonImage = SAParadrop1
+End
+
+Upgrade Upgrade_AmericaRadar
+  DisplayName = UPGRADE:Radar
+  ButtonImage = SARadarUp
+End
+";
+        let art = ButtonArt::parse(text);
+        assert_eq!(
+            art.sciences("Command_PurchaseScienceParadrop1"),
+            ["SCIENCE_Paradrop1", "SCIENCE_Paradrop2"]
+        );
+        assert!(art.sciences("Command_Stop").is_empty());
+        let ups = ButtonArt::parse_upgrades(text);
+        assert_eq!(ups.upgrade_image("Upgrade_AmericaRadar"), Some("SARadarUp"));
+        assert_eq!(ups.upgrade_image("Upgrade_Missing"), None);
+    }
+
+    #[test]
+    fn template_settings_are_kept_by_name() {
+        let mut art = ButtonArt::default();
+        let info = TemplateInfo {
+            rank1: "SCIENCE_AMERICA_CommandSetRank1".into(),
+            shortcut_count: 10,
+            ..TemplateInfo::default()
+        };
+        art.add_template("FactionAmerica", info.clone());
+        assert_eq!(art.template("FactionAmerica"), Some(&info));
+        assert_eq!(art.template("FactionChina"), None);
     }
 }

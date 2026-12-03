@@ -28,7 +28,9 @@
 //! The client random stream is the manager's own ([`ParticleSystemManager::rng`]); nothing here
 //! writes to the simulation, which is read through a shared reference.
 //!
-//! Not done: sounds, tracers, light pulses, view shakes and scorches (the [`FxHost`] calls are
+//! Tracers and scorch marks are kept (`tracers`, `scorches`; drawn by `tracer` and `scorch`).
+//!
+//! Not done: sounds, light pulses and view shakes (the [`FxHost`] calls are
 //! dropped), the weapon FX bone (shots play at the drawable's origin), the `FxListAtBonePos` and
 //! ray effect nuggets, welding sparks, and following a bone's animation after a state's systems
 //! are made.
@@ -47,6 +49,8 @@ use zh_logic::object::model_draw::{ModelDrawSpec, StateId};
 use zh_logic::sim::{ClientSink, ObjectRecord, ObjectShroud, SimContext, SimView};
 
 use crate::fx_nuggets::{do_fx_obj, do_fx_pos, FxContext, FxHost, FxObject, TracerRequest};
+use crate::scorch::Scorches;
+use crate::tracer::LiveTracer;
 use crate::live_client::LiveClient;
 use crate::model_assets::ModelAssets;
 use crate::model_scene::pose_model;
@@ -148,6 +152,10 @@ pub struct LiveEffects {
     /// The player whose view it is: the effects of what is fogged or shrouded to them are skipped.
     pub local_player: Option<Int>,
     pub stats: EffectStats,
+    /// The tracers in flight (`TracerFXNugget`) and the scorch marks on the ground
+    /// (`TerrainScorchFXNugget`).
+    pub tracers: Vec<LiveTracer>,
+    pub scorches: Scorches,
     /// Where the last weapon or triggered effect was played (for a camera to look at).
     pub last_fx: Option<Coord3D>,
 }
@@ -185,12 +193,23 @@ impl ParticleHost for SimHost<'_> {
     }
 }
 
-/// The calls of the nuggets that are not particles: dropped (see the module comment).
-struct DroppedFx<'a>(&'a SimContext);
+/// The calls of the nuggets that are not particles: tracers and scorches are kept, the rest is
+/// dropped (see the module comment).
+struct DroppedFx<'a> {
+    sim: &'a SimContext,
+    frame: UnsignedInt,
+    tracers: &'a mut Vec<LiveTracer>,
+    scorches: &'a mut Scorches,
+}
 
 impl FxHost for DroppedFx<'_> {
     fn play_sound(&mut self, _: &str, _: Option<&Coord3D>, _: Option<Int>) {}
-    fn create_tracer(&mut self, _: &TracerRequest) {}
+    fn create_tracer(&mut self, request: &TracerRequest) {
+        self.tracers.push(LiveTracer {
+            request: request.clone(),
+            born: self.frame,
+        });
+    }
     fn create_light_pulse(
         &mut self,
         _: &Coord3D,
@@ -202,9 +221,11 @@ impl FxHost for DroppedFx<'_> {
     ) {
     }
     fn shake_view(&mut self, _: &Coord3D, _: Int) {}
-    fn add_scorch(&mut self, _: &Coord3D, _: Real, _: Int) {}
+    fn add_scorch(&mut self, pos: &Coord3D, radius: Real, scorch: Int) {
+        self.scorches.add([pos.x, pos.y, pos.z], radius, scorch);
+    }
     fn layer_height(&self, pos: &Coord3D) -> Real {
-        self.0.terrain.get_ground_height(pos.x, pos.y, None)
+        self.sim.terrain.get_ground_height(pos.x, pos.y, None)
     }
 }
 
@@ -255,6 +276,8 @@ impl LiveEffects {
             tracked: BTreeMap::new(),
             local_player: None,
             stats: EffectStats::default(),
+            tracers: Vec::new(),
+            scorches: Scorches::default(),
             last_fx: None,
         }
     }
@@ -268,6 +291,7 @@ impl LiveEffects {
         frame: UnsignedInt,
     ) {
         self.particles.frame = frame;
+        self.tracers.retain(|t| t.alive(frame));
         let ctx = FxContext { logic_frame: frame };
         let player = self.local_player;
 
@@ -303,7 +327,7 @@ impl LiveEffects {
                 continue;
             }
             let mtx = *rec.thing.get_transform_matrix();
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx { sim, frame, tracers: &mut self.tracers, scorches: &mut self.scorches };
             for n in &list.nuggets {
                 do_fx_pos(
                     n,
@@ -335,7 +359,7 @@ impl LiveEffects {
             if !position_clear(sim, player, pos) {
                 continue;
             }
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx { sim, frame, tracers: &mut self.tracers, scorches: &mut self.scorches };
             for n in &list.nuggets {
                 do_fx_pos(
                     n,
@@ -390,7 +414,7 @@ impl LiveEffects {
             }
             let primary = fx_object(sim, victim_rec);
             let secondary = source_rec.map(|r| fx_object(sim, r));
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx { sim, frame, tracers: &mut self.tracers, scorches: &mut self.scorches };
             for n in &list.nuggets {
                 do_fx_obj(
                     n,
