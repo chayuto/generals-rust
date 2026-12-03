@@ -1427,6 +1427,29 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
+    fn set_object_held(&mut self, id: ObjectId, held: bool) {
+        use crate::rules::disabled_types::DisabledType;
+        let Some(slot) = self.sim.world.objects.slot_by_id(id) else {
+            return;
+        };
+        if held {
+            self.sim.set_disabled(slot, DisabledType::Held);
+        } else {
+            self.sim.clear_disabled(slot, DisabledType::Held);
+        }
+    }
+
+    fn damage_object(&mut self, id: ObjectId, amount: Int) {
+        if let Some(slot) = self.sim.world.objects.slot_by_id(id) {
+            let mut dmg = crate::combat::damage::DamageInfo::default();
+            dmg.input.damage_type = crate::rules::combat_types::DamageType::Unresistable;
+            dmg.input.death_type = crate::rules::combat_types::DeathType::Normal;
+            dmg.input.source_id = ObjectId::INVALID;
+            dmg.input.amount = amount as zh_common::types::Real;
+            self.sim.attempt_damage(slot, &mut dmg);
+        }
+    }
+
     fn set_all_difficulty_bonuses(&mut self, _enable: bool) {
         self.missing("Object::setReceivingDifficultyBonus");
     }

@@ -450,6 +450,10 @@ pub trait ScriptWorld {
     fn destroy_object(&mut self, id: ObjectId);
     /// `Object::kill`.
     fn kill_object(&mut self, id: ObjectId);
+    /// `ScriptActions::doNamedSetHeld`: `setDisabledUntil( DISABLED_HELD, held ? FOREVER : NEVER )`.
+    fn set_object_held(&mut self, _id: ObjectId, _held: bool) {}
+    /// `ScriptActions::doNamedDamage`: unresistable, normal death, no source.
+    fn damage_object(&mut self, _id: ObjectId, _amount: Int) {}
     /// `setReceivingDifficultyBonus` on every object.
     fn set_all_difficulty_bonuses(&mut self, enable: bool);
 

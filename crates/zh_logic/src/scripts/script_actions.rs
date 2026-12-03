@@ -172,6 +172,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_KILL,
     at::NAMED_DELETE,
     at::NAMED_KILL,
+    at::NAMED_DAMAGE,
+    at::NAMED_SET_HELD,
     at::NAMED_SET_TOPPLE_DIRECTION,
     at::MAP_REVEAL_PERMANENTLY_AT_WAYPOINT,
     at::MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT,
@@ -812,6 +814,16 @@ impl ScriptEngine {
             at::NAMED_KILL => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.kill_object(unit);
+                }
+            }
+            at::NAMED_SET_HELD => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.set_object_held(unit, second.int_val != 0);
+                }
+            }
+            at::NAMED_DAMAGE => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.damage_object(unit, second.int_val);
                 }
             }
             at::NAMED_SET_TOPPLE_DIRECTION => {
