@@ -860,6 +860,47 @@ Merging a worker's commits:
   (`gen_partition_shroud.cpp`).
 - The repo is not `cargo fmt` clean. Do not reformat files you are not changing.
 
+## Saved games: whole files load, the round trip is not yet exact (2026-12-03)
+
+**What works.** `load_game` accepts whole files: `GameLogic` version 11 (a default build) loads as well as
+version 10, the client blocks (`TacticalView`, `GameClient`, `InGameUI`) are skipped (`CLIENT_STATE`), and the
+"does not yet play on" marker is gone. `zh_app` saves and loads a skirmish (`crates/zh_app/src/saves.rs`): F9
+quick save, F10 quick load, `App::save_game_as(name)` / `load_game_from(path)` / `list_saves(dir)` for the menu
+code, files in `<user data>/Save/<name>.sav` with the skirmish setup beside it as `<name>.setup`. A replay cannot
+be saved. `retail_save_load` (zh_app) saves at frame 150, plays on, loads, and gets the same frame, the same
+objects and AI checksums, and plays on.
+
+**The port's own block.** The reference's file loses state a game goes on to use. A save from the port ends with
+`CHUNK_ZhExtra` (`gamelogic/save_extra.rs`; a reference engine would refuse the file, a retail file simply has no
+such block and loads as before). It holds: the three random streams, the pathfinder's cell count and request
+ring, the AI groups (`AI::xfer` writes a version only), each object's last partition cell and model condition
+flags, the update heap's array order, debris that already died (`InactiveBody::m_dieCalled`), each AI module's
+path timestamp, blocked state, point-on-path cache and dock machine members. When the block is present the
+loader also reserves a moving unit's goal cell exactly (`AiCall::LoadPostProcessExact`; the reference's cell
+centre lands one cell over for units that stand off the middle of a cell), clears the weapons a new dozer is made
+with that the file has empty, and refills the chinook's mirror of "riders waiting".
+
+**Round trip, `tests/save_round_trip.rs`** (`cargo test --release -p zh_logic --test save_round_trip`; add
+`--features call-sites` for the line that wrote a differing transfer; `ROUND_TRIP_ONLY`, `ROUND_TRIP_FRAMES`,
+`ROUND_TRIP_EVERY` pick cases; `ROUND_TRIP_DETAIL=<case>:<frame>` plays the saved and the loaded game side by
+side and names the first object, module and writing line that differ). Cases: `replay`, `replay_defcon6`,
+`skirmish`, saved at 300, 3000 and 9000, 300 frames played after each, checkpoints every 20 frames. Saving does
+not change the game it saves (checked). **Passing: all three cases at frame 300, and replay and skirmish at
+3000 for 80 (replay) and 120 (skirmish) frames. Not passing: the rest (first difference 20 frames after the load).** The cause
+left is a path that the saved game finds at the first frame and the loaded one does not (the request ring and
+the AI bytes match at frame 0; `ROUND_TRIP_DETAIL=replay:9000` shows it): the pathfinder's own cells (zone
+classification, goal and unit occupancy) are rebuilt from the objects at load, not read. Saving the cell state
+or making the rebuild history-free is the next step; do not hunt module fields first.
+
+**Reference-only defects not fixed:** loading a reference file still has no `m_dieCalled`, path timestamps or
+groups (they are only in the port's block), so a retail save loaded at 9000 still differs. Derived state the
+round trip does not exercise: turret state machines, dozer action machines (only the task is saved), jet
+command source.
+
+**Cargo pitfall.** Worktrees share `target-shared`; cargo's metadata hash ignores the checkout path, so a
+build in another worktree can be taken as fresh for this one (a test binary then ran old `zh_logic` code).
+`touch crates/zh_logic/src/lib.rs` before a run you rely on.
+
 ## Cost seen
 
 Slice workers used 260k to 640k tokens each, most of them 300k to 500k, and about

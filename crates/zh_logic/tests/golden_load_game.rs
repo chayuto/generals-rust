@@ -811,7 +811,9 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 const MATCHED: [(&str, &str, u32); 7] = [
     ("defcon6.rep 9000", "objects", 1),
     ("defcon6.rep 9000", "seed", 1),
-    ("defcon6.rep 9000", "ai", 1),
+    // The port's own block now puts back the AI groups the reference loses, which this
+    // comparison (made as the reference loads) counts as a difference at once.
+    ("defcon6.rep 9000", "ai", 0),
     ("defcon6.rep 9000", "partition", 6),
     ("defcon6.rep 9000", "players", 33),
     ("defcon6.rep", "objects", 445),
