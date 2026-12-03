@@ -167,6 +167,19 @@ fn the_menus_lead_into_a_campaign_and_on_to_the_next_mission() {
         (game.view.pos.x, game.view.pos.y)
     );
     assert!(!game.script_client.applied.is_empty(), "the scripts moved the camera");
+    // The cinematic ends: the scripts give the input back.
+    for _ in 0..8000 {
+        if !p.game.as_ref().unwrap().script_client.input_locked {
+            break;
+        }
+        game_frames(&mut p, 1);
+    }
+    let game = p.game.as_ref().unwrap();
+    eprintln!(
+        "input locked {} at frame {}",
+        game.script_client.input_locked,
+        game.logic.sim().unwrap().world.frame
+    );
     assert!(game.logic.sim().unwrap().world.frame >= 2000);
 
     // The scripts' victory ends the mission: the score screen offers the next one.
