@@ -386,7 +386,9 @@
 | `zh_app` | `crates/zh_app/src/program.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/replay_menu.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/save_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/saves.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/script_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
