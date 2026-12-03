@@ -91,6 +91,9 @@ pub struct GameScripts {
     /// Client calls of the scripts, in order.
     pub ui: Vec<ScriptUiCommand>,
     pub exit_requested: bool,
+    /// What `AudioManager::getAudioLengthMS` said. A headless game has none, as the
+    /// reference's headless build answers 0.
+    pub audio_lengths: AudioLengths,
     /// `(id, team)` of every object at the last update, to tell the engine of
     /// objects made, destroyed or moved to another team since.
     seen: Vec<(ObjectId, TeamId)>,
@@ -103,6 +106,30 @@ pub struct GameScripts {
     /// What a loaded game says its copies were: `(is_active, frame_to_evaluate_at)`,
     /// put on a prototype's copies when they are made.
     generic_pending: BTreeMap<TeamPrototypeId, Vec<Option<(u8, u32)>>>,
+}
+
+/// The lengths of audio events, as the client answers them. The client reads
+/// [`Self::requests`] between frames and answers with [`Self::answer`]; until it has, a
+/// speech-finished condition is false. Without a client (`answering` unset) every event is 0
+/// ms long.
+#[derive(Debug, Default, Clone)]
+pub struct AudioLengths {
+    /// A client answers the questions.
+    pub answering: bool,
+    known: BTreeMap<String, Real>,
+    requests: Vec<String>,
+}
+
+impl AudioLengths {
+    /// The events asked about that the client has not answered.
+    pub fn requests(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// The length of an event in milliseconds.
+    pub fn answer(&mut self, event: &str, length_ms: Real) {
+        self.known.insert(event.to_ascii_lowercase(), length_ms);
+    }
 }
 
 /// The parts of a game outside the sim that the scripts reach.
@@ -128,9 +155,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         engine.new_map(&mut world, sides);
     }
 
@@ -160,9 +188,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         engine.update(&mut world);
         let destroyed = std::mem::take(&mut world.destroyed_teams);
         drop(world);
@@ -211,10 +240,11 @@ impl GameScripts {
             ui,
             exit_requested,
             generic,
+            audio_lengths,
             generic_pending,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         for prototype in prototypes {
             for team in world.game.teams.instance_ids(prototype) {
                 for i in 0..MAX_GENERIC_SCRIPTS {
@@ -288,9 +318,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         f(engine, &mut world)
     }
 
@@ -308,9 +339,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         world.loading_objects = Some(objects);
         f(engine, &mut world)
     }
@@ -367,6 +399,8 @@ struct LiveWorld<'a> {
     unported: RefCell<&'a mut BTreeMap<&'static str, u64>>, // determinism-ok: single-threaded adapter, counters only
     ui: &'a mut Vec<ScriptUiCommand>,
     exit_requested: &'a mut bool,
+    /// Questions about audio take `&self`.
+    audio_lengths: RefCell<&'a mut AudioLengths>, // determinism-ok: single-threaded adapter, answers of the client
     destroyed_teams: Vec<TeamId>,
     /// While a game is loaded, the object ids of its `GameLogic` block, which
     /// count as existing until the objects themselves are loaded.
@@ -413,6 +447,7 @@ impl<'a> LiveWorld<'a> {
         unported: &'a mut BTreeMap<&'static str, u64>,
         ui: &'a mut Vec<ScriptUiCommand>,
         exit_requested: &'a mut bool,
+        audio_lengths: &'a mut AudioLengths,
     ) -> Self {
         let ai_players = RefCell::new(std::mem::take(&mut sim.world.ai_players));
         Self {
@@ -423,6 +458,7 @@ impl<'a> LiveWorld<'a> {
             unported: RefCell::new(unported),
             ui,
             exit_requested,
+            audio_lengths: RefCell::new(audio_lengths),
             destroyed_teams: Vec::new(),
             team_scripts: Vec::new(),
         }
@@ -563,6 +599,7 @@ impl<'a> LiveWorld<'a> {
             destroyed_teams: &mut self.destroyed_teams,
             team_scripts: Some(&mut self.team_scripts),
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &self.game.stores.player_templates,
@@ -710,6 +747,15 @@ impl LiveWorld<'_> {
                 } else {
                     self.sim.clear_status(slot, ObjectStatusType::Repulsor);
                 }
+            }
+            C::BoobyTrap(template, id) => {
+                let (Some(slot), Some(template)) = (
+                    self.slot(id),
+                    self.sim.rules.thing_factory.find_template_id(template),
+                ) else {
+                    return;
+                };
+                self.sim.boobytrap_object(template, slot);
             }
             C::Unmanned(id) => {
                 let Some(slot) = self.slot(id) else {
@@ -1139,6 +1185,45 @@ impl ScriptWorld for LiveWorld<'_> {
         })
     }
 
+    fn transfer_player_assets(&mut self, to: ScriptPlayer, from: ScriptPlayer) {
+        let Some(default_team) = self.default_team(to) else {
+            return;
+        };
+        let templates = &self.game.stores.player_templates;
+        let beacon = self
+            .player(from)
+            .and_then(|p| p.template_name_key)
+            .and_then(|key| templates.find_player_template(key, &self.sim.rules.name_keys))
+            .and_then(|t| {
+                self.sim
+                    .rules
+                    .thing_factory
+                    .find_template_final(t.beacon_template())
+            });
+        // Beacons stay, the rest is moved after the walk over the teams.
+        let mut moving = Vec::new();
+        for team in self.player_teams(from) {
+            for &slot in self.members(team) {
+                let Some(o) = self.sim.world.objects.get(slot) else {
+                    continue;
+                };
+                let is_beacon = self
+                    .template_of(o)
+                    .zip(beacon)
+                    .is_some_and(|(own, b)| own.is_equivalent_to(b) != FALSE);
+                if !is_beacon {
+                    moving.push(o.id);
+                }
+            }
+        }
+        for id in moving {
+            self.set_object_team(id, default_team.0 as ScriptTeamId);
+        }
+        let money = self.player_money(from);
+        self.money_withdraw(from, money);
+        self.money_deposit(to, money, true, false);
+    }
+
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt) {
         self.sim.withdraw_from_player(player, amount);
     }
@@ -1528,9 +1613,15 @@ impl ScriptWorld for LiveWorld<'_> {
             self.sim.set_object_orientation(slot, angle);
         }
         self.sim.set_object_position(slot, at);
-        // A blast crater also reshapes the terrain and the pathfind map.
+        // A blast crater also reshapes the terrain and the pathfind map
+        // (`ScriptActions::doCreateObject`).
         if angle.is_some() && self.object_is_kind(id, KindOfType::BlastCrater as Int) {
-            self.missing("TerrainLogic::createCraterInTerrain");
+            if let Some(shape) = crate::object::ocl_runtime::terrain_shape_of(self.sim, slot) {
+                if let Some(terrain) = self.sim.terrain.terrain_logic_mut() {
+                    terrain.create_crater_in_terrain(&shape);
+                }
+            }
+            self.sim.pathfinder_add_object(slot);
         }
     }
 
@@ -1726,8 +1817,18 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn object_ai_guard_here(&mut self, _id: ObjectId, _choose_normal_locomotor: bool) {
-        self.missing("aiGuardPosition");
+    /// `doNamedGuard` and `doUnitGuardForFramecount`: leave the group, take the normal
+    /// locomotor set and guard the place the unit stands on.
+    fn object_ai_guard_here(&mut self, id: ObjectId, _choose_normal_locomotor: bool) {
+        let Some(at) = self.position_of_unit(id) else {
+            return;
+        };
+        let parms = AiCommandParms::guard_position(
+            at,
+            crate::ai::ai_guard::GUARDMODE_NORMAL,
+            crate::modules::module::CommandSourceType::FromScript,
+        );
+        self.order_unit(id, parms, true);
     }
 
     fn set_object_name(&mut self, id: ObjectId, name: &str) {
@@ -1781,8 +1882,14 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn set_all_difficulty_bonuses(&mut self, _enable: bool) {
-        self.missing("Object::setReceivingDifficultyBonus");
+    fn set_all_difficulty_bonuses(&mut self, enable: bool) {
+        // `ScriptActions::doEnableOrDisableObjectDifficultyBonuses`: every object, then the
+        // engine's choice for the objects made later.
+        let slots: Vec<_> = self.sim.world.objects.world_iter().collect();
+        for slot in slots {
+            self.sim.set_receiving_difficulty_bonus(slot, enable as _);
+        }
+        self.sim.world.objects_should_receive_difficulty_bonus = enable as _;
     }
 
     fn has_thing_template(&self, name: &str) -> bool {
@@ -2020,9 +2127,27 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn audio_length_ms(&self, _event: &str) -> Real {
-        self.missing("AudioManager::getAudioLengthMS");
-        0.0
+    fn audio_length_ms(&self, event: &str) -> Real {
+        let lengths = self.audio_lengths.borrow();
+        if !lengths.answering {
+            return 0.0;
+        }
+        lengths
+            .known
+            .get(&event.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    fn audio_length_known(&self, event: &str) -> bool {
+        let mut lengths = self.audio_lengths.borrow_mut();
+        if !lengths.answering || lengths.known.contains_key(&event.to_ascii_lowercase()) {
+            return true;
+        }
+        if !lengths.requests.iter().any(|r| r == event) {
+            lengths.requests.push(event.to_owned());
+        }
+        false
     }
 
     fn ui(&mut self, command: ScriptUiCommand) {
@@ -2179,9 +2304,36 @@ impl ScriptWorld for LiveWorld<'_> {
             .script_command_button_ready(&members, &button.string_val, all)
     }
 
-    fn team_is_contained(&mut self, _team: &Parameter, _all: bool) -> bool {
-        self.missing("evaluateTeamIsContained");
-        false
+    fn team_is_contained(
+        &mut self,
+        found: Option<ScriptTeamId>,
+        _team: &Parameter,
+        all: bool,
+    ) -> bool {
+        // `ScriptConditions::evaluateTeamIsContained`. (Its test for a unit that is leaving
+        // is `contained && AI_EXIT`, which adds nothing to `contained`.)
+        let Some(team) = found else {
+            return false;
+        };
+        let members: Vec<_> = self.members(team_id(team)).to_vec();
+        let mut any_considered = false;
+        for slot in members {
+            let contained = self
+                .sim
+                .world
+                .objects
+                .get(slot)
+                .is_some_and(|o| o.contained_by.is_some());
+            if contained {
+                if !all {
+                    return true;
+                }
+            } else if all {
+                return false;
+            }
+            any_considered = true;
+        }
+        any_considered && all
     }
 
     fn unported_condition(&mut self, _condition: &Condition) -> bool {
@@ -2580,6 +2732,8 @@ pub(crate) struct FramePlayers<'a> {
     pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
     /// What saving a player's AI and tunnels also reads; `None` outside a save.
     pub(crate) save_sources: Option<SaveSources<'a>>,
+    /// `AIData::m_teamSeconds`, which a new `AIPlayer` starts with.
+    pub(crate) team_seconds: Int,
 }
 
 /// What `FramePlayers` answers from while a game is saved or loaded.
@@ -2639,18 +2793,25 @@ impl PlayerWorld for FramePlayers<'_> {
     }
     fn becoming_local_player(&mut self, _player: PlayerIndex, _yes: bool) {}
     fn local_player_update(&mut self, _player: PlayerIndex) {}
-    fn create_ai(&mut self, _player: PlayerIndex, _kind: AiKind) {
-        self.missing("Player::createAi");
+    /// `Player::setPlayerType` makes the computer player's `AIPlayer` (the frame runs its
+    /// `update` through the session's player hook, so `ai_update` has nothing to do).
+    fn create_ai(&mut self, player: PlayerIndex, kind: AiKind) {
+        let frame = self.world.frame as Int;
+        let difficulty = self.world.global_difficulty;
+        let ai = AiPlayer::new(kind, player, frame, difficulty, self.team_seconds);
+        self.ai_players.insert(player, ai);
     }
-    fn delete_ai(&mut self, _player: PlayerIndex) {
-        self.missing("Player::deleteAi");
+    /// `Player::deleteAi`.
+    fn delete_ai(&mut self, player: PlayerIndex) {
+        self.ai_players.remove(&player);
     }
-    fn set_ai_difficulty(&mut self, _player: PlayerIndex, _difficulty: Int) {
-        self.missing("AIPlayer::setAIDifficulty");
+    /// `AIPlayer::setAIDifficulty`.
+    fn set_ai_difficulty(&mut self, player: PlayerIndex, difficulty: Int) {
+        if let Some(ai) = self.ai_players.get_mut(&player) {
+            ai.difficulty = difficulty;
+        }
     }
-    fn ai_update(&mut self, _player: PlayerIndex) {
-        self.missing("AIPlayer::update");
-    }
+    fn ai_update(&mut self, _player: PlayerIndex) {}
     fn ai_new_map(&mut self, _player: PlayerIndex) {
         self.missing("AIPlayer::newMap");
     }

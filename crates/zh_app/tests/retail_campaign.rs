@@ -300,3 +300,35 @@ fn the_challenge_screen_starts_a_match_as_the_chosen_general() {
     game_frames(&mut p, 200);
     assert!(p.game.is_some());
 }
+
+#[test]
+fn a_script_popup_message_is_a_window_that_the_ok_button_closes() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let user = std::env::temp_dir().join(format!("zh_campaign_popup_{}", std::process::id()));
+    std::fs::create_dir_all(&user).unwrap();
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.draw_game = false;
+    p.shell.data.user_dir = user.to_string_lossy().into_owned();
+    frames(&mut p, 10);
+    click(&mut p, "ButtonSinglePlayer");
+    click(&mut p, "ButtonUSA");
+    click(&mut p, "ButtonMedium");
+    frames(&mut p, 60);
+    p.skip_briefing();
+    game_frames(&mut p, 5);
+
+    let game = p.game.as_mut().unwrap();
+    let bar = game.control_bar.as_mut().expect("the control bar");
+    assert!(!bar.popup_open());
+    bar.show_popup("GUI:Ok", 20, 30, 300, true);
+    assert!(bar.popup_open() && bar.popup_pauses(), "the popup is up and holds the game");
+    let frame = game.logic.frame();
+    game_frames(&mut p, 10);
+    assert_eq!(p.game.as_ref().unwrap().logic.frame(), frame, "the logic is held");
+    p.game.as_mut().unwrap().control_bar.as_mut().unwrap().close_popup();
+    game_frames(&mut p, 10);
+    assert!(p.game.as_ref().unwrap().logic.frame() > frame);
+}

@@ -771,8 +771,8 @@ fn apply(sim: &mut SimContext, s: &mut Scene, code: i64, d: i64, a: u32) -> Vec<
                 ret.push(i as u32);
             }
         }
-        3 => ret.push(with_dock(sim, m, |k, _, _| {
-            u32::from(k.is_clear_to_enter(id))
+        3 => ret.push(with_dock(sim, m, |k, sim, ctx| {
+            u32::from(k.is_clear_to_enter(&*sim, ctx, id))
         })),
         4 => ret.push(with_dock(sim, m, |k, _, _| {
             u32::from(k.is_clear_to_advance(id, index))

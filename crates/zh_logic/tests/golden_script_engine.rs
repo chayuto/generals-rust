@@ -641,7 +641,7 @@ impl ScriptWorld for World {
         ));
         !self.waits
     }
-    fn team_is_contained(&mut self, team: &Parameter, all: bool) -> bool {
+    fn team_is_contained(&mut self, _: Option<ScriptTeamId>, team: &Parameter, all: bool) -> bool {
         self.calls
             .push(format!("contained {} {all}", team.string_val));
         self.waits
@@ -1240,6 +1240,11 @@ fn script_engine_matches_the_reference() {
         at::IDLE_ALL_UNITS,
         at::NAMED_SET_REPULSOR,
         at::NAMED_SET_UNMANNED_STATUS,
+        at::NAMED_SET_BOOBYTRAPPED,
+        at::TEAM_SET_BOOBYTRAPPED,
+        at::PLAYER_TRANSFER_OWNERSHIP_PLAYER,
+        at::DEBUG_MESSAGE_BOX,
+        at::DEBUG_STRING,
         at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
         at::SET_TRAIN_HELD,
         at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
@@ -1482,7 +1487,7 @@ fn what_is_not_ported_is_told_apart() {
     let mut engine = engine_with(
         &mut world,
         vec![condition(ct::NAMED_SELECTED, vec![text("A")])],
-        vec![action(at::DEBUG_STRING, vec![text("x")])],
+        vec![action(at::DEBUG_CRASH_BOX, vec![text("x")])],
     );
     // The host's answer decides the condition.
     engine.update(&mut world);
@@ -1493,7 +1498,7 @@ fn what_is_not_ported_is_told_apart() {
     engine.update(&mut world);
     assert_eq!(world.unported, 3);
     assert_eq!(engine.unported_conditions[&ct::NAMED_SELECTED], 2);
-    assert_eq!(engine.unported_actions[&at::DEBUG_STRING], 1);
+    assert_eq!(engine.unported_actions[&at::DEBUG_CRASH_BOX], 1);
 }
 
 #[test]
@@ -1520,7 +1525,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 273);
+    assert_eq!(PORTED_ACTIONS.len(), 278);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1778,6 +1783,7 @@ fn the_campaign_state_changes_and_orders_reach_the_world() {
         (at::IDLE_ALL_UNITS, vec![], "PlayerIdle(1)"),
         (at::NAMED_SET_REPULSOR, vec![text("A"), number(1)], "Repulsor(ObjectId(1), true)"),
         (at::NAMED_SET_UNMANNED_STATUS, vec![text("A")], "Unmanned(ObjectId(1))"),
+        (at::NAMED_SET_BOOBYTRAPPED, vec![text("Charge"), text("A")], "BoobyTrap(\"Charge\", ObjectId(1))"),
         (
             at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
             vec![text("A"), number(2)],

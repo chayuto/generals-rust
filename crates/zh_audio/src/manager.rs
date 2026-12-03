@@ -298,6 +298,28 @@ impl AudioManager {
         false
     }
 
+    /// `AudioManager::getAudioLengthMS`: the lengths of the attack, main and decay files the
+    /// event would play. An event without info is 0.
+    pub fn audio_length_ms(&mut self, name: &str) -> f32 {
+        let mut ev = AudioEventRTS::new(name);
+        if name.is_empty() || !self.attach_info(&mut ev) {
+            return 0.0;
+        }
+        {
+            let lib = &self.library;
+            let exists = |p: &str| lib.exists(p);
+            ev.generate_filename(&self.settings, &self.language, &mut self.rng, &exists);
+            ev.generate_play_info(&self.settings, &self.language, &mut self.rng, &exists);
+        }
+        let mut total = 0.0;
+        for path in [ev.attack_name.clone(), ev.filename.clone(), ev.decay_name.clone()] {
+            if !path.is_empty() {
+                total += self.library.length_ms(&path);
+            }
+        }
+        total
+    }
+
     /// `AudioManager::addAudioEvent`: the request, the file chosen, the checks, and the handle.
     pub fn add_audio_event(&mut self, template: &AudioEventRTS) -> AudioHandle {
         if template.name.is_empty() || template.name.eq_ignore_ascii_case("NoSound") {

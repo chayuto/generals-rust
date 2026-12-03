@@ -219,7 +219,7 @@ impl GeneralUi {
 }
 
 /// `Window\<name>`, read and made into windows for the manager.
-fn read_layout(
+pub(crate) fn read_layout(
     ui: &mut ControlBarUi,
     mgr: &mut zh_client_core::window::WindowManager,
     path: &str,

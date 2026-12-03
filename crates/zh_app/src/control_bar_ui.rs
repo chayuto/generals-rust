@@ -208,6 +208,8 @@ pub struct ControlBarUi {
     /// for a window whose command button the window holds).
     pub(crate) win_tips: BTreeMap<WinId, Tip>,
     pub(crate) observer_windows: crate::observer_ui::ObserverWindows,
+    /// The popup message window of a script that is up.
+    pub(crate) popup: Option<crate::popup_ui::PopupWindows>,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
@@ -350,6 +352,7 @@ impl ControlBarUi {
             win_tips: BTreeMap::new(),
             observer_windows: Default::default(),
             pending_look_at: None,
+            popup: None,
         };
         ui.rebuild(width, height)?;
         Ok(ui)
@@ -449,6 +452,7 @@ impl ControlBarUi {
         text_ui::resolve_labels(&mut mgr, &mut self.text);
         self.text.set_display((width, height));
         self.mgr = mgr;
+        self.popup = None;
         self.size = (width, height);
         self.money_text.clear();
         self.find_windows();
@@ -797,6 +801,9 @@ impl ControlBarUi {
         let mut out = Vec::new();
         for window in gui.selected {
             if self.observer_click(sim, window) {
+                continue;
+            }
+            if self.popup_click(window) {
                 continue;
             }
             if let Some(messages) = self.general_click(sim, ui, window) {

@@ -56,6 +56,7 @@ use crate::rules::science::ScienceType;
 use crate::rules::upgrade::UpgradeMaskType;
 use crate::scripts::scripts::{ScriptList, ScriptTemplateRegistry};
 use crate::scripts::victory_conditions::VICTORY_NOBUILDINGS;
+use crate::scripts::script_engine::ScriptTeamId;
 use crate::scripts::{script_template_registry, GameScripts, ScriptGame};
 use crate::sim::{FindPositionOptions, SimApi, SimContext, SimView};
 use crate::spatial::sides_list::{
@@ -97,6 +98,8 @@ pub struct StartParms {
     /// `ScriptEngine::setGlobalDifficulty`: `GameDifficulty` of a single player game (1, normal,
     /// is the default of every other game).
     pub difficulty: Int,
+    /// `GameLogic::isInSinglePlayerGame`: a campaign or challenge mission.
+    pub single_player: bool,
     /// `Data\Scripts\SkirmishScripts.scb`.
     pub skirmish_scripts: Option<Vec<u8>>,
     /// `Data\Scripts\MultiplayerScripts.scb`, the victory and defeat scripts.
@@ -433,6 +436,9 @@ struct StartWorld<'a> {
     report: &'a mut StartReport,
     /// `ScriptEngine::getGlobalDifficulty`.
     difficulty: Int,
+    /// The scripts that `createInactiveTeam` runs for a team that executes its
+    /// actions on creation, until the script lists are in the engine.
+    team_actions: &'a mut Vec<(String, Option<TeamId>)>,
 }
 
 impl PlayerWorld for StartWorld<'_> {
@@ -521,9 +527,11 @@ impl PlayerWorld for StartWorld<'_> {
         &mut self,
         _players: &mut PlayerList,
         _teams: &mut TeamFactory,
-        _condition: &str,
+        condition: &str,
     ) {
-        self.report.unported("team create actions");
+        if !condition.is_empty() {
+            self.team_actions.push((condition.to_owned(), None));
+        }
     }
     fn duplicate_script(&mut self, _name: &str) -> Option<UnsignedInt> {
         self.report.unported("team generic script");
@@ -574,6 +582,37 @@ impl PlayerWorld for StartWorld<'_> {
         _xfer: &mut dyn Xfer,
     ) -> Result<(), XferError> {
         Err(XferError::InvalidData)
+    }
+}
+
+/// `TeamFactory::createInactiveTeam`'s `friend_executeAction` of the scripts the
+/// start has queued for the teams it made.
+fn run_team_create_actions(
+    scripts: &mut GameScripts,
+    sim: &mut SimContext,
+    teams: &mut TeamFactory,
+    stores: &StartupStores,
+    waypoints: &[(String, Coord3D)],
+    named: &mut Vec<(String, ObjectId)>,
+) {
+    while !sim.world.pending_team_actions.is_empty() {
+        let pending = std::mem::take(&mut sim.world.pending_team_actions);
+        scripts.with_world(
+            sim,
+            ScriptGame {
+                teams,
+                stores,
+                waypoints,
+                named_objects: named,
+            },
+            |engine, world| {
+                for (name, team) in pending {
+                    if let Some(r) = engine.find_script(&name) {
+                        engine.execute_actions_for_team(world, r, team.map(|t| t.0 as ScriptTeamId));
+                    }
+                }
+            },
+        );
     }
 }
 
@@ -630,6 +669,7 @@ impl Env<'_> {
             waypoint_ids: self.waypoint_ids,
             upgrade_masks,
             ai_players: &mut sim.world.ai_players,
+            team_actions: &mut sim.world.pending_team_actions,
             team_seconds: rules.ai_data.team_seconds as Int,
             report,
         };
@@ -1748,6 +1788,7 @@ pub fn start_new_game_observed(
     sim.world.next_object_id = 1;
     // A new game keeps the restriction itself: a replay or save has no `TheGameInfo`.
     sim.world.global_difficulty = parms.difficulty;
+    sim.world.single_player_game = parms.single_player as _;
     sim.world.superweapon_restriction = game.as_ref().map_or(0, |g| g.superweapon_restriction);
 
     // The terrain, whose waypoints stand in for `TheMapCache` too.
@@ -1891,6 +1932,18 @@ pub fn start_new_game_observed(
     sync_players(&mut sim);
     sync_teams(&mut sim, &teams);
     let mut script_run = GameScripts::default();
+    // The teams made by `PlayerList::newGame` ran their create actions before
+    // `ScriptEngine::newMap`, which then clears the counters and flags they set.
+    script_run.engine.sides = scripts;
+    run_team_create_actions(
+        &mut script_run,
+        &mut sim,
+        &mut teams,
+        &stores,
+        &waypoints,
+        &mut Vec::new(),
+    );
+    let scripts = std::mem::take(&mut script_run.engine.sides);
     script_run.new_map(
         &mut sim,
         ScriptGame {
@@ -1987,6 +2040,15 @@ pub fn start_new_game_observed(
         &map_objects,
         use_trees,
         multiplayer,
+    );
+    // Teams that the map's objects made.
+    run_team_create_actions(
+        &mut script_run,
+        &mut sim,
+        &mut teams,
+        &stores,
+        &waypoints,
+        &mut named,
     );
     sync_teams(&mut sim, &teams);
     sync_members(&sim, &mut teams);

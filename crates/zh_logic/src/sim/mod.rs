@@ -445,8 +445,45 @@ pub struct AttackAbility {
     pub weapon_against_target: CanAttackResult,
 }
 
+/// What `WaveGuideUpdate` shows and plays (`WaveGuideUpdate.cpp`): particle systems,
+/// sounds, the water grid and the radar are client state, so they are said here and
+/// none of it reaches the simulation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WaveGuideEvent<'a> {
+    /// `startMoving`: the looping sound of the wave, with the guide as its object.
+    LoopingSound { sound: &'a str },
+    /// The random splash sound (`m_randomSplashSound`) on the guide.
+    RandomSplashSound { sound: &'a str },
+    /// `initWaveGuide`: the `WaveSpray01` and `WaveSpray02` systems at every point of
+    /// the wave shape (object space), `WaveSpray03` at every fifth, attached to the guide.
+    Sprays { points: &'a [Coord3D] },
+    /// `doShapeEffects`: the spray systems follow the ground under the wave while it
+    /// is under the preferred height (world space points).
+    ShapeHeights { points: &'a [Coord3D], preferred_height: Real },
+    /// `doWaterMotion`: `TheTerrainVisual->addWaterVelocity`.
+    WaterVelocity { x: Real, y: Real, velocity: Real, preferred_height: Real },
+    /// `doShoreEffects`: `WaveSplashRight01` or `WaveSplashLeft01` where the wave meets
+    /// a shore.
+    ShoreSplash { right: Bool, position: Coord3D },
+    /// `doDamage`: `WaveHit01` on the guide for something the wave reached.
+    WaveHit { position: Coord3D },
+    /// `doDamage`: a bridge was flooded; `particle` is `m_bridgeParticle`, to stand at
+    /// `position` along `particle_angle` (the bridge's angle plus the fudge).
+    BridgeFlooded {
+        position: Coord3D,
+        angle: Real,
+        particle: Option<&'a str>,
+        particle_angle: Real,
+    },
+    /// The wave reached the end of its path: `WaveSplash01` at the guide's transform,
+    /// then `TheRadar->refreshTerrain`.
+    Finished { transform: zh_common::math::Matrix3D },
+}
+
 /// Write-only client/audio notification sink (`GameClient` boundary in `SimContext`).
 pub trait ClientSink: Send {
+    /// A step of `WaveGuideUpdate`.
+    fn on_wave_guide(&mut self, _guide: ObjectId, _event: &WaveGuideEvent<'_>) {}
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -728,6 +765,8 @@ pub struct ObjectRecord {
     pub model_condition: ModelConditionFlags,
     pub special_model_condition_until: UnsignedInt,
     pub weapon_bonus_condition: UnsignedInt,
+    /// `Object::m_isReceivingDifficultyBonus`.
+    pub is_receiving_difficulty_bonus: Bool,
     pub experience_tracker: ExperienceTrackerState,
     pub weapon_set: WeaponSet,
     /// A barrel count to answer in place of `Drawable::getBarrelCount`'s models; 0 for none.
@@ -857,6 +896,7 @@ impl ObjectRecord {
             model_condition: ModelConditionFlags::new(),
             special_model_condition_until: 0,
             weapon_bonus_condition: 0,
+            is_receiving_difficulty_bonus: FALSE,
             experience_tracker: ExperienceTrackerState::default(),
             weapon_set: WeaponSet::new(),
             weapon_barrel_count: [0; WEAPONSLOT_COUNT],
@@ -2263,6 +2303,10 @@ pub trait SimApi: SimView {
     fn update_bridge_damage_states(&mut self);
     /// `Pathfinder::changeBridgeState`.
     fn change_bridge_state(&mut self, layer: PathfindLayerEnum, repaired: Bool);
+    /// `TerrainLogic::deleteBridge` of the bridge whose object is `bridge_object`: it
+    /// leaves the list, its pathfind layer is closed and its object is destroyed (the
+    /// towers go with it).
+    fn delete_bridge(&mut self, bridge_object: ObjectId);
     /// `getBodyModule()->setIndestructible`.
     fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool);
     /// Runs `f` on the owner's `BridgeScaffoldBehaviorInterface`, if it has one.
@@ -2450,6 +2494,16 @@ pub trait SimApi: SimView {
         cmd_source: CommandSourceType,
     );
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
+    /// `aiFollowWaypointPath(waypoint, cmd_source)` on the owner's AI; `waypoint` is the
+    /// id of a waypoint of the terrain.
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    );
+    /// `AIUpdateInterface::setPathExtraDistance`.
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real);
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType);
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot);
     /// Stores the common target of the team of `owner`, if it has one at all.
@@ -2855,6 +2909,11 @@ pub struct SimWorld {
     pub hulk_max_lifetime_override: Int,
     /// `GameLogic::m_rankLevelLimit`: reset to 1000 for every game, set by a script.
     pub rank_level_limit: Int,
+    /// `GameLogic::isInSinglePlayerGame`: a campaign or challenge mission, never a skirmish, a
+    /// multiplayer game or a replay.
+    pub single_player_game: Bool,
+    /// `ScriptEngine::m_objectsShouldReceiveDifficultyBonus`, which a new object follows.
+    pub objects_should_receive_difficulty_bonus: Bool,
     /// What `Team::updateState` asks of each member for one team: whether it sees an enemy,
     /// worked out by the scripts' world just before the team updates.
     pub team_sightings: BTreeMap<ObjectId, bool>,
@@ -3020,6 +3079,8 @@ impl SimWorld {
             slow_death_scale: 1.0,
             hulk_max_lifetime_override: -1,
             rank_level_limit: 1000,
+            single_player_game: FALSE,
+            objects_should_receive_difficulty_bonus: TRUE,
             team_sightings: BTreeMap::new(),
             deselected_objects: Vec::new(),
             sell_list: Vec::new(),
@@ -3261,6 +3322,78 @@ impl SimContext {
                 }
             }
         }
+    }
+
+    /// `Object::setReceivingDifficultyBonus`, with `Player::friend_applyDifficultyBonusesForObject`:
+    /// a single player game scales the health and sets the solo weapon bonus of the player's
+    /// type and difficulty.
+    pub fn set_receiving_difficulty_bonus(&mut self, slot: ObjectSlot, receive: Bool) {
+        let Some(obj) = self.world.objects.get_mut(slot) else {
+            return;
+        };
+        if receive == obj.is_receiving_difficulty_bonus {
+            return;
+        }
+        obj.is_receiving_difficulty_bonus = receive;
+        if self.world.single_player_game == FALSE {
+            return;
+        }
+        let team = obj.team_id;
+        let difficulty = <Self as SimView>::player_difficulty_of(self, slot).clamp(0, 2) as usize;
+        let player_type = self
+            .player_of_member(team)
+            .map_or(PlayerType::Human, |p| p.player_type) as usize;
+        let factor = self.rules.global_data.solo_player_health_bonus_for_difficulty[player_type]
+            [difficulty];
+        if factor != 1.0 {
+            let max = <Self as SimView>::object_max_health(self, slot);
+            let new_max = if receive != FALSE { max * factor } else { max / factor };
+            <Self as SimApi>::set_max_health(self, slot, new_max, MaxHealthChangeType::PreserveRatio);
+        }
+        let cond = [
+            [
+                WeaponBonusConditionType::SoloHumanEasy,
+                WeaponBonusConditionType::SoloHumanNormal,
+                WeaponBonusConditionType::SoloHumanHard,
+            ],
+            [
+                WeaponBonusConditionType::SoloAiEasy,
+                WeaponBonusConditionType::SoloAiNormal,
+                WeaponBonusConditionType::SoloAiHard,
+            ],
+        ][player_type][difficulty];
+        if receive != FALSE {
+            <Self as SimApi>::set_weapon_bonus_condition(self, slot, cond);
+        } else {
+            <Self as SimApi>::clear_weapon_bonus_condition(self, slot, cond);
+        }
+    }
+
+    /// `ScriptActions::doNamedSetBoobytrapped` for one victim: a charge of `template` on the
+    /// victim's team, put at a random spot on the perimeter of the victim's footprint and
+    /// armed on it (`StickyBombUpdate::initStickyBomb`). Gives the charge.
+    pub fn boobytrap_object(&mut self, template: ThingTemplateId, victim: ObjectSlot) -> Option<ObjectSlot> {
+        let (team, geometry) = self.world.objects.get(victim).map(|o| (o.team_id, o.geometry.clone()))?;
+        let charge = self.spawn_object(template, team, Coord3D::default(), 0.0);
+        self.update_upgrade_modules(charge);
+        let mut found = None;
+        for ms in self.behavior_slots(charge) {
+            if self.dispatch_module(ms, |m, _, _| m.as_sticky_bomb_mut().is_some()) == Ok(true) {
+                found = Some(ms);
+                break;
+            }
+        }
+        let ms = found?;
+        // The charge is put randomly on the outside of the perimeter, then taken to the world.
+        let mut pos = Coord3D::default();
+        geometry.make_random_offset_on_perimeter(&mut pos, &mut self.world.rng);
+        let pos = self.world.objects.get(victim)?.thing.transform_point(&pos);
+        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            if let Some(f) = m.as_sticky_bomb_mut() {
+                f.init_sticky_bomb_with(sim, ctx, victim, None, Some(pos));
+            }
+        });
+        Some(charge)
     }
 
     /// The player `Object::getRelationship` takes a member of `team_id` for.
@@ -5361,6 +5494,15 @@ impl SimContext {
         // `initObject`: a new object takes its player's upgrades, then its active
         // battle plan bonuses.
         self.update_upgrade_modules(slot);
+        if self
+            .world
+            .objects
+            .get(slot)
+            .is_some_and(|o| o.is_receiving_difficulty_bonus == FALSE)
+            && self.world.objects_should_receive_difficulty_bonus != FALSE
+        {
+            self.set_receiving_difficulty_bonus(slot, TRUE);
+        }
         battle_plan_update::battle_plan_team_member(self, team, slot, TRUE);
 
         self.note_object_count_for_trigger_areas(slot);
@@ -11421,6 +11563,10 @@ impl SimApi for SimContext {
         self.change_bridge_layer(layer, repaired != FALSE);
     }
 
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        self.delete_bridge_of(bridge_object);
+    }
+
     fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
             let _ = self.dispatch_module(body, |m, sim, ctx| {
@@ -12344,6 +12490,33 @@ impl SimApi for SimContext {
                 }
             });
         }
+    }
+
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    ) {
+        let Some(name) = self
+            .terrain
+            .terrain_logic()
+            .and_then(|t| t.waypoint_by_id(waypoint))
+            .map(|w| w.name.clone())
+        else {
+            return;
+        };
+        let _ = self.resident_order(
+            owner,
+            "aiFollowWaypointPath",
+            AiCommandType::FollowWaypointPath,
+            cmd_source,
+            |_, p| p.waypoint = Some((waypoint, name)),
+        );
+    }
+
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
+        let _ = self.call_ai(owner, &AiCall::SetPathExtraDistance(distance));
     }
 
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
@@ -15738,6 +15911,10 @@ impl SimApi for MockSimApi {
         self.ctx.restore_bridge_record(pos, id, towers);
     }
 
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        self.ctx.delete_bridge(bridge_object);
+    }
+
     fn reserve_parking_space(
         &mut self,
         airfield: ObjectSlot,
@@ -16018,6 +16195,19 @@ impl SimApi for MockSimApi {
 
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         self.ctx.ai_hack_internet(owner, cmd_source);
+    }
+
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    ) {
+        self.ctx.ai_follow_waypoint_path(owner, waypoint, cmd_source);
+    }
+
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
+        self.ctx.ai_set_path_extra_distance(owner, distance);
     }
 
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {

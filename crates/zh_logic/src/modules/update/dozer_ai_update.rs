@@ -236,7 +236,7 @@ impl DozerBrain {
     }
 
     /// The primary machine's `xfer`. `version` 2 also writes the action machines.
-    fn xfer_primary(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
+    pub(super) fn xfer_primary(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
         // A machine without a state takes its default one when written.
         if self.state == INVALID_STATE_ID {
             self.state = PRIMARY_IDLE;
@@ -343,7 +343,7 @@ fn brain(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut DozerBrain {
     match &mut ai(sim, ctx).derived {
         DerivedAi::Dozer(dozer) => &mut dozer.brain,
         DerivedAi::Worker(worker) => &mut worker.brain,
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => panic!("a module without the dozer machine"),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) | DerivedAi::RailedTransport(_) => panic!("a module without the dozer machine"),
     }
 }
 
@@ -364,7 +364,7 @@ fn numbers(sim: &mut dyn SimApi, ctx: ModuleContext) -> (Real, Real, Real) {
             w.data.bored_time,
             w.data.bored_range,
         ),
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => (0.0, 0.0, 0.0),
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) | DerivedAi::RailedTransport(_) => (0.0, 0.0, 0.0),
     }
 }
 
@@ -391,7 +391,7 @@ pub fn dozer_task_of(sim: &mut dyn SimApi, object: ObjectSlot) -> Option<(Int, O
     let brain = match &state.derived {
         DerivedAi::Dozer(d) => &d.brain,
         DerivedAi::Worker(w) => &w.brain,
-        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) => return None,
+        DerivedAi::Base | DerivedAi::Transport | DerivedAi::Wander | DerivedAi::SupplyTruck(_) | DerivedAi::Chinook(_) | DerivedAi::Jet(_) | DerivedAi::HackInternet(_) | DerivedAi::Missile(_) | DerivedAi::FlightDeck(_) | DerivedAi::DeliverPayload(_) | DerivedAi::DeployStyle(_) | DerivedAi::AssaultTransport(_) | DerivedAi::RailedTransport(_) => return None,
     };
     Some((
         brain.current_task,

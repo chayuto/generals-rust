@@ -208,6 +208,26 @@ impl SimContext {
         }
     }
 
+    /// `TerrainLogic::deleteBridge`: the bridge leaves the list, its pathfind layer is
+    /// closed and its object destroyed, and the destructor of the object's
+    /// `BridgeBehavior` takes the towers. `TheTacticalView->onBridgeChanged` is client.
+    pub fn delete_bridge_of(&mut self, bridge_object: ObjectId) {
+        let Some(layer) = self
+            .bridge_list()
+            .and_then(|l| l.iter().find(|b| b.object_id == bridge_object))
+            .map(|b| b.layer)
+        else {
+            return;
+        };
+        if let Some(terrain) = self.terrain.terrain_logic_mut() {
+            terrain.bridges_mut().remove(bridge_object);
+        }
+        self.change_bridge_layer(layer, false);
+        if let Some(slot) = self.world.objects.slot_by_id(bridge_object) {
+            self.destroy_object_now(slot);
+        }
+    }
+
     /// `updateBridgeDamageStates`: closes the layer of a bridge that fell and drops
     /// what stood on it, and opens the layer of one that was repaired.
     pub fn update_all_bridge_damage_states(&mut self) {

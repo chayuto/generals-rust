@@ -815,7 +815,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         assert!(!world.music_track_completed("x", 1));
         let parameter = number(0);
         assert!(!world.command_button_ready(&parameter, None, &parameter, true));
-        assert!(!world.team_is_contained(&parameter, true));
+        assert!(!world.team_is_contained(None, &parameter, true));
     });
     // Killing and deleting are ported (`golden_script_kill.rs`) and are not counted.
     // So are the shroud reveals (`golden_script_shroud.rs`).
@@ -828,12 +828,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         .collect();
     assert_eq!(
         new,
-        [
-            "AudioManager::getAudioLengthMS",
-            "Object::setCustomIndicatorColor",
-            "Object::setReceivingDifficultyBonus",
-            "aiGuardPosition",
-            "evaluateTeamIsContained",
-        ]
+        ["Object::setCustomIndicatorColor"]
     );
+    // `aiGuardPosition` is ported (`doNamedGuard`): a unit with no AI is given no order.
 }
