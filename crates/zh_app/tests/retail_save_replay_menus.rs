@@ -430,3 +430,97 @@ fn the_selected_row_of_the_load_list_is_highlighted() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_replay_of_another_version_asks_before_it_plays() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Ok(mut replay) = retail.replay_bytes(REPLAY) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    // The header's version number (1.0) followed by this recording's executable and INI CRCs.
+    let needle = [0u8, 0, 1, 0, 0x22, 0x5f, 0x28, 0x24, 0xf3, 0xe3, 0xaa, 0xfe];
+    let at = replay
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .expect("the header holds its version number");
+    replay[at + 2] = 2;
+    let dir = temp_user_dir("replay_version");
+    std::fs::create_dir_all(dir.join("Replays")).unwrap();
+    std::fs::write(dir.join("Replays").join("Old.rep"), &replay).unwrap();
+
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.shell.data.user_dir = dir.to_string_lossy().into_owned();
+    frames(&mut p, 10);
+    click(&mut p, "ButtonLoadReplay");
+    click(&mut p, "ButtonReplay");
+    assert_eq!(p.shell.list_rows("ListboxReplayFiles"), Some(1));
+    assert!(!zh_app::replay_menu::replay_matches_game_version(
+        p.shell.menus.replay.files[0].version_number
+    ));
+    // Load asks (`OlderReplayVersion`); Cancel leaves it.
+    click_now(&mut p, "ButtonLoadReplay");
+    frames(&mut p, 5);
+    assert!(p.shell.message_box_open());
+    assert!(p.game.is_none());
+    assert!(p.shell.is_shown(p.shell.find_window("ButtonOk").unwrap()));
+    click(&mut p, "ButtonCancel");
+    assert!(!p.shell.message_box_open());
+    assert!(p.game.is_none());
+    // OK plays it anyway (`reallyLoadReplay`).
+    click_now(&mut p, "ButtonLoadReplay");
+    frames(&mut p, 5);
+    click_now(&mut p, "ButtonOk");
+    frames(&mut p, 5);
+    assert!(p
+        .game
+        .as_ref()
+        .is_some_and(|g| g.logic.session.replay().is_some()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_restart_button_of_a_network_game_surrenders_after_asking() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Ok(replay) = retail.replay_bytes(REPLAY) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    let setup = setup_from_replay(&retail, &replay);
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.start(setup).unwrap();
+    frames(&mut p, 30);
+    p.open_quit_menu();
+    frames(&mut p, 10);
+    // Reopened as the menu of a network game.
+    click_now(&mut p, "ButtonReturn");
+    frames(&mut p, 10);
+    p.shell.data.quit_is_network = true;
+    p.shell.data.quit_player_active = true;
+    p.shell.open_overlay(Overlay::Quit);
+    frames(&mut p, 40);
+    let restart = p.shell.find_window("ButtonRestart").unwrap();
+    assert!(p.shell.mgr.is_enabled(restart));
+    // The answer No keeps the game.
+    click(&mut p, "ButtonRestart");
+    assert!(p.shell.message_box_open());
+    click(&mut p, "ButtonNo");
+    assert!(!p.shell.message_box_open() && p.shell.overlay_open(Overlay::Quit));
+    // Yes closes the menu and sends the self-destruct.
+    click(&mut p, "ButtonRestart");
+    click_now(&mut p, "ButtonYes");
+    frames(&mut p, 10);
+    assert!(!p.shell.overlay_open(Overlay::Quit));
+    let sent = &p.game.as_ref().unwrap().sent;
+    assert!(
+        sent.iter().any(|(_, c)| c.msg_type
+            == zh_logic::gamelogic::message_stream::GameMessageType::MsgSelfDestruct as i32),
+        "the surrender went out"
+    );
+}

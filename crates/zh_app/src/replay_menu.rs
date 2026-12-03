@@ -44,9 +44,22 @@ pub struct ReplayEntry {
     pub time: String,
     pub date: String,
     pub version: String,
+    /// The version number the replay was recorded by (`ReplayHeader::versionNumber`).
+    pub version_number: u32,
     /// The map's display name, or its file name when the map is not installed.
     pub map: String,
     pub map_installed: bool,
+}
+
+/// `Version::getVersionNumber` of the game the port follows: major 1, minor 0 in the high and
+/// low halves, which is what the reference builds record in every replay of the test corpus.
+pub const GAME_VERSION_NUMBER: u32 = 1 << 16;
+
+/// `RecorderClass::replayMatchesGameVersion`. The reference also compares the executable's and
+/// the INI files' CRCs; the port has no executable, and replays of the same version recorded on
+/// other platforms differ in the executable CRC, so only the version number is compared.
+pub fn replay_matches_game_version(version_number: u32) -> bool {
+    version_number == GAME_VERSION_NUMBER
 }
 
 /// `<user data>/Replays`.
@@ -139,6 +152,7 @@ pub fn read_entries(h: &mut Host) -> Vec<ReplayEntry> {
                 time,
                 date,
                 version: wide_text(&header.version_string),
+                version_number: header.version_number,
                 map_installed: found.is_some(),
                 map: found.map_or(map_file, |m| m.display_name.clone()),
             }
@@ -238,6 +252,18 @@ fn load(h: &mut Host, mgr: &mut WindowManager, row: Option<i32>) {
         );
         h.cmds.push(Cmd::MessageBox(Box::new(MessageBoxSpec::ok(
             &title, &body, None,
+        ))));
+        return;
+    }
+    if !replay_matches_game_version(entry.version_number) {
+        // Pressing OK loads the replay (`reallyLoadReplay`).
+        let title = h.data.text.text("GUI:OlderReplayVersionTitle");
+        let body = h.data.text.text("GUI:OlderReplayVersion");
+        h.cmds.push(Cmd::MessageBox(Box::new(MessageBoxSpec::ok_cancel(
+            &title,
+            &body,
+            Some(BoxAction::PlayReplay(entry.path)),
+            None,
         ))));
         return;
     }
