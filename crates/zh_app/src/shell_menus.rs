@@ -56,6 +56,8 @@ pub enum ShellEvent {
     ResumeGame,
     RestartGame,
     ExitGame,
+    /// The surrender of a network game (`surrenderQuitMenu`): the local player self-destructs.
+    Surrender,
     /// The options were accepted: the application applies them.
     OptionsChanged(Options),
     /// The host started a LAN game: the application hands it to the network.
@@ -202,6 +204,11 @@ pub struct ShellData {
     pub replay_rules: Option<zh_logic::gamelogic::game_logic::ReplayGameRules>,
     /// Whether the game under the quit menu can be saved (a skirmish with its setup).
     pub quit_can_save: bool,
+    /// Whether the game under the quit menu is a network game, where the restart button is the
+    /// surrender button.
+    pub quit_is_network: bool,
+    /// Whether the local player is still in the game (a dead player cannot surrender).
+    pub quit_player_active: bool,
     /// What a new save is called until the player types a name (the map's name).
     pub game_label: String,
     /// The LAN lobby of this machine, once the lobby screen has opened it.
@@ -1599,7 +1606,15 @@ pub fn quit_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
     h.menus.quit.is_replay = replay;
     for prefix in ["QuitMenu.wnd", "QuitNoSave.wnd"] {
         if let Some(w) = h.find(mgr, &format!("{prefix}:ButtonRestart")) {
-            mgr.win_enable(w, !replay);
+            if h.data.quit_is_network && !replay {
+                // `GUI:Surrender`, unless the player is out already.
+                let text = h.data.text.text("GUI:Surrender");
+                h.set_text(mgr, w, &text);
+                let active = h.data.quit_player_active;
+                mgr.win_enable(w, active);
+            } else {
+                mgr.win_enable(w, !replay);
+            }
         }
         // Save and load are for a game with a setup to start again (a skirmish).
         if let Some(w) = h.find(mgr, &format!("{prefix}:ButtonSaveLoad")) {
@@ -1628,12 +1643,22 @@ pub fn quit_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut
                 "ButtonRestart" => {
                     use crate::message_box::{BoxAction, MessageBoxSpec};
                     let t = |l: &str| h.data.text.text(l);
-                    let spec = MessageBoxSpec::yes_no(
-                        &t("GUI:RestartConfirmationTitle"),
-                        &t("GUI:RestartConfirmation"),
-                        Some(BoxAction::RestartGame),
-                        None,
-                    );
+                    // In a network game the button surrenders (`SurrenderConfirmation`).
+                    let spec = if h.data.quit_is_network {
+                        MessageBoxSpec::yes_no(
+                            &t("GUI:SurrenderConfirmationTitle"),
+                            &t("GUI:SurrenderConfirmation"),
+                            Some(BoxAction::Surrender),
+                            None,
+                        )
+                    } else {
+                        MessageBoxSpec::yes_no(
+                            &t("GUI:RestartConfirmationTitle"),
+                            &t("GUI:RestartConfirmation"),
+                            Some(BoxAction::RestartGame),
+                            None,
+                        )
+                    };
                     h.cmds.push(Cmd::MessageBox(Box::new(spec)));
                 }
                 "ButtonExit" => {

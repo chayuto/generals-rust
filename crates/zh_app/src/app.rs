@@ -42,6 +42,7 @@ use zh_logic::gamelogic::session::{Checkpoint, GameSession};
 
 /// `GAME_SKIRMISH`.
 const GAME_SKIRMISH: i32 = 0;
+use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_logic::sim::SimContext;
 
 use crate::host::{AppHost, UiState};
@@ -482,6 +483,18 @@ impl<L: Logic> App<L> {
     pub fn apply_options(&mut self, options: &crate::options::Options) {
         self.ui.alternate_mouse = options.alternate_mouse;
         self.keyboard_scroll_factor = options.keyboard_scroll_factor();
+    }
+
+    /// `surrenderQuitMenu`: `MSG_SELF_DESTRUCT` of the local player goes out with the next
+    /// frame's commands.
+    pub fn send_surrender(&mut self) {
+        let mut msg = GameMessage::new(GameMessageType::MsgSelfDestruct, self.local_player);
+        msg.append_boolean_argument(1);
+        let commands = network_commands(&[msg], self.local_player);
+        let frame = self.logic.frame();
+        self.sent
+            .extend(commands.iter().cloned().map(|c| (frame, c)));
+        self.outbox.extend(commands);
     }
 
     /// Queues a device event (a window's, or a script's) for the next client frame.

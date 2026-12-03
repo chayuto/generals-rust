@@ -413,6 +413,11 @@ impl<'a> Program<'a> {
             && !self.campaign_game
             && !game.logic.networked()
             && game.logic.setup.is_some();
+        self.shell.data.quit_is_network = game.logic.networked();
+        self.shell.data.quit_player_active = game
+            .logic
+            .sim()
+            .is_none_or(|sim| crate::observer_ui::player_is_active(sim, game.local_player));
         self.shell.data.game_label = game
             .logic
             .setup
@@ -562,6 +567,12 @@ impl<'a> Program<'a> {
                     }
                 }
                 ShellEvent::ExitGame => self.leave_game(),
+                ShellEvent::Surrender => {
+                    self.paused = false;
+                    if let Some(g) = self.game.as_mut() {
+                        g.send_surrender();
+                    }
+                }
                 ShellEvent::OptionsChanged(o) => {
                     if o.resolution != self.size {
                         self.requested_size = Some(o.resolution);

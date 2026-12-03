@@ -36,6 +36,8 @@ pub enum BoxAction {
     ExitGame,
     /// `restartMissionMenu`.
     RestartGame,
+    /// `surrenderQuitMenu`: the menu closes and the player's self-destruct goes out.
+    Surrender,
     /// A test's marker: what was answered is kept in [`MessageBoxState::answered`].
     Mark(u32),
 }
@@ -296,6 +298,11 @@ pub fn run_action(h: &mut Host, mgr: &mut WindowManager, action: BoxAction) {
             h.cmds
                 .push(Cmd::CloseOverlay(crate::shell_menus::Overlay::Quit));
             h.cmds.push(Cmd::Event(ShellEvent::RestartGame));
+        }
+        BoxAction::Surrender => {
+            h.cmds
+                .push(Cmd::CloseOverlay(crate::shell_menus::Overlay::Quit));
+            h.cmds.push(Cmd::Event(ShellEvent::Surrender));
         }
         BoxAction::Mark(n) => h.data.boxes.answered.push(n),
     }
