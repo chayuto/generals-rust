@@ -140,9 +140,9 @@ pub struct CrcReport {
     pub result: CrcCheck,
 }
 
-/// The logic of a network game.
-pub struct NetLogic<L: NetInner> {
-    pub inner: L,
+/// The network side of a game: the lockstep layer, the CRC checks and what the player is told.
+/// It runs the game it is given ([`NetInner`]) when the network allows a frame.
+pub struct NetGate {
     session: NetSession,
     /// This peer's slot in the game.
     pub local_slot: i32,
@@ -163,16 +163,15 @@ pub struct NetLogic<L: NetInner> {
     pub held: u32,
     /// The players that left (`DisconnectEvent::PlayerLeft`), by slot.
     pub left_slots: Vec<u32>,
-    /// The disconnect events since the last time the host looked.
+    /// The disconnect events since the host last took them.
     pub disconnect_events: Vec<DisconnectEvent>,
     leaving: bool,
 }
 
-impl<L: NetInner> NetLogic<L> {
-    /// A game of `inner` over `network`. `crc_interval` is the game's (`GameInfo::getCRCInterval`).
-    pub fn new(inner: L, network: Network, local_slot: i32, crc_interval: u32) -> Self {
+impl NetGate {
+    /// A game over `network`. `crc_interval` is the game's (`GameInfo::getCRCInterval`).
+    pub fn new(network: Network, local_slot: i32, crc_interval: u32) -> Self {
         Self {
-            inner,
             session: NetSession::new(network),
             local_slot,
             cadence: CrcCadence::Multiplayer {
@@ -206,12 +205,11 @@ impl<L: NetInner> NetLogic<L> {
         self.session.network().con_mgr().disconnect_screen()
     }
 
-    /// The local player leaves (`MSG_CLEAR_GAME_DATA`): the other players are told, and the game
-    /// goes on for them.
-    pub fn leave(&mut self) {
+    /// The local player (`player`) leaves (`MSG_CLEAR_GAME_DATA`): the other players are told,
+    /// and the game goes on for them.
+    pub fn leave(&mut self, player: i32) {
         if !self.leaving {
             self.leaving = true;
-            let player = self.inner.player_of_slot(self.local_slot).unwrap_or(0);
             self.pending
                 .push(GameMessage::new(GameMessageType::MsgClearGameData, player));
         }
@@ -235,14 +233,19 @@ impl<L: NetInner> NetLogic<L> {
         self.validator.mismatch_frame()
     }
 
+    /// What the logic has to tell the player since the last call.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
+    }
+
     /// The frame check of `GameLogic::processCommandList` over the commands of a frame.
-    fn check_crcs(&mut self, frame: UnsignedInt, commands: &[ReplayCommand]) {
+    fn check_crcs(&mut self, inner: &dyn NetInner, frame: UnsignedInt, commands: &[ReplayCommand]) {
         let crcs: Vec<(i32, u32)> = commands
             .iter()
             .filter(|c| c.msg_type == GameMessageType::MsgLogicCrc as i32)
             .map(|c| {
                 let crc = c.args.first().map_or(0, |a| a.as_int() as u32);
-                (self.inner.slot_of_player(c.player_index), crc)
+                (inner.slot_of_player(c.player_index), crc)
             })
             .collect();
         if crcs.is_empty() {
@@ -261,6 +264,69 @@ impl<L: NetInner> NetLogic<L> {
         if matches!(result, CrcCheck::Mismatch | CrcCheck::Missing) {
             self.notices
                 .push("GUI:CRCMismatch: the game is out of sync".to_owned());
+        }
+    }
+
+    /// `Network::update` and, when it says the frame's commands are all in, `GameLogic::update`
+    /// with them: returns whether `inner` ran a frame. `outbox` is what the local player ordered
+    /// since the last call.
+    pub fn drive(
+        &mut self,
+        inner: &mut dyn NetInner,
+        now_ms: UnsignedInt,
+        fps: f32,
+        outbox: &mut Vec<ReplayCommand>,
+    ) -> Result<bool, String> {
+        let frame = inner.frame();
+        let mut local: Vec<GameMessage> = outbox.drain(..).filter_map(|c| to_message(&c)).collect();
+        local.append(&mut self.pending);
+        let tick = {
+            let inner: &dyn NetInner = inner;
+            self.session
+                .update(frame, now_ms as i64 * 1_000_000, fps, local, &|slot| {
+                    inner.player_of_slot(slot as i32)
+                })
+        };
+        self.stalling = tick.stalling;
+        for e in tick.disconnect_events {
+            if let DisconnectEvent::PlayerLeft { slot, name, .. } = &e {
+                self.left_slots.push(*slot);
+                self.notices.push(format!("{name} has left the game"));
+            }
+            self.disconnect_events.push(e);
+        }
+        if !tick.frame_ready {
+            self.held += 1;
+            return Ok(false);
+        }
+        if self.has_left() {
+            // The local player is out: there is no frame to run.
+            return Ok(false);
+        }
+        let commands: Vec<ReplayCommand> = tick.messages.iter().map(to_command).collect();
+        self.check_crcs(inner, frame, &commands);
+        self.executed
+            .extend(commands.iter().cloned().map(|c| (frame, c)));
+        if let Some(crc) = inner.step_crc(commands, self.cadence)? {
+            self.crcs.push((frame, crc));
+            let player = inner.player_of_slot(self.local_slot).unwrap_or(0);
+            self.pending.push(crc_message(player, crc));
+        }
+        Ok(true)
+    }
+}
+
+/// The logic of a network game, for a game that is not a [`SessionLogic`] (a stand-in in a test).
+pub struct NetLogic<L: NetInner> {
+    pub inner: L,
+    pub gate: NetGate,
+}
+
+impl<L: NetInner> NetLogic<L> {
+    pub fn new(inner: L, network: Network, local_slot: i32, crc_interval: u32) -> Self {
+        Self {
+            inner,
+            gate: NetGate::new(network, local_slot, crc_interval),
         }
     }
 }
@@ -293,46 +359,11 @@ impl<L: NetInner> Logic for NetLogic<L> {
         outbox: &mut Vec<ReplayCommand>,
         _due: bool,
     ) -> Result<bool, String> {
-        let frame = self.inner.frame();
-        let mut local: Vec<GameMessage> = outbox.drain(..).filter_map(|c| to_message(&c)).collect();
-        local.append(&mut self.pending);
-        let tick = {
-            let inner = &self.inner;
-            self.session
-                .update(frame, now_ms as i64 * 1_000_000, fps, local, &|slot| {
-                    inner.player_of_slot(slot as i32)
-                })
-        };
-        self.stalling = tick.stalling;
-        for e in tick.disconnect_events {
-            if let DisconnectEvent::PlayerLeft { slot, name, .. } = &e {
-                self.left_slots.push(*slot);
-                self.notices.push(format!("{name} has left the game"));
-            }
-            self.disconnect_events.push(e);
-        }
-        if !tick.frame_ready {
-            self.held += 1;
-            return Ok(false);
-        }
-        if self.has_left() {
-            // The local player is out: there is no frame to run.
-            return Ok(false);
-        }
-        let commands: Vec<ReplayCommand> = tick.messages.iter().map(to_command).collect();
-        self.check_crcs(frame, &commands);
-        self.executed
-            .extend(commands.iter().cloned().map(|c| (frame, c)));
-        if let Some(crc) = self.inner.step_crc(commands, self.cadence)? {
-            self.crcs.push((frame, crc));
-            let player = self.inner.player_of_slot(self.local_slot).unwrap_or(0);
-            self.pending.push(crc_message(player, crc));
-        }
-        Ok(true)
+        self.gate.drive(&mut self.inner, now_ms, fps, outbox)
     }
 
     fn take_notices(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.notices)
+        self.gate.take_notices()
     }
 }
 

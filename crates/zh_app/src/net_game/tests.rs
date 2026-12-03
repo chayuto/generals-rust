@@ -114,10 +114,14 @@ fn no_frame_advances_without_every_players_commands() {
     }
     let stuck = a.frame();
     assert!(
-        stuck < a.network().run_ahead() as u32 + 2,
+        stuck < a.gate.network().run_ahead() as u32 + 2,
         "ran {stuck} frames alone"
     );
-    assert!(a.held > 100, "the logic was held {} times", a.held);
+    assert!(
+        a.gate.held > 100,
+        "the logic was held {} times",
+        a.gate.held
+    );
     // The same for 400 more updates: still stuck.
     for _ in 0..400 {
         now += 34;
@@ -158,7 +162,8 @@ fn two_peers_run_the_same_commands_on_the_same_frames_and_agree_on_the_crc() {
     // Commands that ran, by frame: the common prefix is identical.
     let common = a.frame().min(b.frame());
     let upto = |l: &NetLogic<Fake>| -> Vec<(u32, i32, i32)> {
-        l.executed
+        l.gate
+            .executed
             .iter()
             .filter(|(f, _)| *f < common)
             .map(|(f, c)| (*f, c.msg_type, c.player_index))
@@ -168,7 +173,8 @@ fn two_peers_run_the_same_commands_on_the_same_frames_and_agree_on_the_crc() {
     assert!(upto(&a).iter().any(|c| c.2 == 0) && upto(&a).iter().any(|c| c.2 == 1));
     // The CRCs taken at each checkpoint are the same.
     let crcs = |l: &NetLogic<Fake>| -> Vec<(u32, u32)> {
-        l.crcs
+        l.gate
+            .crcs
             .iter()
             .copied()
             .filter(|(f, _)| *f < common)
@@ -177,10 +183,18 @@ fn two_peers_run_the_same_commands_on_the_same_frames_and_agree_on_the_crc() {
     assert_eq!(crcs(&a), crcs(&b));
     assert!(crcs(&a).len() >= 20);
     // Every check of all players' CRCs matched.
-    assert!(a.crc_checks.len() >= 10);
-    assert!(a.crc_checks.iter().all(|r| r.result == CrcCheck::Match));
-    assert!(b.crc_checks.iter().all(|r| r.result == CrcCheck::Match));
-    assert!(!a.saw_crc_mismatch() && !b.saw_crc_mismatch());
+    assert!(a.gate.crc_checks.len() >= 10);
+    assert!(a
+        .gate
+        .crc_checks
+        .iter()
+        .all(|r| r.result == CrcCheck::Match));
+    assert!(b
+        .gate
+        .crc_checks
+        .iter()
+        .all(|r| r.result == CrcCheck::Match));
+    assert!(!a.gate.saw_crc_mismatch() && !b.gate.saw_crc_mismatch());
 }
 
 #[test]
@@ -193,12 +207,12 @@ fn a_world_that_differs_is_reported_as_a_message() {
         now += 34;
         a.drive(now, 30.0, &mut Vec::new(), false).unwrap();
         b.drive(now, 30.0, &mut Vec::new(), false).unwrap();
-        notices.extend(a.take_notices());
+        notices.extend(a.gate.take_notices());
         if a.frame() > 200 && !notices.is_empty() {
             break;
         }
     }
-    assert!(a.saw_crc_mismatch(), "no mismatch found");
+    assert!(a.gate.saw_crc_mismatch(), "no mismatch found");
     assert!(notices.iter().any(|n| n.starts_with("GUI:CRCMismatch")));
-    assert!(a.mismatch_frame().unwrap() >= 50);
+    assert!(a.gate.mismatch_frame().unwrap() >= 50);
 }

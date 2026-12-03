@@ -84,6 +84,8 @@ pub trait Logic {
 pub struct SessionLogic<'r> {
     pub session: GameSession<'r>,
     pub checkpoints: Vec<Checkpoint>,
+    /// The network side of a LAN game; `None` in a local game or a replay.
+    pub net: Option<crate::net_game::NetGate>,
 }
 
 impl<'r> SessionLogic<'r> {
@@ -91,6 +93,7 @@ impl<'r> SessionLogic<'r> {
         Self {
             session,
             checkpoints: Vec::new(),
+            net: None,
         }
     }
 }
@@ -118,6 +121,30 @@ impl Logic for SessionLogic<'_> {
     }
     fn is_replay(&self) -> bool {
         self.session.replay().is_some()
+    }
+    fn networked(&self) -> bool {
+        self.net.is_some()
+    }
+    fn drive(
+        &mut self,
+        now_ms: UnsignedInt,
+        fps: f32,
+        outbox: &mut Vec<ReplayCommand>,
+        due: bool,
+    ) -> Result<bool, String> {
+        let Some(mut gate) = self.net.take() else {
+            if due {
+                let commands = std::mem::take(outbox);
+                self.step(commands)?;
+            }
+            return Ok(due);
+        };
+        let ran = gate.drive(self, now_ms, fps, outbox);
+        self.net = Some(gate);
+        ran
+    }
+    fn take_notices(&mut self) -> Vec<String> {
+        self.net.as_mut().map_or_else(Vec::new, |n| n.take_notices())
     }
 }
 
