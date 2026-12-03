@@ -367,7 +367,7 @@ impl AiStateMachine {
                 && jet::state_index(id).is_some()
                 && jet::is_ported_state(id, self.jet_states.needs_runway) =>
             {
-                if jet::is_follow_state(id) || jet::is_taxi_state(id) || id == jet::state_id::RETURNING_FOR_LANDING {
+                if jet::is_follow_state(id) || jet::is_taxi_state(id) || matches!(id, jet::state_id::RETURNING_FOR_LANDING | jet::state_id::RETURN_TO_DEAD_AIRFIELD) {
                     self.moves.xfer_jet(id, xfer)
                 } else {
                     self.jet_states.xfer(id, xfer)

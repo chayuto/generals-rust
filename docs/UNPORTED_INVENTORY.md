@@ -584,7 +584,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - client: comment: Drawable only effects (minimum height offset, sounds) are left out.
 - client: comment: The lock-on drawable is not ported: no name.
 - not-needed: comment: The rewrite for a build without either retail switch has no reference to be checked against and is not ported.
-- unknown: comment: The unported states go to the AI seams.
 
 ### `crates/zh_logic/src/modules/update/missile_ai_update.rs`
 
