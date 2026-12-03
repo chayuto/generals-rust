@@ -246,3 +246,4 @@ tokens per C++ line ported, the client is about three quarters of what remains.
 6. (2026-12-02) `wgpu` and `winit` are approved for the renderer and window (`zh_render`, `zh_app`); every other crate stays dependency-free, and audio and font crates are asked for later.
 7. (2026-12-02) macOS first: the client is built and verified on this Mac (Metal). Windows and Linux are a planned extension, deferred.
 8. (2026-12-03) `fontdue`, `cpal` and `symphonia` are approved for text and sound, in `zh_render` and `zh_app` only.
+9. (2026-12-03) Final stretch: speed over per-slice proof. Up to three workers, larger slices, unit tests and frame checks instead of per-slice C++ oracles; the merge gate (workspace tests, the 24 corpus games, and the 200 generated games when the simulation changes) stays the safety net. Fixing generated-game differences is paused for new code.
