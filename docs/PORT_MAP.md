@@ -371,6 +371,7 @@
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
@@ -417,6 +418,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/gadget_list.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_small.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget_tests.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/gui_command_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/house_color.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/in_game_ui.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/in_game_ui_tests.rs` | `implemented` |

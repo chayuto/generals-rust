@@ -81,7 +81,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_app/src/input_chain.rs`
 
-- client: comment: Left out: the window translator (10) and `GUICommandTranslator` (40), which need the window manager and the control bar.
+- client: comment: Left out: the window translator (10), which the app replaces with its own control bar routing (`App::input`).
 
 ### `crates/zh_app/src/view.rs`
 
