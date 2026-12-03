@@ -387,6 +387,7 @@
 | `zh_app` | `crates/zh_app/src/shell_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/slots.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/text_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window_paint.rs` | `implemented` |
@@ -586,6 +587,7 @@
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/font.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/frame.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/overlay.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/particles.rs` | `implemented` |

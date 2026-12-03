@@ -807,6 +807,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: A flat stand-in colour for a class without an image.
 
+### `crates/zh_render/src/font.rs`
+
+- client: comment: Not ported: the sentence of the reference is built in 4-bit textures of at most 2048 pixels, and a string wider than its texture is split into chunks;
+- not-needed: comment: The font file of a family: the bold file when `bold` is asked and one exists (the second result is `true` when the regular file stands in for it).
+
 ### `crates/zh_render/src/renderer.rs`
 
 - client: comment: A stand-in for the time-of-day object lighting (`TerrainObjectsLighting` of `GlobalData`): one sun and an ambient term, applied to the vertex normals.
