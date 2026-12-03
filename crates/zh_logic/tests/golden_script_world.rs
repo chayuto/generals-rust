@@ -828,9 +828,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         .collect();
     assert_eq!(
         new,
-        [
-            "Object::setCustomIndicatorColor",
-            "aiGuardPosition",
-        ]
+        ["Object::setCustomIndicatorColor"]
     );
+    // `aiGuardPosition` is ported (`doNamedGuard`): a unit with no AI is given no order.
 }

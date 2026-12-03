@@ -29,7 +29,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Ported (`golden_player_update.rs`, `golden_player_holdings.rs`): `Player::update` (the end of a power sabotage, the academy statistics poll, the local player's retaliation mode message, the income bucket) and `onPowerBrownOutChange` (radar and `POWERED` objects). Left: the academy records of a unit entering a tunnel network, a garrisoned building, a guard order, salvage, a sniped vehicle, a mine laid and the selection and control group messages (found by searching the port for their callers), and the dozer command set's supply center cost; the statistics are neither saved nor in a CRC, only the advice after a game reads them. Not exercised by its vectors: an academy record of a mine or a sniped vehicle, a game without a replay | `AcademyStats::record*`, `findDozerCommandSet` | the advice screen only |
 | 12 | Other module data only behaviours | `WanderAIUpdate`, `AnimationSteeringUpdate` (`WaveGuideUpdate` is ported, `wave_guide_sim.rs`). `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | particular maps and models |
-| 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
+| 13 | Smaller script stubs. Ported: `aiGuardPosition` of a named unit or one that guards for a count of frames (`object_ai_guard_here`), `createCraterInTerrain` and the pathfind map entry of a blast crater a script places (`place_object`), and `Player::createAi`, `deleteAi`, `AIPlayer::setAIDifficulty` for a script that makes a player a computer player (the frame runs its `update`). Left: | `setReceivingDifficultyBonus` (40), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only) | campaign maps |
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 
@@ -750,21 +750,15 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 - state: call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player
 - state: call: AIPlayer::newMap
-- state: call: AIPlayer::setAIDifficulty
-- state: call: AIPlayer::update
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - state: call: AcademyStats::recordIncome
 - state: call: BodyModule::getInitialHealth
 - state: call: Object::setCustomIndicatorColor
 - state: call: Object::setTeam
-- state: call: Player::createAi
-- state: call: Player::deleteAi
 - state: call: Player::initFromDict
 - state: call: Player::onPowerBrownOutChange
 - state: call: ScriptEngine::runScript
-- state: call: TerrainLogic::createCraterInTerrain
-- state: call: aiGuardPosition
 - state: call: completed waypoint of another AI module
 - not-needed: call: getHumanPlayerMask of a retail build
 - state: call: team generic script

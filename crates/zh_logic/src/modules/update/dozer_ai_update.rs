@@ -236,7 +236,7 @@ impl DozerBrain {
     }
 
     /// The primary machine's `xfer`. `version` 2 also writes the action machines.
-    fn xfer_primary(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
+    pub(super) fn xfer_primary(&mut self, xfer: &mut dyn Xfer, version: XferVersion) -> Result<(), XferError> {
         // A machine without a state takes its default one when written.
         if self.state == INVALID_STATE_ID {
             self.state = PRIMARY_IDLE;

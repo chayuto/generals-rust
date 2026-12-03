@@ -95,6 +95,24 @@ pub struct TnGuardMachine {
     has_attack: bool,
 }
 
+impl TnGuardMachine {
+    /// What the reference's save leaves out of the machine and a game goes on to use
+    /// (the guard mode, whether the entered state has an attack state, the give up
+    /// frame and the scan times of states that are not the current one): the port's
+    /// extra block holds it, either direction.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)?;
+        let mut flags = Bool::from(self.has_attack);
+        xfer.xfer_bool(&mut flags)?;
+        self.has_attack = flags != FALSE;
+        xfer.xfer_int(&mut self.mode)?;
+        xfer.xfer_unsigned_int(&mut self.give_up_frame)?;
+        xfer.xfer_unsigned_int(&mut self.idle_next_enemy_scan)?;
+        xfer.xfer_unsigned_int(&mut self.next_return_scan)
+    }
+}
+
 impl Default for TnGuardMachine {
     fn default() -> Self {
         Self {
@@ -884,4 +902,29 @@ pub(super) fn update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnTyp
     let status = update_machine(sim, ctx);
     ai(sim, ctx).machine.unlock();
     status
+}
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::*;
+    use zh_common::xfer::{XferLoad, XferSave};
+
+    /// What the reference's save leaves out of the machine comes back from the extra block.
+    #[test]
+    fn the_hidden_members_save_and_load_back() {
+        let mut machine = TnGuardMachine::default();
+        machine.has_attack = true;
+        machine.mode = 2;
+        machine.give_up_frame = 99;
+        machine.idle_next_enemy_scan = 123;
+        machine.next_return_scan = 456;
+        let mut save = XferSave::new();
+        machine.xfer_hidden(&mut save).expect("save");
+        let bytes = save.into_bytes();
+        let mut back = TnGuardMachine::default();
+        back.xfer_hidden(&mut XferLoad::new(&bytes)).expect("load");
+        assert!(back.has_attack);
+        assert_eq!((back.mode, back.give_up_frame), (2, 99));
+        assert_eq!((back.idle_next_enemy_scan, back.next_return_scan), (123, 456));
+    }
 }

@@ -436,6 +436,32 @@ pub(super) fn xfer_pending_command(
     }
 }
 
+/// What `AICommandParmsStorage::doXfer` leaves out and a game goes on to use (the
+/// source of the command, which a load gives as the zeroed pool's `CMD_FROM_PLAYER`,
+/// and the team): the port's extra block holds it, either direction.
+pub(super) fn xfer_command_hidden(
+    parms: &mut AiCommandParms,
+    xfer: &mut dyn Xfer,
+) -> Result<(), XferError> {
+    let mut version: XferVersion = 1;
+    xfer.xfer_version(&mut version, 1)?;
+    let mut source = parms.source as Int;
+    xfer.xfer_int(&mut source)?;
+    let mut team = parms.team.map_or(-1, |t| t.0 as Int);
+    xfer.xfer_int(&mut team)?;
+    if xfer.mode() == XferMode::Load {
+        parms.source = match source {
+            1 => CommandSourceType::FromScript,
+            2 => CommandSourceType::FromAi,
+            3 => CommandSourceType::FromDozer,
+            4 => CommandSourceType::DefaultSwitchWeapon,
+            _ => CommandSourceType::FromPlayer,
+        };
+        parms.team = (team >= 0).then(|| zh_common::types::TeamId(team as _));
+    }
+    Ok(())
+}
+
 /// `AICommandParmsStorage::doXfer`. What the port does not keep (the other object,
 /// the team name, the damage and the command button) is read and dropped, which
 /// saving the object again shows.
@@ -516,4 +542,27 @@ pub fn create_hack_internet_ai_update(
         pending: None,
     }));
     Box::new(ai)
+}
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::*;
+    use zh_common::xfer::{XferLoad, XferSave};
+
+    /// The source of a command is not in `AICommandParmsStorage::doXfer`; the extra
+    /// block holds it.
+    #[test]
+    fn the_source_and_team_of_a_command_save_and_load_back() {
+        let mut parms =
+            AiCommandParms::new(AiCommandType::MoveToPosition, CommandSourceType::FromScript);
+        parms.team = Some(zh_common::types::TeamId(5));
+        let mut save = XferSave::new();
+        xfer_command_hidden(&mut parms, &mut save).expect("save");
+        let bytes = save.into_bytes();
+        let mut back =
+            AiCommandParms::new(AiCommandType::MoveToPosition, CommandSourceType::FromPlayer);
+        xfer_command_hidden(&mut back, &mut XferLoad::new(&bytes)).expect("load");
+        assert_eq!(back.source, CommandSourceType::FromScript);
+        assert_eq!(back.team, Some(zh_common::types::TeamId(5)));
+    }
 }

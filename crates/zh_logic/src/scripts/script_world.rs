@@ -599,6 +599,7 @@ impl<'a> LiveWorld<'a> {
             destroyed_teams: &mut self.destroyed_teams,
             team_scripts: Some(&mut self.team_scripts),
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &self.game.stores.player_templates,
@@ -1612,9 +1613,15 @@ impl ScriptWorld for LiveWorld<'_> {
             self.sim.set_object_orientation(slot, angle);
         }
         self.sim.set_object_position(slot, at);
-        // A blast crater also reshapes the terrain and the pathfind map.
+        // A blast crater also reshapes the terrain and the pathfind map
+        // (`ScriptActions::doCreateObject`).
         if angle.is_some() && self.object_is_kind(id, KindOfType::BlastCrater as Int) {
-            self.missing("TerrainLogic::createCraterInTerrain");
+            if let Some(shape) = crate::object::ocl_runtime::terrain_shape_of(self.sim, slot) {
+                if let Some(terrain) = self.sim.terrain.terrain_logic_mut() {
+                    terrain.create_crater_in_terrain(&shape);
+                }
+            }
+            self.sim.pathfinder_add_object(slot);
         }
     }
 
@@ -1810,8 +1817,18 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn object_ai_guard_here(&mut self, _id: ObjectId, _choose_normal_locomotor: bool) {
-        self.missing("aiGuardPosition");
+    /// `doNamedGuard` and `doUnitGuardForFramecount`: leave the group, take the normal
+    /// locomotor set and guard the place the unit stands on.
+    fn object_ai_guard_here(&mut self, id: ObjectId, _choose_normal_locomotor: bool) {
+        let Some(at) = self.position_of_unit(id) else {
+            return;
+        };
+        let parms = AiCommandParms::guard_position(
+            at,
+            crate::ai::ai_guard::GUARDMODE_NORMAL,
+            crate::modules::module::CommandSourceType::FromScript,
+        );
+        self.order_unit(id, parms, true);
     }
 
     fn set_object_name(&mut self, id: ObjectId, name: &str) {
@@ -2715,6 +2732,8 @@ pub(crate) struct FramePlayers<'a> {
     pub(crate) team_scripts: Option<&'a mut Vec<(String, TeamId)>>,
     /// What saving a player's AI and tunnels also reads; `None` outside a save.
     pub(crate) save_sources: Option<SaveSources<'a>>,
+    /// `AIData::m_teamSeconds`, which a new `AIPlayer` starts with.
+    pub(crate) team_seconds: Int,
 }
 
 /// What `FramePlayers` answers from while a game is saved or loaded.
@@ -2774,18 +2793,25 @@ impl PlayerWorld for FramePlayers<'_> {
     }
     fn becoming_local_player(&mut self, _player: PlayerIndex, _yes: bool) {}
     fn local_player_update(&mut self, _player: PlayerIndex) {}
-    fn create_ai(&mut self, _player: PlayerIndex, _kind: AiKind) {
-        self.missing("Player::createAi");
+    /// `Player::setPlayerType` makes the computer player's `AIPlayer` (the frame runs its
+    /// `update` through the session's player hook, so `ai_update` has nothing to do).
+    fn create_ai(&mut self, player: PlayerIndex, kind: AiKind) {
+        let frame = self.world.frame as Int;
+        let difficulty = self.world.global_difficulty;
+        let ai = AiPlayer::new(kind, player, frame, difficulty, self.team_seconds);
+        self.ai_players.insert(player, ai);
     }
-    fn delete_ai(&mut self, _player: PlayerIndex) {
-        self.missing("Player::deleteAi");
+    /// `Player::deleteAi`.
+    fn delete_ai(&mut self, player: PlayerIndex) {
+        self.ai_players.remove(&player);
     }
-    fn set_ai_difficulty(&mut self, _player: PlayerIndex, _difficulty: Int) {
-        self.missing("AIPlayer::setAIDifficulty");
+    /// `AIPlayer::setAIDifficulty`.
+    fn set_ai_difficulty(&mut self, player: PlayerIndex, difficulty: Int) {
+        if let Some(ai) = self.ai_players.get_mut(&player) {
+            ai.difficulty = difficulty;
+        }
     }
-    fn ai_update(&mut self, _player: PlayerIndex) {
-        self.missing("AIPlayer::update");
-    }
+    fn ai_update(&mut self, _player: PlayerIndex) {}
     fn ai_new_map(&mut self, _player: PlayerIndex) {
         self.missing("AIPlayer::newMap");
     }
