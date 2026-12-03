@@ -79,8 +79,22 @@ pub struct PowerReading {
     pub supply_ratio: Real,
 }
 
+/// A change of player or game state that only sets a field (the actions of scoring, the score
+/// screen's list, the experience modifier and the radar).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlayerStateChange {
+    /// `GameLogic::enableScoring`.
+    Scoring(bool),
+    /// `Player::setListInScoreScreen`.
+    ListInScoreScreen(ScriptPlayer, bool),
+    /// `Player::setSkillPointsModifier`.
+    SkillPointsModifier(ScriptPlayer, Real),
+    /// `TheRadar->forceOn( localPlayer, true )`.
+    RadarForceOnLocal,
+}
+
 /// Calls into the client and the game flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ScriptUiCommand {
     /// `ScriptActions::closeWindows` and `GameLogic::closeWindows`.
     CloseWindows,
@@ -94,6 +108,9 @@ pub enum ScriptUiCommand {
     LetterBox(bool),
     /// An action that changes only what the client shows or plays, by type.
     Client(Int),
+    /// An action the client carries out with its own state (the camera, the input lock), by type
+    /// and parameters; waypoints and objects are still names.
+    Action(Int, Vec<super::scripts::Parameter>),
 }
 
 /// What a hunt or attack action of `ScriptActions` asks of the world.
@@ -420,6 +437,11 @@ pub trait ScriptWorld {
     fn object_ai_is_idle(&self, id: ObjectId) -> Option<bool>;
     /// `aiIdle(CMD_FROM_SCRIPT)`.
     fn object_ai_idle(&mut self, id: ObjectId);
+    /// The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has
+    /// nothing to change (`true`), `false` would count the action as unported.
+    fn set_player_state(&mut self, _change: PlayerStateChange) -> bool {
+        true
+    }
     /// `aiGuardPosition` of the object's own position, normal guard mode.
     fn object_ai_guard_here(&mut self, id: ObjectId, choose_normal_locomotor: bool);
     fn set_object_name(&mut self, id: ObjectId, name: &str);
@@ -428,6 +450,10 @@ pub trait ScriptWorld {
     fn destroy_object(&mut self, id: ObjectId);
     /// `Object::kill`.
     fn kill_object(&mut self, id: ObjectId);
+    /// `ScriptActions::doNamedSetHeld`: `setDisabledUntil( DISABLED_HELD, held ? FOREVER : NEVER )`.
+    fn set_object_held(&mut self, _id: ObjectId, _held: bool) {}
+    /// `ScriptActions::doNamedDamage`: unresistable, normal death, no source.
+    fn damage_object(&mut self, _id: ObjectId, _amount: Int) {}
     /// `setReceivingDifficultyBonus` on every object.
     fn set_all_difficulty_bonuses(&mut self, enable: bool);
 

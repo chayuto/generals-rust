@@ -1364,6 +1364,30 @@ impl ScriptWorld for LiveWorld<'_> {
         Some(self.sim.ai_is_idle(slot) != FALSE)
     }
 
+    fn set_player_state(&mut self, change: super::script_engine::PlayerStateChange) -> bool {
+        use super::script_engine::PlayerStateChange as C;
+        match change {
+            C::Scoring(on) => self.sim.world.scoring_enabled = Bool::from(on),
+            C::ListInScoreScreen(player, on) => {
+                let Some(p) = self.sim.world.players.player_mut(player) else {
+                    return true;
+                };
+                p.list_in_score_screen = on;
+            }
+            C::SkillPointsModifier(player, modifier) => {
+                let Some(p) = self.sim.world.players.player_mut(player) else {
+                    return true;
+                };
+                p.skill_points_modifier = modifier;
+            }
+            C::RadarForceOnLocal => {
+                let local = self.sim.world.players.local_player();
+                self.sim.world.radar.force_on(local, zh_common::types::TRUE);
+            }
+        }
+        true
+    }
+
     fn object_ai_idle(&mut self, id: ObjectId) {
         if let Some(slot) = self.slot(id) {
             self.sim
@@ -1400,6 +1424,29 @@ impl ScriptWorld for LiveWorld<'_> {
                 crate::rules::combat_types::DamageType::Unresistable,
                 crate::rules::combat_types::DeathType::Normal,
             );
+        }
+    }
+
+    fn set_object_held(&mut self, id: ObjectId, held: bool) {
+        use crate::rules::disabled_types::DisabledType;
+        let Some(slot) = self.sim.world.objects.slot_by_id(id) else {
+            return;
+        };
+        if held {
+            self.sim.set_disabled(slot, DisabledType::Held);
+        } else {
+            self.sim.clear_disabled(slot, DisabledType::Held);
+        }
+    }
+
+    fn damage_object(&mut self, id: ObjectId, amount: Int) {
+        if let Some(slot) = self.sim.world.objects.slot_by_id(id) {
+            let mut dmg = crate::combat::damage::DamageInfo::default();
+            dmg.input.damage_type = crate::rules::combat_types::DamageType::Unresistable;
+            dmg.input.death_type = crate::rules::combat_types::DeathType::Normal;
+            dmg.input.source_id = ObjectId::INVALID;
+            dmg.input.amount = amount as zh_common::types::Real;
+            self.sim.attempt_damage(slot, &mut dmg);
         }
     }
 
@@ -2239,7 +2286,7 @@ impl PlayerWorld for FramePlayers<'_> {
         false
     }
     fn global_difficulty(&self) -> Int {
-        1
+        self.world.global_difficulty
     }
     fn force_skirmish_ai(&self) -> bool {
         false

@@ -14,7 +14,7 @@ use zh_client_core::particle_sys::ParticleSettings;
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
-use zh_common::io::recorder::ReplayReader;
+use zh_common::io::recorder::{GameOptions, ReplayReader};
 use zh_common::math::Coord3D;
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
@@ -312,6 +312,55 @@ impl Retail {
         let session = GameSession::start(loader, parms, None)
             .map_err(|e| format!("the game did not start: {e:?}"))?;
         Ok((session, path, bytes))
+    }
+}
+
+impl Retail {
+    /// A campaign mission: the map plays as its own scripts set it up (`TheGameInfo` is null in a
+    /// single player game, so the sides list names the human, `playerIsHuman`, and the scripts
+    /// run), at the campaign's `difficulty`. `map` is the mission's `Map`, a path such as
+    /// `Maps\\USA01\\USA01.map`.
+    pub fn start_mission(
+        &self,
+        map: &str,
+        difficulty: crate::campaign::Difficulty,
+        challenge_template: Option<i32>,
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<App<SessionLogic<'static>>, String> {
+        let loader = self.loader();
+        let data = ClientData::from(&loader);
+        let mut options = GameOptions {
+            map: map.as_bytes().to_vec(),
+            ..GameOptions::default()
+        };
+        // A challenge match has the game info the challenge menu filled: one human slot
+        // (`TheChallengeGameInfo`, `startNextCampaignGame`) playing as the chosen general; the
+        // opponents come from the map's own sides.
+        if let Some(template) = challenge_template {
+            options.slots[0] = zh_common::io::recorder::ReplaySlot {
+                state: zh_common::io::recorder::slot_state::PLAYER,
+                accepted: true,
+                has_map: true,
+                player_template: template,
+                team_number: -1,
+                name: "Player".chars().map(|c| c as u32).collect(),
+                ..Default::default()
+            };
+        }
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or_else(|| format!("the map {map} is not installed"))?;
+        if challenge_template.is_none() {
+            parms.game = None;
+        }
+        parms.seed = 0;
+        parms.difficulty = difficulty as i32;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let map_bytes = parms.map.bytes.clone();
+        let session = GameSession::start(loader, parms, None)
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        self.finish(session, &map_bytes, data, width, height, draw)
     }
 }
 

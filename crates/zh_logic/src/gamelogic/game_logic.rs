@@ -94,6 +94,9 @@ pub struct StartParms {
     pub game: Option<GameOptions>,
     /// The logic seed (`InitRandom`) when there is no `game`.
     pub seed: UnsignedInt,
+    /// `ScriptEngine::setGlobalDifficulty`: `GameDifficulty` of a single player game (1, normal,
+    /// is the default of every other game).
+    pub difficulty: Int,
     /// `Data\Scripts\SkirmishScripts.scb`.
     pub skirmish_scripts: Option<Vec<u8>>,
     /// `Data\Scripts\MultiplayerScripts.scb`, the victory and defeat scripts.
@@ -428,6 +431,8 @@ struct StartWorld<'a> {
     /// `AIData::m_teamSeconds`.
     team_seconds: Int,
     report: &'a mut StartReport,
+    /// `ScriptEngine::getGlobalDifficulty`.
+    difficulty: Int,
 }
 
 impl PlayerWorld for StartWorld<'_> {
@@ -444,8 +449,7 @@ impl PlayerWorld for StartWorld<'_> {
         self.occupied.get(slot).copied().unwrap_or(false)
     }
     fn global_difficulty(&self) -> Int {
-        // `DIFFICULTY_NORMAL`.
-        1
+        self.difficulty
     }
     fn force_skirmish_ai(&self) -> bool {
         false
@@ -615,6 +619,7 @@ impl Env<'_> {
             })
             .collect();
         let mut world = StartWorld {
+            difficulty: sim.world.global_difficulty,
             sides_keys: self.sides_keys,
             script_copies: Vec::new(),
             frame: sim.world.frame,
@@ -1718,6 +1723,7 @@ pub fn start_new_game_observed(
     sim.world.frame = 0;
     sim.world.next_object_id = 1;
     // A new game keeps the restriction itself: a replay or save has no `TheGameInfo`.
+    sim.world.global_difficulty = parms.difficulty;
     sim.world.superweapon_restriction = game.as_ref().map_or(0, |g| g.superweapon_restriction);
 
     // The terrain, whose waypoints stand in for `TheMapCache` too.

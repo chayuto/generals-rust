@@ -51,7 +51,18 @@ use crate::pacer::FramePacer;
 use crate::view::TacticalView;
 
 /// What the loop needs of the game logic: a game that steps a frame at a time.
+/// What the scripts of a game ask of the client, for [`crate::script_ui::ScriptClient`].
+pub struct ScriptView<'a> {
+    pub ui: &'a [zh_logic::scripts::script_engine::ScriptUiCommand],
+    pub waypoints: &'a [(String, zh_common::math::Coord3D)],
+    pub named: &'a [(String, zh_common::types::ObjectId)],
+}
+
 pub trait Logic {
+    /// The scripts' calls into the client (the camera, the input lock); `None` for a stand-in.
+    fn script_ui(&self) -> Option<ScriptView<'_>> {
+        None
+    }
     /// `TheGameLogic->getFrame()`.
     fn frame(&self) -> UnsignedInt;
     /// One `GameLogic::update`, running `commands` on this frame's command list.
@@ -137,6 +148,14 @@ impl<'r> SessionLogic<'r> {
 }
 
 impl Logic for SessionLogic<'_> {
+    fn script_ui(&self) -> Option<ScriptView<'_>> {
+        let state = &self.session.state;
+        Some(ScriptView {
+            ui: &state.scripts.ui,
+            waypoints: &state.waypoints,
+            named: &state.named_objects,
+        })
+    }
     fn frame(&self) -> UnsignedInt {
         self.session.frame()
     }
@@ -288,6 +307,8 @@ pub struct App<L: Logic> {
     pub logic: L,
     pub pacer: FramePacer,
     pub view: TacticalView,
+    /// The scripts' camera and input lock.
+    pub script_client: crate::script_ui::ScriptClient,
     pub ui: UiState,
     pub input: InputChain,
     pub client: LiveClient,
@@ -352,6 +373,7 @@ impl<L: Logic> App<L> {
             logic,
             pacer,
             view,
+            script_client: crate::script_ui::ScriptClient::default(),
             ui: UiState::default(),
             input: InputChain::new(w, h),
             client: LiveClient::new(),
@@ -399,6 +421,10 @@ impl<L: Logic> App<L> {
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // `TheInGameUI->isInputEnabled()`: a cinematic of the scripts has the player's input off.
+        if self.script_client.input_locked {
+            return;
+        }
         // A click or the wheel over a window of the control bar is the interface's, not the
         // world's (`GameWindowManager::winProcessMouseEvent` before the translators). The left
         // button goes to the bar's windows at the next client frame.
@@ -570,6 +596,7 @@ impl<L: Logic> App<L> {
         }
         let notices = self.logic.take_notices();
         self.notices.extend(notices);
+        self.run_script_client(dt);
         // The radar is made once the map and the simulation are there, and follows the logic.
         if let (None, Some(sim), Some(_)) = (&self.radar, self.logic.sim(), &self.control_bar) {
             self.radar = Some(crate::radar_ui::RadarUi::new(sim, self.scene.as_ref()));
@@ -619,6 +646,29 @@ impl<L: Logic> App<L> {
             clicks: std::mem::take(&mut self.sound_clicks),
         });
         self.sound_commands_seen = self.sent.len();
+    }
+
+    /// The scripts' camera moves and input lock, then the move in progress by `dt` seconds.
+    fn run_script_client(&mut self, dt: f32) {
+        if let Some(sv) = self.logic.script_ui() {
+            let sim = self.logic.sim();
+            let waypoint = |name: &str| {
+                sv.waypoints
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                    .map(|(_, p)| *p)
+            };
+            let object = |name: &str| {
+                let id = sv.named.iter().find(|(n, _)| n == name)?.1;
+                let sim = sim?;
+                let slot = sim.world.objects.slot_by_id(id)?;
+                Some(*sim.world.objects.get(slot)?.thing.get_position())
+            };
+            self.script_client
+                .pump(sv.ui, &mut self.view, &waypoint, &object);
+        }
+        self.script_client.update(dt, &mut self.view);
     }
 
     /// `GameClient::step`: the drawables and the effects follow the logic frame that just ran.

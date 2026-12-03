@@ -18,6 +18,7 @@ use zh_common::types::{Int, ObjectId, Real, UnsignedInt};
 use zh_common::xfer::{XferLoad, XferSave};
 use zh_logic::gamelogic::global_data::GameDifficulty;
 use zh_logic::scripts::script_types::{action_type as at, condition_type as ct};
+use zh_logic::scripts::script_actions::{CLIENT_CAMERA_ACTIONS, CLIENT_VISUAL_ACTIONS};
 use zh_logic::scripts::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/SCRIPT_ENGINE.json");
@@ -1260,9 +1261,26 @@ fn script_engine_matches_the_reference() {
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
     ];
+    // The client's camera, input lock and visuals go out as `ScriptUiCommand::Action`
+    // (`client_actions_go_to_the_client`); the five that set a field are `PlayerStateChange`s.
+    let client: Vec<Int> = [CLIENT_CAMERA_ACTIONS, CLIENT_VISUAL_ACTIONS]
+        .concat()
+        .into_iter()
+        .chain([
+            at::ENABLE_SCORING,
+            at::DISABLE_SCORING,
+            at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
+            at::PLAYER_AFFECT_RECEIVING_EXPERIENCE,
+            at::RADAR_FORCE_ENABLE,
+            at::MOVIE_PLAY_FULLSCREEN,
+            at::MOVIE_PLAY_RADAR,
+            at::NAMED_DAMAGE,
+            at::NAMED_SET_HELD,
+        ])
+        .collect();
     for a in PORTED_ACTIONS {
         assert!(
-            met_actions.contains(a) || headless.contains(a),
+            met_actions.contains(a) || headless.contains(a) || client.contains(a),
             "action {a} never generated"
         );
     }
@@ -1454,7 +1472,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 172);
+    assert_eq!(PORTED_ACTIONS.len(), 235);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -2058,4 +2076,23 @@ fn an_action_that_changes_the_object_count_is_heard_in_the_same_update() {
         &mut action(at::NAMED_KILL, vec![text("<This Object>")]),
     );
     assert_eq!(engine.frame_object_count_changed, 50);
+}
+
+#[test]
+fn client_actions_go_to_the_client() {
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    let mut parms = vec![Parameter::new(ParameterType::Script, 0); 2];
+    parms[0].string_val = "Way".to_owned();
+    parms[1].real_val = 3.0;
+    engine.execute_action(&mut world, &mut action(at::MOVE_CAMERA_TO, parms.clone()));
+    engine.execute_action(&mut world, &mut action(at::DISABLE_INPUT, Vec::new()));
+    assert_eq!(world.unported, 0);
+    assert_eq!(
+        world.ui,
+        [
+            ScriptUiCommand::Action(at::MOVE_CAMERA_TO, parms),
+            ScriptUiCommand::Action(at::DISABLE_INPUT, Vec::new()),
+        ]
+    );
 }

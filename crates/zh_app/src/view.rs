@@ -62,7 +62,7 @@ pub struct TacticalView {
     pub height: i32,
     /// `m_scrollAmount`.
     pub scroll_amount: Coord2D,
-    default_height: Real,
+    pub default_height: Real,
 }
 
 fn normalize_angle(a: Real) -> Real {

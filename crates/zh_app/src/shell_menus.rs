@@ -65,6 +65,13 @@ pub enum ShellEvent {
     /// A kick button of the disconnect screen: the position in the menu's list of the other
     /// players (`TheDisconnectMenu->voteForPlayer`).
     DisconnectVote(usize),
+    /// A campaign or a challenge general was chosen: play the current mission (the briefing, then
+    /// the game).
+    StartCampaign,
+    /// The score screen's continue after a mission: the next one, or the same after a loss.
+    ContinueCampaign,
+    /// The score screen's OK: `setCampaign( "" )`.
+    LeaveCampaign,
 }
 
 /// What a callback asks of the shell.
@@ -104,6 +111,9 @@ pub enum Kind {
     LanLobby,
     LanGame,
     Disconnect,
+    Challenge,
+    /// The mission briefing, `SinglePlayerLoadScreen.wnd`.
+    Briefing,
     Other,
 }
 
@@ -123,6 +133,8 @@ impl Kind {
             "disconnectscreen.wnd" => Kind::Disconnect,
             "lanlobbymenu.wnd" => Kind::LanLobby,
             "langameoptionsmenu.wnd" => Kind::LanGame,
+            "challengemenu.wnd" => Kind::Challenge,
+            "singleplayerloadscreen.wnd" => Kind::Briefing,
             _ => Kind::Other,
         }
     }
@@ -172,6 +184,14 @@ pub struct ShellData {
     pub lan_name: String,
     /// Why the last LAN game could not start.
     pub lan_error: Option<String>,
+    /// `TheCampaignManager`.
+    pub campaign: crate::campaign::CampaignManager,
+    /// The twelve generals of the challenge.
+    pub generals: Vec<crate::campaign_menus::GeneralInfo>,
+    /// What the briefing screen shows.
+    pub briefing: Option<crate::campaign_menus::Briefing>,
+    /// What the score screen shows of the campaign, when the game was a campaign mission.
+    pub score_campaign: Option<crate::campaign_menus::ScoreCampaign>,
 }
 
 impl ShellData {
@@ -208,6 +228,7 @@ pub struct Menus {
     pub options: OptionsMenu,
     pub quit: QuitMenu,
     pub lan: crate::lan_menus::LanMenus,
+    pub challenge: crate::campaign_menus::ChallengeMenu,
     /// How many of the disconnect screen's log lines are in its list.
     pub disconnect_logged: usize,
     /// Layouts that are shutting down and wait for their transitions: the layout, and whether the
@@ -238,6 +259,7 @@ impl GuiHost for Host<'_> {
             "DisconnectControlSystem" => disconnect_system(self, mgr, win, msg),
             "LanLobbyMenuSystem" => crate::lan_menus::lobby_system(self, mgr, win, msg),
             "LanGameOptionsMenuSystem" => crate::lan_menus::game_system(self, mgr, win, msg),
+            "ChallengeMenuSystem" => crate::campaign_menus::challenge_system(self, mgr, win, msg),
             _ => Handled::Ignored,
         }
     }
@@ -377,12 +399,63 @@ impl DropDown {
     }
 }
 
+/// A faction button of the single player panel and the transition groups and window it moves.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Side {
+    pub button: &'static str,
+    pub campaign: &'static str,
+    pub window: &'static str,
+    pub faction_group: &'static str,
+    pub back_group: &'static str,
+    pub difficulty_group: &'static str,
+}
+
+pub const SIDES: [Side; 4] = [
+    Side {
+        button: "ButtonUSA",
+        campaign: "USA",
+        window: "MainMenu.wnd:WinFactionUS",
+        faction_group: "MainMenuFactionUS",
+        back_group: "MainMenuSinglePlayerMenuBackUS",
+        difficulty_group: "MainMenuDifficultyMenuUS",
+    },
+    Side {
+        button: "ButtonGLA",
+        campaign: "GLA",
+        window: "MainMenu.wnd:WinFactionGLA",
+        faction_group: "MainMenuFactionGLA",
+        back_group: "MainMenuSinglePlayerMenuBackGLA",
+        difficulty_group: "MainMenuDifficultyMenuGLA",
+    },
+    Side {
+        button: "ButtonChina",
+        campaign: "China",
+        window: "MainMenu.wnd:WinFactionChina",
+        faction_group: "MainMenuFactionChina",
+        back_group: "MainMenuSinglePlayerMenuBackChina",
+        difficulty_group: "MainMenuDifficultyMenuChina",
+    },
+    // The Generals Challenge: no campaign until a general is chosen.
+    Side {
+        button: "ButtonChallenge",
+        campaign: "",
+        window: "MainMenu.wnd:WinFactionTraining",
+        faction_group: "MainMenuFactionTraining",
+        back_group: "MainMenuSinglePlayerMenuBackTraining",
+        difficulty_group: "MainMenuDifficultyMenuTraining",
+    },
+];
+
 /// The statics of `MainMenu.cpp`.
 #[derive(Default)]
 pub struct MainMenu {
     pub button_pushed: bool,
     pub dont_allow_transitions: bool,
     pub campaign_selected: bool,
+    /// `launchChallengeMenu`: the difficulty panel leads to the challenge's general screen.
+    pub launch_challenge: bool,
+    /// The faction panel the difficulty panel replaced (`showSide`), by its transition names.
+    pub side: Option<&'static Side>,
     pub just_entered: bool,
     pub initial_gadget_delay: i32,
     pub is_shutting_down: bool,
@@ -652,7 +725,62 @@ fn main_button(h: &mut Host, mgr: &mut WindowManager, id: &str) {
             h.cmds.push(Cmd::Pop);
             h.cmds.push(Cmd::Event(ShellEvent::Quit));
         }
-        // The other buttons (campaigns, load, replay, online) lead to screens not ported.
+        // A campaign (or the challenge) of the single player panel: the faction's picture goes
+        // and the difficulty panel comes.
+        _ if SIDES.iter().any(|s| s.button == id) => {
+            if h.menus.main.campaign_selected || blocked {
+                return;
+            }
+            let Some(side) = SIDES.iter().find(|s| s.button == id) else {
+                return;
+            };
+            h.menus.main.launch_challenge = id == "ButtonChallenge";
+            if !h.menus.main.launch_challenge {
+                h.data.campaign.set_campaign(side.campaign);
+            }
+            h.menus.main.side = Some(side);
+            h.menus.main.campaign_selected = true;
+            show_drop_down(h, mgr, DropDown::Difficulty);
+            h.set_group(mgr, side.faction_group);
+            h.remove_group(mgr, side.faction_group);
+            h.hide(mgr, side.window, true);
+            h.reverse_group(mgr, side.back_group);
+            h.set_group(mgr, side.difficulty_group);
+        }
+        // `prepareCampaignGame`: the difficulty is kept and the mission (or the general
+        // screen of the challenge) comes next.
+        "ButtonEasy" | "ButtonMedium" | "ButtonHard" => {
+            if blocked || !h.menus.main.campaign_selected {
+                return;
+            }
+            h.data.campaign.difficulty = match id {
+                "ButtonEasy" => crate::campaign::Difficulty::Easy,
+                "ButtonHard" => crate::campaign::Difficulty::Hard,
+                _ => crate::campaign::Difficulty::Normal,
+            };
+            h.menus.main.dont_allow_transitions = true;
+            h.menus.main.button_pushed = false;
+            if h.menus.main.launch_challenge {
+                h.push("Menus/ChallengeMenu.wnd");
+            } else {
+                h.cmds.push(Cmd::Event(ShellEvent::StartCampaign));
+            }
+        }
+        "ButtonDiffBack" => {
+            if blocked || !h.menus.main.campaign_selected {
+                return;
+            }
+            h.data.campaign.set_campaign("");
+            h.menus.main.campaign_selected = false;
+            h.menus.main.launch_challenge = false;
+            show_drop_down(h, mgr, DropDown::Single);
+            if let Some(side) = h.menus.main.side.take() {
+                h.remove_group(mgr, side.difficulty_group);
+                h.hide(mgr, side.window, false);
+            }
+            h.set_group(mgr, "MainMenuSinglePlayerMenu");
+        }
+        // The other buttons (load, replay, online) lead to screens not ported.
         _ => {}
     }
 }
@@ -1309,7 +1437,18 @@ pub fn score_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
     for i in 0..8 {
         h.hide(mgr, &format!("{SCORE}:GameWindowWinner{i}"), true);
     }
-    h.hide(mgr, &format!("{SCORE}:ButtonContinue"), true);
+    // A campaign mission: Continue goes to the next mission, or retries after a loss.
+    let campaign = h.data.score_campaign;
+    h.hide(mgr, &format!("{SCORE}:ButtonContinue"), campaign.is_none());
+    if let Some(c) = campaign {
+        let label = match (c.victorious, c.finished) {
+            (true, true) => "GUI:EndCampaign",
+            (true, false) => "GUI:SaveAndContinue",
+            (false, _) => "GUI:Retry",
+        };
+        let text = h.data.text.text(label);
+        h.set_text_of(mgr, &format!("{SCORE}:ButtonContinue"), &text);
+    }
     h.hide(mgr, &format!("{SCORE}:ButtonSaveReplay"), true);
     h.hide(mgr, &format!("{SCORE}:ButtonBuddy"), true);
     mgr.layout_hide(layout, false);
@@ -1327,8 +1466,22 @@ pub fn score_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mu
         }
         GBM_SELECTED => {
             if let Some(from) = msg.from {
-                if short(mgr, from) == "ButtonOk" {
-                    h.cmds.push(Cmd::Pop);
+                match short(mgr, from).as_str() {
+                    "ButtonOk" => {
+                        h.cmds.push(Cmd::Pop);
+                        if h.data.score_campaign.is_some() {
+                            h.cmds.push(Cmd::Event(ShellEvent::LeaveCampaign));
+                        }
+                    }
+                    "ButtonContinue" => match h.data.score_campaign {
+                        Some(c) if c.victorious && c.finished => {
+                            h.cmds.push(Cmd::Pop);
+                            h.cmds.push(Cmd::Event(ShellEvent::LeaveCampaign));
+                        }
+                        Some(_) => h.cmds.push(Cmd::Event(ShellEvent::ContinueCampaign)),
+                        None => {}
+                    },
+                    _ => {}
                 }
             }
             Handled::Handled
