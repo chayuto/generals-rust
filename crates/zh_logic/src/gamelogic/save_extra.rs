@@ -12,14 +12,15 @@
 
 use std::collections::BTreeMap;
 
-use zh_common::types::{Int, ObjectId, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::math::Coord3D;
-use zh_common::types::Bool;
+use zh_common::types::{Bool, FALSE, TRUE};
+use zh_common::types::{Int, ObjectId, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 
-use crate::arena::{ModuleSlot, ObjectSlot};
-use crate::modules::update::ai_update::AiUpdate;
 use crate::ai::ai_group::{AiGroup, AiGroups};
+use crate::arena::{ModuleSlot, ObjectSlot};
+use crate::modules::body::inactive_body::InactiveBody;
+use crate::modules::update::ai_update::AiUpdate;
 use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
 use crate::sim::{SimApi, SimContext, SimView};
 
@@ -28,22 +29,33 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
 const VERSION: XferVersion = 1;
 
-/// Runs `act` on the AI module of the object in `slot`, if it has one.
+/// Runs `act` on the module of class `T` of the object in `slot`, if it has one
+/// (a body module is the object's body slot).
+fn with_module<T: 'static, R>(
+    sim: &mut SimContext,
+    slot: ObjectSlot,
+    act: impl FnOnce(&mut T) -> R,
+) -> Option<R> {
+    let object = sim.world.objects.get(slot)?;
+    let mut modules: Vec<ModuleSlot> = object.behaviors.iter().map(|&(ms, _)| ms).collect();
+    modules.extend(object.body_slot);
+    let mut act = Some(act);
+    modules.iter().find_map(|&ms| {
+        sim.dispatch_module(ms, |module, _, _| {
+            let found = module.as_any_mut()?.downcast_mut::<T>()?;
+            act.take().map(|act| act(found))
+        })
+        .ok()
+        .flatten()
+    })
+}
+
 fn with_ai<R>(
     sim: &mut SimContext,
     slot: ObjectSlot,
     act: impl FnOnce(&mut AiUpdate) -> R,
 ) -> Option<R> {
-    let modules = sim.world.objects.get(slot)?.behaviors.clone();
-    let mut act = Some(act);
-    modules.iter().find_map(|&(ms, _)| {
-        sim.dispatch_module(ms, |module, _, _| {
-            let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
-            act.take().map(|act| act(ai))
-        })
-        .ok()
-        .flatten()
-    })
+    with_module::<AiUpdate, R>(sim, slot, act)
 }
 
 /// The update modules in heap order, as object id and index in its module list.
@@ -197,6 +209,21 @@ pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferErro
         flags.xfer_named(x, &MODEL_CONDITION_NAMES)?;
     }
 
+    // Debris that has died already (`InactiveBody::m_dieCalled` has no `xfer`).
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    let mut died = Vec::new();
+    for slot in slots {
+        let id = sim.world.objects.id_of(slot);
+        if with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE) == Some(true) {
+            died.extend(id);
+        }
+    }
+    let mut count = died.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for mut id in died {
+        x.xfer_object_id(&mut id)?;
+    }
+
     // The hidden members of each AI module.
     let slots: Vec<_> = sim.world.objects.world_iter().collect();
     let mut ais = Vec::new();
@@ -205,7 +232,10 @@ pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferErro
             continue;
         };
         let mut bytes = XferSave::new();
-        if with_ai(sim, slot, |ai| ai.xfer_hidden(&mut bytes)).transpose()?.is_some() {
+        if with_ai(sim, slot, |ai| ai.xfer_hidden(&mut bytes))
+            .transpose()?
+            .is_some()
+        {
             ais.push((id, bytes.into_bytes()));
         }
     }
@@ -304,6 +334,16 @@ pub fn load_extra(sim: &mut SimContext, x: &mut XferLoad<'_>) -> Result<(), Xfer
             if let Some(object) = sim.world.objects.get_mut(slot) {
                 object.model_condition = flags;
             }
+        }
+    }
+
+    let mut count: UnsignedInt = 0;
+    x.xfer_unsigned_int(&mut count)?;
+    for _ in 0..count {
+        let mut id = ObjectId::INVALID;
+        x.xfer_object_id(&mut id)?;
+        if let Some(slot) = sim.world.objects.slot_by_id(id) {
+            with_module::<InactiveBody, _>(sim, slot, |b| b.die_called = TRUE);
         }
     }
 

@@ -18,7 +18,6 @@ use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::ReplayReader;
 use zh_common::types::{DrawableId, ObjectId};
-use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_common::xfer::game_state::{CampaignState, SaveDate};
 use zh_common::xfer::game_state_map::MapDirs;
 use zh_logic::gamelogic::game_crc::{game_crc_sites, CrcStrings};
@@ -28,6 +27,7 @@ use zh_logic::gamelogic::load_game::load_game;
 use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::save_object::{save_object, ObjectSaveEnv};
 use zh_logic::gamelogic::session::GameSession;
+use zh_logic::modules::update::ai_update::AiUpdate;
 
 const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
 const GAME_REPLAY: i32 = 3;
@@ -165,19 +165,32 @@ fn digest(session: &mut GameSession<'_>) -> Digest {
     let mut trace = Vec::new();
     let mut sites = Vec::new();
     let (sim, _) = session.save_parts();
-    game_crc_sites(sim, CrcStrings::LengthPrefixed, Some(&mut trace), Some(&mut sites))
-        .expect("crc");
+    game_crc_sites(
+        sim,
+        CrcStrings::LengthPrefixed,
+        Some(&mut trace),
+        Some(&mut sites),
+    )
+    .expect("crc");
     trace
         .into_iter()
         .zip(sites)
         .map(|((section, key, bytes), site)| {
-            (section, key, bytes, format!("{}:{}", site.file(), site.line()))
+            (
+                section,
+                key,
+                bytes,
+                format!("{}:{}", site.file(), site.line()),
+            )
         })
         .collect()
 }
 
 fn same(a: &Digest, b: &Digest) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == b.2)
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == b.2)
 }
 
 /// The transfers of each object or section, in order.
@@ -229,7 +242,11 @@ fn describe(a: &Digest, b: &Digest) -> String {
         .take(5)
         .map(|g| g.0)
         .collect();
-    format!("{} groups, {} loaded; only loaded: {only:?}", ga.len(), gb.len())
+    format!(
+        "{} groups, {} loaded; only loaded: {only:?}",
+        ga.len(),
+        gb.len()
+    )
 }
 
 fn wanted(frames: &[u32], at: u32) -> bool {
@@ -446,7 +463,14 @@ fn detail_of_a_difference() {
                 load_game(sim, parts, &file, &map, true).expect("load");
             }
             loaded.session.skip_replay_to(n);
-            let mut before = (snapshots(&mut saved.session), snapshots(&mut loaded.session));
+            eprintln!("saved 178: {}", schedules(&mut saved.session, 178));
+            eprintln!("loaded 178: {}", schedules(&mut loaded.session, 178));
+            eprintln!("saved: {}", ring_info(&mut saved.session));
+            eprintln!("loaded: {}", ring_info(&mut loaded.session));
+            let mut before = (
+                snapshots(&mut saved.session),
+                snapshots(&mut loaded.session),
+            );
             for played in 0..PLAYED {
                 let ours = digest(&mut saved.session);
                 let theirs = digest(&mut loaded.session);
@@ -455,9 +479,19 @@ fn detail_of_a_difference() {
                     for line in snapshot_diff(&before.0, &before.1) {
                         eprintln!("one frame before: {line}");
                     }
+                    let now = (
+                        snapshots(&mut saved.session),
+                        snapshots(&mut loaded.session),
+                    );
+                    for line in snapshot_diff(&now.0, &now.1) {
+                        eprintln!("at that frame: {line}");
+                    }
                     return;
                 }
-                let now = (snapshots(&mut saved.session), snapshots(&mut loaded.session));
+                let now = (
+                    snapshots(&mut saved.session),
+                    snapshots(&mut loaded.session),
+                );
                 let diff = snapshot_diff(&now.0, &now.1);
                 if !diff.is_empty() {
                     eprintln!("saved state differs at {played}: {diff:?}");
@@ -528,8 +562,11 @@ impl zh_common::xfer::Xfer for SiteXfer {
     #[track_caller]
     fn xfer_bytes(&mut self, buf: &mut [u8]) -> Result<(), zh_common::xfer::XferError> {
         let site = std::panic::Location::caller();
-        self.sites
-            .push((self.size, buf.len(), format!("{}:{}", site.file(), site.line())));
+        self.sites.push((
+            self.size,
+            buf.len(),
+            format!("{}:{}", site.file(), site.line()),
+        ));
         self.size += buf.len();
         Ok(())
     }
@@ -540,4 +577,41 @@ impl zh_common::xfer::Xfer for SiteXfer {
     ) -> Result<(), zh_common::xfer::XferError> {
         snapshot.xfer(self)
     }
+}
+
+fn ring_info(game: &mut GameSession<'_>) -> String {
+    let (sim, _) = game.save_parts();
+    let p = sim.world.pathfinder.as_ref().expect("pathfinder");
+    let (ring, head, tail) = p.queue_state();
+    let live: Vec<_> = ring.iter().filter(|i| i.0 > 0).map(|i| i.0).collect();
+    format!(
+        "ring {live:?} head {head} tail {tail} cells {}",
+        p.cumulative_cells_allocated
+    )
+}
+
+/// The heap's own schedule of every update module of the object: module index, next call.
+fn schedules(game: &mut GameSession<'_>, id: i32) -> String {
+    let (sim, _) = game.save_parts();
+    let Some(slot) = sim.world.objects.slot_by_id(ObjectId(id)) else {
+        return "gone".to_owned();
+    };
+    let list = sim
+        .world
+        .objects
+        .get(slot)
+        .map(|o| o.behaviors.clone())
+        .unwrap_or_default();
+    let heap = sim.world.sleepy_updates.as_slice().to_vec();
+    list.iter()
+        .enumerate()
+        .filter(|(_, (ms, _))| heap.contains(ms))
+        .map(|(i, &(ms, _))| {
+            let at = heap.iter().position(|h| *h == ms).unwrap_or(0);
+            format!(
+                "[{i}: next {} heap {at}]",
+                sim.world.modules.meta(ms).schedule.next_call_frame()
+            )
+        })
+        .collect()
 }

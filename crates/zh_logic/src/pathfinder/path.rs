@@ -735,6 +735,25 @@ impl Path {
         self.cpop_recent_start = None;
     }
 
+    /// The point-on-path cache, which `Path::xfer` leaves out; the port's extra save
+    /// block holds it so that a loaded path answers as the saved one did.
+    pub fn xfer_cache(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let mut valid = Bool::from(self.cpop_valid);
+        xfer.xfer_bool(&mut valid)?;
+        self.cpop_valid = valid != 0;
+        xfer.xfer_int(&mut self.cpop_countdown)?;
+        xfer.xfer_coord3d(&mut self.cpop_in)?;
+        xfer.xfer_real(&mut self.cpop_out.dist_along_path)?;
+        xfer.xfer_coord3d(&mut self.cpop_out.pos_on_path)?;
+        let mut layer = self.cpop_out.layer as Int;
+        xfer.xfer_int(&mut layer)?;
+        self.cpop_out.layer = PathfindLayerEnum::from_i32(layer).ok_or(XferError::InvalidData)?;
+        let mut start: Int = self.cpop_recent_start.map_or(-1, |i| i as Int);
+        xfer.xfer_int(&mut start)?;
+        self.cpop_recent_start = usize::try_from(start).ok();
+        Ok(())
+    }
+
     /// `Path::xfer`, save and load.
     pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         const VERSION: XferVersion = 1;

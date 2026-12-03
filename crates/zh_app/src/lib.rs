@@ -25,6 +25,7 @@ pub mod pacer;
 pub mod radar_ui;
 pub mod render;
 pub mod retail;
+pub mod saves;
 pub mod selection_ui;
 pub mod skirmish;
 pub mod view;

@@ -374,6 +374,7 @@
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/saves.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
@@ -488,6 +489,7 @@
 | `zh_logic` | `crates/zh_logic/src/gamelogic/game_crc.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/load_game.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/load_logic.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/gamelogic/save_extra.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_game.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_logic.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/gamelogic/save_object.rs` | `implemented` |

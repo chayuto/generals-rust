@@ -350,7 +350,7 @@ pub enum AiCall {
     LoadPostProcess,
     /// `loadPostProcess` of a game the port saved: a moving unit's goal cell is
     /// reserved again as it was (the reference's centre of the cell lands one cell
-    /// off for a unit that does not stand in the middle of a cell).
+    /// over for a unit that stands off the middle of a cell).
     LoadPostProcessExact,
     /// `markAsDead`.
     MarkAsDead,
@@ -2656,6 +2656,8 @@ fn on_object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
 /// `loadPostProcess`, the part that does not need the loaded locomotors.
 fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     let owner = ctx.owner_slot;
+    // What the file held: a game the port saved gets these back after the map is filled.
+    let (saved_goal, saved_cur) = (ai(sim, ctx).pathfind_goal_cell, ai(sim, ctx).pathfind_cur_cell);
     // The states transferred inside the module are post processed before it.
     crate::ai::ai_guard::load_post_process(sim, ctx);
     crate::ai::ai_tn_guard::load_post_process(sim, ctx);
@@ -2706,6 +2708,11 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
             sim.pathfinder_update_pos(owner);
             ai(sim, ctx).pathfind_cur_cell = cell;
         }
+    }
+    if exact {
+        let state = ai(sim, ctx);
+        state.pathfind_goal_cell = saved_goal;
+        state.pathfind_cur_cell = saved_cur;
     }
     let state = ai(sim, ctx);
     if state.waiting_for_path != FALSE && state.queue_for_path_frame == 0 {
@@ -2818,6 +2825,20 @@ impl AiUpdate {
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut version: XferVersion = 1;
         xfer.xfer_version(&mut version, 1)?;
+        // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
+        // state are commented out there) and the path's point-on-path cache.
+        xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
+        xfer.xfer_unsigned_int(&mut self.blocked_frames)?;
+        xfer.xfer_real(&mut self.cur_max_blocked_speed)?;
+        xfer.xfer_bool(&mut self.is_blocked)?;
+        xfer.xfer_bool(&mut self.is_blocked_and_stuck)?;
+        let mut cache = Bool::from(self.path.is_some());
+        xfer.xfer_bool(&mut cache)?;
+        match (cache != FALSE, self.path.as_mut()) {
+            (true, Some(path)) => path.xfer_cache(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
+        }
         let mut dock = Bool::from(self.machine.moves.dock.is_some());
         xfer.xfer_bool(&mut dock)?;
         match (dock != FALSE, self.machine.moves.dock.as_mut()) {

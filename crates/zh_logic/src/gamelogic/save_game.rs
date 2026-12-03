@@ -3,9 +3,9 @@
 //! `crates/zh_logic/tests/golden_save_game.rs`). The file framing and the blocks of
 //! `GameState`, `CampaignManager` and `GameStateMap` are in `zh_common::xfer`.
 //!
-//! The file this writes is not complete: `UNWRITTEN_BLOCKS` have no port, some
+//! The file this writes lacks the `UNWRITTEN_BLOCKS` (they have no port), some
 //! module blocks in `GameLogic` differ, and it ends with the port's own block
-//! (`save_extra`), so a reference engine would not load it. Loading is `load_game`.
+//! (`save_extra`), so a reference engine would refuse it. Loading is `load_game`.
 
 use std::collections::BTreeMap;
 
