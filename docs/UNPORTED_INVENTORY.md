@@ -738,6 +738,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/scripts/script_engine.rs`
 
+- state: comment: (The reference also cancels the upgrades `from` has in production that `to` has already; that is not ported.)
 - not-needed: comment: A condition or action that is not ported is not answered here: it goes to [`ScriptWorld::unported_condition`] or [`ScriptWorld::unported_action`] and
 - not-needed: comment: Action type to the times it went to the host as unported.
 - not-needed: comment: Condition type to the times it went to the host as unported.
@@ -762,10 +763,8 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: AIUpdateInterface::setAttackInfo
 - state: call: AIUpdateInterface::setAttackInfo
 - state: call: AcademyStats::recordIncome
-- unknown: call: AudioManager::getAudioLengthMS
 - state: call: BodyModule::getInitialHealth
 - state: call: Object::setCustomIndicatorColor
-- state: call: Object::setReceivingDifficultyBonus
 - state: call: Object::setTeam
 - state: call: Player::createAi
 - state: call: Player::deleteAi
@@ -775,7 +774,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: TerrainLogic::createCraterInTerrain
 - state: call: aiGuardPosition
 - state: call: completed waypoint of another AI module
-- state: call: evaluateTeamIsContained
 - not-needed: call: getHumanPlayerMask of a retail build
 - state: call: team generic script
 - state: call: team generic script

@@ -383,6 +383,7 @@
 | `zh_app` | `crates/zh_app/src/net_game/tests.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/options.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/popup_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/program.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
