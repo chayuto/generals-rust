@@ -91,6 +91,9 @@ pub struct GameScripts {
     /// Client calls of the scripts, in order.
     pub ui: Vec<ScriptUiCommand>,
     pub exit_requested: bool,
+    /// What `AudioManager::getAudioLengthMS` said. A headless game has none, as the
+    /// reference's headless build answers 0.
+    pub audio_lengths: AudioLengths,
     /// `(id, team)` of every object at the last update, to tell the engine of
     /// objects made, destroyed or moved to another team since.
     seen: Vec<(ObjectId, TeamId)>,
@@ -100,6 +103,30 @@ pub struct GameScripts {
     /// `TeamPrototype::m_genericScriptsToRun`: each prototype's own copies, made
     /// when its first team asks.
     generic: BTreeMap<TeamPrototypeId, Vec<Option<Script>>>,
+}
+
+/// The lengths of audio events, as the client answers them. The client reads
+/// [`Self::requests`] between frames and answers with [`Self::answer`]; until it has, a
+/// speech-finished condition is false. Without a client (`answering` unset) every event is 0
+/// ms long.
+#[derive(Debug, Default, Clone)]
+pub struct AudioLengths {
+    /// A client answers the questions.
+    pub answering: bool,
+    known: BTreeMap<String, Real>,
+    requests: Vec<String>,
+}
+
+impl AudioLengths {
+    /// The events asked about that the client has not answered.
+    pub fn requests(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// The length of an event in milliseconds.
+    pub fn answer(&mut self, event: &str, length_ms: Real) {
+        self.known.insert(event.to_ascii_lowercase(), length_ms);
+    }
 }
 
 /// The parts of a game outside the sim that the scripts reach.
@@ -125,9 +152,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         engine.new_map(&mut world, sides);
     }
 
@@ -157,9 +185,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         engine.update(&mut world);
         let destroyed = std::mem::take(&mut world.destroyed_teams);
         drop(world);
@@ -186,9 +215,10 @@ impl GameScripts {
             ui,
             exit_requested,
             generic,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         for prototype in prototypes {
             for team in world.game.teams.instance_ids(prototype) {
                 for i in 0..MAX_GENERIC_SCRIPTS {
@@ -252,9 +282,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         f(engine, &mut world)
     }
 
@@ -272,9 +303,10 @@ impl GameScripts {
             unported,
             ui,
             exit_requested,
+            audio_lengths,
             ..
         } = self;
-        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested);
+        let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
         world.loading_objects = Some(objects);
         f(engine, &mut world)
     }
@@ -331,6 +363,8 @@ struct LiveWorld<'a> {
     unported: RefCell<&'a mut BTreeMap<&'static str, u64>>, // determinism-ok: single-threaded adapter, counters only
     ui: &'a mut Vec<ScriptUiCommand>,
     exit_requested: &'a mut bool,
+    /// Questions about audio take `&self`.
+    audio_lengths: RefCell<&'a mut AudioLengths>, // determinism-ok: single-threaded adapter, answers of the client
     destroyed_teams: Vec<TeamId>,
     /// While a game is loaded, the object ids of its `GameLogic` block, which
     /// count as existing until the objects themselves are loaded.
@@ -377,6 +411,7 @@ impl<'a> LiveWorld<'a> {
         unported: &'a mut BTreeMap<&'static str, u64>,
         ui: &'a mut Vec<ScriptUiCommand>,
         exit_requested: &'a mut bool,
+        audio_lengths: &'a mut AudioLengths,
     ) -> Self {
         let ai_players = RefCell::new(std::mem::take(&mut sim.world.ai_players));
         Self {
@@ -387,6 +422,7 @@ impl<'a> LiveWorld<'a> {
             unported: RefCell::new(unported),
             ui,
             exit_requested,
+            audio_lengths: RefCell::new(audio_lengths),
             destroyed_teams: Vec::new(),
             team_scripts: Vec::new(),
         }
@@ -2038,9 +2074,27 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn audio_length_ms(&self, _event: &str) -> Real {
-        self.missing("AudioManager::getAudioLengthMS");
-        0.0
+    fn audio_length_ms(&self, event: &str) -> Real {
+        let lengths = self.audio_lengths.borrow();
+        if !lengths.answering {
+            return 0.0;
+        }
+        lengths
+            .known
+            .get(&event.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    fn audio_length_known(&self, event: &str) -> bool {
+        let mut lengths = self.audio_lengths.borrow_mut();
+        if !lengths.answering || lengths.known.contains_key(&event.to_ascii_lowercase()) {
+            return true;
+        }
+        if !lengths.requests.iter().any(|r| r == event) {
+            lengths.requests.push(event.to_owned());
+        }
+        false
     }
 
     fn ui(&mut self, command: ScriptUiCommand) {

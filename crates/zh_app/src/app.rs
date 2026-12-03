@@ -115,6 +115,10 @@ pub trait Logic {
     }
     /// `TheScriptEngine->notifyOfCompletedVideo`.
     fn notify_video_completed(&mut self, _name: &str) {}
+    /// Answers the scripts' questions about the length of audio events (`AudioManager::
+    /// getAudioLengthMS`) with `length_ms`. Only a single player game asks the client; any
+    /// other has none, as the reference's headless build.
+    fn answer_audio_lengths(&mut self, _length_ms: &mut dyn FnMut(&str) -> f32) {}
 }
 
 /// What starts a skirmish again for a load: the game, the map's path and the map's bytes.
@@ -208,6 +212,20 @@ impl Logic for SessionLogic<'_> {
     }
     fn take_notices(&mut self) -> Vec<String> {
         self.net.as_mut().map_or_else(Vec::new, |n| n.take_notices())
+    }
+    fn answer_audio_lengths(&mut self, length_ms: &mut dyn FnMut(&str) -> f32) {
+        if self.session.replay().is_some() {
+            return;
+        }
+        let state = &mut self.session.state;
+        if state.sim.world.single_player_game == 0 {
+            return;
+        }
+        let lengths = &mut state.scripts.audio_lengths;
+        lengths.answering = true;
+        for event in lengths.requests() {
+            lengths.answer(&event, length_ms(&event));
+        }
     }
     fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
         if self.session.replay().is_some() {
@@ -594,6 +612,10 @@ impl<L: Logic> App<L> {
 
     /// One client frame of `dt` seconds (`GameEngine::update`).
     pub fn tick(&mut self, dt: f32) -> Result<TickReport, String> {
+        if let Some(sound) = self.sound.as_mut() {
+            self.logic
+                .answer_audio_lengths(&mut |event| sound.manager.audio_length_ms(event));
+        }
         self.update_movies(dt);
         self.pacer.update(dt);
         self.time_ms = self

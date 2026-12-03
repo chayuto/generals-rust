@@ -527,6 +527,10 @@ pub trait ScriptWorld {
     fn do_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn undo_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn audio_length_ms(&self, event: &str) -> Real;
+    /// Whether the client has said how long the event is; asking starts the question.
+    fn audio_length_known(&self, _event: &str) -> bool {
+        true
+    }
     /// `AudioManager::hasMusicTrackCompleted`.
     fn music_track_completed(&self, track: &str, times: Int) -> bool;
     /// The rest of `updateTeamAttackPrioritySet`: names the set on the team's
@@ -2116,6 +2120,9 @@ impl ScriptEngine {
         let i = match list.iter().position(|(n, _)| n == name) {
             Some(i) => i,
             None => {
+                if !world.audio_length_known(name) {
+                    return false;
+                }
                 let frames =
                     (world.audio_length_ms(name) / MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
                 list.insert(0, (name.to_string(), frames.wrapping_add(world.frame())));
