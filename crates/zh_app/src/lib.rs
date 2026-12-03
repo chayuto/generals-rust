@@ -36,11 +36,8 @@ pub mod selection_ui;
 pub mod shell;
 pub mod shell_menus;
 pub mod skirmish;
-<<<<<<< .merge_file_Zx6xR6
 pub mod slots;
-=======
 pub mod text_ui;
->>>>>>> .merge_file_sCGB8q
 pub mod view;
 pub mod window;
 pub mod window_paint;
