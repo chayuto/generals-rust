@@ -166,6 +166,10 @@ pub struct NetGate {
     /// The disconnect events since the host last took them.
     pub disconnect_events: Vec<DisconnectEvent>,
     leaving: bool,
+    /// The players' names by slot, for what the player is told.
+    pub slot_names: Vec<String>,
+    /// Who was connected at the last update, to see who has gone.
+    was_connected: [bool; 8],
 }
 
 impl NetGate {
@@ -189,6 +193,8 @@ impl NetGate {
             left_slots: Vec::new(),
             disconnect_events: Vec::new(),
             leaving: false,
+            slot_names: Vec::new(),
+            was_connected: [false; 8],
         }
     }
 
@@ -279,7 +285,21 @@ impl NetGate {
     ) -> Result<bool, String> {
         let frame = inner.frame();
         let mut local: Vec<GameMessage> = outbox.drain(..).filter_map(|c| to_message(&c)).collect();
-        local.append(&mut self.pending);
+        // A leave goes out after this update's CRC, not with it: the network layer sends the
+        // leave first, and the players that stay would wait for a CRC that was never sent.
+        let crc_waits = self
+            .pending
+            .iter()
+            .any(|m| m.message_type() == GameMessageType::MsgLogicCrc);
+        let mut held = Vec::new();
+        for m in self.pending.drain(..) {
+            if crc_waits && m.message_type() == GameMessageType::MsgClearGameData {
+                held.push(m);
+            } else {
+                local.push(m);
+            }
+        }
+        self.pending = held;
         let tick = {
             let inner: &dyn NetInner = inner;
             self.session
@@ -290,10 +310,28 @@ impl NetGate {
         self.stalling = tick.stalling;
         for e in tick.disconnect_events {
             if let DisconnectEvent::PlayerLeft { slot, name, .. } = &e {
-                self.left_slots.push(*slot);
-                self.notices.push(format!("{name} has left the game"));
+                if !self.left_slots.contains(slot) {
+                    self.left_slots.push(*slot);
+                    self.notices.push(format!("{name} has left the game"));
+                }
             }
             self.disconnect_events.push(e);
+        }
+        // Who has gone, told once (a player that left by the book has no disconnect event).
+        for slot in 0..8usize {
+            let now = self.session.network().is_player_connected(slot as i32);
+            if self.was_connected[slot] && !now && slot as i32 != self.local_slot {
+                if !self.left_slots.contains(&(slot as u32)) {
+                    self.left_slots.push(slot as u32);
+                    let name = self
+                        .slot_names
+                        .get(slot)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Player {}", slot + 1));
+                    self.notices.push(format!("{name} has left the game"));
+                }
+            }
+            self.was_connected[slot] = now;
         }
         if !tick.frame_ready {
             self.held += 1;
@@ -303,7 +341,21 @@ impl NetGate {
             // The local player is out: there is no frame to run.
             return Ok(false);
         }
-        let commands: Vec<ReplayCommand> = tick.messages.iter().map(to_command).collect();
+        // `NetGameCommandMsg::constructGameMessage`: the message of a slot is the message of the
+        // player in that slot. (`MSG_SELF_DESTRUCT` of a dropped player is made with the player.)
+        let commands: Vec<ReplayCommand> = tick
+            .messages
+            .iter()
+            .map(|m| {
+                let mut c = to_command(m);
+                if m.message_type() != GameMessageType::MsgSelfDestruct {
+                    c.player_index = inner
+                        .player_of_slot(m.player_index())
+                        .unwrap_or(m.player_index());
+                }
+                c
+            })
+            .collect();
         self.check_crcs(inner, frame, &commands);
         self.executed
             .extend(commands.iter().cloned().map(|c| (frame, c)));

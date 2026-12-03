@@ -21,6 +21,7 @@ pub mod control_bar_ui;
 pub mod host;
 pub mod input_chain;
 pub mod keys;
+pub mod lan_menus;
 pub mod lan_net;
 pub mod map_cache;
 pub mod net_game;

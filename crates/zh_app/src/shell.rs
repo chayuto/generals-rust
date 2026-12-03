@@ -347,6 +347,8 @@ impl Shell {
             Kind::Options => menus::options_init(&mut h, mgr, layout),
             Kind::Score => menus::score_init(&mut h, mgr, layout),
             Kind::Quit => menus::quit_init(&mut h, mgr, layout),
+            Kind::LanLobby => crate::lan_menus::lobby_init(&mut h, mgr, layout),
+            Kind::LanGame => crate::lan_menus::game_init(&mut h, mgr, layout),
             Kind::Credits | Kind::Other => {
                 mgr.layout_hide(layout, false);
                 mgr.layout_bring_forward(layout);
@@ -370,6 +372,12 @@ impl Shell {
 
     /// `WindowLayout::runUpdate` of every screen, top first.
     fn run_updates(&mut self) {
+        // The LAN lobby's update runs whichever of its screens is in front.
+        if self.data.lan.is_some() {
+            let (mut h, mgr) = self.host();
+            crate::lan_menus::pump(&mut h, mgr);
+            self.process();
+        }
         let screens: Vec<Screen> = self.stack.iter().rev().cloned().collect();
         for screen in screens {
             let layout = screen.layout;
@@ -703,6 +711,21 @@ impl Shell {
     pub fn list_text(&self, name: &str, row: i32) -> Option<String> {
         let w = self.find_window(name)?;
         Some(self.mgr.list_box_get_text(w, row, 0).0)
+    }
+
+    /// Types `text` into the text entry `name`.
+    pub fn set_text(&mut self, name: &str, text: &str) -> bool {
+        let Some(w) = self.find_window(name) else {
+            return false;
+        };
+        let (mut h, mgr) = self.host();
+        mgr.text_entry_set_text(&mut h, w, text);
+        true
+    }
+
+    /// What a combo box shows (its selected row's text).
+    pub fn combo_text(&self, name: &str) -> Option<String> {
+        Some(self.mgr.combo_box_get_text(self.find_window(name)?))
     }
 
     /// How many rows a list box has.

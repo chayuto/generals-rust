@@ -55,6 +55,14 @@ pub struct Program<'a> {
     pub seen: Vec<ShellEvent>,
     /// The menu frame's blank terrain.
     blank: Blank,
+    /// Whether a game loads what drawing needs (a test of the network turns it off).
+    pub draw_game: bool,
+    /// The network settings of a LAN game.
+    pub net_config: zh_net::NetConfig,
+    /// The game that runs is a LAN game.
+    lan_game: bool,
+    /// The local player asked to leave a LAN game: the game ends once the network lets it go.
+    leaving: bool,
 }
 
 /// The scene a menu frame is drawn over: nothing.
@@ -112,6 +120,10 @@ pub fn shell_data(
     }
     let fs = retail.fs.clone();
     ShellData {
+        lan_factory: Some(crate::lan_menus::factory(
+            zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader),
+        )),
+        lan_name: "Player".to_owned(),
         text,
         options: Options::load(&retail.user_dir),
         user_dir: retail.user_dir.clone(),
@@ -149,6 +161,10 @@ impl<'a> Program<'a> {
             over_since: None,
             edge_scroll: false,
             seen: Vec::new(),
+            draw_game: true,
+            net_config: zh_net::NetConfig::default(),
+            lan_game: false,
+            leaving: false,
             blank: Blank {
                 mesh: Default::default(),
                 atlas: Image {
@@ -240,8 +256,14 @@ impl<'a> Program<'a> {
     pub fn tick(&mut self, dt: f32) -> Result<bool, String> {
         self.shell.update(dt);
         self.take_events();
-        if let (Some(game), false) = (self.game.as_mut(), self.paused) {
+        // A network game does not wait for the quit menu: the others would stall.
+        let networked = self.game.as_ref().is_some_and(|g| g.logic.networked());
+        if let (Some(game), true) = (self.game.as_mut(), networked || !self.paused) {
             game.tick(dt)?;
+            if game.logic.net.as_ref().is_some_and(|n| n.has_left()) {
+                self.end_game();
+                return Ok(!self.quit);
+            }
             if let Some(sim) = game.logic.sim() {
                 let over = sim.world.victory_conditions.is_local_allied_victory()
                     || sim.world.victory_conditions.is_local_defeat();
@@ -272,6 +294,12 @@ impl<'a> Program<'a> {
                         eprintln!("zh-app: {m}");
                     }
                 }
+                ShellEvent::StartLan(start) => {
+                    if let Err(m) = self.start_lan(*start.0) {
+                        eprintln!("zh-app: {m}");
+                        self.shell.data.lan_error = Some(m);
+                    }
+                }
                 ShellEvent::ResumeGame => self.paused = false,
                 ShellEvent::RestartGame => {
                     if let Some(setup) = self.setup.clone() {
@@ -281,7 +309,7 @@ impl<'a> Program<'a> {
                         }
                     }
                 }
-                ShellEvent::ExitGame => self.end_game(),
+                ShellEvent::ExitGame => self.leave_game(),
                 ShellEvent::OptionsChanged(o) => {
                     if o.resolution != self.size {
                         self.requested_size = Some(o.resolution);
@@ -308,6 +336,58 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
+    /// Starts a LAN game over the sockets the lobby used.
+    pub fn start_lan(&mut self, start: zh_net::lan::LanGameStart) -> Result<(), String> {
+        let (w, h) = self.size;
+        let net = self
+            .shell
+            .data
+            .lan_net
+            .unwrap_or(crate::lan_net::LanNet::Real);
+        let transport = net
+            .open_game()
+            .map_err(|e| format!("the game socket did not open: {e}"))?;
+        let network = crate::net_game::open_network(
+            self.net_config.clone(),
+            transport,
+            start.local_ip,
+            &start.users,
+            start.local_slot,
+        )
+        .ok_or("the player list was refused")?;
+        let mut app = self
+            .retail
+            .start_network(&start, network, w, h, self.draw_game)?;
+        app.edge_scroll = self.edge_scroll;
+        app.apply_options(&self.shell.data.options.clone());
+        self.shell.hide_shell();
+        self.game = Some(app);
+        self.setup = None;
+        self.paused = false;
+        self.over_since = None;
+        self.lan_game = true;
+        self.leaving = false;
+        Ok(())
+    }
+
+    /// The local player leaves the game: a network game says so to the others first, and ends
+    /// when the network lets go.
+    pub fn leave_game(&mut self) {
+        let Some(game) = self.game.as_mut() else {
+            return self.end_game();
+        };
+        let player = game.local_player;
+        match game.logic.net.as_mut() {
+            Some(net) => {
+                net.leave(player);
+                self.leaving = true;
+                self.paused = false;
+                self.shell.close_overlay(Overlay::Quit);
+            }
+            None => self.end_game(),
+        }
+    }
+
     /// The end of a game: the score keepers are read, the game is dropped, and the shell shows
     /// the score screen over the screens it kept.
     pub fn end_game(&mut self) {
@@ -321,6 +401,11 @@ impl<'a> Program<'a> {
         self.paused = false;
         self.over_since = None;
         self.shell.data.score = rows;
+        if std::mem::take(&mut self.lan_game) {
+            // The game options screen the game started from is gone with the game.
+            self.shell.pop_immediate(false);
+        }
+        self.leaving = false;
         self.shell.show_shell(true);
         self.shell.push("Menus/ScoreScreen.wnd", false);
     }

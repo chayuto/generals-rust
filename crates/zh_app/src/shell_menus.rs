@@ -58,6 +58,8 @@ pub enum ShellEvent {
     ExitGame,
     /// The options were accepted: the application applies them.
     OptionsChanged(Options),
+    /// The host started a LAN game: the application hands it to the network.
+    StartLan(crate::lan_menus::LanStartEvent),
 }
 
 /// What a callback asks of the shell.
@@ -92,6 +94,8 @@ pub enum Kind {
     Score,
     Quit,
     Credits,
+    LanLobby,
+    LanGame,
     Other,
 }
 
@@ -108,6 +112,8 @@ impl Kind {
             "scorescreen.wnd" => Kind::Score,
             "quitmenu.wnd" | "quitnosave.wnd" => Kind::Quit,
             "creditsmenu.wnd" => Kind::Credits,
+            "lanlobbymenu.wnd" => Kind::LanLobby,
+            "langameoptionsmenu.wnd" => Kind::LanGame,
             _ => Kind::Other,
         }
     }
@@ -147,6 +153,16 @@ pub struct ShellData {
     pub score: Vec<ScoreRow>,
     /// Whether the quit menu is for a game that can be restarted (a skirmish) or a replay.
     pub quit_is_replay: bool,
+    /// The LAN lobby of this machine, once the lobby screen has opened it.
+    pub lan: Option<crate::lan_menus::LanSide>,
+    /// How the lobby is made (it needs the game's rules and the maps).
+    pub lan_factory: Option<crate::lan_menus::LanFactory>,
+    /// How the LAN sockets are opened (`None`: the real network).
+    pub lan_net: Option<crate::lan_net::LanNet>,
+    /// The name the player has in the lobby.
+    pub lan_name: String,
+    /// Why the last LAN game could not start.
+    pub lan_error: Option<String>,
 }
 
 impl ShellData {
@@ -182,6 +198,7 @@ pub struct Menus {
     pub map_select: MapSelectMenu,
     pub options: OptionsMenu,
     pub quit: QuitMenu,
+    pub lan: crate::lan_menus::LanMenus,
     /// Layouts that are shutting down and wait for their transitions: the layout, and whether the
     /// shell shuts them down once the transition handler is finished.
     pub shutting_down: BTreeMap<LayoutId, ()>,
@@ -207,6 +224,8 @@ impl GuiHost for Host<'_> {
             "OptionsMenuSystem" => options_system(self, mgr, win, msg),
             "ScoreScreenSystem" => score_system(self, mgr, win, msg),
             "QuitMenuSystem" => quit_system(self, mgr, win, msg),
+            "LanLobbyMenuSystem" => crate::lan_menus::lobby_system(self, mgr, win, msg),
+            "LanGameOptionsMenuSystem" => crate::lan_menus::game_system(self, mgr, win, msg),
             _ => Handled::Ignored,
         }
     }
@@ -223,40 +242,40 @@ impl Host<'_> {
         mgr.win_get_window_from_id(None, key)
     }
 
-    fn hide(&mut self, mgr: &mut WindowManager, name: &str, hide: bool) {
+    pub(crate) fn hide(&mut self, mgr: &mut WindowManager, name: &str, hide: bool) {
         if let Some(w) = self.find(mgr, name) {
             mgr.win_hide(w, hide);
         }
     }
 
-    fn set_group(&mut self, mgr: &mut WindowManager, group: &str) {
+    pub(crate) fn set_group(&mut self, mgr: &mut WindowManager, group: &str) {
         let names = &mut *self.names;
         self.transitions
             .set_group(mgr, group, false, &mut |n| names.name_to_key(n).0);
     }
 
-    fn reverse_group(&mut self, mgr: &mut WindowManager, group: &str) {
+    pub(crate) fn reverse_group(&mut self, mgr: &mut WindowManager, group: &str) {
         let names = &mut *self.names;
         self.transitions
             .reverse(mgr, group, &mut |n| names.name_to_key(n).0);
     }
 
-    fn remove_group(&mut self, mgr: &mut WindowManager, group: &str) {
+    pub(crate) fn remove_group(&mut self, mgr: &mut WindowManager, group: &str) {
         self.transitions.remove(mgr, group, false);
     }
 
-    fn set_text(&mut self, mgr: &mut WindowManager, w: WinId, text: &str) {
+    pub(crate) fn set_text(&mut self, mgr: &mut WindowManager, w: WinId, text: &str) {
         mgr.gadget_set_text(self, w, text);
     }
 
-    fn set_text_of(&mut self, mgr: &mut WindowManager, name: &str, text: &str) {
+    pub(crate) fn set_text_of(&mut self, mgr: &mut WindowManager, name: &str, text: &str) {
         if let Some(w) = self.find(mgr, name) {
             self.set_text(mgr, w, text);
         }
     }
 
     /// `GadgetComboBoxAddEntry` and `GadgetComboBoxSetItemData` of the new row.
-    fn combo_add(
+    pub(crate) fn combo_add(
         &mut self,
         mgr: &mut WindowManager,
         w: WinId,
@@ -271,21 +290,21 @@ impl Host<'_> {
     }
 
     /// `GadgetComboBoxGetSelectedPos`.
-    fn combo_selected(&mut self, mgr: &mut WindowManager, w: WinId) -> i32 {
+    pub(crate) fn combo_selected(&mut self, mgr: &mut WindowManager, w: WinId) -> i32 {
         let mut m = Msg::new(GCM_GET_SELECTION, 0, 0);
         mgr.send_system_msg(self, Some(w), &mut m);
         m.d2 as i32
     }
 
     /// `GadgetComboBoxGetItemData`.
-    fn combo_data(&mut self, mgr: &mut WindowManager, w: WinId, row: i32) -> isize {
+    pub(crate) fn combo_data(&mut self, mgr: &mut WindowManager, w: WinId, row: i32) -> isize {
         let mut m = Msg::new(GCM_GET_ITEM_DATA, row as isize, 0);
         mgr.send_system_msg(self, Some(w), &mut m);
         m.ret
     }
 
     /// `GadgetComboBoxSetSelectedPos`.
-    fn combo_select(&mut self, mgr: &mut WindowManager, w: WinId, row: i32) {
+    pub(crate) fn combo_select(&mut self, mgr: &mut WindowManager, w: WinId, row: i32) {
         mgr.send_system_msg(
             self,
             Some(w),
@@ -293,7 +312,7 @@ impl Host<'_> {
         );
     }
 
-    fn slider_set(&mut self, mgr: &mut WindowManager, w: WinId, pos: i32) {
+    pub(crate) fn slider_set(&mut self, mgr: &mut WindowManager, w: WinId, pos: i32) {
         mgr.send_system_msg(
             self,
             Some(w),
@@ -301,13 +320,13 @@ impl Host<'_> {
         );
     }
 
-    fn push(&mut self, file: &str) {
+    pub(crate) fn push(&mut self, file: &str) {
         self.cmds.push(Cmd::Push(file.to_owned()));
     }
 }
 
 /// The part of a window's name after the layout's: `MainMenu.wnd:ButtonExit` is `ButtonExit`.
-fn short(mgr: &WindowManager, w: WinId) -> String {
+pub(crate) fn short(mgr: &WindowManager, w: WinId) -> String {
     let n = &mgr.window(w).name;
     n.rsplit(':').next().unwrap_or(n).to_owned()
 }
@@ -911,7 +930,7 @@ fn skirmish_start(h: &mut Host) {
 }
 
 /// The index at the end of a window's name (`ComboBoxColor3` is 3).
-fn index_of(name: &str) -> Option<usize> {
+pub(crate) fn index_of(name: &str) -> Option<usize> {
     let digits: String = name
         .chars()
         .rev()
@@ -1048,7 +1067,11 @@ fn map_select_accept(h: &mut Host, mgr: &mut WindowManager) {
     let selected = mgr.list_box_get_selected(list);
     if let Some(&row) = selected.first() {
         if let Some(name) = h.menus.map_select.listed.get(row as usize).cloned() {
-            skirmish_set_map(h, mgr, &name);
+            if h.menus.lan.in_game_screen {
+                crate::lan_menus::set_map(h, mgr, &name);
+            } else {
+                skirmish_set_map(h, mgr, &name);
+            }
         }
     }
     h.cmds.push(Cmd::CloseOverlay(Overlay::MapSelect));

@@ -225,6 +225,43 @@ impl Retail {
     }
 }
 
+impl Retail {
+    /// The game of a started LAN game: the slots as the lobby left them, over `network`. The
+    /// game runs only when the network says all players' commands for a frame are in.
+    pub fn start_network(
+        &self,
+        start: &zh_net::lan::LanGameStart,
+        network: zh_net::Network,
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<App<SessionLogic<'static>>, String> {
+        let loader = self.loader();
+        let data = ClientData::from(&loader);
+        let mut options = start.game.opts.clone();
+        options.local_slot = start.local_slot as i32;
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or("the game's map is not installed")?;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let map_bytes = parms.map.bytes.clone();
+        let session = GameSession::start(loader, parms, None)
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        let mut app = self.finish(session, &map_bytes, data, width, height, draw)?;
+        let mut gate = crate::net_game::NetGate::new(
+            network,
+            start.local_slot as i32,
+            start.game.opts.crc_interval.max(1) as u32,
+        );
+        gate.slot_names = start
+            .users
+            .iter()
+            .map(|u| u.as_ref().map_or_else(String::new, |u| u.name.clone()))
+            .collect();
+        app.logic.net = Some(gate);
+        Ok(app)
+    }
+}
+
 /// Where a new view looks: the middle of the local player's objects, or of the first player that
 /// has coloured ones (an observer's view of a replay), or the map's origin.
 pub fn camera_target(sim: &SimContext) -> Coord3D {
