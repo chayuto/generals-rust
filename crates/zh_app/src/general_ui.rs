@@ -27,7 +27,9 @@
 use std::collections::BTreeMap;
 
 use zh_assets::wnd;
-use zh_client_core::control_bar::{opt, ButtonId, CommandAvailability, ControlBarHost, SCIENCE_INVALID};
+use zh_client_core::control_bar::{
+    opt, ButtonId, CommandAvailability, ControlBarHost, SCIENCE_INVALID,
+};
 use zh_client_core::control_bar_cmd::ClickTarget;
 use zh_client_core::window::{
     WinId, WIN_STATE_HILITED, WIN_STATE_SELECTED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
@@ -126,7 +128,12 @@ impl GeneralUi {
 }
 
 /// `Window\<name>`, read and made into windows for the manager.
-fn read_layout(ui: &mut ControlBarUi, mgr: &mut zh_client_core::window::WindowManager, path: &str, name: &str) -> bool {
+fn read_layout(
+    ui: &mut ControlBarUi,
+    mgr: &mut zh_client_core::window::WindowManager,
+    path: &str,
+    name: &str,
+) -> bool {
     let Some(bytes) = (ui.read)(path) else {
         return false;
     };
@@ -165,9 +172,13 @@ impl ControlBarUi {
                 "ProgressBarExperience" => g.progress = Some(id),
                 "ButtonExit" => g.exit = Some(id),
                 _ => {
-                    for (r, prefix) in ["ButtonRank1Number", "ButtonRank3Number", "ButtonRank8Number"]
-                        .into_iter()
-                        .enumerate()
+                    for (r, prefix) in [
+                        "ButtonRank1Number",
+                        "ButtonRank3Number",
+                        "ButtonRank8Number",
+                    ]
+                    .into_iter()
+                    .enumerate()
                     {
                         if let Some(i) = name
                             .strip_prefix(prefix)
@@ -456,12 +467,31 @@ impl ControlBarUi {
             return true;
         }
         if let Some(pct) = self.gen.bars.get(&id).copied() {
-            out.push(OverlayQuad::fill(rect[0], rect[1], width as f32, height as f32, [0.04, 0.05, 0.08, 0.9]));
+            out.push(OverlayQuad::fill(
+                rect[0],
+                rect[1],
+                width as f32,
+                height as f32,
+                [0.04, 0.05, 0.08, 0.9],
+            ));
             let fill = width as f32 * pct.clamp(0, 100) as f32 / 100.0;
             if fill > 0.0 {
-                out.push(OverlayQuad::fill(rect[0], rect[1], fill, height as f32, [0.25, 0.65, 1.0, 0.95]));
+                out.push(OverlayQuad::fill(
+                    rect[0],
+                    rect[1],
+                    fill,
+                    height as f32,
+                    [0.25, 0.65, 1.0, 0.95],
+                ));
             }
-            out.extend(OverlayQuad::open(rect[0], rect[1], width as f32, height as f32, 1.0, [0.0, 0.0, 0.0, 0.8]));
+            out.extend(OverlayQuad::open(
+                rect[0],
+                rect[1],
+                width as f32,
+                height as f32,
+                1.0,
+                [0.0, 0.0, 0.0, 0.8],
+            ));
             return true;
         }
         false
@@ -709,7 +739,11 @@ impl ControlBarUi {
         let parents = self.bar.parents;
         let w = self.windows.clone();
         let pairs = [
-            (w.cancel_construction, self.bar.cancel_construction_button, parents.under_construction),
+            (
+                w.cancel_construction,
+                self.bar.cancel_construction_button,
+                parents.under_construction,
+            ),
             (w.ocl_sell, self.bar.ocl_button, parents.ocl_timer),
         ];
         for (win, button, shown) in pairs {
@@ -717,7 +751,10 @@ impl ControlBarUi {
             let name = button
                 .and_then(|b| sim.rules.command_store.button(b))
                 .map(|b| b.name.clone());
-            let image = name.as_deref().and_then(|n| self.art.image(n)).map(str::to_owned);
+            let image = name
+                .as_deref()
+                .and_then(|n| self.art.image(n))
+                .map(str::to_owned);
             self.set_button(
                 Some(win),
                 shown && button.is_some(),
@@ -752,7 +789,9 @@ impl ControlBarUi {
                     "CONTROLBAR:OCLTimerDesc"
                 };
                 let fmt = self.text.text.fetch(label);
-                let text = fmt.replacen("%d", &m.to_string(), 1).replacen("%d", &s.to_string(), 1);
+                let text = fmt
+                    .replacen("%d", &m.to_string(), 1)
+                    .replacen("%d", &s.to_string(), 1);
                 self.set_panel_text(w.ocl_text, text);
                 if let Some(bar) = w.ocl_progress {
                     self.gen.bars.insert(bar, (percent * 100.0) as i32);
@@ -843,7 +882,8 @@ impl ControlBarUi {
                         } else {
                             e.enabled = !player.has_science(st)
                                 && store.player_has_prereqs_for_science(player, st)
-                                && store.get_science_purchase_cost(st) <= player.science_purchase_points;
+                                && store.get_science_purchase_cost(st)
+                                    <= player.science_purchase_points;
                             e.owned = player.has_science(st);
                             if !store.player_has_root_prereqs_for_science(player, st) {
                                 e.hidden = true;
@@ -946,7 +986,13 @@ impl ControlBarUi {
     }
 
     /// `populateSpecialPowerShortcut` and `updateSpecialPowerShortcut`.
-    fn update_shortcut_bar(&mut self, sim: &SimContext, ui: &mut UiState, frame: u32, sciences: usize) {
+    fn update_shortcut_bar(
+        &mut self,
+        sim: &SimContext,
+        ui: &mut UiState,
+        frame: u32,
+        sciences: usize,
+    ) {
         let wanted = {
             let host = BarHost {
                 sim,
@@ -955,7 +1001,13 @@ impl ControlBarUi {
             };
             host.template()
                 .filter(|t| !t.shortcut_window.is_empty() && t.shortcut_count > 0)
-                .map(|t| (t.shortcut_window.clone(), t.shortcut_set.clone(), t.shortcut_count))
+                .map(|t| {
+                    (
+                        t.shortcut_window.clone(),
+                        t.shortcut_set.clone(),
+                        t.shortcut_count,
+                    )
+                })
         };
         let Some((window, set_name, count)) = wanted else {
             return;
@@ -969,7 +1021,10 @@ impl ControlBarUi {
         let used = (count as usize).min(MAX_SHORTCUTS);
         // Populate when the interface is dirty (the selection, the sciences) and now and then
         // for the objects that gain or lose a power.
-        let dirty = self.gen.populated_at.map_or(true, |f| frame.wrapping_sub(f) >= 30)
+        let dirty = self
+            .gen
+            .populated_at
+            .map_or(true, |f| frame.wrapping_sub(f) >= 30)
             || self.gen.populated_for != (ui.selected.len(), sciences);
         let mut host = BarHost {
             sim,
@@ -990,18 +1045,20 @@ impl ControlBarUi {
                 let mut image = self.art.image(&b.name).map(str::to_owned);
                 if b.has(opt::NEED_UPGRADE) {
                     // Radar van scan and the like: only with the upgrade.
-                    let has = b
-                        .upgrade
-                        .and_then(|u| {
-                            let ut = sim.rules.upgrade_center.templates().iter().find(|t| {
-                                t.upgrade_name_key().0 as u32 == u
-                            })?;
-                            sim.world
-                                .players
-                                .player(local)
-                                .map(|p| p.upgrades_completed.test_for_any(ut.upgrade_mask()) != 0)
-                        })
-                        .unwrap_or(false);
+                    let has =
+                        b.upgrade
+                            .and_then(|u| {
+                                let ut = sim
+                                    .rules
+                                    .upgrade_center
+                                    .templates()
+                                    .iter()
+                                    .find(|t| t.upgrade_name_key().0 as u32 == u)?;
+                                sim.world.players.player(local).map(|p| {
+                                    p.upgrades_completed.test_for_any(ut.upgrade_mask()) != 0
+                                })
+                            })
+                            .unwrap_or(false);
                     if !has {
                         continue;
                     }
@@ -1036,10 +1093,14 @@ impl ControlBarUi {
                             }
                         }
                     }
-                } else if b.command == zh_logic::rules::command_button::GuiCommandType::SelectAllUnitsOfType {
+                } else if b.command
+                    == zh_logic::rules::command_button::GuiCommandType::SelectAllUnitsOfType
+                {
                     let Some(thing) = b.thing else { continue };
-                    if zh_client_core::control_bar_cmd::CommandUiHost::local_objects_equivalent_to(&host, thing)
-                        .is_empty()
+                    if zh_client_core::control_bar_cmd::CommandUiHost::local_objects_equivalent_to(
+                        &host, thing,
+                    )
+                    .is_empty()
                     {
                         continue;
                     }
@@ -1071,7 +1132,8 @@ impl ControlBarUi {
         }
         let mut slots = Vec::new();
         for i in 0..MAX_SHORTCUTS {
-            let (Some(win), Some(bid)) = (self.gen.shortcut_buttons[i], self.gen.shortcut_cmds[i]) else {
+            let (Some(win), Some(bid)) = (self.gen.shortcut_buttons[i], self.gen.shortcut_cmds[i])
+            else {
                 continue;
             };
             let Some(b) = host.button(bid) else { continue };
@@ -1097,7 +1159,9 @@ impl ControlBarUi {
                 if ready > 1 {
                     s.text = ready.to_string();
                 }
-                let (a, pct) = self.bar.get_command_availability(&host, &b, obj.as_ref(), false);
+                let (a, pct) = self
+                    .bar
+                    .get_command_availability(&host, &b, obj.as_ref(), false);
                 s.clock = pct;
                 a
             } else {
@@ -1120,7 +1184,10 @@ impl ControlBarUi {
             if slots.iter().any(|(j, _)| *j == i) {
                 continue;
             }
-            for w in [self.gen.shortcut_buttons[i], self.gen.shortcut_parents[i]].into_iter().flatten() {
+            for w in [self.gen.shortcut_buttons[i], self.gen.shortcut_parents[i]]
+                .into_iter()
+                .flatten()
+            {
                 self.show(Some(w), false);
             }
         }
@@ -1149,15 +1216,22 @@ impl ControlBarUi {
 /// `Player::countReadyShortcutSpecialPowersOfType`: how many of the player's objects hold the
 /// power ready.
 fn host_ready_count(sim: &SimContext, player: Int, power: u32) -> usize {
-    let Some(team) = sim.world.players.player(player).and_then(|p| p.default_team) else {
+    let Some(team) = sim
+        .world
+        .players
+        .player(player)
+        .and_then(|p| p.default_team)
+    else {
         return 0;
     };
     sim.controlling_player_objects(team)
         .into_iter()
         .filter(|&slot| {
-            sim.world.objects.get(slot).is_some_and(|r| {
-                r.is_effectively_dead() == 0 && r.is_disabled() == 0
-            }) && power_ready(sim, slot, power).is_some_and(|r| r.ready)
+            sim.world
+                .objects
+                .get(slot)
+                .is_some_and(|r| r.is_effectively_dead() == 0 && r.is_disabled() == 0)
+                && power_ready(sim, slot, power).is_some_and(|r| r.ready)
         })
         .count()
 }

@@ -748,4 +748,42 @@ End
         assert_eq!(art.image("Command_AttackMove"), Some("SSAttackMove"));
         assert_eq!(art.len(), 2);
     }
+
+    #[test]
+    fn the_science_lines_of_a_button_and_the_upgrade_images_are_read() {
+        let text = "\
+CommandButton Command_PurchaseScienceParadrop1
+  Command = PURCHASE_SCIENCE
+  Science = SCIENCE_Paradrop1 SCIENCE_Paradrop2 ; a chain
+  ButtonImage = SAParadrop1
+End
+
+Upgrade Upgrade_AmericaRadar
+  DisplayName = UPGRADE:Radar
+  ButtonImage = SARadarUp
+End
+";
+        let art = ButtonArt::parse(text);
+        assert_eq!(
+            art.sciences("Command_PurchaseScienceParadrop1"),
+            ["SCIENCE_Paradrop1", "SCIENCE_Paradrop2"]
+        );
+        assert!(art.sciences("Command_Stop").is_empty());
+        let ups = ButtonArt::parse_upgrades(text);
+        assert_eq!(ups.upgrade_image("Upgrade_AmericaRadar"), Some("SARadarUp"));
+        assert_eq!(ups.upgrade_image("Upgrade_Missing"), None);
+    }
+
+    #[test]
+    fn template_settings_are_kept_by_name() {
+        let mut art = ButtonArt::default();
+        let info = TemplateInfo {
+            rank1: "SCIENCE_AMERICA_CommandSetRank1".into(),
+            shortcut_count: 10,
+            ..TemplateInfo::default()
+        };
+        art.add_template("FactionAmerica", info.clone());
+        assert_eq!(art.template("FactionAmerica"), Some(&info));
+        assert_eq!(art.template("FactionChina"), None);
+    }
 }
