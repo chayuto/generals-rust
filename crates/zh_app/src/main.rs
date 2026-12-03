@@ -20,7 +20,7 @@ use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app [--replay NAME | --skirmish MAP] [--frames A:B] [--every N] \
 [--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] \
-[--lan-name NAME] [--lan-loopback N] [--mute] [--volume F] [--intro] [--no-intro] [--movie NAME] \
+[--lan-name NAME] [--lan-loopback N] [--mute] [--volume F] [--intro] [--no-intro] [--no-shell-map] [--movie NAME] \
 (--offscreen | --window | --audio-report)";
 
 #[derive(Default)]
@@ -54,6 +54,8 @@ struct Args {
     intro: bool,
     /// `--no-intro`: the main menu starts at once (`-noshellmap`'s sibling, `PlayIntro = No`).
     no_intro: bool,
+    /// `--no-shell-map` (`-noshellmap`): no map behind the main menu.
+    no_shell_map: bool,
     /// `--movie NAME`: play a `Video.ini` movie full screen first.
     movie: Option<String>,
 }
@@ -132,6 +134,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--audio-report" => a.audio_report = true,
             "--intro" => a.intro = true,
             "--no-intro" => a.no_intro = true,
+            "--no-shell-map" => a.no_shell_map = true,
             "--movie" => a.movie = Some(value("--movie")?),
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
@@ -195,6 +198,12 @@ fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), Stri
     if let Some(index) = args.lan_loopback {
         // 40000 and up: eight instances of sixteen ports each.
         program.shell.data.lan_net = Some(zh_app::lan_net::LanNet::Loopback { index, base: 40_000 });
+    }
+    // `Shell::showShellMap`: the shell map runs behind the menu.
+    if !args.no_shell_map {
+        if let Err(m) = program.start_shell_map() {
+            eprintln!("zh-app: no shell map: {m}");
+        }
     }
     // The game's start: the logo and the sizzle reel before the main menu, as `Intro` does.
     if (args.window && !args.no_intro) || args.intro {

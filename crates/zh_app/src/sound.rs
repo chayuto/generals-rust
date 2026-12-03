@@ -96,6 +96,8 @@ pub struct SoundInput<'a> {
     pub insufficient_funds: u32,
     /// Clicks the control bar took since the last frame.
     pub clicks: u32,
+    /// The EVA messages the superweapon countdowns asked for since the last frame.
+    pub eva_events: Vec<String>,
 }
 
 /// An object the sound keeps an eye on.
@@ -500,6 +502,9 @@ impl AppSound {
 
     /// `Eva::update`.
     fn announcer(&mut self, c: &SoundInput<'_>) {
+        for message in &c.eva_events {
+            self.eva.set_should_play(message);
+        }
         if c.insufficient_funds != self.funds_seen {
             self.funds_seen = c.insufficient_funds;
             self.eva.set_should_play("INSUFFICIENTFUNDS");

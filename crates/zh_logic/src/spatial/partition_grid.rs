@@ -658,6 +658,153 @@ impl PartitionGrid {
         }
     }
 
+    /// The grid's lists and filing state as text, for the save and load test to
+    /// compare two games.
+    pub fn state_lines(&self) -> Vec<String> {
+        let mut out = vec![
+            format!("modules {:?}", self.module_list),
+            format!("dirty {:?}", self.dirty_list),
+            format!("contacts {:?}", self.contacts),
+            format!("updated {}", self.updated_since_last_reset),
+        ];
+        for (i, cell) in self.cells.iter().enumerate().filter(|(_, c)| !c.is_empty()) {
+            out.push(format!("cell {i} {cell:?}"));
+        }
+        for (id, entry) in &self.entries {
+            out.push(format!("entry {id:?} {entry:?}"));
+        }
+        out
+    }
+
+    /// The lists and the filing state of every registration, for the port's extra
+    /// save block: the reference file holds none, so a load files every object again
+    /// in id order, and what a search meets first in a cell is then another object.
+    pub fn save_lists(&self) -> Vec<u8> {
+        fn put(out: &mut Vec<u8>, v: i32) {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        fn ids(out: &mut Vec<u8>, list: &[ObjectId]) {
+            put(out, list.len() as i32);
+            for id in list {
+                put(out, id.0);
+            }
+        }
+        let mut out = Vec::new();
+        ids(&mut out, &self.module_list);
+        ids(&mut out, &self.dirty_list);
+        put(&mut out, self.contacts.len() as i32);
+        for (a, b) in &self.contacts {
+            put(&mut out, a.0);
+            put(&mut out, b.0);
+        }
+        out.push(u8::from(self.updated_since_last_reset));
+        let filled: Vec<_> = self.cells.iter().enumerate().filter(|(_, c)| !c.is_empty()).collect();
+        put(&mut out, self.cells.len() as i32);
+        put(&mut out, filled.len() as i32);
+        for (i, cell) in filled {
+            put(&mut out, i as i32);
+            ids(&mut out, cell);
+        }
+        put(&mut out, self.entries.len() as i32);
+        for (id, e) in &self.entries {
+            put(&mut out, id.0);
+            out.push(match e.dirty {
+                DirtyStatus::NotDirty => 0,
+                DirtyStatus::NeedCollisionCheck => 1,
+                DirtyStatus::NeedCellUpdateAndCollisionCheck => 2,
+            });
+            put(&mut out, e.capacity.map_or(-1, |c| c as i32));
+            put(&mut out, e.last_cell.map_or(-1, |c| c as i32));
+            put(&mut out, e.touched.len() as i32);
+            for &t in &e.touched {
+                put(&mut out, t as i32);
+            }
+        }
+        out
+    }
+
+    /// Puts back what [`Self::save_lists`] wrote; false, with the grid as it was, when
+    /// the bytes do not fit the objects registered now.
+    pub fn load_lists(&mut self, bytes: &[u8]) -> bool {
+        self.load_lists_inner(bytes).is_some()
+    }
+
+    fn load_lists_inner(&mut self, bytes: &[u8]) -> Option<()> {
+        struct R<'a>(&'a [u8]);
+        impl R<'_> {
+            fn i32(&mut self) -> Option<i32> {
+                let (head, tail) = self.0.split_first_chunk::<4>()?;
+                self.0 = tail;
+                Some(i32::from_le_bytes(*head))
+            }
+            fn u8(&mut self) -> Option<u8> {
+                let (&b, tail) = self.0.split_first()?;
+                self.0 = tail;
+                Some(b)
+            }
+            fn count(&mut self) -> Option<usize> {
+                usize::try_from(self.i32()?).ok().filter(|&n| n <= self.0.len())
+            }
+            fn ids(&mut self) -> Option<Vec<ObjectId>> {
+                let n = self.count()?;
+                (0..n).map(|_| self.i32().map(ObjectId)).collect()
+            }
+        }
+        let mut r = R(bytes);
+        let module_list = r.ids()?;
+        let dirty_list = r.ids()?;
+        let n = r.count()?;
+        let mut contacts = Vec::new();
+        for _ in 0..n {
+            contacts.push((ObjectId(r.i32()?), ObjectId(r.i32()?)));
+        }
+        let updated = r.u8()? != 0;
+        let cell_total = usize::try_from(r.i32()?).ok()?;
+        if cell_total != self.cells.len() {
+            return None;
+        }
+        let n = r.count()?;
+        let mut cells: Vec<(usize, Vec<ObjectId>)> = Vec::new();
+        for _ in 0..n {
+            let i = usize::try_from(r.i32()?).ok().filter(|&i| i < cell_total)?;
+            cells.push((i, r.ids()?));
+        }
+        let n = r.count()?;
+        let mut entries = BTreeMap::new();
+        for _ in 0..n {
+            let id = ObjectId(r.i32()?);
+            let dirty = match r.u8()? {
+                0 => DirtyStatus::NotDirty,
+                1 => DirtyStatus::NeedCollisionCheck,
+                2 => DirtyStatus::NeedCellUpdateAndCollisionCheck,
+                _ => return None,
+            };
+            let capacity = usize::try_from(r.i32()?).ok();
+            let last_cell = usize::try_from(r.i32()?).ok();
+            let t = r.count()?;
+            let touched = (0..t)
+                .map(|_| r.i32().and_then(|v| usize::try_from(v).ok()))
+                .collect::<Option<Vec<_>>>()?;
+            entries.insert(id, Entry { dirty, capacity, touched, last_cell });
+        }
+        // The same objects must be registered.
+        if entries.len() != self.entries.len() || !entries.keys().all(|id| self.entries.contains_key(id)) {
+            return None;
+        }
+        self.module_list = module_list;
+        self.dirty_list = dirty_list;
+        self.contacts = contacts;
+        self.updated_since_last_reset = updated;
+        for cell in &mut self.cells {
+            cell.clear();
+        }
+        for (i, list) in cells {
+            self.cells[i] = list;
+        }
+        self.entries = entries;
+        Some(())
+    }
+
     pub fn is_registered(&self, id: ObjectId) -> bool {
         self.entries.contains_key(&id)
     }

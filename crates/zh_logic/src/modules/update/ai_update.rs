@@ -2659,7 +2659,11 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     // What the file held: a game the port saved gets these back after the map is filled.
     let (saved_goal, saved_cur) = (ai(sim, ctx).pathfind_goal_cell, ai(sim, ctx).pathfind_cur_cell);
     // The states transferred inside the module are post processed before it.
-    crate::ai::ai_guard::load_post_process(sim, ctx);
+    // The reference enters a guard state again; a game the port saved holds that
+    // state whole, and entering it would move its goal and look for targets.
+    if !exact {
+        crate::ai::ai_guard::load_post_process(sim, ctx);
+    }
     crate::ai::ai_tn_guard::load_post_process(sim, ctx);
     crate::ai::ai_guard_retaliate::load_post_process(sim, ctx);
     if ai(sim, ctx).is_moving() == FALSE {
@@ -2823,8 +2827,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)?;
+        let mut version: XferVersion = 4;
+        xfer.xfer_version(&mut version, 4)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2842,10 +2846,31 @@ impl AiUpdate {
         let mut dock = Bool::from(self.machine.moves.dock.is_some());
         xfer.xfer_bool(&mut dock)?;
         match (dock != FALSE, self.machine.moves.dock.as_mut()) {
-            (true, Some(machine)) => machine.xfer_hidden(xfer),
-            (false, None) => Ok(()),
-            _ => Err(XferError::InvalidData),
+            (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
         }
+        if version >= 4 {
+            self.machine.attacks.xfer_guard_hidden(xfer)?;
+        }
+        if version >= 3 {
+            let mut guard = Bool::from(self.machine.guard.machine.is_some());
+            xfer.xfer_bool(&mut guard)?;
+            match (guard != FALSE, self.machine.guard.machine.as_mut()) {
+                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+                (false, None) => {}
+                _ => return Err(XferError::InvalidData),
+            }
+        }
+        if version >= 2 {
+            xfer.xfer_real(&mut self.bump_speed_limit)?;
+            xfer.xfer_bool(&mut self.is_moving_flag)?;
+            xfer.xfer_bool(&mut self.retry_path)?;
+            xfer.xfer_int(&mut self.whole_position.0)?;
+            xfer.xfer_int(&mut self.whole_position.1)?;
+            xfer.xfer_bool(&mut self.allowed_to_chase)?;
+        }
+        Ok(())
     }
 }
 

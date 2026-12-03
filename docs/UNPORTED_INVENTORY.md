@@ -100,10 +100,8 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_app/src/shell_menus.rs`
 
-- client: comment: Saving and loading are not ported.
 - client: comment: The button flash style that shows each button of a panel is not ported either.
 - client: comment: The flash styles of the groups hide a panel they run backwards over, and the styles that are not ported move nothing, so the end state is made here on
-- client: comment: The other buttons (load, replay, online) lead to screens not ported.
 
 ### `crates/zh_app/src/sound.rs`
 

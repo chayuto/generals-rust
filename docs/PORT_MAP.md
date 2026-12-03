@@ -387,7 +387,9 @@
 | `zh_app` | `crates/zh_app/src/program.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/replay_menu.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/save_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/saves.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/script_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
@@ -552,6 +554,7 @@
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/hierarchical.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/queries.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/search.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/state.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/player_sim.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/player_snapshots.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/science_purchase.rs` | `implemented` |

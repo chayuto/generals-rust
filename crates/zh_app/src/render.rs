@@ -224,6 +224,7 @@ pub fn with_frame_over<L: Logic, R>(
         radar,
         input,
         movies,
+        time_ms,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
@@ -261,10 +262,11 @@ pub fn with_frame_over<L: Logic, R>(
     let mut radar_window = None;
     if let Some(bar) = control_bar.as_mut() {
         let mouse = input.mouse.position();
-        bar.set_hover(Some((mouse.x, mouse.y)));
+        bar.set_hover_at(Some((mouse.x, mouse.y)), *time_ms);
         bar.feed_messages(&ui.messages, sim.world.frame);
         radar_window = bar.radar_rect();
         let mut quads = bar.quads(width as i32, height as i32);
+        bar.floating_text_quads(view, &mut quads);
         let mut textures = bar.overlay_textures();
         if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
             radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);

@@ -103,6 +103,9 @@ pub struct GameScripts {
     /// `TeamPrototype::m_genericScriptsToRun`: each prototype's own copies, made
     /// when its first team asks.
     generic: BTreeMap<TeamPrototypeId, Vec<Option<Script>>>,
+    /// What a loaded game says its copies were: `(is_active, frame_to_evaluate_at)`,
+    /// put on a prototype's copies when they are made.
+    generic_pending: BTreeMap<TeamPrototypeId, Vec<Option<(u8, u32)>>>,
 }
 
 /// The lengths of audio events, as the client answers them. The client reads
@@ -197,6 +200,28 @@ impl GameScripts {
         }
     }
 
+    /// The state of every made copy of a prototype's generic scripts, for the port's
+    /// extra save block: the copies are made when first asked, so a loaded game would
+    /// make them again from the engine's scripts, which have not run.
+    pub fn generic_state(&self) -> Vec<(TeamPrototypeId, Vec<Option<(u8, u32)>>)> {
+        self.generic
+            .iter()
+            .map(|(&id, copies)| {
+                let state = copies
+                    .iter()
+                    .map(|c| c.as_ref().map(|s| (s.is_active as u8, s.frame_to_evaluate_at)))
+                    .collect();
+                (id, state)
+            })
+            .collect()
+    }
+
+    /// Sets what [`Self::generic_state`] gave, as the copies are made.
+    pub fn restore_generic_state(&mut self, state: Vec<(TeamPrototypeId, Vec<Option<(u8, u32)>>)>) {
+        self.generic.clear();
+        self.generic_pending = state.into_iter().collect();
+    }
+
     /// `Team::updateGenericScripts` for every team of the player, in the order
     /// `Player::update` takes them.
     pub fn update_generic_scripts(&mut self, sim: &mut SimContext, game: ScriptGame<'_>, player: Int) {
@@ -216,6 +241,7 @@ impl GameScripts {
             exit_requested,
             generic,
             audio_lengths,
+            generic_pending,
             ..
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
@@ -232,7 +258,7 @@ impl GameScripts {
                     }
                     let copies = generic.entry(prototype).or_insert_with(|| {
                         let names = world.game.teams.prototype(prototype);
-                        names.map_or_else(Vec::new, |p| {
+                        let mut made: Vec<Option<Script>> = names.map_or_else(Vec::new, |p| {
                             p.template
                                 .generic_scripts
                                 .iter()
@@ -243,7 +269,16 @@ impl GameScripts {
                                     found.and_then(|r| engine.script(r).cloned())
                                 })
                                 .collect()
-                        })
+                        });
+                        if let Some(saved) = generic_pending.remove(&prototype) {
+                            for (copy, state) in made.iter_mut().zip(saved) {
+                                if let (Some(copy), Some((active, frame))) = (copy, state) {
+                                    copy.is_active = active as _;
+                                    copy.frame_to_evaluate_at = frame;
+                                }
+                            }
+                        }
+                        made
                     });
                     let Some(Some(script)) = copies.get_mut(i) else {
                         // A script that is not there is not looked for again.
@@ -253,7 +288,8 @@ impl GameScripts {
                         continue;
                     };
                     let id = team.0 as ScriptTeamId;
-                    if engine.evaluate_script_conditions(&mut world, script, Some(id), None) {
+                    let verdict = engine.evaluate_script_conditions(&mut world, script, Some(id), None);
+                    if verdict {
                         if let Some(t) = world.game.teams.team_mut(team) {
                             t.should_attempt_generic_script[i] = script.is_one_shot == 0;
                         }

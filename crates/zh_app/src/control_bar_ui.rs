@@ -178,6 +178,11 @@ pub struct ControlBarUi {
     pub text: TextUi,
     /// The mouse position, for the tooltip of the button under it.
     pub(crate) hover: Option<(i32, i32)>,
+    /// The client clock at the last hover, the window whose tooltip is waiting or up, and when
+    /// the mouse came to it.
+    pub(crate) hover_now: u32,
+    pub(crate) tip_target: Option<WinId>,
+    pub(crate) tip_since: u32,
     /// What each command button's tooltip says, from the last update.
     pub(crate) tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
     /// The money text the window was last given.
@@ -322,6 +327,9 @@ impl ControlBarUi {
                 (width, height),
             ),
             hover: None,
+            hover_now: 0,
+            tip_target: None,
+            tip_since: 0,
             tips: Default::default(),
             money_text: String::new(),
             in_game_ui: Default::default(),
@@ -361,6 +369,13 @@ impl ControlBarUi {
     /// The mouse position over the display, for tooltips (`None`: not over it).
     pub fn set_hover(&mut self, at: Option<(i32, i32)>) {
         self.hover = at;
+    }
+
+    /// [`set_hover`](Self::set_hover) with the client clock in milliseconds, which a tooltip's
+    /// delay counts against.
+    pub fn set_hover_at(&mut self, at: Option<(i32, i32)>, now_ms: u32) {
+        self.hover = at;
+        self.hover_now = now_ms;
     }
 
     /// Gives the bar the art of the command buttons and the control bar schemes (the panel).
@@ -1047,7 +1062,7 @@ impl ControlBarUi {
                 && my < y + w.size.1
         };
         // (name, cost, description) and the window's top edge.
-        let mut tip: Option<(String, Option<String>, String, i32)> = None;
+        let mut tip: Option<(String, Option<String>, String, WinId)> = None;
         let t = &self.text.text;
         for (i, win) in self.windows.command.iter().enumerate() {
             let (Some(win), Some(info)) = (win, &self.tips[i]) else {
@@ -1063,8 +1078,7 @@ impl ControlBarUi {
                 t.fetch(&info.description_label)
             };
             let name = t.fetch(&info.name_label).replace('&', "");
-            let top = self.mgr.win_get_screen_position(*win).1;
-            tip = Some((name, cost, description, top));
+            tip = Some((name, cost, description, *win));
             break;
         }
         if tip.is_none() {
@@ -1086,14 +1100,26 @@ impl ControlBarUi {
                         }
                     }
                 }
-                let top = self.mgr.win_get_screen_position(win).1;
-                tip = Some((t.fetch(name), None, description, top));
+                tip = Some((t.fetch(name), None, description, win));
                 break;
             }
         }
-        let Some((name, cost, description, top)) = tip else {
+        let Some((name, cost, description, target)) = tip else {
+            self.tip_target = None;
             return;
         };
+        // `showBuildTooltipLayout`: the layout waits for the window's `TOOLTIPDELAY` (ms) from the
+        // first frame the mouse is over it; a delay of -1 (the retail buttons') is passed by the
+        // next call, which is the next frame.
+        if self.tip_target != Some(target) {
+            self.tip_target = Some(target);
+            self.tip_since = self.hover_now;
+            return;
+        }
+        let delay = self.mgr.window(target).tooltip_delay;
+        if delay >= 0 && self.tip_since.saturating_add(delay as u32) >= self.hover_now {
+            return;
+        }
         let mut spec = {
             let d = &self.text.language.tooltip_font;
             if d.name.is_empty() || d.size <= 0 {
@@ -1106,58 +1132,66 @@ impl ControlBarUi {
                 }
             }
         };
-        let wrap = (self.size.0 / 4).clamp(160, 320);
-        let mut lines: Vec<(String, [f32; 4], bool)> = vec![(name, [1.0; 4], true)];
-        if let Some(c) = cost {
-            lines.push((c, [1.0, 0.85, 0.2, 1.0], false));
-        }
-        if !description.is_empty() {
-            lines.push((description, [0.85, 0.9, 1.0, 1.0], false));
-        }
-        let pad = 6;
-        let mut width = 0;
-        let mut height = 0;
-        let mut sized = Vec::new();
-        for (text, color, bold) in &lines {
-            spec.bold = i32::from(*bold);
-            let (w, h) = self.text.size_of(&spec, text, wrap);
-            width = width.max(w);
-            height += h;
-            sized.push((text.clone(), *color, *bold, h));
-        }
-        if height == 0 {
-            // No font to draw with.
-            return;
-        }
-        let (bw, bh) = (width + 2 * pad, height + 2 * pad);
-        let bx = (mx - bw / 2).clamp(0, (self.size.0 - bw).max(0));
-        let by = (top - bh - 4).max(0);
+        // `ControlBarPopupDescription.wnd` (800 x 600): the panel is 224 wide, its bottom edge at
+        // 401, the name centred on the first 20 rows, the cost on the next 20 and the
+        // description below, word wrapped 10 inside the panel. The panel is 60 tall and grows
+        // upward with the description (`populateBuildTooltipLayout`: at least 102 in all).
+        let (sx, sy) = (self.size.0 as f32 / 800.0, self.size.1 as f32 / 600.0);
+        let panel_w = (224.0 * sx).round() as i32;
+        let line_h = (20.0 * sy).round() as i32;
+        let wrap = (panel_w - 10).max(40);
+        spec.bold = 0;
+        let (_, desc_h) = if description.is_empty() {
+            (0, 0)
+        } else {
+            self.text.size_of(&spec, &description, wrap)
+        };
+        let base_h = (60.0 * sy).round() as i32;
+        let grow = (desc_h - (19.0 * sy).round() as i32).max(((102 - 60) as f32 * sy).round() as i32);
+        let panel_h = base_h + grow;
+        let bottom = (401.0 * sy).round() as i32;
+        let (bx, by) = (0, (bottom - panel_h).max(0));
         out.push(OverlayQuad::fill(
             bx as f32,
             by as f32,
-            bw as f32,
-            bh as f32,
+            panel_w as f32,
+            panel_h as f32,
             [0.04, 0.05, 0.09, 0.94],
         ));
-        out.extend(OverlayQuad::open(
-            bx as f32,
-            by as f32,
-            bw as f32,
-            bh as f32,
-            1.0,
-            [0.65, 0.7, 0.8, 1.0],
-        ));
-        let mut y = by + pad;
-        for (text, color, bold, h) in sized {
-            spec.bold = i32::from(bold);
-            let style = TextStyle::new(bx + pad, y, color, Some([0.0, 0.0, 0.0, 1.0]));
+        let white = [1.0, 1.0, 1.0, 1.0];
+        let shadow = Some([0.0, 0.0, 0.0, 1.0]);
+        let row = |text: &str, y: i32, color: [f32; 4], this: &mut Self, out: &mut Vec<OverlayQuad>| {
+            let style = TextStyle::new(bx + 5, y, color, shadow);
             let fmt = TextFormat {
                 word_wrap: wrap,
                 ..Default::default()
             };
-            self.text.draw(&spec, &text, fmt, &style, out);
-            y += h;
+            this.text.draw(&spec, text, fmt, &style, out);
+        };
+        // The name is centred in the panel (`CENTERED: 1`).
+        let (name_w, _) = self.text.size_of(&spec, &name, wrap);
+        let centre = ((panel_w - name_w) / 2 - 5).max(0);
+        let style = TextStyle::new(bx + 5 + centre, by, white, shadow);
+        let fmt = TextFormat {
+            word_wrap: wrap,
+            ..Default::default()
+        };
+        self.text.draw(&spec, &name, fmt, &style, out);
+        if let Some(c) = cost {
+            row(&c, by + line_h, [1.0, 0.85, 0.2, 1.0], self, out);
         }
+        if !description.is_empty() {
+            row(&description, by + 2 * line_h, [0.85, 0.9, 1.0, 1.0], self, out);
+        }
+    }
+
+    /// The floating cash texts over the world (`InGameUI::drawFloatingText`).
+    pub fn floating_text_quads(
+        &mut self,
+        view: &crate::view::TacticalView,
+        out: &mut Vec<OverlayQuad>,
+    ) {
+        text_ui::draw_floating_text(&self.in_game_ui, &mut self.text, view, out);
     }
 
     /// The textures the quads of the last [`quads`](Self::quads) used.

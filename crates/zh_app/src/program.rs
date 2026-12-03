@@ -46,6 +46,14 @@ pub struct Program<'a> {
     pub game: Option<App<SessionLogic<'static>>>,
     /// The setup the game was started from.
     pub setup: Option<SkirmishSetup>,
+    /// `TheGlobalData->m_shellMapName` when `ShellMapOn`: the map that runs behind the menus.
+    shell_map_name: Option<String>,
+    /// The shell map's game, ticked and drawn behind the menus while no game runs.
+    pub shell_game: Option<App<SessionLogic<'static>>>,
+    /// The shell map was asked for (the application's start), so it comes back after a game.
+    shell_map_wanted: bool,
+    /// The frames the replay that plays holds (`None`: the game is not a replay).
+    replay_frames: Option<u32>,
     pub size: (i32, i32),
     /// The application should end.
     pub quit: bool,
@@ -140,6 +148,7 @@ pub fn shell_data(
             zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader),
         )),
         lan_name: "Player".to_owned(),
+        replay_rules: Some(zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader)),
         text,
         options: Options::load(&retail.user_dir),
         user_dir: retail.user_dir.clone(),
@@ -196,6 +205,11 @@ impl<'a> Program<'a> {
             shell,
             game: None,
             setup: None,
+            replay_frames: None,
+            shell_map_name: (loader.rules.global_data.shell_map_on != 0)
+                .then(|| loader.rules.global_data.shell_map_name.clone()),
+            shell_game: None,
+            shell_map_wanted: false,
             size: (width, height),
             quit: false,
             paused: false,
@@ -222,11 +236,44 @@ impl<'a> Program<'a> {
                 textures: Default::default(),
             },
         };
+        // The windows' text: the string table, the language's fonts and the header templates.
+        let mut text = crate::text_ui::TextUi::new(
+            crate::text_ui::GameText::load(&*retail.file_reader()),
+            loader.stores.client.language.clone(),
+            (width, height),
+        );
+        text.header_templates = loader.stores.client.ui.header_templates.clone();
+        p.shell.text = Some(text);
         p.shell.show_shell(false);
         if p.shell.screen_count() == 0 {
             return Err(format!("the shell could not open {MAIN_MENU}"));
         }
         Ok(p)
+    }
+
+    /// `Shell::showShellMap`: the shell map's game starts and runs behind the menus, with no
+    /// player's input and no control bar, its scripts moving the camera. A game that starts
+    /// takes its place; the end of that game brings it back.
+    pub fn start_shell_map(&mut self) -> Result<(), String> {
+        let Some(map) = self.shell_map_name.clone() else {
+            return Ok(());
+        };
+        self.shell_map_wanted = true;
+        let (w, h) = self.size;
+        let mut app = self.retail.start_mission(
+            &map,
+            crate::campaign::Difficulty::Normal,
+            None,
+            w,
+            h,
+            true,
+        )?;
+        // Nobody plays it: everything is seen, and none of the interface is up.
+        app.set_viewer(None);
+        app.control_bar = None;
+        app.radar = None;
+        self.shell_game = Some(app);
+        Ok(())
     }
 
     /// `Intro`: the logo and the sizzle reel play before the main menu, until they end or are
@@ -362,6 +409,16 @@ impl<'a> Program<'a> {
             return;
         };
         self.shell.data.quit_is_replay = game.logic.is_replay();
+        self.shell.data.quit_can_save = !game.logic.is_replay()
+            && !self.campaign_game
+            && !game.logic.networked()
+            && game.logic.setup.is_some();
+        self.shell.data.game_label = game
+            .logic
+            .setup
+            .as_ref()
+            .map(|s| s.map.clone())
+            .unwrap_or_default();
         self.shell.open_overlay(Overlay::Quit);
         self.paused = true;
     }
@@ -372,6 +429,14 @@ impl<'a> Program<'a> {
         self.shell.update(dt);
         self.take_events();
         self.tick_briefing(dt);
+        if self.game.is_some() {
+            self.shell_game = None;
+        } else if let Some(shell_game) = self.shell_game.as_mut() {
+            if let Err(m) = shell_game.tick(dt) {
+                eprintln!("zh-app: the shell map stopped: {m}");
+                self.shell_game = None;
+            }
+        }
         // A network game does not wait for the quit menu: the others would stall.
         let networked = self.game.as_ref().is_some_and(|g| g.logic.networked());
         if let (Some(game), true) = (self.game.as_mut(), networked || !self.paused) {
@@ -390,6 +455,13 @@ impl<'a> Program<'a> {
                     self.shell.close_overlay(Overlay::Disconnect);
                 }
                 self.shell.sync_disconnect(&screen);
+            }
+            // A replay ends with its recording.
+            if let Some(frames) = self.replay_frames {
+                if game.logic.frame() > frames {
+                    self.end_game();
+                }
+                return Ok(!self.quit);
             }
             // A campaign mission ends when its scripts say so (`Victory`, `Defeat`, the end
             // game timer): the skirmish victory conditions do not apply.
@@ -460,6 +532,22 @@ impl<'a> Program<'a> {
                     self.shell.data.score_campaign = None;
                     self.campaign_game = false;
                 }
+                ShellEvent::SaveGame(name) => {
+                    if let Some(game) = self.game.as_mut() {
+                        let result = game.save_game_as(&name);
+                        game.save_message = Some(crate::saves::message(result));
+                    }
+                }
+                ShellEvent::LoadGame(path) => {
+                    if let Err(m) = self.load_saved(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
+                ShellEvent::PlayReplay(path) => {
+                    if let Err(m) = self.start_replay(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
                 ShellEvent::ResumeGame => self.paused = false,
                 ShellEvent::RestartGame if self.campaign_game => {
                     self.game = None;
@@ -492,11 +580,59 @@ impl<'a> Program<'a> {
         let mut app = self.retail.start_skirmish(&setup, w, h, true)?;
         app.edge_scroll = self.edge_scroll;
         app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
         self.shell.hide_shell();
         self.game = Some(app);
+        self.replay_frames = None;
         self.campaign_game = false;
         self.shell.data.score_campaign = None;
         self.setup = Some(setup);
+        self.paused = false;
+        self.over_since = None;
+        Ok(())
+    }
+
+    /// `TheGameState->loadGame`: over a game the game is replaced by the saved one; from the
+    /// shell the saved game's skirmish is started first, and the file is read into it.
+    pub fn load_saved(&mut self, path: &std::path::Path) -> Result<(), String> {
+        if self.game.is_none() {
+            let text = std::fs::read_to_string(path.with_extension("setup"))
+                .map_err(|e| format!("the saved game has no setup beside it: {e}"))?;
+            let setup = SkirmishSetup::from_text(&text)?;
+            if self
+                .shell
+                .top()
+                .is_some_and(|s| s.kind == crate::shell_menus::Kind::SaveLoad)
+            {
+                self.shell.pop_immediate(false);
+            }
+            self.start(setup)?;
+        }
+        let game = self.game.as_mut().ok_or("no game to load into")?;
+        let result = game.load_game_from(path);
+        self.paused = false;
+        self.over_since = None;
+        result
+    }
+
+    /// `RecorderClass::playbackFile`: the replay plays in the app, the shell hidden.
+    pub fn start_replay(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        // The game keeps reading the recording for as long as it plays: the bytes are kept for
+        // the rest of the run.
+        let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        let (w, h) = self.size;
+        let (mut app, frames) = self.retail.start_replay(bytes, w, h, true)?;
+        app.edge_scroll = self.edge_scroll;
+        app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
+        self.shell.hide_shell();
+        self.game = Some(app);
+        self.setup = None;
+        self.campaign_game = false;
+        self.shell.data.score_campaign = None;
+        self.replay_frames = Some(frames);
         self.paused = false;
         self.over_since = None;
         Ok(())
@@ -567,6 +703,7 @@ impl<'a> Program<'a> {
             self.finish_campaign_mission();
         }
         self.game = None;
+        self.replay_frames = None;
         self.shell.close_overlay(Overlay::Disconnect);
         self.paused = false;
         self.over_since = None;
@@ -578,6 +715,12 @@ impl<'a> Program<'a> {
         self.leaving = false;
         self.shell.show_shell(true);
         self.shell.push("Menus/ScoreScreen.wnd", false);
+        // The shell map runs again behind the score screen.
+        if self.shell_game.is_none() && self.shell_map_name.is_some() && self.shell_map_wanted {
+            if let Err(m) = self.start_shell_map() {
+                eprintln!("zh-app: {m}");
+            }
+        }
     }
 
     /// `StartCampaign` and `ContinueCampaign`: the briefing of the current mission comes up, and
@@ -800,6 +943,10 @@ impl<'a> Program<'a> {
                         None
                     };
                 render::with_frame_over(game, width, height, over, f)
+            }
+            None if self.shell_game.is_some() => {
+                let game = self.shell_game.as_mut().expect("checked");
+                render::with_frame_over(game, width, height, Some((&quads, textures)), f)
             }
             None => {
                 let scene = Scene {

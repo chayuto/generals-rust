@@ -1161,7 +1161,17 @@ fn the_money_shows_as_text_and_a_hovered_button_has_a_tooltip() {
         y: y + h / 2,
     });
     tick(&mut app, 2);
+    // The tooltip waits its delay: the first frame over the button only starts the wait, and
+    // the next one (the retail buttons' `TOOLTIPDELAY` is -1) shows it.
+    let waiting = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    tick(&mut app, 2);
     let hovered = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let shown = waiting
+        .chunks(4)
+        .zip(hovered.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(shown > 800, "the tooltip came {shown} pixels after the first frame");
     let changed = plain
         .chunks(4)
         .zip(hovered.chunks(4))
@@ -1500,6 +1510,58 @@ fn a_superweapon_structure_lists_its_countdown() {
             .any(|e| !e.hidden_by_science && !e.time.is_empty()),
         "the structure's countdown is listed"
     );
+    // When it becomes ready, the announcer says the line for the owner's own power (the
+    // structure is the local player's); other powers have none.
+    let sim = &app.logic.session.state.sim;
+    for (power, want) in [
+        ("SuperweaponNeutronMissile", Some("SUPERWEAPONREADY_OWN_NUKE")),
+        ("SuperweaponParticleUplinkCannon", Some("SUPERWEAPONREADY_OWN_PARTICLECANNON")),
+        ("SuperweaponScudStorm", Some("SUPERWEAPONREADY_OWN_SCUDSTORM")),
+        ("SuperweaponNapalmStrike", None),
+    ] {
+        let message = zh_app::general_ui::superweapon_ready_message(sim, power, _o);
+        assert_eq!(message.as_deref(), want, "{power}");
+    }
+}
+
+#[test]
+fn a_cash_the_logic_showed_floats_over_the_world_and_fades() {
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let (id, pos) = {
+        let sim = &app.logic.session.state.sim;
+        let id = objects_of(sim, p)[0];
+        let rec = sim
+            .world
+            .objects
+            .slot_by_id(id)
+            .and_then(|s| sim.world.objects.get(s))
+            .unwrap();
+        (id, *rec.thing.get_position())
+    };
+    app.logic
+        .session
+        .state
+        .sim
+        .world
+        .floating_money_texts
+        .push((id, pos, 50));
+    tick(&mut app, 3);
+    let bar = app.control_bar.as_mut().unwrap();
+    assert_eq!(bar.in_game_ui.floating_text.len(), 1);
+    let text = bar.in_game_ui.floating_text[0].text.clone();
+    assert!(text.contains("50"), "{text}");
+    // Drawn over the world: it has quads while the world position is on the screen.
+    let mut quads = Vec::new();
+    bar.floating_text_quads(&app.view, &mut quads);
+    assert!(!quads.is_empty(), "the floating text is drawn");
+    // It lives its timeout and then fades away.
+    tick(&mut app, 300);
+    let bar = app.control_bar.as_ref().unwrap();
+    assert!(bar.in_game_ui.floating_text.is_empty(), "it faded");
 }
 
 #[test]
