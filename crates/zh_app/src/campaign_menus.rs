@@ -192,12 +192,26 @@ pub fn briefing_of(data: &ShellData) -> Briefing {
         &m.objective_line_3,
         &m.objective_line_4,
     ];
+    let mut objectives: Vec<String> = lines
+        .iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| data.text.text(l))
+        .collect();
+    let mut location = data.text.text(&m.location_name_label);
+    // The retail missions carry no objective lines (the intro movie tells them, and movies are
+    // not played): the screen names the campaign and the mission instead.
+    if objectives.is_empty() {
+        let campaign = data.campaign.current_campaign();
+        let name = campaign.map_or_else(String::new, |c| data.text.text(&c.campaign_name_label));
+        let number = data.campaign.current_mission_number() + 1;
+        let total = campaign.map_or(0, |c| c.missions.len());
+        objectives.push(format!("{name}: mission {number} of {total}"));
+    }
+    if location.is_empty() {
+        location = m.map_name.rsplit(['\\', '/']).next().unwrap_or("").to_owned();
+    }
     Briefing {
-        objectives: lines
-            .iter()
-            .filter(|l| !l.is_empty())
-            .map(|l| data.text.text(l))
-            .collect(),
-        location: data.text.text(&m.location_name_label),
+        objectives,
+        location,
     }
 }
