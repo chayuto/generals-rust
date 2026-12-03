@@ -370,8 +370,12 @@
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/lan_menus.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/lan_net.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/map_cache.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/menu_text.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/net_game.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/net_game/tests.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/options.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/program.rs` | `implemented` |

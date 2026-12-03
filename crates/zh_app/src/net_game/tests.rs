@@ -1,5 +1,5 @@
-//! The lockstep gate with a stand-in game over real UDP sockets on `127.0.0.1`: no frame runs
-//! without every player's commands, and both peers run the same commands on the same frames.
+//! The lockstep gate with a small test game over UDP sockets on `127.0.0.1`: a frame waits for
+//! every player's commands, and both peers run the same commands on the same frames.
 
 use super::*;
 use crate::lan_net::{logical_ip, test_base_port, LoopbackTransport};

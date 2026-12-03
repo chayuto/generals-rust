@@ -368,7 +368,7 @@ impl NetGate {
     }
 }
 
-/// The logic of a network game, for a game that is not a [`SessionLogic`] (a stand-in in a test).
+/// The logic of a network game over any [`NetInner`] game (a test's own game, say).
 pub struct NetLogic<L: NetInner> {
     pub inner: L,
     pub gate: NetGate,
