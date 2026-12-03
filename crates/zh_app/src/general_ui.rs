@@ -112,6 +112,8 @@ pub(crate) struct GeneralUi {
     pub idle_workers: Vec<ObjectId>,
     pub scheme_buttons: BTreeMap<WinId, SchemeButton>,
     pub scheme_applied: Option<(String, (i32, i32))>,
+    /// The superweapon list was built at least once.
+    pub superweapon_seen: u8,
 }
 
 impl GeneralUi {
@@ -600,12 +602,94 @@ impl ControlBarUi {
                 self.mgr.win_enable(b, self.multiplayer);
             }
         }
+        self.update_superweapons(sim, client_frame);
         self.update_upgrade_cameos(sim, ui);
         self.update_panels(sim);
         if self.purchase_science_shown() {
             self.update_purchase_science(sim, ui);
         }
         self.update_shortcut_bar(sim, ui, client_frame, sciences);
+    }
+
+    /// The superweapon countdowns (`InGameUI::addSuperweapon` from the special power module's
+    /// creation, `postDraw`'s update): every structure with a shared, public timer power the
+    /// owner holds the science for.
+    fn update_superweapons(&mut self, sim: &SimContext, client_frame: u32) {
+        let w = &sim.world;
+        if client_frame % 15 == 0 || self.gen.superweapon_seen == 0 {
+            self.gen.superweapon_seen = 1;
+            let igu = &mut self.in_game_ui;
+            for map in igu.superweapons.iter_mut() {
+                map.clear();
+            }
+            for raw in 1..w.next_object_id {
+                let id = ObjectId(raw);
+                let Some(rec) = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s)) else {
+                    continue;
+                };
+                let t = rec.thing.get_template(&sim.rules.thing_factory);
+                if t.is_kind_of(KindOfType::Structure) == 0 {
+                    continue;
+                }
+                let Some(owner) = sim.player_of_team(rec.team_id) else {
+                    continue;
+                };
+                for (ms, mask) in &rec.behaviors {
+                    if !mask.contains(zh_logic::arena::FacetMask::SPECIAL_POWER) {
+                        continue;
+                    }
+                    let Some(facet) = w.modules.payload(*ms).and_then(|p| p.as_special_power())
+                    else {
+                        continue;
+                    };
+                    let ctx = w.modules.meta(*ms).context(*ms);
+                    let pid = facet.get_special_power_id(sim, ctx);
+                    let Some(tmpl) = sim
+                        .rules
+                        .special_power_store
+                        .find_special_power_template_by_id(pid)
+                    else {
+                        continue;
+                    };
+                    if tmpl.has_public_timer() == 0 || tmpl.is_shared_n_sync() == 0 {
+                        continue;
+                    }
+                    let science = tmpl.required_science();
+                    let hidden = science != SCIENCE_INVALID && !owner.has_science(science);
+                    igu.add_superweapon(
+                        owner.index as usize,
+                        tmpl.name(),
+                        id,
+                        hidden,
+                        0xFF00_0000 | (owner.color as u32 & 0x00FF_FFFF),
+                        true,
+                    );
+                }
+            }
+        }
+        let frame = w.frame;
+        let status = |id: ObjectId, name: &str| {
+            let slot = w.objects.slot_by_id(id);
+            let rec = slot.and_then(|s| w.objects.get(s));
+            let power = sim
+                .rules
+                .special_power_store
+                .find_special_power_template(name)
+                .and_then(|t| power_ready(sim, slot?, t.id()));
+            zh_client_core::in_game_ui::SuperweaponStatus {
+                exists: rec.is_some(),
+                under_construction: rec.is_some_and(|r| {
+                    r.status.test(
+                        zh_logic::rules::object_status_types::ObjectStatusType::UnderConstruction
+                            .as_i32(),
+                    ) != 0
+                }),
+                has_module: power.is_some(),
+                is_ready: power.is_some_and(|p| p.ready),
+                ready_frame: power.map_or(0, |p| p.ready_frame),
+            }
+        };
+        let _ = self.in_game_ui.update_superweapons(frame, &status);
     }
 
     /// Sets a window's text when it changed.

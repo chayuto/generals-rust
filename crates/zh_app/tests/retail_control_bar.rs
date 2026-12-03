@@ -1447,3 +1447,57 @@ fn a_structure_under_construction_shows_its_percent_and_a_cancel_button() {
         "cancelling is the dozer's cancel message"
     );
 }
+
+#[test]
+fn a_superweapon_structure_lists_its_countdown() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let tmpl = {
+        let sim = &app.logic.session.state.sim;
+        [
+            "ChinaNuclearMissileLauncher",
+            "AmericaParticleCannonUplink",
+            "GLAScudStorm",
+        ]
+        .into_iter()
+        .find_map(|n| sim.rules.thing_factory.find_template_id(n))
+    };
+    let Some(tmpl) = tmpl else {
+        eprintln!("skipped: no superweapon structure template");
+        return;
+    };
+    let _o = spawn_for_human(&mut app, tmpl, 120.0, 0.0);
+    {
+        // The science of every public timer power, as a purchase would have given it.
+        let sim = &mut app.logic.session.state.sim;
+        let n = sim.rules.special_power_store.get_num_special_powers() as u32;
+        let sciences: Vec<i32> = (0..n)
+            .filter_map(|i| {
+                sim.rules
+                    .special_power_store
+                    .get_special_power_template_by_index(i)
+            })
+            .filter(|t| t.has_public_timer() != 0 && t.is_shared_n_sync() != 0)
+            .map(|t| t.required_science())
+            .filter(|&s| s != -1)
+            .collect();
+        let player = sim.world.players.player_mut(p).unwrap();
+        for s in sciences {
+            player.push_science(s);
+        }
+    }
+    tick(&mut app, 60);
+    let igu = &app.control_bar.as_ref().unwrap().in_game_ui;
+    let entries: Vec<_> = igu.superweapons[p as usize].values().flatten().collect();
+    eprintln!(
+        "superweapons {:?}",
+        entries.iter().map(|e| (&e.name, &e.time)).collect::<Vec<_>>()
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| !e.hidden_by_science && !e.time.is_empty()),
+        "the structure's countdown is listed"
+    );
+}

@@ -653,6 +653,39 @@ pub fn draw_in_game_ui_text(
         ui.draw(&font, &m.text, TextFormat::default(), &style, out);
         y += ui.size_of(&font, "A", 0).1;
     }
+    // `InGameUI::postDraw`: the superweapon countdowns, from (0.7, 0.7) of the display down to
+    // 0.82 of its height, in the colour of the player who owns the power (the flashing colour of
+    // a ready power is not drawn).
+    {
+        let (dw, dh) = ui.display;
+        let font = desc_font(&ui.language.superweapon_countdown_normal_font.clone(), ui, 10);
+        let (sx, mut sy) = ((0.7 * dw as f32) as i32, (0.7 * dh as f32) as i32);
+        let bottom = (dh as f32 * 0.82) as i32;
+        'players: for map in &igu.superweapons {
+            for list in map.values() {
+                for info in list {
+                    if info.hidden_by_script || info.hidden_by_science || info.name.is_empty() {
+                        continue;
+                    }
+                    if sy >= bottom {
+                        break 'players;
+                    }
+                    let name = ui.text.fetch(info.name.trim_end_matches(": ")) + ": ";
+                    let color = argb(info.player_color as i32);
+                    let drop = Some([0.0, 0.0, 0.0, 1.0]);
+                    let style = TextStyle::new(sx, sy, color, drop);
+                    ui.draw(&font, &name, TextFormat::default(), &style, out);
+                    let (nw, h) = ui.size_of(&font, &name, 0);
+                    let style = TextStyle::new(sx + nw, sy, color, drop);
+                    ui.draw(&font, &info.time, TextFormat::default(), &style, out);
+                    sy += h;
+                    if info.shared_n_sync {
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if let Some(s) = &igu.military_subtitle {
         let font = desc_font(&ui.language.military_caption_font.clone(), ui, 12);
         let (_, _, _, a) = color_components(s.color);
