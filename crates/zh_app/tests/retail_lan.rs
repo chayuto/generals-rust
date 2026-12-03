@@ -96,120 +96,139 @@ fn order_a_move(p: &mut Program, id: ObjectId, at: Coord3D) {
     });
 }
 
+/// Two programs through the lobby to a started game: the host (instance `shift`) and the guest.
+fn start_lan_game<'a>(
+    retail: &'a Retail,
+    net_config: zh_net::NetConfig,
+    shift: u16,
+) -> (Program<'a>, Program<'a>) {
+    let base = test_base_port() + shift;
+    let mut host = Program::new(retail, 800, 600).unwrap();
+    let mut guest = Program::new(retail, 800, 600).unwrap();
+    for (p, i, name) in [(&mut host, 0u8, "Hosty"), (&mut guest, 1u8, "Guesty")] {
+        p.net_config = net_config.clone();
+        p.shell.data.lan_net = Some(LanNet::Loopback { index: i, base });
+        p.shell.data.lan_name = name.to_owned();
+        p.draw_game = false;
+    }
+    {
+        let mut ps = [&mut host, &mut guest];
+        step(&mut ps, 10);
+
+        // Both open the LAN lobby from the main menu.
+        for who in 0..2 {
+            click(&mut ps, who, "ButtonMultiplayer");
+            click(&mut ps, who, "ButtonNetwork");
+            assert_eq!(ps[who].shell.top().unwrap().kind, Kind::LanLobby);
+            assert!(ps[who].shell.data.lan.is_some(), "the lobby opened");
+        }
+        // Each sees the other in the lobby.
+        assert!(
+            until(&mut ps, 400, |ps| ps
+                .iter()
+                .all(|p| { p.shell.list_rows("ListboxPlayers") == Some(2) })),
+            "the lobby players: {:?} {:?}",
+            ps[0].shell.list_rows("ListboxPlayers"),
+            ps[1].shell.list_rows("ListboxPlayers")
+        );
+
+        // The host makes a game; the guest hears of it and joins it.
+        click(&mut ps, 0, "ButtonHost");
+        assert_eq!(ps[0].shell.top().unwrap().kind, Kind::LanGame);
+        assert!(
+            until(&mut ps, 900, |ps| ps[1].shell.list_rows("ListboxGames")
+                == Some(1)),
+            "the guest does not see the game"
+        );
+        assert!(ps[1].shell.select_list_row("ListboxGames", 0));
+        click(&mut ps, 1, "ButtonJoin");
+        assert!(
+            until(&mut ps, 400, |ps| ps[1].shell.top().unwrap().kind
+                == Kind::LanGame),
+            "the guest did not join: {:?} / host {:?} pending {:?} host {:?}",
+            ps[1].shell.menus.lan.chat,
+            ps[0].shell.menus.lan.chat,
+            ps[1].shell.data.lan.as_ref().map(|s| (
+                s.api.pending_action(),
+                zh_net::lan::game_info::wstr_to_string(s.api.my_name())
+            )),
+            ps[0].shell.data.lan.as_ref().map(|s| (
+                zh_net::lan::game_info::wstr_to_string(s.api.my_name()),
+                s.api.my_game().map(|g| g
+                    .opts
+                    .slots
+                    .iter()
+                    .map(|s| zh_net::lan::game_info::wstr_to_string(&s.name))
+                    .collect::<Vec<_>>())
+            ))
+        );
+        step(&mut ps, 30);
+
+        // The host sees the guest in slot 1 (the map has two start spots: no room for an AI).
+        let slot1 = ps[0]
+            .shell
+            .combo_text("ComboBoxPlayer1")
+            .unwrap_or_default();
+        assert_eq!(slot1, "Guesty", "the host sees the guest by name");
+        step(&mut ps, 30);
+        // The map is shown on both.
+        let shown = ps[1].shell.find_window("TextEntryMapDisplay").is_some();
+        assert!(shown);
+
+        // The guest accepts, then the host starts.
+        click(&mut ps, 1, "ButtonStart");
+        step(&mut ps, 60);
+        click(&mut ps, 0, "ButtonStart");
+        assert!(
+            until(&mut ps, 600, |ps| ps.iter().all(|p| p.game.is_some())),
+            "the game did not start: {:?} chat {:?} {:?} slots {:?}",
+            ps[0].shell.data.lan_error,
+            ps[0].shell.menus.lan.chat,
+            ps[1].shell.menus.lan.chat,
+            ps[0]
+                .shell
+                .data
+                .lan
+                .as_ref()
+                .and_then(|s| s.api.my_game().map(|g| g
+                    .opts
+                    .slots
+                    .iter()
+                    .map(|s| (s.state, s.accepted))
+                    .collect::<Vec<_>>()))
+        );
+        assert!(ps[0].game.as_ref().unwrap().logic.networked());
+        let slots: Vec<i32> = ps
+            .iter()
+            .map(|p| {
+                p.game
+                    .as_ref()
+                    .unwrap()
+                    .logic
+                    .net
+                    .as_ref()
+                    .unwrap()
+                    .local_slot
+            })
+            .collect();
+        assert_eq!(slots, [0, 1]);
+        let players: Vec<i32> = ps
+            .iter()
+            .map(|p| p.game.as_ref().unwrap().local_player)
+            .collect();
+        assert_ne!(players[0], players[1]);
+    }
+    (host, guest)
+}
+
 #[test]
 fn two_instances_host_and_join_start_and_run_in_lockstep_and_one_leaves() {
     let Ok(retail) = Retail::open() else {
         eprintln!("skipped: the game is not installed");
         return;
     };
-    let base = test_base_port();
-    let mut host = Program::new(&retail, 800, 600).unwrap();
-    let mut guest = Program::new(&retail, 800, 600).unwrap();
-    for (p, i, name) in [(&mut host, 0u8, "Hosty"), (&mut guest, 1u8, "Guesty")] {
-        p.shell.data.lan_net = Some(LanNet::Loopback { index: i, base });
-        p.shell.data.lan_name = name.to_owned();
-        p.draw_game = false;
-    }
+    let (mut host, mut guest) = start_lan_game(&retail, zh_net::NetConfig::default(), 0);
     let mut ps = [&mut host, &mut guest];
-    step(&mut ps, 10);
-
-    // Both open the LAN lobby from the main menu.
-    for who in 0..2 {
-        click(&mut ps, who, "ButtonMultiplayer");
-        click(&mut ps, who, "ButtonNetwork");
-        assert_eq!(ps[who].shell.top().unwrap().kind, Kind::LanLobby);
-        assert!(ps[who].shell.data.lan.is_some(), "the lobby opened");
-    }
-    // Each sees the other in the lobby.
-    assert!(
-        until(&mut ps, 400, |ps| ps
-            .iter()
-            .all(|p| { p.shell.list_rows("ListboxPlayers") == Some(2) })),
-        "the lobby players: {:?} {:?}",
-        ps[0].shell.list_rows("ListboxPlayers"),
-        ps[1].shell.list_rows("ListboxPlayers")
-    );
-
-    // The host makes a game; the guest hears of it and joins it.
-    click(&mut ps, 0, "ButtonHost");
-    assert_eq!(ps[0].shell.top().unwrap().kind, Kind::LanGame);
-    assert!(
-        until(&mut ps, 900, |ps| ps[1].shell.list_rows("ListboxGames")
-            == Some(1)),
-        "the guest does not see the game"
-    );
-    assert!(ps[1].shell.select_list_row("ListboxGames", 0));
-    click(&mut ps, 1, "ButtonJoin");
-    assert!(
-        until(&mut ps, 400, |ps| ps[1].shell.top().unwrap().kind
-            == Kind::LanGame),
-        "the guest did not join: {:?} / host {:?} pending {:?} host {:?}",
-        ps[1].shell.menus.lan.chat,
-        ps[0].shell.menus.lan.chat,
-        ps[1].shell.data.lan.as_ref().map(|s| (
-            s.api.pending_action(),
-            zh_net::lan::game_info::wstr_to_string(s.api.my_name())
-        )),
-        ps[0].shell.data.lan.as_ref().map(|s| (
-            zh_net::lan::game_info::wstr_to_string(s.api.my_name()),
-            s.api.my_game().map(|g| g
-                .opts
-                .slots
-                .iter()
-                .map(|s| zh_net::lan::game_info::wstr_to_string(&s.name))
-                .collect::<Vec<_>>())
-        ))
-    );
-    step(&mut ps, 30);
-
-    // The host sees the guest in slot 1 (the map has two start spots: no room for an AI).
-    let slot1 = ps[0]
-        .shell
-        .combo_text("ComboBoxPlayer1")
-        .unwrap_or_default();
-    assert_eq!(slot1, "Guesty", "the host sees the guest by name");
-    step(&mut ps, 30);
-    // The map is shown on both.
-    let shown = ps[1].shell.find_window("TextEntryMapDisplay").is_some();
-    assert!(shown);
-
-    // The guest accepts, then the host starts.
-    click(&mut ps, 1, "ButtonStart");
-    step(&mut ps, 60);
-    click(&mut ps, 0, "ButtonStart");
-    assert!(
-        until(&mut ps, 600, |ps| ps.iter().all(|p| p.game.is_some())),
-        "the game did not start: {:?} chat {:?} {:?} slots {:?}",
-        ps[0].shell.data.lan_error,
-        ps[0].shell.menus.lan.chat,
-        ps[1].shell.menus.lan.chat,
-        ps[0]
-            .shell
-            .data
-            .lan
-            .as_ref()
-            .and_then(|s| s.api.my_game().map(|g| g
-                .opts
-                .slots
-                .iter()
-                .map(|s| (s.state, s.accepted))
-                .collect::<Vec<_>>()))
-    );
-    assert!(ps[0].game.as_ref().unwrap().logic.networked());
-    let slots: Vec<i32> = ps
-        .iter()
-        .map(|p| {
-            p.game
-                .as_ref()
-                .unwrap()
-                .logic
-                .net
-                .as_ref()
-                .unwrap()
-                .local_slot
-        })
-        .collect();
-    assert_eq!(slots, [0, 1]);
     let players: Vec<i32> = ps
         .iter()
         .map(|p| p.game.as_ref().unwrap().local_player)
@@ -375,4 +394,78 @@ fn two_instances_host_and_join_start_and_run_in_lockstep_and_one_leaves() {
 /// Ticks both programs, the host first.
 fn step_pair(ps: &mut [&mut Program], n: usize) {
     step(ps, n);
+}
+
+#[test]
+fn a_peer_that_goes_silent_brings_up_the_disconnect_screen_and_the_game_goes_on() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    // The reference's waits, shortened: the screen after a second, a player gone after four.
+    let cfg = zh_net::NetConfig {
+        disconnect_time_ms: 1000,
+        player_timeout_ms: 4000,
+        disconnect_screen_notify_ms: 2000,
+        ..zh_net::NetConfig::default()
+    };
+    let (mut host, mut guest) = start_lan_game(&retail, cfg, 64);
+    {
+        let mut ps = [&mut host, &mut guest];
+        assert!(until(&mut ps, 600, |ps| ps
+            .iter()
+            .all(|p| frame(&**p) >= 60)));
+    }
+    // The guest's program stops (it is not ticked again); the host stalls and the screen comes up.
+    let at = frame(&host);
+    let mut up = false;
+    for _ in 0..400 {
+        host.tick(DT).unwrap();
+        if host
+            .shell
+            .overlay_open(zh_app::shell_menus::Overlay::Disconnect)
+        {
+            up = true;
+            break;
+        }
+    }
+    assert!(up, "no disconnect screen at frame {}", frame(&host));
+    assert!(frame(&host) <= at + 40, "the game ran on without the guest");
+    host.tick(DT).unwrap();
+    // It names the silent player and offers a kick button for them.
+    let name = host
+        .shell
+        .find_window("StaticPlayer1Name")
+        .expect("a name row");
+    assert!(host.shell.is_shown(name));
+    assert!(host
+        .shell
+        .is_shown(host.shell.find_window("ButtonKickPlayer1").unwrap()));
+    // The host votes the guest out; the game runs again and the screen goes away.
+    let w = host.shell.find_window("ButtonKickPlayer1").unwrap();
+    let (x, y) = host.shell.centre_of(w);
+    host.input(InputEvent::MouseMove { x, y });
+    host.input(InputEvent::LeftDown { x, y });
+    host.input(InputEvent::LeftUp { x, y });
+    let mut resumed = false;
+    for _ in 0..1500 {
+        host.tick(DT).unwrap();
+        if frame(&host) > at + 90 {
+            resumed = true;
+            break;
+        }
+    }
+    assert!(
+        resumed,
+        "the game did not go on: frame {} from {at}",
+        frame(&host)
+    );
+    assert!(!host
+        .shell
+        .overlay_open(zh_app::shell_menus::Overlay::Disconnect));
+    let notices = &host.game.as_ref().unwrap().notices;
+    assert!(
+        notices.iter().any(|n| n.contains("has left")),
+        "{notices:?}"
+    );
 }

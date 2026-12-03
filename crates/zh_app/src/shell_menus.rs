@@ -60,6 +60,11 @@ pub enum ShellEvent {
     OptionsChanged(Options),
     /// The host started a LAN game: the application hands it to the network.
     StartLan(crate::lan_menus::LanStartEvent),
+    /// The disconnect screen's quit button (`TheDisconnectMenu->quitGame()`).
+    DisconnectQuit,
+    /// A kick button of the disconnect screen: the position in the menu's list of the other
+    /// players (`TheDisconnectMenu->voteForPlayer`).
+    DisconnectVote(usize),
 }
 
 /// What a callback asks of the shell.
@@ -82,6 +87,8 @@ pub enum Overlay {
     MapSelect,
     Options,
     Quit,
+    /// `DisconnectScreen.wnd`, over a network game that has stalled.
+    Disconnect,
 }
 
 /// Which screen a layout is.
@@ -96,6 +103,7 @@ pub enum Kind {
     Credits,
     LanLobby,
     LanGame,
+    Disconnect,
     Other,
 }
 
@@ -112,6 +120,7 @@ impl Kind {
             "scorescreen.wnd" => Kind::Score,
             "quitmenu.wnd" | "quitnosave.wnd" => Kind::Quit,
             "creditsmenu.wnd" => Kind::Credits,
+            "disconnectscreen.wnd" => Kind::Disconnect,
             "lanlobbymenu.wnd" => Kind::LanLobby,
             "langameoptionsmenu.wnd" => Kind::LanGame,
             _ => Kind::Other,
@@ -199,6 +208,8 @@ pub struct Menus {
     pub options: OptionsMenu,
     pub quit: QuitMenu,
     pub lan: crate::lan_menus::LanMenus,
+    /// How many of the disconnect screen's log lines are in its list.
+    pub disconnect_logged: usize,
     /// Layouts that are shutting down and wait for their transitions: the layout, and whether the
     /// shell shuts them down once the transition handler is finished.
     pub shutting_down: BTreeMap<LayoutId, ()>,
@@ -224,6 +235,7 @@ impl GuiHost for Host<'_> {
             "OptionsMenuSystem" => options_system(self, mgr, win, msg),
             "ScoreScreenSystem" => score_system(self, mgr, win, msg),
             "QuitMenuSystem" => quit_system(self, mgr, win, msg),
+            "DisconnectControlSystem" => disconnect_system(self, mgr, win, msg),
             "LanLobbyMenuSystem" => crate::lan_menus::lobby_system(self, mgr, win, msg),
             "LanGameOptionsMenuSystem" => crate::lan_menus::game_system(self, mgr, win, msg),
             _ => Handled::Ignored,
@@ -1408,5 +1420,108 @@ mod tests {
         assert_eq!(index_of("ComboBoxColor3"), Some(3));
         assert_eq!(index_of("ButtonMapStartPosition0"), Some(0));
         assert_eq!(index_of("ComboBoxStartingCash"), None);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The disconnect screen.
+// ---------------------------------------------------------------------------------------------
+
+const DISCONNECT: &str = "DisconnectScreen.wnd";
+
+/// `DisconnectMenu::showScreen` and `InitDisconnectWindow`: no player row shows until the
+/// manager says so.
+pub fn disconnect_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
+    h.menus.disconnect_logged = 0;
+    for i in 1..=7 {
+        for what in ["StaticPlayer{}Name", "StaticPlayer{}Timeout", "ButtonKickPlayer{}", "StaticPlayer{}Votes"] {
+            let name = what.replace("{}", &i.to_string());
+            h.hide(mgr, &format!("{DISCONNECT}:{name}"), true);
+        }
+    }
+    if let Some(w) = h.find(mgr, &format!("{DISCONNECT}:ListboxTextDisplay")) {
+        mgr.list_box_reset(h, w);
+    }
+    if let Some(w) = h.find(mgr, &format!("{DISCONNECT}:ButtonQuitGame")) {
+        mgr.win_enable(w, true);
+    }
+    mgr.layout_hide(layout, false);
+    mgr.layout_bring_forward(layout);
+}
+
+/// What the manager's screen state shows: the names of the other players, the seconds before each
+/// counts as gone, the votes against each and the list of those who left (`DisconnectMenu`'s
+/// `setPlayerName`, `setPlayerTimeoutTime`, `updateVotes`, `showPlayerControls`, `removePlayer`).
+pub fn disconnect_sync(
+    h: &mut Host,
+    mgr: &mut WindowManager,
+    screen: &zh_net::DisconnectScreen,
+) {
+    for i in 0..7usize {
+        let n = i + 1;
+        let shown = screen.shown[i];
+        for what in ["StaticPlayer{}Name", "StaticPlayer{}Timeout", "ButtonKickPlayer{}", "StaticPlayer{}Votes"] {
+            let name = what.replace("{}", &n.to_string());
+            h.hide(mgr, &format!("{DISCONNECT}:{name}"), !shown);
+        }
+        if shown {
+            h.set_text_of(
+                mgr,
+                &format!("{DISCONNECT}:StaticPlayer{n}Name"),
+                &screen.player_names[i],
+            );
+            let seconds = (screen.timeouts_ms[i].max(0) + 999) / 1000;
+            h.set_text_of(
+                mgr,
+                &format!("{DISCONNECT}:StaticPlayer{n}Timeout"),
+                &seconds.to_string(),
+            );
+            h.set_text_of(
+                mgr,
+                &format!("{DISCONNECT}:StaticPlayer{n}Votes"),
+                &screen.votes[i].to_string(),
+            );
+        }
+    }
+    let logged = h.menus.disconnect_logged;
+    if let Some(w) = h.find(mgr, &format!("{DISCONNECT}:ListboxTextDisplay")) {
+        for line in screen.left_log.iter().skip(logged) {
+            mgr.list_box_add_entry_text(h, w, line, 0xFFFF_FFFF, -1, -1, true);
+        }
+        h.menus.disconnect_logged = screen.left_log.len();
+    }
+}
+
+/// `DisconnectControlSystem`.
+pub fn disconnect_system(
+    h: &mut Host,
+    mgr: &mut WindowManager,
+    _win: WinId,
+    msg: &mut Msg,
+) -> Handled {
+    match msg.msg {
+        GWM_INPUT_FOCUS => {
+            if msg.d1 != 0 {
+                msg.d2 = 1;
+            }
+            Handled::Handled
+        }
+        GBM_SELECTED => {
+            let Some(from) = msg.from else {
+                return Handled::Handled;
+            };
+            let name = short(mgr, from);
+            if name == "ButtonQuitGame" {
+                mgr.win_enable(from, false);
+                h.cmds.push(Cmd::Event(ShellEvent::DisconnectQuit));
+            } else if let Some(n) = name.strip_prefix("ButtonKickPlayer") {
+                if let Ok(n) = n.parse::<usize>() {
+                    h.cmds
+                        .push(Cmd::Event(ShellEvent::DisconnectVote(n.saturating_sub(1))));
+                }
+            }
+            Handled::Handled
+        }
+        _ => Handled::Ignored,
     }
 }

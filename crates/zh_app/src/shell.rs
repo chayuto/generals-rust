@@ -347,6 +347,7 @@ impl Shell {
             Kind::Options => menus::options_init(&mut h, mgr, layout),
             Kind::Score => menus::score_init(&mut h, mgr, layout),
             Kind::Quit => menus::quit_init(&mut h, mgr, layout),
+            Kind::Disconnect => menus::disconnect_init(&mut h, mgr, layout),
             Kind::LanLobby => crate::lan_menus::lobby_init(&mut h, mgr, layout),
             Kind::LanGame => crate::lan_menus::game_init(&mut h, mgr, layout),
             Kind::Credits | Kind::Other => {
@@ -435,6 +436,7 @@ impl Shell {
             Overlay::Options => "Menus/OptionsMenu.wnd",
             Overlay::Quit if self.data.quit_is_replay => "Menus/QuitNoSave.wnd",
             Overlay::Quit => "Menus/QuitMenu.wnd",
+            Overlay::Disconnect => "Menus/DisconnectScreen.wnd",
         };
         let Some(screen) = self.make_screen(file) else {
             return;
@@ -456,6 +458,15 @@ impl Shell {
                 .set_group(&mut self.mgr, group, true, &mut |n| names.name_to_key(n).0);
         }
         self.process();
+    }
+
+    /// Shows the disconnect manager's state on the disconnect screen, when it is up.
+    pub fn sync_disconnect(&mut self, screen: &zh_net::DisconnectScreen) {
+        if !self.overlay_open(Overlay::Disconnect) {
+            return;
+        }
+        let (mut h, mgr) = self.host();
+        menus::disconnect_sync(&mut h, mgr, screen);
     }
 
     pub fn close_overlay(&mut self, which: Overlay) {

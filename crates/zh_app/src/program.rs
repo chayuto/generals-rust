@@ -264,6 +264,17 @@ impl<'a> Program<'a> {
                 self.end_game();
                 return Ok(!self.quit);
             }
+            // `DisconnectMenu`: the screen is up while the manager says so.
+            if let Some(net) = game.logic.net.as_ref() {
+                let screen = net.disconnect_screen().clone();
+                let open = self.shell.overlay_open(Overlay::Disconnect);
+                if screen.visible && !open {
+                    self.shell.open_overlay(Overlay::Disconnect);
+                } else if !screen.visible && open {
+                    self.shell.close_overlay(Overlay::Disconnect);
+                }
+                self.shell.sync_disconnect(&screen);
+            }
             if let Some(sim) = game.logic.sim() {
                 let over = sim.world.victory_conditions.is_local_allied_victory()
                     || sim.world.victory_conditions.is_local_defeat();
@@ -298,6 +309,24 @@ impl<'a> Program<'a> {
                     if let Err(m) = self.start_lan(*start.0) {
                         eprintln!("zh-app: {m}");
                         self.shell.data.lan_error = Some(m);
+                    }
+                }
+                ShellEvent::DisconnectQuit => {
+                    // `TheNetwork->quitGame()` and out: the stall is why the screen is up, so
+                    // the others are told at once and nothing waits for a frame.
+                    if let Some(net) = self.game.as_mut().and_then(|g| g.logic.net.as_mut()) {
+                        net.network_mut().con_mgr_mut().quit_game();
+                    }
+                    self.shell.close_overlay(Overlay::Disconnect);
+                    self.end_game();
+                }
+                ShellEvent::DisconnectVote(position) => {
+                    if let Some(net) = self.game.as_mut().and_then(|g| g.logic.net.as_mut()) {
+                        let slot = zh_net::disconnect_manager::untranslated_slot_position(
+                            position as i32,
+                            net.local_slot,
+                        );
+                        net.network_mut().con_mgr_mut().vote_for_player_disconnect(slot);
                     }
                 }
                 ShellEvent::ResumeGame => self.paused = false,
@@ -398,6 +427,7 @@ impl<'a> Program<'a> {
             .map(score_rows)
             .unwrap_or_default();
         self.game = None;
+        self.shell.close_overlay(Overlay::Disconnect);
         self.paused = false;
         self.over_since = None;
         self.shell.data.score = rows;
