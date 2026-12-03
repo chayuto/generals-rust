@@ -31,7 +31,7 @@ use support::{replay_parms, retail_dirs};
 
 /// Fields that hold a value of the rules data, the map or the game options. Each is
 /// checked against its source in a started game.
-const MIRRORS: &str = "superweapon_restriction global_difficulty local_player_index neutral_team_id \
+const MIRRORS: &str = "superweapon_restriction global_difficulty single_player_game local_player_index neutral_team_id \
     pathfinder partition map_extent_hi players ai_players player_default_teams \
     team_players team_is_neutral team_attitudes";
 
@@ -41,7 +41,7 @@ const CONSTANTS: &str = "special_power_uses_delay slow_death_scale";
 
 /// What the running game makes: state, event records, caches filled on first use and
 /// answers only tests give. None of it is loaded data.
-const STATE: &str = "frame rng rank_level_limit team_sightings ai_groups objects modules sleepy_updates objects_to_destroy \
+const STATE: &str = "frame rng rank_level_limit team_sightings objects_should_receive_difficulty_bonus ai_groups objects modules sleepy_updates objects_to_destroy \
     next_object_id counter_after_loaded_object team_members team_waypoints player_team_prototypes kills_scored \
     upgrades_recorded spawned_ocls delivered_payloads transferred_object_names damage_watch \
     triggered_fx_lists scorches triggered_damage_fx team_attack_priorities attack_priorities \
@@ -142,6 +142,7 @@ fn a_started_game_fills_every_mirrored_field() {
     // A single player game's difficulty (`ScriptEngine::setGlobalDifficulty`); 2 is hard.
     const HARD: i32 = 2;
     parms.difficulty = HARD;
+    parms.single_player = true;
 
     let start = start_new_game(loader, parms).expect("start");
     let sim = &start.sim;
@@ -170,6 +171,10 @@ fn a_started_game_fills_every_mirrored_field() {
     check("global_difficulty");
     assert_ne!(new.global_difficulty, HARD);
     assert_eq!(world.global_difficulty, HARD);
+
+    check("single_player_game");
+    assert_eq!(new.single_player_game, FALSE);
+    assert_eq!(world.single_player_game, TRUE);
 
     check("local_player_index");
     assert_ne!(slot_player(local_slot), new.local_player_index);

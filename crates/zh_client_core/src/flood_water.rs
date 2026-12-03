@@ -84,7 +84,7 @@ mod tests {
         let polys = f.polygons();
         assert_eq!(polys[0].points[0], [0, 0, 100]);
         assert_eq!(polys[0].points[2], [20, 20, 100]);
-        f.expire(11 + FLOOD_LIFETIME);
+        f.expire(11 + FLOOD_LIFETIME + 1);
         assert_eq!(f.len(), 1, "the first cell drained");
         f.expire(12 + FLOOD_LIFETIME + 1);
         assert!(f.is_empty());

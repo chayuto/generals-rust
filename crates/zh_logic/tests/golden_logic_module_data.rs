@@ -192,6 +192,8 @@ fn registered_as_data_only() {
             // `golden_pilot_find_vehicle_update`.
             "PilotFindVehicleUpdate",
             // `golden_pkt362_railroad`.
+            "RailedTransportAIUpdate",
+            "RailedTransportDockUpdate",
             "RailroadBehavior",
             // `golden_rebuild_hole_behavior`.
             "RebuildHoleBehavior",
@@ -203,6 +205,7 @@ fn registered_as_data_only() {
             "SupplyTruckAIUpdate",
             "TransportAIUpdate",
             "WanderAIUpdate",
+            "WaveGuideUpdate",
             "WorkerAIUpdate",
         ]
         .contains(&module.name);
