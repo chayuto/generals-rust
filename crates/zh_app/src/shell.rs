@@ -38,9 +38,7 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_render::{OverlayQuad, OverlayTexture};
 
 use crate::render::FileReader;
-use crate::shell_menus::{
-    self as menus, Cmd, Host, Kind, Menus, Overlay, ShellData, ShellEvent,
-};
+use crate::shell_menus::{self as menus, Cmd, Host, Kind, Menus, Overlay, ShellData, ShellEvent};
 use crate::window_paint::Painter;
 
 /// `MAX_SHELL_STACK`.
@@ -295,7 +293,8 @@ impl Shell {
             self.parsed.insert(path.clone(), parsed);
         }
         let parsed = self.parsed.get(&path)?.as_ref()?;
-        let layout = create_layout(&mut self.mgr, &path, parsed, &self.lexicon, &mut self.names).ok()?;
+        let layout =
+            create_layout(&mut self.mgr, &path, parsed, &self.lexicon, &mut self.names).ok()?;
         Some(Screen {
             file: file.to_owned(),
             layout,
@@ -517,6 +516,14 @@ impl Shell {
             ShellMouse::WheelUp => GWM_WHEEL_UP,
             ShellMouse::WheelDown => GWM_WHEEL_DOWN,
         };
+        // The credits roll until a click (`CreditsMenuInput`).
+        if kind == ShellMouse::LeftDown
+            && self.overlays.is_empty()
+            && self.stack.last().is_some_and(|s| s.kind == Kind::Credits)
+        {
+            self.pop();
+            return true;
+        }
         let used = {
             let (mut h, mgr) = self.host();
             mgr.win_process_mouse_event(&mut h, msg, (x, y), (0, 0))
@@ -581,7 +588,11 @@ impl Shell {
 
     /// A press of a button, as the push button sends it: `GBM_SELECTED` to its owner.
     pub fn press(&mut self, button: WinId) -> bool {
-        let owner = self.mgr.window(button).owner.or(self.mgr.window(button).parent);
+        let owner = self
+            .mgr
+            .window(button)
+            .owner
+            .or(self.mgr.window(button).parent);
         let Some(mut target) = owner else {
             return false;
         };
@@ -773,7 +784,10 @@ mod tests {
         assert!(!s.push("Menus/Nothing.wnd", false) || s.stack_files() == ["Menus/A.wnd"]);
         assert_eq!(s.stack_files(), ["Menus/A.wnd"]);
         let a = s.top().unwrap().layout;
-        assert!(!s.mgr.layout(a).hidden, "the top is restored when a push fails");
+        assert!(
+            !s.mgr.layout(a).hidden,
+            "the top is restored when a push fails"
+        );
     }
 
     #[test]
@@ -898,7 +912,10 @@ mod tests {
 
     #[test]
     fn paths_of_layouts_are_in_the_window_directory() {
-        assert_eq!(Shell::path_of("Menus/MainMenu.wnd"), "Window\\Menus\\MainMenu.wnd");
+        assert_eq!(
+            Shell::path_of("Menus/MainMenu.wnd"),
+            "Window\\Menus\\MainMenu.wnd"
+        );
         assert_eq!(
             Shell::path_of("Window\\Menus\\MainMenu.wnd"),
             "Window\\Menus\\MainMenu.wnd"

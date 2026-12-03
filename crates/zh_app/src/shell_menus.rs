@@ -256,7 +256,14 @@ impl Host<'_> {
     }
 
     /// `GadgetComboBoxAddEntry` and `GadgetComboBoxSetItemData` of the new row.
-    fn combo_add(&mut self, mgr: &mut WindowManager, w: WinId, text: &str, color: u32, data: isize) {
+    fn combo_add(
+        &mut self,
+        mgr: &mut WindowManager,
+        w: WinId,
+        text: &str,
+        color: u32,
+        data: isize,
+    ) {
         let row = mgr.combo_box_add_entry(self, w, text, color);
         let mut m = Msg::new(GCM_SET_ITEM_DATA, row as isize, 0);
         m.ret = data;
@@ -279,11 +286,19 @@ impl Host<'_> {
 
     /// `GadgetComboBoxSetSelectedPos`.
     fn combo_select(&mut self, mgr: &mut WindowManager, w: WinId, row: i32) {
-        mgr.send_system_msg(self, Some(w), &mut Msg::new(GCM_SET_SELECTION, row as isize, 0));
+        mgr.send_system_msg(
+            self,
+            Some(w),
+            &mut Msg::new(GCM_SET_SELECTION, row as isize, 0),
+        );
     }
 
     fn slider_set(&mut self, mgr: &mut WindowManager, w: WinId, pos: i32) {
-        mgr.send_system_msg(self, Some(w), &mut Msg::new(GSM_SET_SLIDER, pos as isize, 0));
+        mgr.send_system_msg(
+            self,
+            Some(w),
+            &mut Msg::new(GSM_SET_SLIDER, pos as isize, 0),
+        );
     }
 
     fn push(&mut self, file: &str) {
@@ -679,7 +694,13 @@ fn skirmish_fill(h: &mut Host, mgr: &mut WindowManager) {
         if i != 0 {
             if let Some(w) = skirmish_win(h, mgr, "ComboBoxPlayer", i) {
                 mgr.combo_box_reset(h, w);
-                let labels = ["GUI:Open", "GUI:Closed", "GUI:EasyAI", "GUI:MediumAI", "GUI:HardAI"];
+                let labels = [
+                    "GUI:Open",
+                    "GUI:Closed",
+                    "GUI:EasyAI",
+                    "GUI:MediumAI",
+                    "GUI:HardAI",
+                ];
                 for (k, label) in PLAYER_KINDS.iter().zip(labels) {
                     h.combo_add(mgr, w, &t.text(label), white, k.state() as isize);
                 }
@@ -705,7 +726,13 @@ fn skirmish_fill(h: &mut Host, mgr: &mut WindowManager) {
             mgr.combo_box_reset(h, w);
             h.combo_add(mgr, w, &t.text("Team:0"), white, -1);
             for team in 0..TEAM_ROWS - 1 {
-                h.combo_add(mgr, w, &t.text(&format!("Team:{}", team + 1)), white, team as isize);
+                h.combo_add(
+                    mgr,
+                    w,
+                    &t.text(&format!("Team:{}", team + 1)),
+                    white,
+                    team as isize,
+                );
             }
         }
     }
@@ -727,7 +754,10 @@ fn skirmish_sync(h: &mut Host, mgr: &mut WindowManager) {
         let playing = row.kind.is_playing();
         if i != 0 {
             if let Some(w) = skirmish_win(h, mgr, "ComboBoxPlayer", i) {
-                let at = PLAYER_KINDS.iter().position(|k| *k == row.kind).unwrap_or(0);
+                let at = PLAYER_KINDS
+                    .iter()
+                    .position(|k| *k == row.kind)
+                    .unwrap_or(0);
                 h.combo_select(mgr, w, at as i32);
             }
         }
@@ -793,7 +823,12 @@ pub fn skirmish_set_map(h: &mut Host, mgr: &mut WindowManager, name: &str) {
 /// `SkirmishGameOptionsMenuInit`.
 pub fn skirmish_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
     let colors = h.data.colors.len() as i32;
-    let default_money = h.data.money.get(h.data.default_money).copied().unwrap_or(10_000);
+    let default_money = h
+        .data
+        .money
+        .get(h.data.default_money)
+        .copied()
+        .unwrap_or(10_000);
     let maps = h.data.skirmish_maps();
     let seed = h.menus.skirmish.seed.wrapping_add(1);
     h.menus.skirmish = SkirmishMenu {
@@ -889,7 +924,12 @@ fn index_of(name: &str) -> Option<usize> {
 }
 
 /// `SkirmishGameOptionsMenuSystem`.
-pub fn skirmish_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut Msg) -> Handled {
+pub fn skirmish_system(
+    h: &mut Host,
+    mgr: &mut WindowManager,
+    _win: WinId,
+    msg: &mut Msg,
+) -> Handled {
     match msg.msg {
         GWM_INPUT_FOCUS => {
             if msg.d1 != 0 {
@@ -1015,7 +1055,12 @@ fn map_select_accept(h: &mut Host, mgr: &mut WindowManager) {
 }
 
 /// `SkirmishMapSelectMenuSystem`.
-pub fn map_select_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut Msg) -> Handled {
+pub fn map_select_system(
+    h: &mut Host,
+    mgr: &mut WindowManager,
+    _win: WinId,
+    msg: &mut Msg,
+) -> Handled {
     match msg.msg {
         GWM_INPUT_FOCUS => {
             if msg.d1 != 0 {
@@ -1077,9 +1122,18 @@ fn options_show(h: &mut Host, mgr: &mut WindowManager, o: &Options) {
     if let Some(w) = h.find(mgr, &format!("{OPTIONS}:ComboBoxResolution")) {
         mgr.combo_box_reset(h, w);
         for (x, y) in RESOLUTIONS {
-            h.combo_add(mgr, w, &format!("{x}x{y}"), 0xFFFF_FFFF, (x * 10_000 + y) as isize);
+            h.combo_add(
+                mgr,
+                w,
+                &format!("{x}x{y}"),
+                0xFFFF_FFFF,
+                (x * 10_000 + y) as isize,
+            );
         }
-        let at = RESOLUTIONS.iter().position(|&r| r == o.resolution).unwrap_or(0);
+        let at = RESOLUTIONS
+            .iter()
+            .position(|&r| r == o.resolution)
+            .unwrap_or(0);
         h.combo_select(mgr, w, at as i32);
     }
 }
@@ -1145,7 +1199,12 @@ fn options_accept(h: &mut Host, mgr: &mut WindowManager) {
 }
 
 /// `OptionsMenuSystem`.
-pub fn options_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut Msg) -> Handled {
+pub fn options_system(
+    h: &mut Host,
+    mgr: &mut WindowManager,
+    _win: WinId,
+    msg: &mut Msg,
+) -> Handled {
     match msg.msg {
         GWM_INPUT_FOCUS => {
             if msg.d1 != 0 {

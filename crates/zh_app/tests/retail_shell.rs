@@ -127,7 +127,10 @@ fn the_menus_lead_to_a_skirmish_with_the_chosen_slots_and_back() {
     assert!(!p.shell.menus.skirmish.slots.set_start_pos(1, 0));
     // Starting money: the second choice.
     let cash = p.shell.data.money[1.min(p.shell.data.money.len() - 1)];
-    p.shell.select_combo("ComboBoxStartingCash", 1.min(p.shell.data.money.len() as i32 - 1));
+    p.shell.select_combo(
+        "ComboBoxStartingCash",
+        1.min(p.shell.data.money.len() as i32 - 1),
+    );
     assert_eq!(p.shell.menus.skirmish.starting_cash, cash);
 
     // Start: the game begins with the chosen slots.

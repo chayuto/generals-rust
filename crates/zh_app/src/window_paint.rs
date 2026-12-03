@@ -106,7 +106,12 @@ impl Painter {
     }
 
     /// One mapped image as a quad over `rect` (`left, top, right, bottom`).
-    pub fn image_quad(&mut self, name: &str, rect: [f32; 4], color: [f32; 4]) -> Option<OverlayQuad> {
+    pub fn image_quad(
+        &mut self,
+        name: &str,
+        rect: [f32; 4],
+        color: [f32; 4],
+    ) -> Option<OverlayQuad> {
         let img = self.images.find(name).cloned()?;
         let tex = self.texture(&img.filename)?;
         let (lo, hi) = (img.uv_coords.lo, img.uv_coords.hi);

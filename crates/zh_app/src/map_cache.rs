@@ -116,7 +116,11 @@ mod tests {
     fn start_spots_are_counted_from_one_without_a_gap() {
         assert_eq!(start_spot_count(&[]), 0);
         assert_eq!(
-            start_spot_count(&names(&["Player_1_Start", "Player_2_Start", "Player_3_Start"])),
+            start_spot_count(&names(&[
+                "Player_1_Start",
+                "Player_2_Start",
+                "Player_3_Start"
+            ])),
             3
         );
         // Player_3 without Player_2 stops the count at one.

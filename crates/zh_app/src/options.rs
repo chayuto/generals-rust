@@ -93,7 +93,9 @@ impl Options {
             let int = || value.parse::<i32>().ok();
             match key.to_ascii_lowercase().as_str() {
                 "resolution" => {
-                    let mut w = value.split_whitespace().filter_map(|n| n.parse::<i32>().ok());
+                    let mut w = value
+                        .split_whitespace()
+                        .filter_map(|n| n.parse::<i32>().ok());
                     if let (Some(x), Some(y)) = (w.next(), w.next()) {
                         if x > 0 && y > 0 {
                             o.resolution = (x, y);
@@ -192,7 +194,9 @@ mod tests {
 
     #[test]
     fn unknown_keys_survive_and_bad_values_keep_the_default() {
-        let o = Options::parse("AntiAliasing = 2\nMusicVolume = loud\nScrollFactor = 400\nResolution = 0 0\n");
+        let o = Options::parse(
+            "AntiAliasing = 2\nMusicVolume = loud\nScrollFactor = 400\nResolution = 0 0\n",
+        );
         assert_eq!(o.music_volume, Options::default().music_volume);
         assert_eq!(o.scroll_speed, 100);
         assert_eq!(o.resolution, (800, 600));

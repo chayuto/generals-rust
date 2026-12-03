@@ -18,9 +18,7 @@
 use zh_assets::client_ini::image::ImageCollection;
 use zh_client_core::input::KEY_ESC;
 use zh_logic::sim::SimContext;
-use zh_render::{
-    view_projection, Extras, Image, OverlayQuad, OverlayTexture, Scene, TextureKey,
-};
+use zh_render::{view_projection, Extras, Image, OverlayQuad, OverlayTexture, Scene, TextureKey};
 
 use crate::app::{App, Logic, SessionLogic};
 use crate::input_chain::InputEvent;
@@ -68,7 +66,10 @@ struct Blank {
 
 /// The shell's data from the game's files: the factions, the colours, the starting money and the
 /// map list's loader.
-pub fn shell_data(retail: &Retail, loader: &zh_logic::gamelogic::game_engine::GameDataLoader) -> ShellData {
+pub fn shell_data(
+    retail: &Retail,
+    loader: &zh_logic::gamelogic::game_engine::GameDataLoader,
+) -> ShellData {
     let read = retail.file_reader();
     let text = MenuText::load(&read);
     let mut factions = Vec::new();
@@ -91,11 +92,17 @@ pub fn shell_data(retail: &Retail, loader: &zh_logic::gamelogic::game_engine::Ga
         let mut m = m.clone();
         for i in 0..m.get_num_colors() {
             if let Some(c) = m.get_color(i) {
-                let name = text.fetch(c.tooltip_name()).unwrap_or_else(|| c.tooltip_name().to_owned());
+                let name = text
+                    .fetch(c.tooltip_name())
+                    .unwrap_or_else(|| c.tooltip_name().to_owned());
                 colors.push((name, c.color() as u32));
             }
         }
-        money = m.starting_money_list().iter().map(|x| x.count_money()).collect();
+        money = m
+            .starting_money_list()
+            .iter()
+            .map(|x| x.count_money())
+            .collect();
         let default = m.default_starting_money().count_money();
         default_money = money.iter().position(|&x| x == default).unwrap_or(0);
     }
@@ -236,8 +243,8 @@ impl<'a> Program<'a> {
         if let (Some(game), false) = (self.game.as_mut(), self.paused) {
             game.tick(dt)?;
             if let Some(sim) = game.logic.sim() {
-                let over =
-                    sim.world.victory_conditions.is_local_allied_victory() || sim.world.victory_conditions.is_local_defeat();
+                let over = sim.world.victory_conditions.is_local_allied_victory()
+                    || sim.world.victory_conditions.is_local_defeat();
                 let frame = sim.world.frame;
                 if over && self.over_since.is_none() {
                     self.over_since = Some(frame);
@@ -341,11 +348,12 @@ impl<'a> Program<'a> {
         let textures: Vec<OverlayTexture<'_>> = self.shell.overlay_textures();
         match self.game.as_mut() {
             Some(game) => {
-                let over: Option<render::OverFrame<'_>> = if self.shell.is_active || self.shell.has_overlay() {
-                    Some((&quads, textures))
-                } else {
-                    None
-                };
+                let over: Option<render::OverFrame<'_>> =
+                    if self.shell.is_active || self.shell.has_overlay() {
+                        Some((&quads, textures))
+                    } else {
+                        None
+                    };
                 render::with_frame_over(game, width, height, over, f)
             }
             None => {
@@ -398,7 +406,11 @@ pub fn score_rows(sim: &SimContext) -> Vec<ScoreRow> {
         let k = &p.score_keeper;
         let display = String::from_utf16_lossy(&p.display_name);
         rows.push(ScoreRow {
-            name: if display.is_empty() { p.name.clone() } else { display },
+            name: if display.is_empty() {
+                p.name.clone()
+            } else {
+                display
+            },
             units_built: k.total_units_built,
             units_lost: k.total_units_lost,
             units_destroyed: k.get_total_units_destroyed(),

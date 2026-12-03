@@ -265,7 +265,10 @@ mod tests {
         assert!(!l.set_kind(0, SlotKind::Closed));
         assert!(!l.set_kind(1, SlotKind::Human));
         assert!(l.set_kind(1, SlotKind::Ai(AiLevel::Hard)));
-        assert_eq!(l.rows[1].kind.state(), zh_common::io::recorder::slot_state::BRUTAL_AI);
+        assert_eq!(
+            l.rows[1].kind.state(),
+            zh_common::io::recorder::slot_state::BRUTAL_AI
+        );
     }
 
     #[test]
