@@ -84,6 +84,10 @@ pub(crate) struct GeneralUi {
     pub progress: Option<WinId>,
     pub exit: Option<WinId>,
     pub progress_pct: i32,
+    /// The bars drawn as a fill: the window and its percent.
+    pub bars: BTreeMap<WinId, i32>,
+    /// The text the panel windows were last given.
+    pub panel_text: BTreeMap<WinId, String>,
     /// What each purchase or shortcut window of the layouts holds.
     pub win_buttons: BTreeMap<WinId, ButtonId>,
     /// The entries of the last populate, for tests and the window update.
@@ -249,6 +253,25 @@ impl ControlBarUi {
         let (x, y) = self.mgr.win_get_screen_position(win);
         let (w, h) = self.mgr.window(win).size;
         Some((x, y, w, h))
+    }
+
+    /// The text of the under construction panel (`UnderConstructionDesc`).
+    pub fn construction_text(&self) -> Option<&str> {
+        self.gen
+            .panel_text
+            .get(&self.windows.construction_desc?)
+            .map(String::as_str)
+    }
+
+    /// The cancel construction button: its window rectangle when it is shown.
+    pub fn cancel_construction_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        let win = self.windows.cancel_construction?;
+        let w = self.mgr.window(win);
+        if w.has_status(WIN_STATUS_HIDDEN) {
+            return None;
+        }
+        let (x, y) = self.mgr.win_get_screen_position(win);
+        Some((x, y, w.size.0, w.size.1))
     }
 
     /// `InGameUI::getIdleWorkerCount`.
@@ -430,9 +453,9 @@ impl ControlBarUi {
             out.extend(self.image_quad(&name, rect, [1.0; 4]));
             return true;
         }
-        if Some(id) == self.gen.progress {
+        if let Some(pct) = self.gen.bars.get(&id).copied() {
             out.push(OverlayQuad::fill(rect[0], rect[1], width as f32, height as f32, [0.04, 0.05, 0.08, 0.9]));
-            let fill = width as f32 * self.gen.progress_pct.clamp(0, 100) as f32 / 100.0;
+            let fill = width as f32 * pct.clamp(0, 100) as f32 / 100.0;
             if fill > 0.0 {
                 out.push(OverlayQuad::fill(rect[0], rect[1], fill, height as f32, [0.25, 0.65, 1.0, 0.95]));
             }
@@ -578,10 +601,80 @@ impl ControlBarUi {
             }
         }
         self.update_upgrade_cameos(sim, ui);
+        self.update_panels(sim);
         if self.purchase_science_shown() {
             self.update_purchase_science(sim, ui);
         }
         self.update_shortcut_bar(sim, ui, client_frame, sciences);
+    }
+
+    /// Sets a window's text when it changed.
+    fn set_panel_text(&mut self, win: Option<WinId>, text: String) {
+        let Some(win) = win else { return };
+        if self.gen.panel_text.get(&win) != Some(&text) {
+            self.mgr
+                .gadget_set_text(&mut zh_client_core::gadget::NoHost, win, &text);
+            self.gen.panel_text.insert(win, text);
+        }
+    }
+
+    /// The under construction panel and the OCL timer panel
+    /// (`ControlBarUnderConstruction.cpp`, `ControlBarOCLTimer.cpp`): the cancel or sell button
+    /// the context chose, the percent text and the timer's text and bar.
+    fn update_panels(&mut self, sim: &SimContext) {
+        let parents = self.bar.parents;
+        let w = self.windows.clone();
+        let pairs = [
+            (w.cancel_construction, self.bar.cancel_construction_button, parents.under_construction),
+            (w.ocl_sell, self.bar.ocl_button, parents.ocl_timer),
+        ];
+        for (win, button, shown) in pairs {
+            let Some(win) = win else { continue };
+            let name = button
+                .and_then(|b| sim.rules.command_store.button(b))
+                .map(|b| b.name.clone());
+            let image = name.as_deref().and_then(|n| self.art.image(n)).map(str::to_owned);
+            self.set_button(
+                Some(win),
+                shown && button.is_some(),
+                true,
+                ButtonLook {
+                    image,
+                    ..ButtonLook::default()
+                },
+            );
+            if let Some(b) = button {
+                self.gen.win_buttons.insert(win, b);
+            }
+        }
+        if parents.under_construction {
+            // The string is `Building: %.0f%%` in the retail table (a float conversion).
+            let pct = self.bar.displayed_construct_percent.to_string();
+            let text = self
+                .text
+                .text
+                .fetch("CONTROLBAR:UnderConstructionDesc")
+                .replacen("%.0f", &pct, 1)
+                .replacen("%d", &pct, 1)
+                .replace("%%", "%");
+            self.set_panel_text(w.construction_desc, text);
+        }
+        if parents.ocl_timer {
+            if let Some((seconds, percent)) = self.bar.ocl_timer {
+                let (m, s) = (seconds / 60, seconds % 60);
+                let label = if s < 10 {
+                    "CONTROLBAR:OCLTimerDescWithPadding"
+                } else {
+                    "CONTROLBAR:OCLTimerDesc"
+                };
+                let fmt = self.text.text.fetch(label);
+                let text = fmt.replacen("%d", &m.to_string(), 1).replacen("%d", &s.to_string(), 1);
+                self.set_panel_text(w.ocl_text, text);
+                if let Some(bar) = w.ocl_progress {
+                    self.gen.bars.insert(bar, (percent * 100.0) as i32);
+                }
+            }
+        }
     }
 
     /// The unit upgrade slots of the selected object (`setPortraitByObject`).
@@ -687,6 +780,9 @@ impl ControlBarUi {
         let (points, rank_level) = (player.science_purchase_points, player.rank_level);
         let _ = host;
         self.gen.progress_pct = pct;
+        if let Some(p) = self.gen.progress {
+            self.gen.bars.insert(p, pct);
+        }
         for e in &entries {
             let Some(win) = self.gen.rank[e.rank][e.index] else {
                 continue;

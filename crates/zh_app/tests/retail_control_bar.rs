@@ -1395,24 +1395,55 @@ fn the_idle_worker_button_selects_an_idle_dozer_and_the_cameos_show_upgrades() {
     assert_eq!(app.ui.selected.len(), 1, "one worker is selected");
     assert!(is_kind(sim, app.ui.selected[0], KindOfType::Dozer));
     // The upgrade cameos of a selected object whose template names upgrades.
-    let p = app.local_player;
-    let with_cameo = {
-        let sim = &app.logic.session.state.sim;
-        objects_of(sim, p).into_iter().find(|&o| {
-            let rec = sim.world.objects.get(sim.world.objects.slot_by_id(o).unwrap()).unwrap();
-            !rec.thing
-                .get_template(&sim.rules.thing_factory)
-                .get_upgrade_cameo_name(0)
-                .is_empty()
-        })
+    let tmpl = find_template(&app, |t, _| {
+        !t.get_upgrade_cameo_name(0).is_empty() && t.is_kind_of(KindOfType::Structure) == 0
+    })
+    .or_else(|| find_template(&app, |t, _| !t.get_upgrade_cameo_name(0).is_empty()));
+    let Some(tmpl) = tmpl else {
+        eprintln!("no template of the human's side names upgrade cameos");
+        return;
     };
-    if let Some(o) = with_cameo {
-        assert!(select(&mut app, o));
-        tick(&mut app, 3);
-        let cameos = app.control_bar.as_ref().unwrap().upgrade_cameos();
-        eprintln!("upgrade cameos {cameos:?}");
-        assert!(!cameos.is_empty(), "the selected object shows its upgrade slots");
-    } else {
-        eprintln!("no object of the human names upgrade cameos");
+    let o = spawn_for_human(&mut app, tmpl, 60.0, 0.0);
+    tick(&mut app, 5);
+    app.ui.selected = vec![o];
+    tick(&mut app, 3);
+    let cameos = app.control_bar.as_ref().unwrap().upgrade_cameos();
+    eprintln!("upgrade cameos {cameos:?}");
+    assert!(!cameos.is_empty(), "the selected object shows its upgrade slots");
+}
+
+#[test]
+fn a_structure_under_construction_shows_its_percent_and_a_cancel_button() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let tmpl = find_template(&app, |t, _| {
+        t.is_kind_of(KindOfType::Structure) != 0 && t.get_buildable(None) == BuildableStatus::Yes
+    })
+    .expect("a structure template");
+    let o = spawn_for_human(&mut app, tmpl, 90.0, 0.0);
+    {
+        let w = &mut app.logic.session.state.sim.world;
+        let slot = w.objects.slot_by_id(o).unwrap();
+        let rec = w.objects.get_mut(slot).unwrap();
+        rec.status
+            .set(zh_logic::rules::object_status_types::ObjectStatusType::UnderConstruction.as_i32(), 1);
+        rec.construction_percent = 40.0;
     }
+    app.ui.selected = vec![o];
+    tick(&mut app, 3);
+    let ui = app.control_bar.as_ref().unwrap();
+    assert_eq!(ui.bar.context, ControlBarContext::UnderConstruction);
+    let text = ui.construction_text().unwrap_or("").to_owned();
+    eprintln!("construction text: {text:?}");
+    assert!(text.contains("40"), "the percent shows: {text:?}");
+    let (x, y, w, h) = ui.cancel_construction_rect().expect("the cancel button shows");
+    let before = app.sent.len();
+    click(&mut app, x + w / 2, y + h / 2);
+    let sent: Vec<_> = app.sent[before..].iter().map(|(_, c)| c.msg_type).collect();
+    eprintln!("sent {sent:?} for player {p}");
+    assert!(
+        sent.contains(&(GameMessageType::MsgDozerCancelConstruct as i32)),
+        "cancelling is the dozer's cancel message"
+    );
 }

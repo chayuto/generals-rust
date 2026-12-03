@@ -406,6 +406,17 @@ impl BarHost<'_> {
                 })
                 .collect(),
         });
+        // `OCLUpdate::getRemainingFrames` and `getCountdownPercent`.
+        let ocl = rec.behaviors.iter().find_map(|(ms, _)| {
+            self.sim
+                .world
+                .modules
+                .payload(*ms)?
+                .as_any()?
+                .downcast_ref::<zh_logic::modules::update::ocl_update::OclUpdate>()
+        });
+        let now = self.sim.world.frame;
+        let ocl_total = ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(o.timer_started_frame));
         let has_ai = rec.ai_slot.is_some();
         let dozer = template.is_kind_of(KindOfType::Dozer) != 0;
         Some(CbObject {
@@ -429,6 +440,15 @@ impl BarHost<'_> {
             controller_is_computer: sim.player_is_human(rec.team_id) == 0,
             template: u32::from(template.get_template_id()),
             dead: rec.is_effectively_dead() != 0,
+            has_ocl_update: ocl.is_some(),
+            ocl_remaining_frames: ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(now)),
+            ocl_percent: ocl.map_or(0.0, |o| {
+                if ocl_total > 0 {
+                    1.0 - (o.next_creation_frame.wrapping_sub(now) as f32) / ocl_total as f32
+                } else {
+                    1.0
+                }
+            }),
             ..CbObject::default()
         })
     }
