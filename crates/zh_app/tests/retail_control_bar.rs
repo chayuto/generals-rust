@@ -850,3 +850,83 @@ fn a_right_click_on_the_ground_sets_a_factory_rally_point() {
     }
     assert_eq!(app.ui.selected, vec![factory]);
 }
+
+/// A template (any side) with a special power button that needs a location, with the button.
+fn location_power_template(app: &TestApp) -> Option<(ThingTemplateId, String)> {
+    let sim = &app.logic.session.state.sim;
+    let mut found: Vec<(String, String)> = Vec::new();
+    for t in sim.rules.thing_factory.templates_in_first_order() {
+        if t.get_buildable(None) != BuildableStatus::Yes
+            || t.is_kind_of(KindOfType::Structure) != 0
+            || t.is_kind_of(KindOfType::Aircraft) != 0
+        {
+            continue;
+        }
+        let Some(set) = sim
+            .rules
+            .command_store
+            .find_command_set(t.friend_get_command_set_string())
+        else {
+            continue;
+        };
+        for &b in set.buttons.iter().flatten() {
+            let Some(b) = sim.rules.command_store.button(b) else {
+                continue;
+            };
+            if b.command == GuiCommandType::SpecialPower
+                && b.options & (1 << 5) != 0
+                && b.options & 7 == 0
+                && b.special_power_id.is_some()
+            {
+                found.push((t.get_name().to_owned(), b.name.clone()));
+            }
+        }
+    }
+    found.sort();
+    let (name, button) = found.into_iter().next()?;
+    Some((sim.rules.thing_factory.find_template_id(&name)?, button))
+}
+
+#[test]
+fn a_location_special_power_button_orders_the_next_world_click() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let Some((tmpl, button)) = location_power_template(&app) else {
+        eprintln!("skipped: no unit with a location special power");
+        return;
+    };
+    let unit = spawn_for_human(&mut app, tmpl, 60.0, 0.0);
+    tick(&mut app, 5);
+    assert!(select(&mut app, unit), "the unit is selected");
+    tick(&mut app, 3);
+    let slot = {
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        (0..18).find(|&i| {
+            ui.bar.slots[i]
+                .command
+                .and_then(|b| sim.rules.command_store.button(b))
+                .is_some_and(|b| b.name == button)
+        })
+    }
+    .expect("the power's button is on the bar");
+    eprintln!(
+        "button {button} slot {slot} state {:?}",
+        app.control_bar.as_ref().unwrap().command_button_state(slot)
+    );
+    click_slot(&mut app, slot);
+    assert!(app.ui.gui_command.is_some(), "the button waits for a target");
+    let (gx, gy) = ground_pixel(&app);
+    let spot = terrain_at(&app, gx, gy);
+    let before = app.sent.len();
+    click(&mut app, gx, gy);
+    let order = app.sent[before..]
+        .iter()
+        .find(|(_, c)| c.msg_type == GameMessageType::MsgDoSpecialPowerAtLocation as i32)
+        .expect("the click became a special power order");
+    let at = order.1.arg(1).as_location();
+    assert!((at[0] - spot.x).abs() < 1.0 && (at[1] - spot.y).abs() < 1.0);
+    assert_eq!(order.1.argument_count(), 6);
+    assert!(app.ui.gui_command.is_none(), "the mode ended");
+    tick(&mut app, 30);
+}
