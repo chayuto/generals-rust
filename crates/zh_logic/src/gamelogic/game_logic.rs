@@ -52,6 +52,8 @@ use crate::player::seams::{
 use crate::player::team::TeamFactory;
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
+use crate::gamelogic::global_data::Weather;
+use crate::rules::model_state::ModelConditionFlagType;
 use crate::rules::science::ScienceType;
 use crate::rules::upgrade::UpgradeMaskType;
 use crate::scripts::scripts::{ScriptList, ScriptTemplateRegistry};
@@ -1427,6 +1429,31 @@ impl Loader<'_> {
             }
             number += 1;
         }
+        // The drawable's settings: `objectTime` and `objectWeather` (1 clears, 2 sets) turn
+        // the model's night and snow states, which select its bones.
+        for (name, flag) in [
+            ("objectTime", ModelConditionFlagType::Night),
+            ("objectWeather", ModelConditionFlagType::Snow),
+        ] {
+            let key = self.sim.rules.name_keys.name_to_key(name);
+            let value = d.get_int(key, Some(&mut exists));
+            if exists != FALSE && (value == 1 || value == 2) {
+                if let Some(obj) = self.sim.world.objects.get_mut(slot) {
+                    obj.model_condition.set(flag.as_i32(), Int::from(value == 2));
+                }
+            }
+        }
+    }
+}
+
+/// `WorldHeightMap::ParseWorldDictDataChunk`: the map's own weather, which the models that
+/// follow it (`Object::friend_bindToDrawable`) and their bones read.
+fn apply_map_weather(sim: &mut SimContext, world: &Dict) {
+    let key = sim.rules.name_keys.name_to_key("weather");
+    let mut exists = FALSE;
+    let weather = world.get_int(key, Some(&mut exists));
+    if exists != FALSE {
+        sim.rules.global_data.weather = Weather::from_i32(weather).unwrap_or(Weather::Normal);
     }
 }
 
@@ -1806,6 +1833,7 @@ pub fn start_new_game_observed(
             FALSE,
         )
         .map_err(StartError::Terrain)?;
+    apply_map_weather(&mut sim, terrain.world_dict());
     let map_objects: Vec<MapObject> = terrain.map_objects().to_vec();
     report.map_objects = map_objects.len() as u32;
     // `getFirstWaypoint` walks newest first, so the last added wins a name.
@@ -2157,5 +2185,55 @@ mod tests {
         assert!(starts_locked(&personas, "B"));
         assert!(!starts_locked(&personas, "C"));
         assert!(starts_locked(&personas, "FactionBossGeneral"));
+    }
+
+    /// `Object::updateObjValuesFromMapProperties`: a map object's `objectTime` and
+    /// `objectWeather` (1 clears, 2 sets) turn the drawable's night and snow states, so a
+    /// snowy structure launches from the bones of its snow model (generated game g1_169).
+    #[test]
+    fn a_map_objects_time_and_weather_set_its_night_and_snow_states() {
+        use zh_common::ini::{IniLoadType, IniReader};
+        let mut sim = SimContext::new();
+        let mut ini = IniReader::new("map.ini", b"Object Plain\nEnd\n", IniLoadType::Overwrite);
+        sim.rules.load_thing_templates_from_ini(&mut ini).expect("ini");
+        sim.rules.thing_factory.post_process_load();
+        sim.world.next_object_id = 1;
+        sim.world.player_default_teams.insert(1, zh_common::types::TeamId(1));
+        sim.add_player_team(zh_common::types::TeamId(1), 1);
+        let template = sim.rules.thing_factory.find_template_id("Plain").expect("template");
+        let slot = sim.factory_new_object(template, zh_common::types::TeamId(1));
+        let (night, snow) = (
+            ModelConditionFlagType::Night.as_i32(),
+            ModelConditionFlagType::Snow.as_i32(),
+        );
+        let mut report = StartReport::default();
+        let mut named = Vec::new();
+        for (time, weather, want) in [(0, 0, (0, 0)), (2, 2, (1, 1)), (1, 0, (0, 1)), (0, 1, (0, 0))] {
+            let mut d = Dict::new();
+            for (name, value) in [("objectTime", time), ("objectWeather", weather)] {
+                let key = sim.rules.name_keys.name_to_key(name);
+                if value != 0 {
+                    d.set_int(key, value);
+                }
+            }
+            let mut loader = Loader { sim: &mut sim, report: &mut report, named: &mut named };
+            loader.apply_map_properties(slot, &d);
+            let flags = &sim.world.objects.get(slot).expect("object").model_condition;
+            assert_eq!((flags.test(night), flags.test(snow)), want, "time {time} weather {weather}");
+        }
+    }
+
+    /// A map's world dict `weather` replaces the global weather (generated game g1_169:
+    /// a snowy map's fire base launches from its snow model's bones).
+    #[test]
+    fn a_maps_weather_replaces_the_global_weather() {
+        let mut sim = SimContext::new();
+        let key = sim.rules.name_keys.name_to_key("weather");
+        let mut world = Dict::new();
+        apply_map_weather(&mut sim, &world);
+        assert_eq!(sim.rules.global_data.weather, Weather::Normal);
+        world.set_int(key, Weather::Snowy.as_i32());
+        apply_map_weather(&mut sim, &world);
+        assert_eq!(sim.rules.global_data.weather, Weather::Snowy);
     }
 }
