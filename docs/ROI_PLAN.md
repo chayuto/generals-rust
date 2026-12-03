@@ -245,3 +245,4 @@ tokens per C++ line ported, the client is about three quarters of what remains.
 5. (2026-12-01) Tokens move to porting new code: one capped worker keeps fixing the generated games that differ earliest; the rest port the client, zero-crate slices first (`A2` client INI, then `A1`, `A3`, `R1`). Reason: about 5M tokens of fixing since 2026-11-30 ported 646 C++ lines while 305k remain, and each fix now costs a worker's whole budget.
 6. (2026-12-02) `wgpu` and `winit` are approved for the renderer and window (`zh_render`, `zh_app`); every other crate stays dependency-free, and audio and font crates are asked for later.
 7. (2026-12-02) macOS first: the client is built and verified on this Mac (Metal). Windows and Linux are a planned extension, deferred.
+8. (2026-12-03) `fontdue`, `cpal` and `symphonia` are approved for text and sound, in `zh_render` and `zh_app` only.
