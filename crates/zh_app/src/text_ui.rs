@@ -19,7 +19,8 @@ use zh_assets::client_ini::game::GlobalLanguage;
 use zh_assets::client_ini::ui::HeaderTemplate;
 use zh_client_core::gadget::GuiHost;
 use zh_client_core::window::{
-    FontSpec, GadgetData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_ENTRY_FIELD,
+    FontSpec, GadgetData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_COMBO_BOX,
+    GWS_ENTRY_FIELD,
     GWS_PUSH_BUTTON, GWS_RADIO_BUTTON, GWS_SCROLL_LISTBOX, GWS_STATIC_TEXT, WIN_STATE_HILITED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
 };
 use zh_render::{FontId, FontLibrary, OverlayQuad, TextFormat, TextStyle};
@@ -346,7 +347,7 @@ fn window_text(mgr: &WindowManager, id: WinId) -> String {
     let w = mgr.window(id);
     if w.style & GWS_STATIC_TEXT != 0 {
         mgr.static_text_get_text(id)
-    } else if w.style & (GWS_PUSH_BUTTON | GWS_RADIO_BUTTON | GWS_CHECK_BOX) != 0 {
+    } else if w.style & (GWS_PUSH_BUTTON | GWS_RADIO_BUTTON | GWS_CHECK_BOX | GWS_COMBO_BOX) != 0 {
         w.text.clone()
     } else {
         String::new()
@@ -441,6 +442,9 @@ pub fn draw_window_text_or(
     } else if w.style & GWS_CHECK_BOX != 0 {
         let (_, th) = ui.size_of(&spec, &text, 0);
         (x, y) = (ox + sh, oy + sh / 2 - th / 2);
+    } else if w.style & GWS_COMBO_BOX != 0 {
+        // `W3DGadgetComboBoxDraw`: the title one pixel in from the top left corner.
+        (x, y) = (ox + 1, oy);
     } else {
         let (tw, th) = ui.size_of(&spec, &text, 0);
         (x, y) = (ox + sw / 2 - tw / 2, oy + sh / 2 - th / 2);
@@ -837,6 +841,26 @@ mod tests {
         let mut none = Vec::new();
         draw_window_text(&mgr, list, &mut ui, &mut none);
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_combo_box_draws_its_title_at_its_top_left_corner() {
+        let Some((mut mgr, mut ui, list, _)) = gadgets_with_text(&[], "", false) else {
+            return;
+        };
+        let root = mgr.window(list).parent.unwrap();
+        let combo = mgr.win_create(Some(root), WIN_STATUS_ENABLED, 200, 20, 100, 20);
+        mgr.window_mut(combo).style = GWS_COMBO_BOX;
+        mgr.window_mut(combo).text = "Pick".into();
+        mgr.window_mut(combo).enabled_text.color = 0xffff_ffffu32 as i32;
+        mgr.window_mut(combo).enabled_text.border_color = 0xff00_0000u32 as i32;
+        let mut out = Vec::new();
+        draw_window_text(&mgr, combo, &mut ui, &mut out);
+        assert_eq!(out.len(), 2 * 4);
+        let left = out.iter().map(|q| q.rect[0]).fold(f32::MAX, f32::min);
+        let top = out.iter().map(|q| q.rect[1]).fold(f32::MAX, f32::min);
+        assert!((201.0..210.0).contains(&left), "{left}");
+        assert!((20.0..30.0).contains(&top), "{top}");
     }
 
     #[test]
