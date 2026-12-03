@@ -1737,6 +1737,8 @@ pub trait SimApi: SimView {
     fn record_building_capture(&mut self, team_id: TeamId);
     /// `AcademyStats::recordFirestormCreated` of the team's player.
     fn record_firestorm_created(&mut self, team_id: TeamId);
+    /// `ThePlayerList->getNeutralPlayer()->getAcademyStats()->recordVehicleSniped`.
+    fn record_vehicle_sniped(&mut self);
     /// `StickyBombUpdate::initStickyBomb` of the charge.
     fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot);
     /// `StickyBombUpdate::detonate`; `FALSE` without the module.
@@ -8279,6 +8281,13 @@ impl SimApi for SimContext {
         }
     }
 
+    fn record_vehicle_sniped(&mut self) {
+        let neutral = self.world.neutral_team_id;
+        if let Some(academy) = self.academy(neutral) {
+            academy.record_vehicle_sniped();
+        }
+    }
+
     fn record_building_capture(&mut self, team_id: TeamId) {
         if let Some(academy) = self.academy(team_id) {
             academy.record_building_capture();
@@ -8905,9 +8914,24 @@ impl SimApi for SimContext {
                 obj.disabled_till_frame[slot_idx] = till_frame;
                 obj.disabled_mask.set(idx, i32::from(till_frame > now));
             }
+            // `contain->friend_getRider()` is disabled for the same time.
+            let mut rider = None;
+            self.with_contain(owner, &mut |m, sim, _| {
+                if let Some(contain) = m.as_contain() {
+                    rider = contain.get_rider_slot(sim);
+                }
+            });
+            if let Some(rider) = rider {
+                self.set_disabled_until(rider, disabled_type, till_frame);
+            }
             self.with_weapon_slaves(owner, |spawn, sim| {
                 spawn.order_slaves_disabled_until(sim, disabled_type, till_frame);
             });
+        }
+        if disabled_type == DisabledType::Unmanned
+            && self.object_is_kind_of(owner, KindOfType::Drone) == FALSE
+        {
+            self.unmanned_vehicle_fate(owner);
         }
         // The edge runs whenever the object was not disabled on entry, even if this call
         // leaves it enabled (`till_frame` not in the future).
@@ -14559,6 +14583,10 @@ impl SimApi for MockSimApi {
 
     fn record_firestorm_created(&mut self, team_id: TeamId) {
         self.ctx.record_firestorm_created(team_id);
+    }
+
+    fn record_vehicle_sniped(&mut self) {
+        self.ctx.record_vehicle_sniped();
     }
 
     fn record_building_capture(&mut self, team_id: TeamId) {

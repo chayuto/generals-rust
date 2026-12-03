@@ -1945,6 +1945,7 @@ pub trait GenerateMinefieldFacet {
 /// `AutoHealBehavior::stopHealing`, which `MinefieldBehavior` calls.
 pub trait AutoHealFacet {
     fn stop_healing(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext);
+    fn undo_upgrade(&mut self);
 }
 
 /// Reactor overcharge facet (`OverchargeBehaviorInterface`).
