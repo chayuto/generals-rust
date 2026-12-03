@@ -10,10 +10,15 @@
 //! reloading.
 //!
 //! Part two (`docs/AI_PORT_PLAN.md` S17): attack runs (the attack deferral is
-//! here, the lock-on cursor and the targeting offset are not),
-//! `RETURN_TO_DEAD_AIRFIELD` and `CIRCLING_DEAD_AIRFIELD` with the search for
-//! another airfield and the out of ammo damage, the helipad takeoff and landing
-//! states, aircraft carriers. The unported states go to the AI seams.
+//! here, the lock-on cursor and the targeting offset are not), the helipad
+//! takeoff and landing states, aircraft carriers, the search for another
+//! airfield when the producer is gone (`findSuitableAirfield`), and
+//! `RETURN_TO_DEAD_AIRFIELD` (`JetOrHeliReturningToDeadAirfieldState`) and
+//! `CIRCLING_DEAD_AIRFIELD` (`JetOrHeliCirclingDeadAirfieldState`, with the
+//! periodic search and the out of ammo damage). Every state of the machine is
+//! ported. The one divergence: `PartitionFilterHasParkingPlace` reserves a space
+//! as a side effect of every airfield it tests, here only the airfields tried
+//! before the first one that accepts the jet are reserved.
 //!
 //! Drawable only effects (minimum height offset, sounds) are left out.
 
@@ -47,11 +52,16 @@ use crate::rules::combat_types::WeaponStatus;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::model_state::ModelConditionFlagType;
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{FindPositionOptions, SimApi};
+use crate::combat::damage::DamageInfo;
+use crate::rules::combat_types::{DamageType, DeathType};
+use crate::sim::{FindPositionOptions, SimApi, PRIVATE_STATUS_OFF_MAP};
+use crate::spatial::partition_query::DistanceCalculationType;
 use zh_common::core::state_machine::{StateId, StateReturnType};
+use zh_common::ini::SECONDS_PER_LOGICFRAME_REAL;
 use zh_common::math::{gm_atan2f, gm_cosf, gm_fabsf, gm_sinf, gm_sqrtf, Coord3D, PI};
 use zh_common::types::{
-    Bool, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
+    Bool, Int, ObjectId, Real, Relationship, UnsignedInt, UpdateSleepTime, XferVersion, FALSE,
+    TRUE,
 };
 use zh_common::xfer::{Xfer, XferError};
 
@@ -188,6 +198,8 @@ pub struct JetStates {
     /// `JetOrHeliReloadAmmoState`.
     pub reload_time: UnsignedInt,
     pub reload_done_frame: UnsignedInt,
+    /// `JetOrHeliCirclingDeadAirfieldState::m_checkAirfield`, not saved.
+    pub check_airfield: Int,
 }
 
 impl JetStates {
@@ -916,7 +928,6 @@ fn enable_afterburners(sim: &mut dyn SimApi, ctx: ModuleContext, on: bool) {
 /// Whether the state of a jet machine is ported here.
 pub fn is_ported_state(id: StateId, needs_runway: bool) -> bool {
     match id {
-        s::RETURN_TO_DEAD_AIRFIELD | s::CIRCLING_DEAD_AIRFIELD => false,
         s::TAKING_OFF | s::LANDING => needs_runway,
         _ => state_index(id).is_some(),
     }
@@ -1103,6 +1114,11 @@ fn runway_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Sta
 }
 
 const BIGNUM: Real = 99999.0;
+
+/// `PartitionManager`'s `HUGE_DIST`.
+const HUGE_DIST: Real = 1_000_000.0;
+/// `JetOrHeliCirclingDeadAirfieldState::HOW_OFTEN_TO_CHECK`.
+const HOW_OFTEN_TO_CHECK: Int = 30;
 
 fn runway_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let owner = ctx.owner_slot;
@@ -1377,14 +1393,71 @@ fn reload_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
 }
 
 /// `JetOrHeliReturnForLandingState::onEnter`.
+/// `findSuitableAirfield`: the closest living, finished, allied airfield on the
+/// jet's side of the map edge that gives it a space
+/// (`PartitionFilterHasParkingPlace`).
+fn find_suitable_airfield(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<ObjectSlot> {
+    let owner = ctx.owner_slot;
+    let id = ctx.owner_id;
+    let mut tried: Vec<ObjectSlot> = Vec::new();
+    loop {
+        let found = {
+            let view: &dyn SimApi = &*sim;
+            let off_map = |slot: ObjectSlot| {
+                view.object(slot)
+                    .map_or(0, |o| o.private_status & PRIVATE_STATUS_OFF_MAP)
+            };
+            let mine = off_map(owner);
+            view.closest_object_from(
+                owner,
+                HUGE_DIST,
+                DistanceCalculationType::FromCenter2d,
+                &mut |other| {
+                    view.object_is_kind_of(other, KindOfType::FsAirfield) != FALSE
+                        && !has_status(view, other, ObjectStatusType::UnderConstruction)
+                        && !has_status(view, other, ObjectStatusType::Sold)
+                        && view.player_relationship(owner, other) == Relationship::Allies
+                        && !is_dead(view, other)
+                        && off_map(other) == mine
+                        && view
+                            .object(other)
+                            .is_some_and(|o| get_pp(view, o.id).is_some())
+                        && !tried.contains(&other)
+                },
+            )
+        }?;
+        let accepted = with_pp(sim, found, |pp, sim, pc| {
+            pp.reserve_space(sim, pc, id, 0.0, None)
+        }) == Some(TRUE);
+        if accepted {
+            return Some(found);
+        }
+        tried.push(found);
+    }
+}
+
+/// `JetOrHeliReturnForLandingState::onEnter`.
 fn return_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
     let owner = ctx.owner_slot;
-    let Some(airfield) = get_pp(sim, producer(sim, owner)) else {
-        // The search for another airfield is part two.
-        if let Some(o) = sim.object_mut(owner) {
-            o.producer_id = ObjectId::INVALID;
+    let airfield = match get_pp(sim, producer(sim, owner)) {
+        Some(airfield) => airfield,
+        None => {
+            // Nuke the producer id, since it's dead.
+            if let Some(o) = sim.object_mut(owner) {
+                o.producer_id = ObjectId::INVALID;
+            }
+            let Some(found) = find_suitable_airfield(sim, ctx) else {
+                return StateReturnType::Failure;
+            };
+            let new_id = sim.object(found).map_or(ObjectId::INVALID, |o| o.id);
+            let Some(airfield) = get_pp(sim, new_id) else {
+                return StateReturnType::Failure;
+            };
+            if let Some(o) = sim.object_mut(owner) {
+                o.producer_id = new_id;
+            }
+            airfield
         }
-        return StateReturnType::Failure;
     };
     let goal = if is_helipad_aircraft(sim, owner) {
         jet(sim, ctx).landing_pos_for_helipad
@@ -1401,6 +1474,62 @@ fn return_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Sta
     movement::set_goal(sim, ctx, id, &goal);
     movement::set_adjusts_destination(sim, ctx, id, false);
     movement::internal_on_enter(sim, ctx, id)
+}
+
+/// `JetOrHeliReturningToDeadAirfieldState::onEnter`.
+fn dead_return_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
+    movement::set_adjusts_destination(sim, ctx, id, true);
+    let goal = jet(sim, ctx).producer_location;
+    movement::set_goal(sim, ctx, id, &goal);
+    movement::internal_on_enter(sim, ctx, id)
+}
+
+/// `JetOrHeliCirclingDeadAirfieldState::onEnter`, without the low fuel voice.
+fn circling_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+    let owner = ctx.owner_slot;
+    // A jet placed on the map has no airfield, and idles back out.
+    if !is_out_of_special_reload_ammo(sim, owner) && producer(sim, owner) == ObjectId::INVALID {
+        return StateReturnType::Failure;
+    }
+    ai_update::set_locomotor_goal_none(sim, ctx);
+    ai(sim, ctx).machine.jet_states.check_airfield = HOW_OFTEN_TO_CHECK;
+    StateReturnType::Continue
+}
+
+/// `JetOrHeliCirclingDeadAirfieldState::update`.
+fn circling_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+    let owner = ctx.owner_slot;
+    ai_update::set_locomotor_goal_none(sim, ctx);
+
+    let mut rate = jet(sim, ctx).data.out_of_ammo_damage_per_second;
+    if rate > 0.0 {
+        // Damage per second to damage per frame, of the maximum health.
+        rate *= SECONDS_PER_LOGICFRAME_REAL;
+        rate *= sim.object_max_health(owner);
+        let mut damage = DamageInfo::default();
+        damage.input.damage_type = DamageType::Unresistable;
+        damage.input.death_type = DeathType::Normal;
+        damage.input.source_id = ObjectId::INVALID;
+        damage.input.amount = rate;
+        sim.attempt_damage(owner, &mut damage);
+    }
+
+    let check = {
+        let states = &mut ai(sim, ctx).machine.jet_states;
+        states.check_airfield -= 1;
+        states.check_airfield <= 0
+    };
+    if check {
+        ai(sim, ctx).machine.jet_states.check_airfield = HOW_OFTEN_TO_CHECK;
+        if let Some(airfield) = find_suitable_airfield(sim, ctx) {
+            let new_id = sim.object(airfield).map_or(ObjectId::INVALID, |o| o.id);
+            if let Some(o) = sim.object_mut(owner) {
+                o.producer_id = new_id;
+            }
+            return StateReturnType::Success;
+        }
+    }
+    StateReturnType::Continue
 }
 
 pub fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateReturnType {
@@ -1432,6 +1561,8 @@ pub fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> 
         }
         s::RELOAD_AMMO => reload_on_enter(sim, ctx),
         s::RETURNING_FOR_LANDING => return_on_enter(sim, ctx, id),
+        s::RETURN_TO_DEAD_AIRFIELD => dead_return_on_enter(sim, ctx, id),
+        s::CIRCLING_DEAD_AIRFIELD => circling_on_enter(sim, ctx),
         _ => StateReturnType::Failure,
     }
 }
@@ -1451,7 +1582,10 @@ pub fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> St
         s::TAKING_OFF | s::LANDING => runway_update(sim, ctx, id),
         s::ORIENT_FOR_PARKING_PLACE => orient_update(sim, ctx),
         s::RELOAD_AMMO => reload_update(sim, ctx),
-        s::RETURNING_FOR_LANDING => movement::internal_update(sim, ctx, id),
+        s::RETURNING_FOR_LANDING | s::RETURN_TO_DEAD_AIRFIELD => {
+            movement::internal_update(sim, ctx, id)
+        }
+        s::CIRCLING_DEAD_AIRFIELD => circling_update(sim, ctx),
         _ => StateReturnType::Failure,
     }
 }
@@ -1473,7 +1607,9 @@ pub fn state_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
             set_progress(sim, ctx, false, false);
             ai(sim, ctx).ignore_obstacle_id = ObjectId::INVALID;
         }
-        s::RETURNING_FOR_LANDING => movement::internal_on_exit(sim, ctx, id),
+        s::RETURNING_FOR_LANDING | s::RETURN_TO_DEAD_AIRFIELD => {
+            movement::internal_on_exit(sim, ctx, id)
+        }
         _ => {}
     }
 }

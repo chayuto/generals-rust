@@ -335,7 +335,12 @@ fn place_targets(sim: &mut SimContext, row: &str) -> Vec<(ObjectId, bool)> {
         .collect()
 }
 
-fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
+/// The world of a scene with its airfield placed.
+fn scene_world(
+    vectors: &str,
+    scene: &str,
+    cells: Int,
+) -> (SimContext, zh_logic::arena::ObjectSlot, ObjectId) {
     let index = get_u32(scene, "s").expect("scene");
     let mut sim = world(vectors, cells);
     sim.world.frame = get_u32(scene, "frame").expect("frame");
@@ -365,6 +370,12 @@ fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
     sim.set_object_orientation(field, angle);
     sim.set_object_position(field, &coord(&at));
     let field_id = sim.object(field).expect("field").id;
+    (sim, field, field_id)
+}
+
+fn run(vectors: &str, scene: &str, rows: &[&str], cells: Int, seen: &mut Seen) {
+    let index = get_u32(scene, "s").expect("scene");
+    let (mut sim, field, field_id) = scene_world(vectors, scene, cells);
     let kind = get_str(scene, "kind").expect("kind");
 
     let (targets, frames) = match rows.first() {
@@ -653,4 +664,124 @@ fn jets_attack_and_are_shot_at_as_the_reference_does() {
         "states {:?}\nops {:?}\ndead unit frames {}",
         seen.states, seen.ops, seen.dead_units
     );
+}
+
+/// A jet whose airfield is destroyed while it is out of ammunition returns to
+/// the place it came from (`RETURN_TO_DEAD_AIRFIELD`) and circles there
+/// (`CIRCLING_DEAD_AIRFIELD`), searching for another airfield every second.
+#[test]
+fn a_jet_returns_to_its_dead_airfield_and_circles() {
+    use zh_logic::modules::update::jet_ai_update::{is_ported_state, state_id};
+    assert!(is_ported_state(state_id::RETURN_TO_DEAD_AIRFIELD, true));
+    assert!(is_ported_state(state_id::CIRCLING_DEAD_AIRFIELD, true));
+    assert!(is_ported_state(state_id::RETURN_TO_DEAD_AIRFIELD, false));
+    assert!(is_ported_state(state_id::CIRCLING_DEAD_AIRFIELD, false));
+
+    let rows: Vec<&str> = VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
+    let scene = rows
+        .iter()
+        .copied()
+        .find(|l| get_str(l, "bones").is_some())
+        .expect("a scene");
+    let (mut sim, field, field_id) = scene_world(VECTORS, scene, cells);
+    let kind = get_str(scene, "kind").expect("kind");
+    let tmpl = template(&sim, kind);
+    let mut jet_id = None;
+    let mut states: Vec<u32> = Vec::new();
+    let mut origin = Coord3D::default();
+    let mut start = Coord3D::default();
+    for frame in 0..900 {
+        if frame == 2 {
+            let es = sim.object(field).and_then(|o| o.exit_slot).expect("an exit");
+            let door = sim
+                .dispatch_module(es, |m, sim, ctx| {
+                    m.as_exit_mut()
+                        .expect("exit")
+                        .reserve_door_for_exit(sim, ctx, tmpl, None)
+                })
+                .expect("dispatch");
+            let jet = sim.spawn_object(tmpl, TEAMS[1], Coord3D::default(), 0.0);
+            sim.world.objects.get_mut(jet).expect("jet").producer_id = field_id;
+            jet_id = Some(sim.object(jet).expect("jet").id);
+            sim.exit_object_via_door(field, jet, door);
+        }
+        if frame == 90 {
+            let jet = sim.find_object(jet_id.expect("jet")).expect("jet");
+            sim.ai_move_to_position(
+                jet,
+                &Coord3D::new(
+                    real("438963d7"),
+                    real("428b6dc6"),
+                    0.0,
+                ),
+                CommandSourceType::FromScript,
+            );
+        }
+        // Airborne: the airfield dies and the jet is out of ammunition.
+        if frame == 400 {
+            let jet = sim.find_object(jet_id.expect("jet")).expect("jet");
+            origin = *sim.object(field).expect("field").thing.get_position();
+            let now = sim.world.frame;
+            sim.world
+                .objects
+                .get_mut(jet)
+                .and_then(|o| {
+                    o.weapon_set
+                        .get_weapon_in_weapon_slot_mut(WeaponSlotType::Primary)
+                })
+                .expect("weapon")
+                .set_clip_percent_full(0.0, TRUE, now);
+            let mut damage = DamageInfo::default();
+            damage.input.damage_type = DamageType::Unresistable;
+            damage.input.death_type = DeathType::Normal;
+            damage.input.amount = 1.0e9;
+            sim.attempt_damage(field, &mut damage);
+        }
+        run_frame(&mut sim, &mut NoFrameSeams);
+        if let Some(id) = jet_id {
+            let Some(slot) = sim.find_object(id) else {
+                continue;
+            };
+            let ms = sim.object(slot).and_then(|o| o.ai_slot).expect("an AI");
+            let state = sim
+                .dispatch_module(ms, |m, _, _| {
+                    m.as_any_mut()
+                        .and_then(|a| a.downcast_mut::<AiUpdate>())
+                        .map(|ai| ai.machine.current_state_id())
+                })
+                .expect("dispatch")
+                .expect("state");
+            if states.last() != Some(&(state as u32)) && frame >= 400 {
+                states.push(state as u32);
+            }
+            if frame == 400 {
+                start = *sim.object(slot).expect("jet").thing.get_position();
+            }
+        }
+    }
+    let at = sim.find_object(jet_id.expect("jet")).expect("the jet lives");
+    let pos = *sim.object(at).expect("jet").thing.get_position();
+    let ms = sim.object(at).and_then(|o| o.ai_slot).expect("an AI");
+    let home = sim
+        .dispatch_module(ms, |m, _, _| {
+            m.as_any_mut()
+                .and_then(|a| a.downcast_mut::<AiUpdate>())
+                .and_then(|ai| match &ai.derived {
+                    DerivedAi::Jet(jet) => Some(jet.producer_location),
+                    _ => None,
+                })
+        })
+        .expect("dispatch")
+        .expect("a jet");
+    // The producer location is where the airfield stood.
+    assert_eq!((home.x, home.y), (origin.x, origin.y));
+    let dist2 = |a: &Coord3D| (a.x - origin.x) * (a.x - origin.x) + (a.y - origin.y) * (a.y - origin.y);
+    assert!(dist2(&pos) < dist2(&start) / 2.0, "{start:?} -> {pos:?}");
+    let back = states.iter().position(|&s| s == 1012).expect("returns");
+    assert_eq!(states.get(back + 1), Some(&1013), "{states:?}");
+    assert_eq!(states.last(), Some(&1013), "{states:?}");
 }
