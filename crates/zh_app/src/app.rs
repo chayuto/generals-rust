@@ -352,6 +352,8 @@ pub struct App<L: Logic> {
     pub view: TacticalView,
     /// The scripts' camera and input lock.
     pub script_client: crate::script_ui::ScriptClient,
+    /// How many of the script client's popups have been shown.
+    popups_shown: usize,
     pub ui: UiState,
     pub input: InputChain,
     pub client: LiveClient,
@@ -419,6 +421,7 @@ impl<L: Logic> App<L> {
             pacer,
             view,
             script_client: crate::script_ui::ScriptClient::default(),
+            popups_shown: 0,
             ui: UiState::default(),
             input: InputChain::new(w, h),
             client: LiveClient::new(),
@@ -673,7 +676,9 @@ impl<L: Logic> App<L> {
         // GameEngine::update: the logic, when the pacer says it is due, then the client's step.
         // A network game's frame is the network's to allow (`canUpdateNetworkGameLogic`); the
         // pacer is asked only in a local game.
-        let due = !self.logic.networked() && self.pacer.can_update_logic(true);
+        // A popup message of the scripts that pauses holds the logic (`setGamePaused`).
+        let held = self.control_bar.as_ref().is_some_and(|b| b.popup_pauses());
+        let due = !self.logic.networked() && !held && self.pacer.can_update_logic(true);
         let fps = if dt > 0.0 { 1.0 / dt } else { 30.0 };
         if self
             .logic
@@ -757,6 +762,13 @@ impl<L: Logic> App<L> {
                 .pump(sv.ui, &mut self.view, &waypoint, &object);
         }
         self.script_client.update(dt, &mut self.view);
+        // `InGameUI::popupMessage` for each message the scripts asked for since.
+        if let Some(bar) = self.control_bar.as_mut() {
+            while let Some(p) = self.script_client.popups.get(self.popups_shown) {
+                bar.show_popup(&p.message, p.x, p.y, p.width, p.pause);
+                self.popups_shown += 1;
+            }
+        }
     }
 
     /// `GameClient::step`: the drawables and the effects follow the logic frame that just ran.
