@@ -46,6 +46,12 @@ pub struct Program<'a> {
     pub game: Option<App<SessionLogic<'static>>>,
     /// The setup the game was started from.
     pub setup: Option<SkirmishSetup>,
+    /// `TheGlobalData->m_shellMapName` when `ShellMapOn`: the map that runs behind the menus.
+    shell_map_name: Option<String>,
+    /// The shell map's game, ticked and drawn behind the menus while no game runs.
+    pub shell_game: Option<App<SessionLogic<'static>>>,
+    /// The shell map was asked for (the application's start), so it comes back after a game.
+    shell_map_wanted: bool,
     /// The frames the replay that plays holds (`None`: the game is not a replay).
     replay_frames: Option<u32>,
     pub size: (i32, i32),
@@ -200,6 +206,10 @@ impl<'a> Program<'a> {
             game: None,
             setup: None,
             replay_frames: None,
+            shell_map_name: (loader.rules.global_data.shell_map_on != 0)
+                .then(|| loader.rules.global_data.shell_map_name.clone()),
+            shell_game: None,
+            shell_map_wanted: false,
             size: (width, height),
             quit: false,
             paused: false,
@@ -231,6 +241,31 @@ impl<'a> Program<'a> {
             return Err(format!("the shell could not open {MAIN_MENU}"));
         }
         Ok(p)
+    }
+
+    /// `Shell::showShellMap`: the shell map's game starts and runs behind the menus, with no
+    /// player's input and no control bar, its scripts moving the camera. A game that starts
+    /// takes its place; the end of that game brings it back.
+    pub fn start_shell_map(&mut self) -> Result<(), String> {
+        let Some(map) = self.shell_map_name.clone() else {
+            return Ok(());
+        };
+        self.shell_map_wanted = true;
+        let (w, h) = self.size;
+        let mut app = self.retail.start_mission(
+            &map,
+            crate::campaign::Difficulty::Normal,
+            None,
+            w,
+            h,
+            true,
+        )?;
+        // Nobody plays it: everything is seen, and none of the interface is up.
+        app.set_viewer(None);
+        app.control_bar = None;
+        app.radar = None;
+        self.shell_game = Some(app);
+        Ok(())
     }
 
     /// `Intro`: the logo and the sizzle reel play before the main menu, until they end or are
@@ -386,6 +421,14 @@ impl<'a> Program<'a> {
         self.shell.update(dt);
         self.take_events();
         self.tick_briefing(dt);
+        if self.game.is_some() {
+            self.shell_game = None;
+        } else if let Some(shell_game) = self.shell_game.as_mut() {
+            if let Err(m) = shell_game.tick(dt) {
+                eprintln!("zh-app: the shell map stopped: {m}");
+                self.shell_game = None;
+            }
+        }
         // A network game does not wait for the quit menu: the others would stall.
         let networked = self.game.as_ref().is_some_and(|g| g.logic.networked());
         if let (Some(game), true) = (self.game.as_mut(), networked || !self.paused) {
@@ -664,6 +707,12 @@ impl<'a> Program<'a> {
         self.leaving = false;
         self.shell.show_shell(true);
         self.shell.push("Menus/ScoreScreen.wnd", false);
+        // The shell map runs again behind the score screen.
+        if self.shell_game.is_none() && self.shell_map_name.is_some() && self.shell_map_wanted {
+            if let Err(m) = self.start_shell_map() {
+                eprintln!("zh-app: {m}");
+            }
+        }
     }
 
     /// `StartCampaign` and `ContinueCampaign`: the briefing of the current mission comes up, and
@@ -886,6 +935,10 @@ impl<'a> Program<'a> {
                         None
                     };
                 render::with_frame_over(game, width, height, over, f)
+            }
+            None if self.shell_game.is_some() => {
+                let game = self.shell_game.as_mut().expect("checked");
+                render::with_frame_over(game, width, height, Some((&quads, textures)), f)
             }
             None => {
                 let scene = Scene {

@@ -259,3 +259,62 @@ fn the_replay_screen_lists_the_replays_and_plays_the_chosen_one() {
     assert!(save_load.map_or(true, |w| !p.shell.mgr.is_enabled(w)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn menu_pixels(p: &mut Program, renderer: &zh_render::Renderer) -> Vec<u8> {
+    p.frame(800, 600, |scene, extras| {
+        renderer.render_with(scene, extras)
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_shell_map_runs_and_draws_behind_the_main_menu() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.shell.data.user_dir = temp_user_dir("shell_map").to_string_lossy().into_owned();
+    frames(&mut p, 30);
+    assert!(p.shell_game.is_none());
+    let renderer = zh_render::Renderer::new();
+    let empty = renderer.as_ref().map(|r| menu_pixels(&mut p, r));
+
+    // The shell map starts, with no control bar, and its logic runs along with the menu.
+    p.start_shell_map().expect("the shell map starts");
+    let shell = p.shell_game.as_ref().expect("a shell game");
+    assert!(shell.control_bar.is_none());
+    let first = shell.logic.session.frame();
+    frames(&mut p, 90);
+    let later = p.shell_game.as_ref().unwrap().logic.session.frame();
+    assert!(
+        later >= first + 60,
+        "the shell map's frames went {first} to {later}"
+    );
+    // The menus still take the input and still show.
+    assert!(!p.menu_quads().is_empty());
+    assert!(p.game.is_none());
+
+    // What is drawn changes: the map shows where the background was black.
+    let (Some(renderer), Some(empty)) = (renderer, empty) else {
+        eprintln!("no GPU adapter: the picture is not compared");
+        return;
+    };
+    let with_map = menu_pixels(&mut p, &renderer);
+    assert_eq!(with_map.len(), empty.len());
+    let changed = with_map
+        .chunks(4)
+        .zip(empty.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    let total = empty.len() / 4;
+    assert!(
+        changed * 5 > total,
+        "only {changed} of {total} pixels differ from the empty background"
+    );
+    if let Ok(dir) = std::env::var("ZH_SHELL_FRAME_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = zh_render::png::encode_rgba(800, 600, &with_map);
+        std::fs::write(std::path::Path::new(&dir).join("menu_shell_map.png"), file).unwrap();
+    }
+}
