@@ -440,6 +440,22 @@ impl<L: Logic> App<L> {
         }
     }
 
+    /// The observer bar chose a player to see through (or went back): the frame follows that
+    /// player's shroud and the selection is dropped (`rts::changePlayerCommon`).
+    fn take_observer_view(&mut self) {
+        let Some(change) = self
+            .control_bar
+            .as_mut()
+            .and_then(|b| b.observer.viewer_change.take())
+        else {
+            return;
+        };
+        let home = Some(self.local_player);
+        self.set_viewer(change.or(home));
+        self.tracker = ShroudTracker::default();
+        self.ui.selected.clear();
+    }
+
     /// Applies the player's options (`OptionsMenu`'s `saveOptions`): the right button scheme and
     /// the scroll speed.
     pub fn apply_options(&mut self, options: &crate::options::Options) {
@@ -676,8 +692,10 @@ impl<L: Logic> App<L> {
         let multiplayer = self.logic.networked();
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
             bar.multiplayer = multiplayer;
+            bar.frame_ratio = self.pacer.base_over_update_fps_ratio();
             bar.update(sim, &mut self.ui, self.client_frames);
         }
+        self.take_observer_view();
         self.sound_step(dt, report.logic_stepped);
         self.client_frames += 1;
         Ok(report)

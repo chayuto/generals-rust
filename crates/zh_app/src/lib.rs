@@ -35,6 +35,7 @@ pub mod menu_text;
 pub mod options;
 pub mod movie_sound;
 pub mod movie_ui;
+pub mod observer_ui;
 pub mod pacer;
 pub mod program;
 pub mod radar_ui;

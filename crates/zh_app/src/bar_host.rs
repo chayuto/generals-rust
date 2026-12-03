@@ -66,6 +66,10 @@ pub struct TemplateInfo {
     pub shortcut_set: String,
     pub shortcut_window: String,
     pub shortcut_count: Int,
+    /// `EnabledImage`: the observer list's button art.
+    pub enabled_image: String,
+    /// `FlagWaterMark`: the observer info window's flag.
+    pub flag_image: String,
 }
 
 impl ButtonArt {

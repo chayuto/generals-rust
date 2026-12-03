@@ -200,6 +200,11 @@ pub struct ControlBarUi {
     pub multiplayer: bool,
     /// Where a click made the view look (the idle worker button).
     pub pending_look_at: Option<zh_common::math::Coord3D>,
+    /// The observer bar's state (`ControlBarObserver.cpp`).
+    pub observer: crate::observer_ui::Observer,
+    /// `TheFramePacer->getBaseOverUpdateFpsRatio()`, for the window animations.
+    pub frame_ratio: f32,
+    pub(crate) observer_windows: crate::observer_ui::ObserverWindows,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
@@ -337,6 +342,9 @@ impl ControlBarUi {
             messages_seen: 0,
             gen: Default::default(),
             multiplayer: false,
+            observer: Default::default(),
+            frame_ratio: 1.0,
+            observer_windows: Default::default(),
             pending_look_at: None,
         };
         ui.rebuild(width, height)?;
@@ -446,6 +454,7 @@ impl ControlBarUi {
     /// The windows `ControlBar::init` looks up by name.
     fn find_windows(&mut self) {
         let mut found = BarWindows::default();
+        let mut observer = crate::observer_ui::ObserverWindows::default();
         let mut stack: Vec<WinId> = self.mgr.top_level().to_vec();
         while let Some(id) = stack.pop() {
             let w = self.mgr.window(id);
@@ -490,11 +499,15 @@ impl ControlBarUi {
                 "OCLTimerProgressBar" => &mut found.ocl_progress,
                 "OCLTimerStaticText" => &mut found.ocl_text,
                 "ExpBarForeground" => &mut found.exp_bar,
-                _ => continue,
+                _ => {
+                    observer.find(name, id);
+                    continue;
+                }
             };
             *slot = Some(id);
         }
         self.windows = found;
+        self.observer_windows = observer;
         self.looks.clear();
         self.find_general_windows();
     }
@@ -586,12 +599,16 @@ impl ControlBarUi {
             ui.place_start = None;
         }
         {
-            let mut host = BarHost {
-                sim,
-                ui,
-                art: &self.art,
-            };
-            self.bar.update(&mut host, client_frame);
+            self.check_observer(sim);
+            // An observer's bar does not evaluate the selection (`ControlBar::update`).
+            if !self.observer.bar {
+                let mut host = BarHost {
+                    sim,
+                    ui,
+                    art: &self.art,
+                };
+                self.bar.update(&mut host, client_frame);
+            }
         }
         self.apply(sim);
         self.portrait = ui.selected.first().and_then(|&id| {
@@ -628,6 +645,7 @@ impl ControlBarUi {
             }
         }
         self.update_general(sim, ui, client_frame);
+        self.update_observer(sim);
     }
 
     pub(crate) fn show(&mut self, window: Option<WinId>, shown: bool) {
@@ -773,6 +791,9 @@ impl ControlBarUi {
             .win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
         let mut out = Vec::new();
         for window in gui.selected {
+            if self.observer_click(sim, window) {
+                continue;
+            }
             if let Some(messages) = self.general_click(sim, ui, window) {
                 out.extend(messages);
                 continue;
@@ -1118,6 +1139,11 @@ impl ControlBarUi {
                 }
                 tip = Some((t.fetch(name), None, description, win));
                 break;
+            }
+        }
+        if tip.is_none() {
+            if let Some((name, win)) = self.observer_tip_at(mx, my) {
+                tip = Some((name, None, String::new(), win));
             }
         }
         let Some((name, cost, description, target)) = tip else {
