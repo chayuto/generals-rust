@@ -553,6 +553,7 @@
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/hierarchical.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/queries.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/search.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/pathfinder/ai_pathfind/state.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/player_sim.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/player_snapshots.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/player/science_purchase.rs` | `implemented` |

@@ -395,14 +395,7 @@ fn saved_and_loaded_games_play_as_unsaved_ones() {
 }
 
 /// Round trips known not to be exact yet, as "<case> @<frame>".
-const KNOWN_GAPS: [&str; 6] = [
-    "replay @3000",
-    "replay @9000",
-    "replay_defcon6 @3000",
-    "replay_defcon6 @9000",
-    "skirmish @3000",
-    "skirmish @9000",
-];
+const KNOWN_GAPS: [&str; 0] = [];
 
 /// Every object as the file would hold it, by id: head, then each module by class, tail.
 fn snapshots(session: &mut GameSession<'_>) -> BTreeMap<u32, Vec<(String, Vec<u8>)>> {
