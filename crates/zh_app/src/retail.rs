@@ -56,6 +56,8 @@ struct ClientData {
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
     language: zh_assets::client_ini::game::GlobalLanguage,
     headers: std::collections::BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
+    /// What the control bar reads of each player template.
+    templates_info: Vec<(String, crate::bar_host::TemplateInfo)>,
 }
 
 impl ClientData {
@@ -84,6 +86,22 @@ impl ClientData {
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
             language: loader.stores.client.language.clone(),
             headers: loader.stores.client.ui.header_templates.clone(),
+            templates_info: (0..loader.stores.player_templates.player_template_count())
+                .filter_map(|i| loader.stores.player_templates.get_nth_player_template(i))
+                .map(|t| {
+                    (
+                        t.name(&loader.rules.name_keys).to_owned(),
+                        crate::bar_host::TemplateInfo {
+                            rank1: t.purchase_science_command_set_rank1().to_owned(),
+                            rank3: t.purchase_science_command_set_rank3().to_owned(),
+                            rank8: t.purchase_science_command_set_rank8().to_owned(),
+                            shortcut_set: t.special_power_shortcut_command_set().to_owned(),
+                            shortcut_window: t.special_power_shortcut_win_name().to_owned(),
+                            shortcut_count: t.special_power_shortcut_button_count(),
+                        },
+                    )
+                })
+                .collect(),
         }
     }
 }
@@ -169,6 +187,12 @@ impl Retail {
         let mut art = crate::bar_host::ButtonArt::default();
         if let Some(bytes) = self.file_reader()("Data\\INI\\CommandButton.ini") {
             art.extend(crate::bar_host::ButtonArt::parse(&String::from_utf8_lossy(&bytes)));
+        }
+        if let Some(bytes) = self.file_reader()("Data\\INI\\Upgrade.ini") {
+            art.extend(crate::bar_host::ButtonArt::parse_upgrades(&String::from_utf8_lossy(&bytes)));
+        }
+        for (name, info) in &data.templates_info {
+            art.add_template(name, info.clone());
         }
         app.control_bar = crate::control_bar_ui::ControlBarUi::new(
             self.file_reader(),

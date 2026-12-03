@@ -1172,3 +1172,247 @@ fn the_money_shows_as_text_and_a_hovered_button_has_a_tooltip() {
         std::fs::write(path, png(1280, 720, &hovered)).unwrap();
     }
 }
+
+// ---- the general: promotions, the shortcut bar, sell, idle workers, upgrade cameos ----
+
+/// The `ScienceType` a purchase or other button names first.
+fn button_science(app: &TestApp, name: &str) -> Option<i32> {
+    let bar = app.control_bar.as_ref()?;
+    let sim = &app.logic.session.state.sim;
+    let first = bar.art().sciences(name).first()?;
+    sim.rules.name_keys.lookup_key(first).map(|k| k.0 as i32)
+}
+
+fn button_name(app: &TestApp, id: usize) -> String {
+    app.logic
+        .session
+        .state
+        .sim
+        .rules
+        .command_store
+        .button(id)
+        .unwrap()
+        .name
+        .clone()
+}
+
+fn player_points(app: &TestApp) -> (i32, i32, usize) {
+    let sim = &app.logic.session.state.sim;
+    let p = sim.world.players.player(app.local_player).unwrap();
+    (p.rank_level, p.science_purchase_points, p.sciences.len())
+}
+
+/// The sciences the shortcut command set of the player's template needs for its powers.
+fn shortcut_sciences(app: &TestApp) -> Vec<i32> {
+    let sim = &app.logic.session.state.sim;
+    let p = sim.world.players.player(app.local_player).unwrap();
+    let name = sim.rules.name_keys.key_to_name(p.template_name_key.unwrap());
+    let t = app.control_bar.as_ref().unwrap().art().template(name).unwrap().clone();
+    let mut out = Vec::new();
+    if let Some(set) = sim.rules.command_store.find_command_set(&t.shortcut_set) {
+        for &b in set.buttons.iter().flatten() {
+            let Some(b) = sim.rules.command_store.button(b) else {
+                continue;
+            };
+            if let Some(tmpl) = b
+                .special_power_id
+                .and_then(|id| sim.rules.special_power_store.find_special_power_template_by_id(id))
+            {
+                out.push(tmpl.required_science());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_promotions_window_buys_a_science_and_its_power_joins_the_shortcut_bar() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let before = player_points(&app);
+    // The test hook: skill points for the human, which the logic turns into ranks.
+    app.logic
+        .session
+        .state
+        .sim
+        .add_player_skill_points(p, 100_000);
+    tick(&mut app, 3);
+    let after = player_points(&app);
+    assert!(after.0 > before.0 && after.1 > 0, "ranks and points came: {before:?} {after:?}");
+    assert!(
+        app.control_bar.as_ref().unwrap().general_button_flashing(),
+        "the general's button flashes after a rank"
+    );
+    // The window opens from the general's button.
+    let (x, y, w, h) = app.control_bar.as_ref().unwrap().general_button_rect().unwrap();
+    assert!(!app.control_bar.as_ref().unwrap().purchase_science_shown());
+    click(&mut app, x + w / 2, y + h / 2);
+    tick(&mut app, 2);
+    let ui = app.control_bar.as_ref().unwrap();
+    assert!(ui.purchase_science_shown(), "the click opened the window");
+    assert!(!ui.general_button_flashing(), "opening it ends the flash");
+    let entries = ui.purchase_entries().to_vec();
+    let shown = entries.iter().filter(|e| !e.hidden).count();
+    let enabled = entries.iter().filter(|e| !e.hidden && e.enabled).count();
+    eprintln!("purchase buttons: {shown} shown, {enabled} enabled");
+    assert!(shown >= 3 && enabled >= 1);
+    // Buy a rank 1 science.
+    let e = entries
+        .iter()
+        .find(|e| e.rank == 0 && !e.hidden && e.enabled)
+        .expect("a rank 1 science can be bought")
+        .clone();
+    let science = button_science(&app, &button_name(&app, e.button.unwrap())).unwrap();
+    let (x, y, w, h) = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_window_rect(e.rank, e.index)
+        .unwrap();
+    let points = player_points(&app);
+    click(&mut app, x + w / 2, y + h / 2);
+    tick(&mut app, 4);
+    let now = player_points(&app);
+    let player = app
+        .logic
+        .session
+        .state
+        .sim
+        .world
+        .players
+        .player(p)
+        .unwrap();
+    assert!(player.has_science(science), "the logic records the science");
+    assert!(now.1 < points.1 && now.2 == points.2 + 1, "{points:?} -> {now:?}");
+    let owned = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_entries()
+        .iter()
+        .find(|x| x.rank == e.rank && x.index == e.index)
+        .unwrap()
+        .owned;
+    assert!(owned, "the bought button shows as owned");
+
+    // A power from a science: buy one a shortcut button needs.
+    let wanted = shortcut_sciences(&app);
+    let entries = app.control_bar.as_ref().unwrap().purchase_entries().to_vec();
+    let pick = entries.iter().find(|e| {
+        !e.hidden
+            && e.enabled
+            && e.button.is_some_and(|b| {
+                button_science(&app, &button_name(&app, b)).is_some_and(|s| wanted.contains(&s))
+            })
+    });
+    let Some(pick) = pick.cloned() else {
+        eprintln!("no affordable science with a shortcut power for this side");
+        return;
+    };
+    let (x, y, w, h) = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_window_rect(pick.rank, pick.index)
+        .unwrap();
+    click(&mut app, x + w / 2, y + h / 2);
+    tick(&mut app, 40);
+    let buttons = app.control_bar.as_ref().unwrap().shortcut_buttons();
+    eprintln!("shortcut buttons: {buttons:?}");
+    let shown: Vec<_> = buttons.iter().filter(|b| b.2).collect();
+    assert!(!shown.is_empty(), "the power is on the shortcut bar");
+    let (i, bid, _, enabled) = *shown[0];
+    assert!(enabled, "a fresh power is ready");
+    let (x, y, w, h) = app.control_bar.as_ref().unwrap().shortcut_button_rect(i).unwrap();
+    let before = app.sent.len();
+    click(&mut app, x + w / 2, y + h / 2);
+    let btn = app
+        .logic
+        .session
+        .state
+        .sim
+        .rules
+        .command_store
+        .button(bid)
+        .unwrap()
+        .clone();
+    if btn.options & 7 != 0 || btn.options & (1 << 5) != 0 {
+        assert!(app.ui.gui_command.is_some(), "the power waits for a target");
+        let (gx, gy) = ground_pixel(&app);
+        click(&mut app, gx, gy);
+    }
+    let sent: Vec<_> = app.sent[before..].iter().map(|(_, c)| c.msg_type).collect();
+    eprintln!("sent {sent:?}");
+    assert!(
+        sent.iter().any(|&t| t == GameMessageType::MsgDoSpecialPower as i32
+            || t == GameMessageType::MsgDoSpecialPowerAtLocation as i32
+            || t == GameMessageType::MsgDoSpecialPowerAtObject as i32),
+        "using the shortcut issued the power's order"
+    );
+}
+
+#[test]
+fn a_structure_is_sold_from_its_button() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let structure = {
+        let sim = &app.logic.session.state.sim;
+        objects_of(sim, p)
+            .into_iter()
+            .find(|&o| is_kind(sim, o, KindOfType::Structure) && is_kind(sim, o, KindOfType::CommandCenter))
+    }
+    .expect("the human has a command center");
+    assert!(select(&mut app, structure));
+    tick(&mut app, 3);
+    let slot = slot_cmd(&app, GuiCommandType::Sell).expect("a sell button is on the bar");
+    click_slot(&mut app, slot);
+    tick(&mut app, 5);
+    let sim = &app.logic.session.state.sim;
+    let rec = sim
+        .world
+        .objects
+        .slot_by_id(structure)
+        .and_then(|s| sim.world.objects.get(s));
+    let sold = rec.map_or(true, |r| {
+        r.status.test(zh_logic::rules::object_status_types::ObjectStatusType::Sold.as_i32()) != 0
+    });
+    assert!(sold, "the logic started selling the structure");
+}
+
+#[test]
+fn the_idle_worker_button_selects_an_idle_dozer_and_the_cameos_show_upgrades() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 60);
+    let ui = app.control_bar.as_ref().unwrap();
+    assert!(ui.idle_worker_count() >= 1, "a fresh dozer stands idle");
+    assert!(ui.idle_worker_enabled());
+    let (x, y, w, h) = ui.idle_worker_rect().unwrap();
+    click(&mut app, x + w / 2, y + h / 2);
+    tick(&mut app, 2);
+    let sim = &app.logic.session.state.sim;
+    assert_eq!(app.ui.selected.len(), 1, "one worker is selected");
+    assert!(is_kind(sim, app.ui.selected[0], KindOfType::Dozer));
+    // The upgrade cameos of a selected object whose template names upgrades.
+    let p = app.local_player;
+    let with_cameo = {
+        let sim = &app.logic.session.state.sim;
+        objects_of(sim, p).into_iter().find(|&o| {
+            let rec = sim.world.objects.get(sim.world.objects.slot_by_id(o).unwrap()).unwrap();
+            !rec.thing
+                .get_template(&sim.rules.thing_factory)
+                .get_upgrade_cameo_name(0)
+                .is_empty()
+        })
+    };
+    if let Some(o) = with_cameo {
+        assert!(select(&mut app, o));
+        tick(&mut app, 3);
+        let cameos = app.control_bar.as_ref().unwrap().upgrade_cameos();
+        eprintln!("upgrade cameos {cameos:?}");
+        assert!(!cameos.is_empty(), "the selected object shows its upgrade slots");
+    } else {
+        eprintln!("no object of the human names upgrade cameos");
+    }
+}

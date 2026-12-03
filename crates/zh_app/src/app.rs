@@ -402,6 +402,10 @@ impl<L: Logic> App<L> {
                 for (kind, x, y) in events {
                     messages.extend(bar.mouse_event(sim, &mut self.ui, kind, x, y));
                 }
+                // The idle worker button looks at the worker it selects.
+                if let Some(at) = bar.pending_look_at.take() {
+                    self.view.look_at(at);
+                }
             }
             messages
         };
@@ -456,7 +460,9 @@ impl<L: Logic> App<L> {
             radar.observe(sim, sim.world.frame);
         }
         // `ControlBar::update`: the bar follows the selection and the logic's new state.
+        let multiplayer = self.logic.networked();
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            bar.multiplayer = multiplayer;
             bar.update(sim, &mut self.ui, self.client_frames);
         }
         self.client_frames += 1;

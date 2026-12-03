@@ -60,13 +60,15 @@ pub const CONTROL_BAR_WND: &str = "Window\\ControlBar.wnd";
 /// What one button window shows this frame (what `populateCommand` and `updateContextCommand`
 /// set on the window).
 #[derive(Debug, Clone, Default)]
-struct ButtonLook {
+pub(crate) struct ButtonLook {
     /// The `MappedImage` of the button's art.
-    image: Option<String>,
-    enabled: bool,
-    overlay: Overlay,
-    clock_percent: Option<i32>,
-    checked: bool,
+    pub(crate) image: Option<String>,
+    pub(crate) enabled: bool,
+    pub(crate) overlay: Overlay,
+    pub(crate) clock_percent: Option<i32>,
+    pub(crate) checked: bool,
+    /// `WIN_STATUS_ALWAYS_COLOR`: drawn in colour although disabled.
+    pub(crate) always_color: bool,
 }
 
 /// The `ControlBarSystem` of the layout: it hears `GBM_SELECTED` from the push buttons under it.
@@ -102,25 +104,36 @@ impl GuiHost for BarGui<'_> {
 
 /// The windows of the layout the bar works on, found once by name.
 #[derive(Debug, Default, Clone)]
-struct BarWindows {
-    command: [Option<WinId>; MAX_COMMANDS_PER_SET],
-    queue: [Option<WinId>; MAX_BUILD_QUEUE_BUTTONS],
-    command_parent: Option<WinId>,
-    queue_parent: Option<WinId>,
-    beacon_parent: Option<WinId>,
-    construction_parent: Option<WinId>,
-    ocl_parent: Option<WinId>,
-    observer_info: Option<WinId>,
-    observer_list: Option<WinId>,
-    unit_selected: Option<WinId>,
+pub(crate) struct BarWindows {
+    pub(crate) command: [Option<WinId>; MAX_COMMANDS_PER_SET],
+    pub(crate) queue: [Option<WinId>; MAX_BUILD_QUEUE_BUTTONS],
+    pub(crate) command_parent: Option<WinId>,
+    pub(crate) queue_parent: Option<WinId>,
+    pub(crate) beacon_parent: Option<WinId>,
+    pub(crate) construction_parent: Option<WinId>,
+    pub(crate) ocl_parent: Option<WinId>,
+    pub(crate) observer_info: Option<WinId>,
+    pub(crate) observer_list: Option<WinId>,
+    pub(crate) unit_selected: Option<WinId>,
     /// The unit-attack button window (a black square until its art is wired).
-    attack_button: Option<WinId>,
-    money: Option<WinId>,
-    power: Option<WinId>,
+    pub(crate) attack_button: Option<WinId>,
+    pub(crate) money: Option<WinId>,
+    pub(crate) power: Option<WinId>,
     /// `ControlBar.wnd:LeftHUD`, the radar's window.
-    radar: Option<WinId>,
+    pub(crate) radar: Option<WinId>,
     /// `ControlBar.wnd:CameoWindow`, the unit portrait.
-    cameo: Option<WinId>,
+    pub(crate) cameo: Option<WinId>,
+    pub(crate) general: Option<WinId>,
+    pub(crate) idle_worker: Option<WinId>,
+    pub(crate) beacon_button: Option<WinId>,
+    pub(crate) options: Option<WinId>,
+    pub(crate) upgrade: [Option<WinId>; 5],
+    pub(crate) cancel_construction: Option<WinId>,
+    pub(crate) construction_desc: Option<WinId>,
+    pub(crate) ocl_sell: Option<WinId>,
+    pub(crate) ocl_progress: Option<WinId>,
+    pub(crate) ocl_text: Option<WinId>,
+    pub(crate) exp_bar: Option<WinId>,
 }
 
 /// What the bar shows of the local player besides its buttons.
@@ -140,40 +153,46 @@ pub enum BarMouse {
 
 /// The control bar's window tree for a display size, and the images it has loaded.
 pub struct ControlBarUi {
-    mgr: WindowManager,
-    images: ImageCollection,
-    read: FileReader,
+    pub(crate) mgr: WindowManager,
+    pub(crate) images: ImageCollection,
+    pub(crate) read: FileReader,
     /// The texture files read so far (`None`: not found), with the overlay id each one has.
-    textures: BTreeMap<String, (u64, Option<Image>)>,
-    file: wnd::WndFile,
-    lexicon: FunctionLexicon,
-    names: NameKeyGenerator,
-    size: (i32, i32),
+    pub(crate) textures: BTreeMap<String, (u64, Option<Image>)>,
+    pub(crate) file: wnd::WndFile,
+    pub(crate) lexicon: FunctionLexicon,
+    pub(crate) names: NameKeyGenerator,
+    pub(crate) size: (i32, i32),
     /// `TheControlBar`: the context and what each button slot shows.
     pub bar: ControlBar,
-    art: ButtonArt,
-    schemes: BTreeMap<String, ControlBarScheme>,
-    windows: BarWindows,
-    looks: BTreeMap<WinId, ButtonLook>,
-    last_selected: Vec<ObjectId>,
+    pub(crate) art: ButtonArt,
+    pub(crate) schemes: BTreeMap<String, ControlBarScheme>,
+    pub(crate) windows: BarWindows,
+    pub(crate) looks: BTreeMap<WinId, ButtonLook>,
+    pub(crate) last_selected: Vec<ObjectId>,
     pub readout: PlayerReadout,
     /// The first selected object's `SelectPortrait` image and veterancy level
     /// (`ControlBar::setPortraitByObject`).
     pub portrait: Option<(String, i32)>,
     /// The local player's side, which picks the scheme (`setControlBarSchemeByPlayer`).
-    side: String,
+    pub(crate) side: String,
     /// The fonts, the string table and the text drawing of the window system.
     pub text: TextUi,
     /// The mouse position, for the tooltip of the button under it.
-    hover: Option<(i32, i32)>,
+    pub(crate) hover: Option<(i32, i32)>,
     /// What each command button's tooltip says, from the last update.
-    tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
+    pub(crate) tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
     /// The money text the window was last given.
-    money_text: String,
+    pub(crate) money_text: String,
     /// `TheInGameUI`'s message list and military caption, which the bar draws with the other
     /// text. The messages come from `UiState::messages` (`messages_seen` of them are in).
     pub in_game_ui: zh_client_core::in_game_ui::InGameUi,
-    messages_seen: usize,
+    pub(crate) messages_seen: usize,
+    /// The generals' promotions, the shortcut bar and the buttons beside the radar.
+    pub(crate) gen: crate::general_ui::GeneralUi,
+    /// The game is a LAN game: a beacon may be placed.
+    pub multiplayer: bool,
+    /// Where a click made the view look (the idle worker button).
+    pub pending_look_at: Option<zh_common::math::Coord3D>,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
@@ -306,6 +325,9 @@ impl ControlBarUi {
             money_text: String::new(),
             in_game_ui: Default::default(),
             messages_seen: 0,
+            gen: Default::default(),
+            multiplayer: false,
+            pending_look_at: None,
         };
         ui.rebuild(width, height)?;
         Ok(ui)
@@ -394,6 +416,7 @@ impl ControlBarUi {
             &self.lexicon,
             &mut self.names,
         )?;
+        self.create_exp_layout(&mut mgr);
         text_ui::resolve_labels(&mut mgr, &mut self.text);
         self.text.set_display((width, height));
         self.mgr = mgr;
@@ -423,6 +446,8 @@ impl ControlBarUi {
                 found.command[i] = Some(id);
             } else if let Some(i) = number("ButtonQueue").filter(|&i| i < MAX_BUILD_QUEUE_BUTTONS) {
                 found.queue[i] = Some(id);
+            } else if let Some(i) = number("UnitUpgrade").filter(|&i| i < 5) {
+                found.upgrade[i] = Some(id);
             }
             let slot = match name {
                 "CommandWindow" => &mut found.command_parent,
@@ -438,12 +463,23 @@ impl ControlBarUi {
                 "PowerWindow" => &mut found.power,
                 "LeftHUD" => &mut found.radar,
                 "CameoWindow" => &mut found.cameo,
+                "ButtonGeneral" => &mut found.general,
+                "ButtonIdleWorker" => &mut found.idle_worker,
+                "ButtonPlaceBeacon" => &mut found.beacon_button,
+                "ButtonOptions" => &mut found.options,
+                "ButtonCancelConstruction" => &mut found.cancel_construction,
+                "UnderConstructionDesc" => &mut found.construction_desc,
+                "OCLTimerSellButton" => &mut found.ocl_sell,
+                "OCLTimerProgressBar" => &mut found.ocl_progress,
+                "OCLTimerStaticText" => &mut found.ocl_text,
+                "ExpBarForeground" => &mut found.exp_bar,
                 _ => continue,
             };
             *slot = Some(id);
         }
         self.windows = found;
         self.looks.clear();
+        self.find_general_windows();
     }
 
     /// The window manager, for the translators of the window input.
@@ -513,7 +549,11 @@ impl ControlBarUi {
             ui.place_start = None;
         }
         {
-            let mut host = BarHost { sim, ui };
+            let mut host = BarHost {
+                sim,
+                ui,
+                art: &self.art,
+            };
             self.bar.update(&mut host, client_frame);
         }
         self.apply(sim);
@@ -550,9 +590,10 @@ impl ControlBarUi {
                 self.money_text = text;
             }
         }
+        self.update_general(sim, ui, client_frame);
     }
 
-    fn show(&mut self, window: Option<WinId>, shown: bool) {
+    pub(crate) fn show(&mut self, window: Option<WinId>, shown: bool) {
         if let Some(w) = window {
             if self.mgr.window(w).has_status(WIN_STATUS_HIDDEN) == shown {
                 self.mgr.win_hide(w, !shown);
@@ -560,7 +601,7 @@ impl ControlBarUi {
         }
     }
 
-    fn set_button(&mut self, window: Option<WinId>, shown: bool, enabled: bool, look: ButtonLook) {
+    pub(crate) fn set_button(&mut self, window: Option<WinId>, shown: bool, enabled: bool, look: ButtonLook) {
         let Some(w) = window else { return };
         self.show(Some(w), shown);
         if self.mgr.window(w).has_status(WIN_STATUS_ENABLED) != enabled {
@@ -695,10 +736,18 @@ impl ControlBarUi {
             .win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
         let mut out = Vec::new();
         for window in gui.selected {
+            if let Some(messages) = self.general_click(sim, ui, window) {
+                out.extend(messages);
+                continue;
+            }
             let Some(target) = self.target_of(window) else {
                 continue;
             };
-            let mut host = BarHost { sim, ui };
+            let mut host = BarHost {
+                sim,
+                ui,
+                art: &self.art,
+            };
             out.extend(self.bar.process_command_ui(&mut host, target).messages);
         }
         out
@@ -733,7 +782,7 @@ impl ControlBarUi {
     }
 
     /// One mapped image as a quad over `rect`.
-    fn image_quad(&mut self, name: &str, rect: [f32; 4], color: [f32; 4]) -> Option<OverlayQuad> {
+    pub(crate) fn image_quad(&mut self, name: &str, rect: [f32; 4], color: [f32; 4]) -> Option<OverlayQuad> {
         let img = self.images.find(name).cloned()?;
         let tex = self.texture(&img.filename)?;
         let (lo, hi) = (img.uv_coords.lo, img.uv_coords.hi);
@@ -754,7 +803,7 @@ impl ControlBarUi {
         out: &mut Vec<OverlayQuad>,
     ) {
         let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
-        let tint = if look.enabled {
+        let tint = if look.enabled || look.always_color {
             [1.0; 4]
         } else {
             [0.4, 0.4, 0.4, 1.0]
@@ -845,6 +894,10 @@ impl ControlBarUi {
         let (width, height) = w.size;
         if let Some(look) = self.looks.get(&id).cloned() {
             self.draw_button(&look, (x, y, width, height), out);
+            text_ui::draw_window_text(&self.mgr, id, &mut self.text, out);
+            return;
+        }
+        if self.draw_general_window(id, (x, y, width, height), out) {
             return;
         }
         if Some(id) == self.windows.cameo {

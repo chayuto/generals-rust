@@ -18,6 +18,7 @@
 pub mod app;
 pub mod bar_host;
 pub mod control_bar_ui;
+pub mod general_ui;
 pub mod host;
 pub mod input_chain;
 pub mod keys;
