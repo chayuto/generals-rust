@@ -54,6 +54,8 @@ struct ClientData {
     water: WaterRules,
     images: zh_assets::client_ini::image::ImageCollection,
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
+    language: zh_assets::client_ini::game::GlobalLanguage,
+    headers: std::collections::BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
 }
 
 impl ClientData {
@@ -80,6 +82,8 @@ impl ClientData {
             },
             images: loader.stores.client.images.clone(),
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
+            language: loader.stores.client.language.clone(),
+            headers: loader.stores.client.ui.header_templates.clone(),
         }
     }
 }
@@ -173,7 +177,10 @@ impl Retail {
             height,
         )
         .ok()
-        .map(|bar| bar.with_art(art, data.schemes.clone()));
+        .map(|bar| {
+            bar.with_art(art, data.schemes.clone())
+                .with_language(data.language.clone(), data.headers.clone())
+        });
         Ok(app)
     }
 

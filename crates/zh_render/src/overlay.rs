@@ -82,6 +82,9 @@ impl OverlayQuad {
 #[derive(Clone, Copy)]
 pub struct OverlayTexture<'a> {
     pub id: u64,
+    /// A number that changes when `image` does: the pipeline uploads it again then. Textures
+    /// that never change use 0.
+    pub version: u32,
     pub image: &'a Image,
 }
 
@@ -113,7 +116,7 @@ pub(crate) struct OverlayPipeline {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The uploaded texture of each id (`WHITE` is the pixel of plain quads).
-    views: RefCell<BTreeMap<u64, wgpu::TextureView>>, // determinism-ok: GPU texture cache, presentation only
+    views: RefCell<BTreeMap<u64, (u32, wgpu::TextureView)>>, // determinism-ok: GPU texture cache, presentation only
 }
 
 /// The id the pipeline keeps its white pixel under: callers use any other.
@@ -285,18 +288,19 @@ impl OverlayPipeline {
                 height: 1,
                 rgba: vec![255; 4],
             };
-            Self::upload(device, queue, &white)
+            (0, Self::upload(device, queue, &white))
         });
         for t in textures {
-            views
-                .entry(t.id)
-                .or_insert_with(|| Self::upload(device, queue, t.image));
+            let stale = views.get(&t.id).is_none_or(|(v, _)| *v != t.version);
+            if stale {
+                views.insert(t.id, (t.version, Self::upload(device, queue, t.image)));
+            }
         }
         let groups: BTreeMap<u64, wgpu::BindGroup> = textures
             .iter()
             .map(|t| t.id)
             .chain([WHITE])
-            .map(|id| (id, self.group(device, &uniform, &views[&id])))
+            .map(|id| (id, self.group(device, &uniform, &views[&id].1)))
             .collect();
         let mut verts: Vec<f32> = Vec::new();
         // Runs of consecutive quads of one texture are one draw.

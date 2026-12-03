@@ -41,6 +41,9 @@ use crate::host::{kind_mask, PendingPlace, UiState};
 #[derive(Debug, Clone, Default)]
 pub struct ButtonArt {
     images: BTreeMap<String, String>,
+    /// `TextLabel` and `DescriptLabel` of each button, the string table's labels for its
+    /// tooltip (`CommandButton::getTextLabel`, `getDescriptionLabel`).
+    labels: BTreeMap<String, (String, String)>,
 }
 
 impl ButtonArt {
@@ -49,6 +52,7 @@ impl ButtonArt {
     /// replace earlier ones' image, as a button defined again does.
     pub fn parse(text: &str) -> Self {
         let mut images = BTreeMap::new();
+        let mut labels: BTreeMap<String, (String, String)> = BTreeMap::new();
         let mut current: Option<String> = None;
         for raw in text.lines() {
             let line = raw.split(';').next().unwrap_or("").trim();
@@ -66,6 +70,20 @@ impl ButtonArt {
                 Some(name) => {
                     if first.eq_ignore_ascii_case("End") {
                         current = None;
+                    } else if first == "TextLabel" || first == "DescriptLabel" {
+                        let value = line
+                            .split_once('=')
+                            .map_or("", |(_, v)| v)
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_owned();
+                        let e = labels.entry(name.clone()).or_default();
+                        if first == "TextLabel" {
+                            e.0 = value;
+                        } else {
+                            e.1 = value;
+                        }
                     } else if first == "ButtonImage" {
                         let value = line
                             .split_once('=')
@@ -80,12 +98,20 @@ impl ButtonArt {
                 }
             }
         }
-        Self { images }
+        Self { images, labels }
     }
 
     /// Adds another file's buttons over these.
     pub fn extend(&mut self, other: ButtonArt) {
         self.images.extend(other.images);
+        self.labels.extend(other.labels);
+    }
+
+    /// The text label and description label of a button, as the string table knows them.
+    pub fn labels(&self, button: &str) -> Option<(&str, &str)> {
+        self.labels
+            .get(button)
+            .map(|(t, d)| (t.as_str(), d.as_str()))
     }
 
     /// The image name of a button.
