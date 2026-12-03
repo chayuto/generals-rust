@@ -1039,3 +1039,69 @@ fn the_extra_blend_pass_draws_a_third_tile_over_marked_cells() {
     // The base terrain is untouched elsewhere: the changed pixels sit in a band.
     assert!(changed < (WIDTH * HEIGHT / 4) as usize, "only those cells: {changed}");
 }
+
+// ---- scorch marks and tracers (synthetic) ----
+
+#[test]
+fn a_scorch_mark_darkens_the_ground_and_a_tracer_draws_a_flat_coloured_line() {
+    use zh_client_core::fx_nuggets::TracerRequest;
+    use zh_client_core::scorch::{scorch_draw, Scorches};
+    use zh_client_core::tracer::{tracer_draw, LiveTracer};
+    use zh_common::math::{Coord3D, RGBColor};
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let hm = synthetic_map(24, 20).height_map.unwrap();
+    let mut scorches = Scorches::default();
+    scorches.add([115.0, 95.0, 0.0], 30.0, 4);
+    let mark = scorch_draw(&scorches, &hm, [0.5; 3], &|_, _| false).unwrap();
+    let mut textures = BTreeMap::new();
+    textures.insert(
+        texture_key(zh_client_core::scorch::SCORCH_TEXTURE, 0),
+        Image {
+            width: 2,
+            height: 2,
+            rgba: [5, 5, 5, 255].repeat(4),
+        },
+    );
+    let none = shaded_scene(&renderer, &built, &[], &textures, &Default::default());
+    let marked = shaded_scene(&renderer, &built, &[mark], &textures, &Default::default());
+    let darker = none
+        .chunks_exact(4)
+        .zip(marked.chunks_exact(4))
+        .filter(|(p, q)| {
+            u32::from(q[0]) + u32::from(q[1]) + u32::from(q[2]) + 60
+                < u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])
+        })
+        .count();
+    assert!(darker > 60, "the mark darkens the ground: {darker}");
+
+    let tracer = LiveTracer {
+        request: TracerRequest {
+            template: "GenericTracer".into(),
+            position: Coord3D::new(95.0, 95.0, 75.0),
+            direction: Coord3D::new(1.0, 0.0, 0.0),
+            speed: 0.0,
+            length: 40.0,
+            width: 6.0,
+            color: RGBColor {
+                red: 1.0,
+                green: 0.0,
+                blue: 1.0,
+            },
+            expiration_frame: 50,
+        },
+        born: 10,
+    };
+    let line = tracer_draw(&tracer, 10).unwrap();
+    let with_line = shaded_scene(&renderer, &built, &[line], &textures, &Default::default());
+    let magenta = with_line
+        .chunks_exact(4)
+        .filter(|p| p[0] > 240 && p[1] < 15 && p[2] > 240)
+        .count();
+    assert!(magenta > 20, "the tracer is a flat magenta line: {magenta}");
+    // Once expired it is gone.
+    assert!(tracer_draw(&tracer, 50).is_none());
+}

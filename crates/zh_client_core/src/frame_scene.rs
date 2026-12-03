@@ -28,10 +28,12 @@ use crate::model_assets::ModelAssets;
 use crate::model_scene::ObjectDraw;
 use crate::particle_draw::{gather_batches, ParticleBatch};
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
+use crate::scorch::scorch_draw;
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
 use crate::shadow_volume::{light_position, object_volume, SHADOW_EXTRUSION_BUFFER};
 use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use crate::terrain_mesh::{MeshOptions, TerrainMesh};
+use crate::tracer::tracer_draw;
 use crate::water::{water_draw, WaterPolygon, WaterStyle};
 
 /// The water tables of the client INI files (`TheWaterTransparency`, the `WaterSet`s by time of
@@ -75,6 +77,9 @@ pub struct MapLayers {
     pub sun_position: [f32; 3],
     /// The lowest height of the terrain: where a shadow volume ends.
     pub min_height: f32,
+    /// What scorch marks are lit by: the mean of the terrain's ambient and diffuse light
+    /// (`W3DScorch::updateScorches`).
+    pub terrain_shade: [f32; 3],
 }
 
 impl MapLayers {
@@ -97,6 +102,10 @@ impl MapLayers {
             [-0.6, 0.4, -0.7],
             |g| g.terrain_objects_lighting[(tod - 1).clamp(0, 3) as usize][0].light_pos,
         ));
+        out.terrain_shade = visual.lighting.as_ref().map_or([0.5; 3], |g| {
+            let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize][0];
+            [0, 1, 2].map(|c| (l.ambient[c] + l.diffuse[c]) / 2.0)
+        });
         if let Some(hm) = visual.height_map.as_ref() {
             let lowest = hm.data.iter().copied().min().unwrap_or(0);
             out.min_height = f32::from(lowest) * MAP_HEIGHT_SCALE;
@@ -341,9 +350,25 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         }
         out.objects.extend(drawn);
     }
+    // The tracers in flight are drawables of their own (`W3DTracerDraw`).
+    if let Some(e) = src.effects {
+        out.objects
+            .extend(e.tracers.iter().filter_map(|t| tracer_draw(t, src.frame)));
+    }
     // After the models, in the order the example always drew them: roads, decals, water.
     if src.toggles.roads {
         out.objects.extend(src.map.roads.iter().cloned());
+    }
+    // The scorch marks, over the roads (`W3DScorch::drawScorches`).
+    if let (Some(e), Some(hm)) = (src.effects, src.map.height_map.as_ref()) {
+        let shade = if src.map.terrain_shade == [0.0; 3] {
+            [0.5; 3]
+        } else {
+            src.map.terrain_shade
+        };
+        out.objects.extend(scorch_draw(&e.scorches, hm, shade, &|x, y| {
+            src.mesh.flip_state(x, y)
+        }));
     }
     if let Some(hm) = src.map.height_map.as_ref() {
         let terrain = MapTerrain {

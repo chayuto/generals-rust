@@ -633,9 +633,20 @@ pub struct TerrainMesh {
     /// The cells of the extra-blend pass (three-way blends), which `zh_render` draws over the
     /// terrain with alpha blending.
     pub extra: Vec<ExtraCell>,
+    /// Which cells the reference flips its triangles in (`m_cellFlipState`), one a cell in the
+    /// order of `vertices`.
+    pub flips: Vec<bool>,
 }
 
 impl TerrainMesh {
+    /// `WorldHeightMap::getFlipState` for the cell at height map index `(x, y)`.
+    pub fn flip_state(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x as usize >= self.cells_x || y as usize >= self.cells_y {
+            return false;
+        }
+        self.flips[y as usize * self.cells_x + x as usize]
+    }
+
     /// The indices of the whole mesh, in the reference's order a cell: `0 2 3  0 1 2`.
     pub fn indices(&self) -> Vec<u32> {
         let mut out = Vec::with_capacity(self.cells_x * self.cells_y * 6);
@@ -681,6 +692,7 @@ pub fn build_with_atlas(
     let cells_x = (mx - 1).max(0) as usize;
     let cells_y = (my - 1).max(0) as usize;
     let mut vertices = Vec::with_capacity(cells_x * cells_y * 4);
+    let mut flips = Vec::with_capacity(cells_x * cells_y);
     let h = |x: i32, y: i32| i32::from(hm.data[(x + mx * y) as usize]);
     // `getXWithOrigin` with the origin at zero.
     let wrap = |v: i32, extent: i32| {
@@ -748,6 +760,7 @@ pub fn build_with_atlas(
                     v2: va[k],
                 };
             }
+            flips.push(flip);
             if flip {
                 quad.rotate_left(1);
             }
@@ -773,6 +786,7 @@ pub fn build_with_atlas(
         vertices,
         atlas,
         extra,
+        flips,
     }
 }
 
