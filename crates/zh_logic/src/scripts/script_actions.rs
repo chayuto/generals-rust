@@ -57,6 +57,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::WAREHOUSE_SET_VALUE,
     at::AUDIO_OVERRIDE_VOLUME_TYPE,
     at::SHOW_WEATHER,
+    at::MOVIE_PLAY_FULLSCREEN,
+    at::MOVIE_PLAY_RADAR,
     // `ScriptActions::executeAction`.
     at::OBJECTLIST_ADDOBJECTTYPE,
     at::OBJECTLIST_REMOVEOBJECTTYPE,
@@ -505,6 +507,12 @@ impl ScriptEngine {
             | at::AUDIO_OVERRIDE_VOLUME_TYPE
             | at::SHOW_WEATHER => {
                 world.ui(ScriptUiCommand::Client(a.action_type));
+            }
+            at::MOVIE_PLAY_FULLSCREEN | at::MOVIE_PLAY_RADAR => {
+                world.ui(ScriptUiCommand::PlayMovie {
+                    name: first.clone(),
+                    radar: a.action_type == at::MOVIE_PLAY_RADAR,
+                });
             }
             at::PLAYER_SET_MONEY => {
                 if let Some(p) = self.player_from_name(world, &first) {

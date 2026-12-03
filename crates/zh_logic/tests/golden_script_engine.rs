@@ -1257,6 +1257,9 @@ fn script_engine_matches_the_reference() {
         at::PLAY_SOUND_EFFECT,
         at::PLAY_SOUND_EFFECT_AT,
         at::SPEECH_PLAY,
+        // Client only (a movie): `client_and_object_actions_of_the_first_frames`.
+        at::MOVIE_PLAY_FULLSCREEN,
+        at::MOVIE_PLAY_RADAR,
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
     ];
@@ -1454,7 +1457,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 172);
+    assert_eq!(PORTED_ACTIONS.len(), 174);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1484,6 +1487,16 @@ fn client_and_object_actions_of_the_first_frames() {
     }
     // Only the track change leaves state behind.
     assert_eq!(engine.current_track_name, "Track");
+
+    // The movie actions ask the client to play a `Video.ini` name, full screen or on the radar.
+    for (kind, radar) in [(at::MOVIE_PLAY_FULLSCREEN, false), (at::MOVIE_PLAY_RADAR, true)] {
+        engine.execute_action(&mut world, &mut action(kind, vec![text("Sizzle")]));
+        assert_eq!(
+            world.ui.pop(),
+            Some(ScriptUiCommand::PlayMovie { name: "Sizzle".to_string(), radar }),
+            "{kind}"
+        );
+    }
 
     // An unknown unit, team or priority set does what `updateTeam...` does.
     let before = world.calls.len();

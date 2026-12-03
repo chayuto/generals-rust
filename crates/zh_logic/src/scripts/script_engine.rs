@@ -80,7 +80,7 @@ pub struct PowerReading {
 }
 
 /// Calls into the client and the game flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptUiCommand {
     /// `ScriptActions::closeWindows` and `GameLogic::closeWindows`.
     CloseWindows,
@@ -94,6 +94,9 @@ pub enum ScriptUiCommand {
     LetterBox(bool),
     /// An action that changes only what the client shows or plays, by type.
     Client(Int),
+    /// `ScriptActions::doMoviePlayFullScreen` (`TheDisplay->playMovie`) and `doMoviePlayRadar`
+    /// (`TheInGameUI->playMovie`): a `Video.ini` name, played full screen or in the radar window.
+    PlayMovie { name: String, radar: bool },
 }
 
 /// What a hunt or attack action of `ScriptActions` asks of the world.
