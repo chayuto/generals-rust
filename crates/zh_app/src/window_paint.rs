@@ -207,7 +207,7 @@ impl Painter {
             .filter_map(|(id, image)| {
                 image
                     .as_ref()
-                    .map(|image| OverlayTexture { id: *id, image })
+                    .map(|image| OverlayTexture { id: *id, version: 0, image })
             })
             .collect()
     }
