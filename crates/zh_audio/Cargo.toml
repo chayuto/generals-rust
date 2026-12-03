@@ -1,0 +1,15 @@
+[package]
+name = "zh_audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Game sound (stage 5 of docs/CLIENT_ARCHITECTURE_PLAN.md): the audio manager (GameAudio, AudioEventRTS, the Miles manager's rules), decoding and mixing, and the output stream."
+
+[dependencies]
+zh_assets = { path = "../zh_assets" }
+zh_common = { path = "../zh_common" }
+# Owner decision 2026-12-03: `cpal` (output) and `symphonia` (decoding) are approved, pinned
+# exactly, with only the features the retail sounds need: WAV (PCM and IMA ADPCM) and MP3.
+cpal = { version = "=0.17.3", default-features = false }
+symphonia = { version = "=0.5.5", default-features = false, features = ["wav", "pcm", "adpcm", "mp3"] }

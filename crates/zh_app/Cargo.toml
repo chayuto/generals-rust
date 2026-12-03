@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 zh_assets = { path = "../zh_assets" }
+zh_audio = { path = "../zh_audio" }
 zh_client_core = { path = "../zh_client_core" }
 zh_common = { path = "../zh_common" }
 zh_logic = { path = "../zh_logic" }

@@ -17,7 +17,8 @@
 //! does not recolour its cells. Not drawn: the hero icons and beacon events.
 
 use zh_client_core::radar::{
-    AttackedObject, Radar, RadarEventType, RadarPriority, RadarTerrain, RADAR_CELL_HEIGHT,
+    AttackedObject, Radar, RadarEventType, RadarPriority, RadarTerrain, UnderAttackReaction,
+    RADAR_CELL_HEIGHT,
     RADAR_CELL_WIDTH,
 };
 use zh_common::math::{Coord3D, ICoord2D, RGBColor, Region3D};
@@ -111,6 +112,9 @@ pub struct RadarUi {
     /// Shroud runs `(x0, x1, cell_y, fog)` in radar cells, and the frame they were made.
     shroud: Vec<(i32, i32, i32, bool)>,
     shroud_frame: Option<u32>,
+    /// What each under attack event of the last [`observe`](Self::observe) asks for: the
+    /// radar sounds and the EVA lines (`Radar::tryUnderAttackEvent`'s reaction), with the place.
+    pub reactions: Vec<(UnderAttackReaction, Coord3D)>,
 }
 
 fn argb(c: i32) -> [f32; 4] {
@@ -150,6 +154,7 @@ impl RadarUi {
             health: Default::default(),
             shroud: Vec::new(),
             shroud_frame: None,
+            reactions: Vec::new(),
         }
     }
 
@@ -170,6 +175,7 @@ impl RadarUi {
     /// player's objects that lost health since the last frame.
     pub fn observe(&mut self, sim: &SimContext, frame: u32) {
         self.radar.update(frame);
+        self.reactions.clear();
         let local = sim.world.players.local_player();
         let mut seen = std::collections::BTreeMap::new();
         for slot in sim.world.objects.world_iter() {
@@ -194,11 +200,11 @@ impl RadarUi {
                         controlled_by_local: true,
                         ally_of_viewed: true,
                     };
-                    self.radar.try_under_attack_event(
-                        &Coord3D::new(p.x, p.y, p.z),
-                        &attacked,
-                        frame,
-                    );
+                    let at = Coord3D::new(p.x, p.y, p.z);
+                    let reaction = self.radar.try_under_attack_event(&at, &attacked, frame);
+                    if reaction != UnderAttackReaction::None {
+                        self.reactions.push((reaction, at));
+                    }
                 }
             }
             seen.insert(rec.id, ratio);

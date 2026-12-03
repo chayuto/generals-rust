@@ -90,6 +90,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - client: comment: The flash styles of the groups hide a panel they run backwards over, and the styles that are not ported move nothing, so the end state is made here on
 - client: comment: The other buttons (campaigns, load, replay, online) lead to screens not ported.
 
+### `crates/zh_app/src/sound.rs`
+
+- not-needed: comment: The first object with a select voice and its owner, for a script that stands in for a click.
+
 ### `crates/zh_app/src/view.rs`
 
 - client: comment: Not ported here: the scripted camera (waypoint paths, shake, letterbox, `useRealZoomCam`), the camera area constraints and the clip above the terrain.
@@ -102,6 +106,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: Past the end of LOD 0 it reads out of bounds; the sub-object's bone stands in.
 - not-needed: comment: `exists` says whether the asset manager can create a sub-object; missing ones are left out, as in the engine.
+
+### `crates/zh_audio/src/mixer.rs`
+
+- not-needed: comment: This stands in for the Miles Sound System's digital driver (`AIL_open_digital_driver`, the 2D and 3D sample pools of `MilesAudioManager::initSamplePoo
 
 ### `crates/zh_client_core/src/camera.rs`
 

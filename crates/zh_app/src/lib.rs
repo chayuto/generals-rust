@@ -39,6 +39,7 @@ pub mod shell_menus;
 pub mod skirmish;
 pub mod text_ui;
 pub mod slots;
+pub mod sound;
 pub mod view;
 pub mod window;
 pub mod window_paint;

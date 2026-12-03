@@ -10,6 +10,7 @@ members = [
     "crates/zh_net",
     "crates/zh_render",
     "crates/zh_app",
+    "crates/zh_audio",
 ]
 
 [workspace.package]
@@ -35,6 +36,19 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.zh_app]
+opt-level = 3
+
+[profile.dev.package.zh_audio]
+opt-level = 3
+
+# Decoding a music track (several minutes of MP3) in a test build.
+[profile.dev.package.symphonia-core]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-adpcm]
 opt-level = 3
 
 [profile.release]
