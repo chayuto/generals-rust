@@ -365,6 +365,27 @@ impl AttackStates {
         }
     }
 
+    /// The attack state of the guard states, whole, for the port's extra save block:
+    /// the reference's save holds none of it, and a load enters the state again.
+    pub fn xfer_guard_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let load = xfer.mode() == XferMode::Load;
+        if load {
+            self.generations = self.generations.wrapping_add(1);
+            let made = skeleton(self.load_chase, state_id::ATTACK_OBJECT, self.generations);
+            self.guard.load_machine = Some(made);
+        }
+        self.guard.xfer(xfer)?;
+        let mut team = self.guard.victim_team.map_or(-1, |t| t.0 as i32);
+        xfer.xfer_int(&mut team)?;
+        let mut weapon = self.guard.locked_weapon_on_enter.map_or(-1, |w| w as i32);
+        xfer.xfer_int(&mut weapon)?;
+        if load {
+            self.guard.victim_team = (team >= 0).then(|| TeamId(team as _));
+            self.guard.locked_weapon_on_enter = WeaponSlotType::from_i32(weapon);
+        }
+        Ok(())
+    }
+
     pub fn state(&mut self, host: Host) -> &mut AttackState {
         match host {
             Host::Main => &mut self.main,

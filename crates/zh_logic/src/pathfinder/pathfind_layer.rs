@@ -154,6 +154,12 @@ impl PathfindLayer {
         self.zone = zone;
     }
 
+    /// The zone and destroyed flag a saved game had (the port's extra save block).
+    pub fn restore_state(&mut self, zone: Int, destroyed: bool) {
+        self.zone = zone;
+        self.destroyed = destroyed;
+    }
+
     pub const fn start_cell_index(&self) -> ICoord2D {
         self.start_cell
     }

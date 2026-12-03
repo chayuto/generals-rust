@@ -22,12 +22,13 @@ use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
+use crate::scripts::script_world::GameScripts;
 use crate::sim::{SimApi, SimContext, SimView};
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 1;
+const VERSION: XferVersion = 7;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -138,7 +139,11 @@ fn xfer_groups(x: &mut dyn Xfer, groups: &mut AiGroups) -> Result<(), XferError>
 }
 
 /// Writes the block.
-pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+pub fn save_extra(
+    sim: &mut SimContext,
+    scripts: &GameScripts,
+    x: &mut dyn Xfer,
+) -> Result<(), XferError> {
     let mut version = VERSION;
     x.xfer_version(&mut version, VERSION)?;
 
@@ -256,15 +261,88 @@ pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferErro
         x.xfer_object_id(&mut id)?;
         x.xfer_unsigned_short(&mut at)?;
     }
+
+    // The pathfinder's cells, zones and layers.
+    let mut state = sim
+        .world
+        .pathfinder
+        .as_ref()
+        .map_or_else(Vec::new, |p| p.save_state());
+    let mut size = state.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut size)?;
+    x.xfer_user(&mut state)?;
+
+    // The ground, which buildings have lowered.
+    let mut ground = sim
+        .terrain
+        .terrain_logic()
+        .map_or_else(Vec::new, |t| t.height_samples().to_vec());
+    let mut size = ground.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut size)?;
+    x.xfer_user(&mut ground)?;
+
+    // The partition's cell lists and filing state.
+    let mut lists = sim.world.partition.save_lists();
+    let mut size = lists.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut size)?;
+    x.xfer_user(&mut lists)?;
+
+    // The copies of the generic team scripts.
+    let generic = scripts.generic_state();
+    let mut count = generic.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for (mut prototype, copies) in generic {
+        x.xfer_unsigned_int(&mut prototype)?;
+        let mut n = copies.len() as UnsignedInt;
+        x.xfer_unsigned_int(&mut n)?;
+        for copy in copies {
+            let (mut present, mut active, mut frame) = (Bool::from(copy.is_some()), 0, 0);
+            if let Some((a, f)) = copy {
+                (active, frame) = (a, f);
+            }
+            x.xfer_bool(&mut present)?;
+            x.xfer_bool(&mut active)?;
+            x.xfer_unsigned_int(&mut frame)?;
+        }
+    }
+
+    // What each script keeps that `Script::xfer` leaves out.
+    let mut state = scripts.engine.script_state();
+    let mut count = state.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for v in &mut state {
+        x.xfer_unsigned_int(v)?;
+    }
+
+    // Each object's angle, which its matrix gives only to the last bit.
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    let mut count = slots.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for slot in slots {
+        let Some(mut id) = sim.world.objects.id_of(slot) else {
+            return Err(XferError::InvalidData);
+        };
+        x.xfer_object_id(&mut id)?;
+        let mut angle = sim
+            .world
+            .objects
+            .get(slot)
+            .map_or(0.0, |o| o.thing.get_orientation());
+        x.xfer_real(&mut angle)?;
+    }
     Ok(())
 }
 
 /// Reads the block into the loaded game; call it once every other block is loaded
 /// and the objects are post processed.
-pub fn load_extra(sim: &mut SimContext, x: &mut XferLoad<'_>) -> Result<(), XferError> {
+pub fn load_extra(
+    sim: &mut SimContext,
+    scripts: &mut GameScripts,
+    x: &mut XferLoad<'_>,
+) -> Result<(), XferError> {
     let mut version = VERSION;
     x.xfer_version(&mut version, VERSION)?;
-    if version != VERSION {
+    if version == 0 || version > VERSION {
         return Err(XferError::InvalidData);
     }
     let mut rng = sim.world.rng.clone();
@@ -391,6 +469,88 @@ pub fn load_extra(sim: &mut SimContext, x: &mut XferLoad<'_>) -> Result<(), Xfer
             world
                 .sleepy_updates
                 .push_raw_for_load(&mut world.modules, ms);
+        }
+    }
+
+    if version >= 2 {
+        let mut size: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut size)?;
+        let mut state = vec![0; size as usize];
+        x.xfer_user(&mut state)?;
+        if let Some(pathfinder) = sim.world.pathfinder.as_mut().filter(|_| size > 0) {
+            if !pathfinder.load_state(&state) {
+                return Err(XferError::InvalidData);
+            }
+        }
+    }
+    if version >= 3 {
+        let mut size: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut size)?;
+        let mut ground = vec![0; size as usize];
+        x.xfer_user(&mut ground)?;
+        if size > 0 {
+            let fits = sim
+                .terrain
+                .terrain_logic_mut()
+                .is_some_and(|t| t.restore_height_samples(&ground));
+            if !fits {
+                return Err(XferError::InvalidData);
+            }
+        }
+    }
+    if version >= 4 {
+        let mut size: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut size)?;
+        let mut lists = vec![0; size as usize];
+        x.xfer_user(&mut lists)?;
+        // Left as the load made it when the objects do not match.
+        let _ = sim.world.partition.load_lists(&lists);
+    }
+    if version >= 5 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        let mut generic = Vec::new();
+        for _ in 0..count {
+            let mut prototype: UnsignedInt = 0;
+            x.xfer_unsigned_int(&mut prototype)?;
+            let mut n: UnsignedInt = 0;
+            x.xfer_unsigned_int(&mut n)?;
+            let mut copies = Vec::new();
+            for _ in 0..n {
+                let (mut present, mut active, mut frame): (Bool, Bool, UnsignedInt) = (0, 0, 0);
+                x.xfer_bool(&mut present)?;
+                x.xfer_bool(&mut active)?;
+                x.xfer_unsigned_int(&mut frame)?;
+                copies.push((present != FALSE).then_some((active, frame)));
+            }
+            generic.push((prototype, copies));
+        }
+        scripts.restore_generic_state(generic);
+    }
+    if version >= 6 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        let mut state = vec![0; count as usize];
+        for v in &mut state {
+            x.xfer_unsigned_int(v)?;
+        }
+        if !scripts.engine.restore_script_state(&state) {
+            return Err(XferError::InvalidData);
+        }
+    }
+    if version >= 7 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        for _ in 0..count {
+            let mut id = ObjectId::INVALID;
+            x.xfer_object_id(&mut id)?;
+            let mut angle = 0.0;
+            x.xfer_real(&mut angle)?;
+            if let Some(slot) = sim.world.objects.slot_by_id(id) {
+                if let Some(object) = sim.world.objects.get_mut(slot) {
+                    object.thing.restore_cached_angle(angle);
+                }
+            }
         }
     }
     Ok(())

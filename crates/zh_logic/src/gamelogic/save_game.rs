@@ -302,7 +302,7 @@ pub fn save_game(
         .map_err(within("CHUNK_SidesList"))?;
     file.block("CHUNK_Partition", |x| sim.world.partition.xfer(x))
         .map_err(within("CHUNK_Partition"))?;
-    file.block(EXTRA_BLOCK, |x| save_extra(sim, x))
+    file.block(EXTRA_BLOCK, |x| save_extra(sim, scripts, x))
         .map_err(within(EXTRA_BLOCK))?;
     file.finish().map_err(within("SG_EOF"))
 }

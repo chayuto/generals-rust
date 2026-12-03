@@ -860,7 +860,7 @@ Merging a worker's commits:
   (`gen_partition_shroud.cpp`).
 - The repo is not `cargo fmt` clean. Do not reformat files you are not changing.
 
-## Saved games: whole files load, the round trip is not yet exact (2026-12-03)
+## Saved games: whole files load, the round trip is exact in the nine cases (2026-12-03)
 
 **What works.** `load_game` accepts whole files: `GameLogic` version 11 (a default build) loads as well as
 version 10, the client blocks (`TacticalView`, `GameClient`, `InGameUI`) are skipped (`CLIENT_STATE`), and the
@@ -875,7 +875,12 @@ objects and AI checksums, and plays on.
 such block and loads as before). It holds: the three random streams, the pathfinder's cell count and request
 ring, the AI groups (`AI::xfer` writes a version only), each object's last partition cell and model condition
 flags, the update heap's array order, debris that already died (`InactiveBody::m_dieCalled`), each AI module's
-path timestamp, blocked state, point-on-path cache and dock machine members. When the block is present the
+path timestamp, blocked state, point-on-path cache and dock machine members, bump speed limit, moving flag,
+filed position, the guard machine's unsaved members and the guard states' attack state, the pathfinder's
+cells, zones and layers (`pathfinder/ai_pathfind/state.rs`), the ground samples buildings have lowered, the
+partition's cell lists and filing state, the generic team script copies, and each script's next evaluation frame
+and condition data (`Script::xfer` writes version 1 in a retail-compatible build, which drops
+`m_frameToEvaluateAt`: a loaded game then ran scripts the saved one was still waiting on). When the block is present the
 loader also reserves a moving unit's goal cell exactly (`AiCall::LoadPostProcessExact`; the reference's cell
 centre lands one cell over for units that stand off the middle of a cell), clears the weapons a new dozer is made
 with that the file has empty, and refills the chinook's mirror of "riders waiting".
@@ -885,17 +890,27 @@ with that the file has empty, and refills the chinook's mirror of "riders waitin
 `ROUND_TRIP_EVERY` pick cases; `ROUND_TRIP_DETAIL=<case>:<frame>` plays the saved and the loaded game side by
 side and names the first object, module and writing line that differ). Cases: `replay`, `replay_defcon6`,
 `skirmish`, saved at 300, 3000 and 9000, 300 frames played after each, checkpoints every 20 frames. Saving does
-not change the game it saves (checked). **Passing: all three cases at frame 300, and replay and skirmish at
-3000 for 80 (replay) and 120 (skirmish) frames. Not passing: the rest (first difference 20 frames after the load).** The cause
-left is a path that the saved game finds at the first frame and the loaded one does not (the request ring and
-the AI bytes match at frame 0; `ROUND_TRIP_DETAIL=replay:9000` shows it): the pathfinder's own cells (zone
-classification, goal and unit occupancy) are rebuilt from the objects at load, not read. Saving the cell state
-or making the rebuild history-free is the next step; do not hunt module fields first.
+not change the game it saves (checked). **Passing: all nine** (three cases at 300, 3000 and 9000, 300 frames played
+after each, a checkpoint every 20). Causes found, in order, each with its fix in the extra block:
+the pathfinder's cells, zones and layers were rebuilt from the objects at load (zone numbers, which of two
+overlapping obstacles a cell names, unit goal cells: now saved, `pathfinder/ai_pathfind/state.rs`); the ground
+samples buildings lower (the reference does not save the height map); the AI's bump speed limit, moving flag,
+retry flag and filed position; the partition's per-cell lists (a load filed every object again in id order, so
+searches met another object first); the script engine (`Script::xfer` version 1 drops `m_frameToEvaluateAt`, so a
+loaded game ran the AI's timed scripts at once, and the generic team script copies and condition data); the guard
+machine (`m_attackState`, mode, guardee position; a loaded guard is no longer entered again) and each object's
+angle (the matrix gives it only to the last bit). Debugging aids in the test: `ROUND_TRIP_OBJECT=<id>` prints that
+object's position, layer, ground height, AI machine and schedules per frame, `ROUND_TRIP_MSGS=1` lists the replay
+commands near the save frame, `ROUND_TRIP_NOSTATE=1` does not stop at the first difference of the saved bytes
+(some are harmless: a move state's `path_goal_position` holds stack junk), and the detail mode compares the
+pathfinder, the partition, the squads and the team flags at the load frame.
 
 **Reference-only defects not fixed:** loading a reference file still has no `m_dieCalled`, path timestamps or
 groups (they are only in the port's block), so a retail save loaded at 9000 still differs. Derived state the
-round trip does not exercise: turret state machines, dozer action machines (only the task is saved), jet
-command source.
+round trip does not exercise and the extra block does not hold: turret state machines, dozer action machines
+(only the task is saved), jet command source, the tunnel-network and retaliate guard machines' unsaved members
+(the loaded game still enters those states again), the generic script copies' condition data. The extra block
+adds the ground samples, the pathfinder state and the partition lists, about 0.5 MB a file.
 
 **Cargo pitfall.** Worktrees share `target-shared`; cargo's metadata hash ignores the checkout path, so a
 build in another worktree can be taken as fresh for this one (a test binary then ran old `zh_logic` code).
