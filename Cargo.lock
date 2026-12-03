@@ -2367,6 +2367,7 @@ dependencies = [
  "zh_logic",
  "zh_net",
  "zh_render",
+ "zh_video",
 ]
 
 [[package]]
@@ -2443,3 +2444,7 @@ dependencies = [
  "zh_common",
  "zh_logic",
 ]
+
+[[package]]
+name = "zh_video"
+version = "0.1.0"

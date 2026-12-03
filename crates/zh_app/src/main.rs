@@ -20,7 +20,7 @@ use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app [--replay NAME | --skirmish MAP] [--frames A:B] [--every N] \
 [--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] \
-[--lan-name NAME] [--lan-loopback N] [--mute] [--volume F] \
+[--lan-name NAME] [--lan-loopback N] [--mute] [--volume F] [--intro] [--no-intro] [--movie NAME] \
 (--offscreen | --window | --audio-report)";
 
 #[derive(Default)]
@@ -49,6 +49,13 @@ struct Args {
     volume: f32,
     /// `--audio-report`: run without a window, mix the sound to a null output and count it.
     audio_report: bool,
+    /// `--intro`: play the start-up movies first (Escape or a click skips each). The main menu
+    /// in a window plays them without it.
+    intro: bool,
+    /// `--no-intro`: the main menu starts at once (`-noshellmap`'s sibling, `PlayIntro = No`).
+    no_intro: bool,
+    /// `--movie NAME`: play a `Video.ini` movie full screen first.
+    movie: Option<String>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -123,6 +130,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     .clamp(0.0, 1.0)
             }
             "--audio-report" => a.audio_report = true,
+            "--intro" => a.intro = true,
+            "--no-intro" => a.no_intro = true,
+            "--movie" => a.movie = Some(value("--movie")?),
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
             "--help" | "-h" => return Err(String::new()),
@@ -185,6 +195,15 @@ fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), Stri
     if let Some(index) = args.lan_loopback {
         // 40000 and up: eight instances of sixteen ports each.
         program.shell.data.lan_net = Some(zh_app::lan_net::LanNet::Loopback { index, base: 40_000 });
+    }
+    // The game's start: the logo and the sizzle reel before the main menu, as `Intro` does.
+    if (args.window && !args.no_intro) || args.intro {
+        program.start_intro();
+    }
+    if let Some(name) = &args.movie {
+        if let Some(movies) = program.movies.as_mut() {
+            movies.play_fullscreen(name);
+        }
     }
     if args.window {
         return window::run(&mut program, None);
@@ -290,6 +309,13 @@ fn run_audio_report(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<
         println!("  {n:5} {name}");
     }
     println!("  eva: {:?}", sound.eva.played);
+    if let Some(m) = app.movies.as_ref().filter(|m| m.stats.started > 0) {
+        let s = m.stats;
+        println!(
+            "  movies: {} started, {} pictures, {} sample frames of sound in {} chunks",
+            s.started, s.pictures, s.audio_frames, s.audio_chunks
+        );
+    }
     for f in sound.manager.library.failures.iter().take(5) {
         println!("  failed: {f}");
     }
@@ -297,6 +323,14 @@ fn run_audio_report(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<
 }
 
 fn drive(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<u32>) -> Result<(), String> {
+    if let Some(movies) = app.movies.as_mut() {
+        if args.intro {
+            movies.play_intro();
+        }
+        if let Some(name) = &args.movie {
+            movies.play_fullscreen(name);
+        }
+    }
     if args.audio_report {
         return run_audio_report(app, args, limit);
     }

@@ -111,7 +111,10 @@ EXEMPT_MARKER = "determinism-ok:"
 # simulation by shared reference and reaches it only through the command list.
 # `zh_audio` (sound: the mixer, pan and distance maths, decoding) is exempt in the same way: it is
 # presentation, reads the simulation by shared reference and writes nothing back.
-RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/", "crates/zh_audio/")
+#
+# `zh_video` (the Bink decoders and the movie player) is exempt too: the audio transform is
+# floating point and the movie clock is wall time, and nothing in it reaches the simulation.
+RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/", "crates/zh_audio/", "crates/zh_video/")
 RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011"})
 
 

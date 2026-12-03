@@ -166,6 +166,15 @@ impl Mixer {
         self.voices.iter().any(|v| v.id == id)
     }
 
+    /// The frames of a voice's buffers still to play, counted at the buffers' own rates (a
+    /// fraction, for the frame in progress); `None` when the voice has ended. A streaming source
+    /// (a movie's sound) subtracts this from what it queued to know how much has been heard.
+    pub fn remaining_source_frames(&self, id: VoiceId) -> Option<f64> {
+        let v = self.voices.iter().find(|v| v.id == id)?;
+        let total: usize = v.queue.iter().map(|s| s.frames()).sum();
+        Some((total as f64 - v.position).max(0.0))
+    }
+
     pub fn voice_count(&self) -> usize {
         self.voices.len()
     }

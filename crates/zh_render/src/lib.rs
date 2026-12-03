@@ -24,7 +24,7 @@ pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
 pub use exec::block_on;
 pub use font::{FontId, FontLibrary, TextFormat, TextStyle, TEXT_ATLAS_ID};
 pub use frame::{box_instances, frame_extras};
-pub use overlay::{OverlayQuad, OverlayTexture};
+pub use overlay::{OverlayQuad, OverlayTexture, DYNAMIC_TEXTURE_BASE};
 pub use present::{Presenter, SurfaceRenderer};
 pub use renderer::{
     texture_key, Blend, BoxInstance, Extras, DEFAULT_SHADOW_COLOR, Renderer, Scene, ShroudImage, TextureKey,
