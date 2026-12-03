@@ -115,7 +115,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_client_core/src/frame_scene.rs`
 
-- client: comment: Stand-in: a template with a volume shadow (`W3DVolumetricShadow`, not ported) gets a multiplicative blob the size of its footprint, under the same dec
+- client: comment: Stand-in for a box without a model: a multiplicative blob the size of its footprint, under the decal pipeline.
 - client: comment: The layers: the terrain (not here, it is the mesh), the roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
 
 ### `crates/zh_client_core/src/fx_nuggets.rs`
@@ -150,13 +150,29 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Not ported (the pieces are left as plain overlapping strips): `insertTeeIntersections` and the `loadTee`, `loadY`, `loadH` and four way pieces, `inser
 
+### `crates/zh_client_core/src/roads/junction.rs`
+
+- client: comment: Not ported: `adjustStacking` (the stacking order of road types when they join: the layers are drawn in type id order) and the dynamic light pass.
+
+### `crates/zh_client_core/src/scorch.rs`
+
+- client: comment: Not ported: the static list of scorches the map's scripts add (no deduplication) and the vertex and index buffer budget (`MAX_SCORCH_VERTEX`).
+
 ### `crates/zh_client_core/src/shadow.rs`
 
 - client: comment: Not ported: volume shadows (`W3DVolumetricShadow`), projected shadows (`W3DProjectedShadow` render-to-texture and the sun-direction projection), decal
 
+### `crates/zh_client_core/src/shadow_volume.rs`
+
+- client: comment: Not ported: the neighbour test of `buildPolygonNeighbors` drops edges between polygons whose normals are opposite (a fold), vertices are welded by pos
+
 ### `crates/zh_client_core/src/shroud.rs`
 
 - client: comment: Not ported: `DO_FOG_INTERPOLATION` is undefined in the reference, so cells change at once, and the debug-only `m_fogOfWarOn` 4-4-4-4 format is not bui
+
+### `crates/zh_client_core/src/tracer.rs`
+
+- client: comment: Not ported: the tracer's `ThingTemplate` (it is always the plain line), `BoneName`, and the shroud test of a drawable.
 
 ### `crates/zh_client_core/src/transitions.rs`
 
