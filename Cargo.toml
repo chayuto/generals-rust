@@ -10,6 +10,7 @@ members = [
     "crates/zh_net",
     "crates/zh_render",
     "crates/zh_app",
+    "crates/zh_audio",
 ]
 
 [workspace.package]

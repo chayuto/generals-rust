@@ -89,6 +89,12 @@ class TestDeterminismLinter(unittest.TestCase):
         self.assertEqual([v.code for v in linter.lint_source_text("let x = a.mul_add(b, c);", app)], ["DET004"])
         self.assertTrue(linter.lint_source_text("let m: HashMap<u32, u32> = HashMap::new();", app))
 
+    def test_zh_audio_is_exempt_from_float_rules_only(self) -> None:
+        audio = pathlib.Path("crates/zh_audio/src/mixer.rs")
+        self.assertEqual(linter.lint_source_text("let g = a.powf(e);", audio), [])
+        self.assertEqual([v.code for v in linter.lint_source_text("let x = a.mul_add(b, c);", audio)], ["DET004"])
+        self.assertTrue(linter.lint_source_text("let m: HashMap<u32, u32> = HashMap::new();", audio))
+
     def test_det004_rejects_mul_add_fma(self) -> None:
         bad_rs = "let rval = (rnd * mult).mul_add(delta, lo);"
         violations = linter.lint_source_text(bad_rs, self.dummy_path)
