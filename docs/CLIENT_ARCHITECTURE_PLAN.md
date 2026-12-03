@@ -210,3 +210,61 @@ Multiplayer in *Zero Hour* uses **deterministic lockstep**: all peers simulate t
 **Stage 4 status, campaigns and the Generals Challenge:** the main menu's single player panel plays the three faction campaigns and the challenge. `zh_app::campaign` is `CampaignManager` (the `Campaign` INI blocks, the mission chain from `FirstMission` by `NextMission`, `setCampaign`/`gotoNextMission`, the difficulty, the rank points and the victory flag the scripts set) and keeps the position in `CampaignProgress.dat` in the user directory, in the layout of `CampaignManager::xfer` version 5 (the challenge game's slot list that version 4 saves is rebuilt from the general's template instead). The USA, GLA, China and Challenge buttons set the campaign and bring up the difficulty panel (`ButtonEasy`, `ButtonMedium`, `ButtonHard`, `ButtonDiffBack`, with the reference's transition groups); a difficulty then starts the first mission, or opens `ChallengeMenu.wnd` for the challenge. `campaign_menus` has the challenge screen (twelve general buttons, enabled by `StartsEnabled`, their bio, Play and Back; Play sets the general's campaign and player template) and the briefing (`SinglePlayerLoadScreen.wnd`, the objective lines and location from the game text, or the campaign's name and the mission's number where the retail INI has none; a click, a key or six seconds start the mission). A mission loads from its map with no game info, as a single player game (`Retail::start_mission`), at the campaign's difficulty (`SimWorld::global_difficulty`, read for the computer players that have no AI of their own and for the script engine); a challenge match has one human slot in the chosen general's template and the opponents of the map. The mission ends when its scripts' `Victory`, `Defeat` or end game timer ask to exit; the score screen then shows Continue as `GUI:SaveAndContinue` (the position is saved, the next mission is current), `GUI:EndCampaign` after the last, or `GUI:Retry` after a loss, and the quit menu's restart reloads the mission. `script_ui::ScriptClient` carries the scripts' camera actions (move, setup, zoom, pitch, rotate, look toward, reset and the final-zoom and final-pitch modifiers, eased over the seconds they name) to the tactical view, and `DISABLE_INPUT` and `ENABLE_INPUT` lock the player's input; `zh_logic` hands them over as `ScriptUiCommand::Action` with their parameters (`CLIENT_CAMERA_ACTIONS`), takes the audio, option, shake and panel actions as handled (`CLIENT_VISUAL_ACTIONS`), and ports `NAMED_DAMAGE`, `NAMED_SET_HELD`, `MOVIE_PLAY_FULLSCREEN`, `MOVIE_PLAY_RADAR`, `ENABLE_SCORING`, `DISABLE_SCORING`, `PLAYER_EXCLUDE_FROM_SCORE_SCREEN`, `PLAYER_AFFECT_RECEIVING_EXPERIENCE` and `RADAR_FORCE_ENABLE` (`PlayerStateChange`). Tests: `campaign` unit tests (the chain order, the reset on an unknown campaign, the progress file round trip and layout), `script_ui` unit tests, and with retail data `crates/zh_app/tests/retail_campaign.rs`: the eight campaigns list their missions in order; from the main menu the single player panel, the USA campaign and the normal difficulty lead to the briefing and the first mission, whose scripts run 2,500 client frames (the opening cinematic moves the camera 24 times and gives the input back at logic frame 2456); the scripts' victory shows the score screen with the second mission current and the position saved, Continue brings up the briefing and mission, and a defeat offers the same mission again; the challenge screen starts a match as the first general (a local player with units survives 600 frames) and a win offers the next opponent of the ladder. `ZH_CAMPAIGN_SCAN=all ZH_CAMPAIGN_FRAMES=3000` runs the first mission of every campaign and lists what the port could not do. Not done: the intro and final movies (`.bik`; nothing is shown where a movie plays: `MOVIE_PLAY_FULLSCREEN` and `MOVIE_PLAY_RADAR` end at once, so a script that waits for the video's end goes on), the map picture and typed-out text of the briefing, the challenge load screen and the win and loss pages with the general's portrait, the unlocking of challenge generals and the battle honors after a campaign, the full saved game, the campaign difficulty in `Options.ini`, the camera following a unit, shakers and blur, the path of `MOVE_CAMERA_ALONG_WAYPOINT_PATH`, and these script actions the first missions still reach: `IDLE_ALL_UNITS`, `PLAYER_SET_RANKLEVELLIMIT`, `PLAYER_SET_RANKLEVEL`, `NAMED_SET_SPECIAL_POWER_COUNTDOWN`, `NAMED_STOP_SPECIAL_POWER_COUNTDOWN`, `UNIT_AFFECT_OBJECT_PANEL_FLAGS`, `TEAM_WANDER_IN_PLACE`, `TEAM_PANIC`, `TEAM_FACE_WAYPOINT`, `SCRIPTING_OVERRIDE_HULK_LIFETIME`, `NAMED_SET_REPULSOR`, `NAMED_GARRISON_SPECIFIC_BUILDING`, `SET_TRAIN_HELD`, `NAMED_SET_UNMANNED_STATUS`, `NAMED_SET_STOPPING_DISTANCE`, `CAMERA_TETHER_NAMED`, `CAMERA_STOP_TETHER_NAMED` and `INGAME_POPUP_MESSAGE`.
 
 **Stage 6 Exit Gate (`v2.0.0`):** Two or more pure-Rust `generals-zh` instances discover each other on LAN (or connect via Direct-IP), transfer maps, play a full match in deterministic lockstep with live CRC verification, and ship with **zero C++**.
+
+## 8. Playability
+
+Measured on the owner's Apple Silicon Mac, release build, retail data, offscreen or headless (no
+window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` plus the older
+`retail_*` suites; run them with `cargo test --release -p zh_app`.
+
+**What works end to end now**
+- Main menu with the shell map behind it, the intro movies (skippable), single player, skirmish
+  options, and a 4-player skirmish started from them.
+- A long skirmish: the human on `Tournament Lake` and three hard computer players (China, GLA and a
+  USA superweapon general) play 30,000 logic frames without a panic. By the end the computer
+  players had grown from 3 objects to 259, 31 and 55 and had destroyed the idle human.
+- A human skirmish through the app's input path: select a dozer, build a power plant, barracks,
+  supply center and war factory from the bar, train rangers and tanks, box-select the army,
+  press attack-move and click the enemy base, quick save (F5 key of the app) and quick load back to the exact
+  frame, and play on.
+- The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
+  movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
+  score screen, Continue, and the next briefing and mission.
+- A loopback LAN game: two instances host and join, run 2,000 frames in lockstep with orders from
+  both, identical commands and CRCs, then the guest leaves and the host runs on
+  (`ZH_LAN_FRAMES=2000`; the default is 500).
+- Replays from the replay screen: `macos_2p_vanilla_map.rep` plays all 11,026 frames and the score
+  screen follows. The corpus' custom-map replays are listed but refused, because their maps are not
+  in the installed game.
+
+**Frame rates** (`zh-app --skirmish "Tournament Lake" --opponents 3 --ai-level hard --human 2
+--ai 3 --offscreen --frames A:B --every N`, which now prints logic and drawing times)
+- Logic, headless, 4 players with 3 hard AIs: about 4,900 fps in the first 32,000 frames of an
+  idle opening on a 2-player map, 230 fps averaged over 30,000 frames of the 4-player game
+  (the late frames cost more: 255 to 420 fps around frame 12,000 with the camera work, and
+  well above the 30 fps the game needs).
+- Client, offscreen, 1280x720: 24 fps drawn near the start, about 14 fps drawn in the middle of
+  the 4-player game. The time is the same at 640x360, so it is the CPU cost of building the
+  frame (the scene and its upload), not fill rate. This is under the 30 fps target in a busy mid-game and is the
+  main performance gap; it has not been profiled.
+
+**Found and fixed**
+- A drag-box selection that ended in the right strip of the screen selected nothing: the
+  generals' powers shortcut column (`GenPowersShortcutBar*Parent`, `SEE_THRU`, no input callback)
+  runs the height of the right edge, and the bar took every mouse event over it, so the button
+  release never reached the selection translator and the box hung. A `SEE_THRU` window with no
+  input callback now passes mouse events to the map unless a child (a power button) is under the
+  cursor. Regression test:
+  `a_box_drag_that_ends_at_the_right_edge_selects_the_units_in_it`.
+- `zh-app --skirmish` could only start one opponent: it now takes `--opponents N` and
+  `--ai-level easy|medium|hard`, and the offscreen run prints the frames per second.
+
+**Known gaps**
+- Client frame rate mid-game (above).
+- The human lost the long skirmish idle, as expected; no test plays a full human win to the end
+  of a 4-player game through the victory conditions.
+- The campaign runs end by a forced win, not by the mission's own scripts finishing; no mission
+  past the first was played beyond 600 frames.
+- A general's power is covered by `retail_control_bar.rs` (buy a science, click the shortcut
+  button) but is not part of the long scripted game.
+- Window runs were limited to a 12-second start of the main menu with the intro, muted.
