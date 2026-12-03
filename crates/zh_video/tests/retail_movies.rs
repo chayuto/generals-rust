@@ -236,3 +236,33 @@ fn every_retail_movie_decodes_without_error() {
     );
     assert_eq!(errors, 0, "see {}", log.display());
 }
+
+#[test]
+fn the_player_seeks_and_plays_in_step_with_its_clock() {
+    let Some(dir) = zh_video::retail_dir() else { return };
+    let tables = Arc::new(Tables::load(&dir).expect("tables"));
+    let path = dir.join("Data/Movies/VS_small.bik");
+    if !path.is_file() {
+        return;
+    }
+    let mut p = zh_video::MoviePlayer::open(&path, tables.clone()).unwrap();
+    assert_eq!((p.width(), p.height(), p.frame_count()), (96, 120, 71));
+    assert!(p.audio_format().is_none());
+    // frame 10 by playing to it, and again by seeking back from frame 40
+    p.play();
+    assert!(!p.advance(0.0) || p.shown_frame().is_some());
+    p.advance(10.0 / 30.0 + 0.001);
+    assert_eq!(p.shown_frame(), Some(10));
+    let sequential = p.rgba().to_vec();
+    assert_eq!(sequential.len(), 96 * 120 * 4);
+    let at40 = p.frame_at_time(40.0 / 30.0 + 0.001).to_vec();
+    assert_ne!(at40, sequential);
+    let seeked = p.frame_at_time(10.0 / 30.0 + 0.001).to_vec();
+    assert_eq!(seeked, sequential);
+    // playing on to the end finishes it, and play() starts it over
+    p.set_clock(100.0);
+    assert!(p.is_finished());
+    assert_eq!(p.errors, 0);
+    p.play();
+    assert!(p.is_playing() && p.shown_frame().is_none());
+}

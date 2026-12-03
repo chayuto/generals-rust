@@ -49,6 +49,12 @@ pub trait MovieAudioSink {
     fn queue(&mut self, sample_rate: u32, channels: usize, pcm: &[i16]);
     /// The movie ended or was skipped: drop what is queued.
     fn stop(&mut self);
+    /// How many seconds of the queued sound have been played, when the output can tell. The
+    /// movie's clock then follows the sound instead of the frame times, which keeps picture and
+    /// sound together.
+    fn position_secs(&self) -> Option<f64> {
+        None
+    }
 }
 
 struct Request {
@@ -236,6 +242,11 @@ impl MovieHost {
         self.current.as_ref().map(|p| p.name.as_str())
     }
 
+    /// The frame of the movie on screen.
+    pub fn shown_frame(&self) -> Option<u32> {
+        self.current.as_ref().and_then(|p| p.player.shown_frame())
+    }
+
     /// The names that finished since the last call.
     pub fn take_completed(&mut self) -> Vec<String> {
         std::mem::take(&mut self.completed)
@@ -246,7 +257,15 @@ impl MovieHost {
         let Some(p) = self.current.as_mut() else {
             return false;
         };
-        let changed = p.player.advance(dt as f64);
+        let heard = self
+            .audio
+            .as_ref()
+            .and_then(|a| a.position_secs())
+            .filter(|_| p.player.audio_format().is_some());
+        let changed = match heard {
+            Some(t) => p.player.set_clock(t),
+            None => p.player.advance(dt as f64),
+        };
         if changed {
             p.image.rgba.clear();
             p.image.rgba.extend_from_slice(p.player.rgba());
@@ -417,6 +436,54 @@ mod tests {
         // 96x120 portrait in a square window: full height, centred
         assert!((r[3] - r[1] - 200.0).abs() < 0.01);
         assert!(r[0] > 1000.0 && r[2] < 1200.0);
+    }
+
+    #[derive(Default)]
+    struct Heard {
+        samples: usize,
+        rate: u32,
+        channels: usize,
+        stopped: bool,
+        position: f64,
+    }
+
+    struct FakeSink(std::sync::Arc<std::sync::Mutex<Heard>>); // determinism-ok: a test double, presentation only
+
+    impl MovieAudioSink for FakeSink {
+        fn queue(&mut self, sample_rate: u32, channels: usize, pcm: &[i16]) {
+            let mut h = self.0.lock().unwrap();
+            h.samples += pcm.len();
+            h.rate = sample_rate;
+            h.channels = channels;
+        }
+        fn stop(&mut self) {
+            self.0.lock().unwrap().stopped = true;
+        }
+        fn position_secs(&self) -> Option<f64> {
+            Some(self.0.lock().unwrap().position)
+        }
+    }
+
+    #[test]
+    fn the_sound_goes_to_the_sink_and_its_position_drives_the_picture() {
+        let Some(mut h) = host() else { return };
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Heard::default()));
+        h.audio = Some(Box::new(FakeSink(heard.clone())));
+        h.play_fullscreen("EALogoMovie");
+        // no sound heard yet: the clock stays at the start, whatever the frame time
+        h.update(1.0);
+        assert_eq!(h.shown_frame(), Some(0));
+        heard.lock().unwrap().position = 1.0;
+        h.update(0.0);
+        assert_eq!(h.shown_frame(), Some(30));
+        {
+            let g = heard.lock().unwrap();
+            assert_eq!((g.rate, g.channels), (48000, 2));
+            // about a second of stereo, in whole transform blocks
+            assert!(g.samples >= 2 * 44_000, "{}", g.samples);
+        }
+        h.stop();
+        assert!(heard.lock().unwrap().stopped);
     }
 
     #[test]
