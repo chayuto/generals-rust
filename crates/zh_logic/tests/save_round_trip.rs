@@ -463,6 +463,13 @@ fn detail_of_a_difference() {
                 load_game(sim, parts, &file, &map, true).expect("load");
             }
             loaded.session.skip_replay_to(n);
+            let (pa, pb) = (
+                pathfinder_lines(&mut saved.session),
+                pathfinder_lines(&mut loaded.session),
+            );
+            for line in pathfinder_diff(&pa, &pb) {
+                eprintln!("pathfinder: {line}");
+            }
             eprintln!("saved 178: {}", schedules(&mut saved.session, 178));
             eprintln!("loaded 178: {}", schedules(&mut loaded.session, 178));
             eprintln!("saved: {}", ring_info(&mut saved.session));
@@ -536,6 +543,99 @@ fn detail_of_a_difference() {
             eprintln!("no difference in {PLAYED} frames");
         });
     });
+}
+
+
+/// The pathfinder's cells, zones and layers, one line each (test only).
+fn pathfinder_lines(session: &mut GameSession<'_>) -> Vec<String> {
+    use zh_logic::pathfinder::pathfind_cell_info::CellIdx;
+    let (sim, _) = session.save_parts();
+    let Some(p) = sim.world.pathfinder.as_ref() else {
+        return vec!["no pathfinder".into()];
+    };
+    let grid = p.map().grid();
+    let mut out = Vec::new();
+    for i in 0..grid.len() {
+        let c = grid.cell(CellIdx(i));
+        let info = c.info_idx.and_then(|ii| grid.pool().get(ii));
+        let info = info.map(|f| {
+            format!(
+                "goal {:?} pos {:?} air {:?} obs {:?} blk {} fence {} tr {} open {} closed {}",
+                f.goal_unit_id, f.pos_unit_id, f.goal_aircraft_id, f.obstacle_id, f.blocked_by_ally,
+                f.obstacle_is_fence, f.obstacle_is_transparent, f.open, f.closed
+            )
+        });
+        out.push(format!(
+            "cell {i} {:?}: {:?} z{} {:?} obs {:?} fence {} tr {} blk {} air {} pinch {} cl {:?} layer {:?} info {:?}",
+            grid.coord(CellIdx(i)),
+            c.cell_type,
+            c.zone,
+            c.flags,
+            c.obstacle_id,
+            c.obstacle_is_fence,
+            c.obstacle_is_transparent,
+            c.blocked_by_ally,
+            c.aircraft_goal,
+            c.pinched,
+            c.connects_to_layer,
+            c.layer,
+            info
+        ));
+    }
+    let z = p.zones();
+    out.push(format!(
+        "zones max {} next {} alloc {} extent {:?}",
+        z.max_zone, z.next_frame_to_calculate_zones, z.zones_allocated, z.zone_block_extent
+    ));
+    for (name, t) in [
+        ("cliff", &z.ground_cliff_zones),
+        ("water", &z.ground_water_zones),
+        ("rubble", &z.ground_rubble_zones),
+        ("terrain", &z.terrain_zones),
+        ("crusher", &z.crusher_zones),
+        ("hier", &z.hierarchical_zones),
+    ] {
+        out.push(format!("table {name} {t:?}"));
+    }
+    for (i, b) in z.zone_blocks.iter().enumerate() {
+        out.push(format!("block {i} {b:?}"));
+    }
+    out.push(format!("queue {:?}", p.queue_state()));
+    out
+}
+
+fn pathfinder_diff(a: &[String], b: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    if a.len() != b.len() {
+        out.push(format!("{} lines against {}", a.len(), b.len()));
+    }
+    let mut n = 0;
+    let bare = |l: &str| -> String {
+        if !l.starts_with("cell ") {
+            return l.to_owned();
+        }
+        l.split(' ')
+            .filter(|t| !(t.starts_with('z') && t[1..].chars().all(|c| c.is_ascii_digit())))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for (x, y) in a.iter().zip(b) {
+        if x == y {
+            continue;
+        }
+        if x.starts_with("cell ") && std::env::var("ROUND_TRIP_ZONES").is_err() && bare(x) == bare(y) {
+            continue;
+        }
+        {
+            n += 1;
+            if out.len() < 12 {
+                out.push(format!("saved:  {}", &x[..x.len().min(500)]));
+                out.push(format!("loaded: {}", &y[..y.len().min(500)]));
+            }
+        }
+    }
+    out.push(format!("{n} lines differ"));
+    out
 }
 
 /// A saving `Xfer` that remembers the line of each transfer.
