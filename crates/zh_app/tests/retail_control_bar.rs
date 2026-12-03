@@ -1501,3 +1501,58 @@ fn a_superweapon_structure_lists_its_countdown() {
         "the structure's countdown is listed"
     );
 }
+
+#[test]
+fn the_promotions_window_and_shortcut_bar_draw_over_the_frame() {
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    let p = app.local_player;
+    tick(&mut app, 60);
+    let closed = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    app.logic
+        .session
+        .state
+        .sim
+        .add_player_skill_points(p, 100_000);
+    tick(&mut app, 3);
+    let (x, y, w, h) = app.control_bar.as_ref().unwrap().general_button_rect().unwrap();
+    click(&mut app, x + w / 2, y + h / 2);
+    tick(&mut app, 2);
+    // Give a science with a shortcut power so the bar shows too.
+    let wanted = shortcut_sciences(&app);
+    let entries = app.control_bar.as_ref().unwrap().purchase_entries().to_vec();
+    if let Some(e) = entries.iter().find(|e| {
+        !e.hidden
+            && e.enabled
+            && e.button.is_some_and(|b| {
+                button_science(&app, &button_name(&app, b)).is_some_and(|s| wanted.contains(&s))
+            })
+    }) {
+        let (x, y, w, h) = app
+            .control_bar
+            .as_ref()
+            .unwrap()
+            .purchase_window_rect(e.rank, e.index)
+            .unwrap();
+        click(&mut app, x + w / 2, y + h / 2);
+        tick(&mut app, 40);
+    }
+    let open = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let differing = closed
+        .chunks(4)
+        .zip(open.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        differing > 1280 * 720 / 10,
+        "the open window changes the frame: {differing} pixels"
+    );
+    if let Ok(path) = std::env::var("ZH_GEN_PNG") {
+        std::fs::write(path, png(1280, 720, &open)).unwrap();
+    }
+}
