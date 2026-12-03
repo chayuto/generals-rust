@@ -27,6 +27,35 @@ use crate::selection_ui::selection_overlay;
 /// Reads a file of the installed game by its archive path (`Art\Textures\x.tga`).
 pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
 
+/// Where the game looks for a texture: the language's folder first, because art with baked-in
+/// text is localised (`GameFileClass::Set_Name`, `W3DFileSystem.cpp`), then the main one.
+pub const TEXTURE_DIRS: [&str; 2] = ["Data\\English\\Art\\Textures", "Art\\Textures"];
+
+/// The texture a file name stands for (`name` with any extension), as a TGA or a DDS from the
+/// first of [`TEXTURE_DIRS`] that holds one that decodes.
+pub fn texture_image(
+    read: &dyn Fn(&str) -> Option<Vec<u8>>,
+    name: &str,
+) -> Option<zh_render::Image> {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    for dir in TEXTURE_DIRS {
+        for (ext, dds) in [("tga", false), ("dds", true)] {
+            let Some(bytes) = read(&format!("{dir}\\{stem}.{ext}")) else {
+                continue;
+            };
+            let image = if dds {
+                dds_image(&bytes)
+            } else {
+                tga_image(&bytes)
+            };
+            if image.is_some() {
+                return image;
+            }
+        }
+    }
+    None
+}
+
 /// The map's terrain, and the textures the frames have loaded.
 pub struct MapScene {
     pub mesh: TerrainMesh,
@@ -150,23 +179,7 @@ impl MapScene {
         if self.textures.contains_key(&key) || self.missing.contains(&key) {
             return;
         }
-        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-        let mut image = None;
-        'found: for dir in ["Art\\Textures", "Data\\English\\Art\\Textures"] {
-            for (ext, dds) in [("tga", false), ("dds", true)] {
-                let Some(bytes) = (self.read)(&format!("{dir}\\{stem}.{ext}")) else {
-                    continue;
-                };
-                image = if dds {
-                    dds_image(&bytes)
-                } else {
-                    tga_image(&bytes)
-                };
-                if image.is_some() {
-                    break 'found;
-                }
-            }
-        }
+        let image = texture_image(&*self.read, name);
         match image {
             Some(mut image) => {
                 if is_colored(color) && is_house_color_texture(name) {
@@ -328,4 +341,38 @@ pub fn draw<L: Logic>(
     with_frame(app, width, height, |scene, extras| {
         renderer.render_with(scene, extras)
     })
+}
+
+#[cfg(test)]
+mod texture_dir_tests {
+    use super::*;
+
+    fn tga(rgba: [u8; 4]) -> Vec<u8> {
+        // An uncompressed 1x1 32-bit TGA, bottom-left origin with 8 alpha bits.
+        let mut v = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 32, 8];
+        v.extend_from_slice(&[rgba[2], rgba[1], rgba[0], rgba[3]]);
+        v
+    }
+
+    /// The localised folder wins over the main one (`GameFileClass::Set_Name`): the observer
+    /// icons are blank in the main `SSUserInterface512_001` and drawn in the English one.
+    #[test]
+    fn the_language_folder_is_searched_before_the_main_one() {
+        let read = |path: &str| -> Option<Vec<u8>> {
+            match path {
+                "Art\\Textures\\Pic.tga" => Some(tga([0, 0, 0, 0])),
+                "Data\\English\\Art\\Textures\\Pic.tga" => Some(tga([9, 8, 7, 255])),
+                _ => None,
+            }
+        };
+        let image = texture_image(&read, "Pic.tga").expect("found");
+        assert_eq!(image.rgba, vec![9, 8, 7, 255]);
+        let only_main =
+            |path: &str| (path == "Art\\Textures\\Pic.tga").then(|| tga([1, 2, 3, 255]));
+        assert_eq!(
+            texture_image(&only_main, "Pic.dds").unwrap().rgba,
+            vec![1, 2, 3, 255]
+        );
+        assert!(texture_image(&|_: &str| None, "Pic.tga").is_none());
+    }
 }

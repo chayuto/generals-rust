@@ -315,6 +315,18 @@ fn the_observer_bar_draws_the_list_over_the_frame() {
         .unwrap()
         .observer_button_rect(0)
         .unwrap();
+    // The player's icon in the button (`SSObserverUSA` and the like) comes from the language
+    // folder's texture; the main folder's has a blank spot there, which drew a dark square.
+    let (bx, by, bw, bh) = (x as usize, y as usize, w as usize, h as usize);
+    let bright = (by..by + bh)
+        .flat_map(|py| (bx..bx + bw).map(move |px| (py * 1280 + px) * 4))
+        .filter(|&i| list[i..i + 3].iter().map(|&c| u32::from(c)).sum::<u32>() > 300)
+        .count();
+    assert!(
+        bright > bw * bh / 10,
+        "the button's icon is drawn, not a dark square: {bright} of {} pixels are light",
+        bw * bh
+    );
     click(&mut app, x + w / 2, y + h / 2);
     tick(&mut app, 2);
     let info = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();

@@ -44,7 +44,6 @@ use zh_common::types::ObjectId;
 use zh_logic::gamelogic::message_stream::GameMessage;
 use zh_logic::rules::command_button::MAX_COMMANDS_PER_SET;
 use zh_logic::sim::SimContext;
-use zh_render::texture::{dds_image, tga_image};
 use zh_render::{Image, OverlayQuad, OverlayTexture, TextFormat, TextStyle, TEXT_ATLAS_ID};
 
 use crate::text_ui::{self, GameText, TextUi};
@@ -851,25 +850,7 @@ impl ControlBarUi {
 
     fn texture(&mut self, filename: &str) -> Option<u64> {
         if !self.textures.contains_key(filename) {
-            let stem = filename.rsplit_once('.').map_or(filename, |(s, _)| s);
-            let mut image = None;
-            for dir in ["Art\\Textures", "Data\\English\\Art\\Textures"] {
-                for (ext, dds) in [("tga", false), ("dds", true)] {
-                    if let Some(bytes) = (self.read)(&format!("{dir}\\{stem}.{ext}")) {
-                        image = if dds {
-                            dds_image(&bytes)
-                        } else {
-                            tga_image(&bytes)
-                        };
-                        if image.is_some() {
-                            break;
-                        }
-                    }
-                }
-                if image.is_some() {
-                    break;
-                }
-            }
+            let image = crate::render::texture_image(&*self.read, filename);
             let id = self.textures.len() as u64;
             self.textures.insert(filename.to_owned(), (id, image));
         }

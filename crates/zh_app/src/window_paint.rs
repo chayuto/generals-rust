@@ -20,7 +20,7 @@ use zh_client_core::window::{
     GWS_VERT_SLIDER,
     WIN_STATE_HILITED, WIN_STATE_SELECTED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
 };
-use zh_render::texture::{dds_image, tga_image};
+use zh_render::texture::tga_image;
 use zh_render::{Image, OverlayQuad, OverlayTexture};
 
 use crate::render::FileReader;
@@ -86,22 +86,7 @@ impl Painter {
 
     fn texture(&mut self, filename: &str) -> Option<u64> {
         if !self.textures.contains_key(filename) {
-            let stem = filename.rsplit_once('.').map_or(filename, |(s, _)| s);
-            let mut image = None;
-            'found: for dir in ["Art\\Textures", "Data\\English\\Art\\Textures"] {
-                for (ext, dds) in [("tga", false), ("dds", true)] {
-                    if let Some(bytes) = (self.read)(&format!("{dir}\\{stem}.{ext}")) {
-                        image = if dds {
-                            dds_image(&bytes)
-                        } else {
-                            tga_image(&bytes)
-                        };
-                        if image.is_some() {
-                            break 'found;
-                        }
-                    }
-                }
-            }
+            let image = crate::render::texture_image(&*self.read, filename);
             let id = TEXTURE_BASE + self.textures.len() as u64;
             self.textures.insert(filename.to_owned(), (id, image));
         }
