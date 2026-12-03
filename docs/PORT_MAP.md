@@ -366,6 +366,8 @@
 |---|---|---|
 | `zh_app` | `crates/zh_app/src/app.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/bar_host.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/campaign.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/campaign_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/control_bar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
@@ -382,6 +384,7 @@
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/script_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/shell.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/shell_menus.rs` | `implemented` |

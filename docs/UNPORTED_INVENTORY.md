@@ -69,7 +69,12 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_app/src/app.rs`
 
+- client: comment: The scripts' calls into the client (the camera, the input lock); `None` for a stand-in.
 - not-needed: comment: The simulation, for the client to read; `None` for a stand-in.
+
+### `crates/zh_app/src/campaign_menus.rs`
+
+- client: comment: The objective lines in the game text's words (empty lines left out).
 
 ### `crates/zh_app/src/control_bar_ui.rs`
 
@@ -83,12 +88,21 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Left out: the window translator (10), which the app replaces with its own control bar routing (`App::input`).
 
+### `crates/zh_app/src/program.rs`
+
+- client: comment: The challenge has its own load screen (not ported): straight to the match.
+
+### `crates/zh_app/src/script_ui.rs`
+
+- client: comment: Each ignored action is still taken as handled, so it is not reported as unported.
+- client: comment: The path's first waypoint stands in for the whole path.
+
 ### `crates/zh_app/src/shell_menus.rs`
 
 - client: comment: Saving and loading are not ported.
 - client: comment: The button flash style that shows each button of a panel is not ported either.
 - client: comment: The flash styles of the groups hide a panel they run backwards over, and the styles that are not ported move nothing, so the end state is made here on
-- client: comment: The other buttons (campaigns, load, replay, online) lead to screens not ported.
+- client: comment: The other buttons (load, replay, online) lead to screens not ported.
 
 ### `crates/zh_app/src/view.rs`
 
@@ -706,6 +720,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - not-needed: comment: Condition type to the times it went to the host as unported.
 - client: comment: Left out because it is not game state: the debug window and particle editor hooks, debug messages, profiling, and `ScriptActions::update` and `ScriptC
 - unknown: comment: Not ported.
+- not-needed: comment: The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has nothing to change (`true`), `false` would count the action as
 - not-needed: macro: unimplemented!
 - not-needed: macro: unimplemented!
 - not-needed: macro: unimplemented!
@@ -755,7 +770,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/sim/mod.rs`
 
 - not-needed: comment: A player whose default team is the one that moved gets a stand-in for the call.
-- state: comment: A player without a computer player plays at the script engine's global difficulty, which is not wired: `DIFFICULTY_NORMAL`.
 - unknown: comment: An `aiFollowExitProductionPath` order; the AI state it drives is unported.
 - unknown: comment: An entry in `attack_abilities` answers for weapons that are not ported; without one the object is asked.
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
