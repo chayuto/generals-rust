@@ -482,7 +482,7 @@ fn load_tail_of_logic(
     // What the port does not hold must be as `save_logic_tail` writes it.
     let mut limit: Int = 0;
     x.xfer_int(&mut limit)?;
-    require(limit == 1000)?;
+    sim.world.rank_level_limit = limit;
     // `BuildAssistant::xferTheSellList`.
     let mut sold: Int = 0;
     x.xfer_int(&mut sold)?;

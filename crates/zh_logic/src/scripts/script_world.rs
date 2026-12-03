@@ -16,7 +16,7 @@
 
 use super::script_area::{AreaUnit, PowerModuleState, UnitArea};
 use super::script_condition_state::{ConditionObject, ContainReading, LastDamage, Sighting};
-use super::script_engine::{skirmish_enemy_of, AttackOrder, MapChange};
+use super::script_engine::{skirmish_enemy_of, AttackOrder, MapChange, ScriptStateChange};
 use crate::gamelogic::global_data::PlayerType;
 use crate::ai::ai_group::send_order;
 use crate::ai::command_button_order::group_do_command_button;
@@ -80,6 +80,7 @@ use crate::rules::science::{ScienceType, SCIENCE_INVALID};
 use crate::rules::upgrade::{UpgradeCenter, UpgradeMaskType};
 use crate::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
 use crate::spatial::sides_list::SidesList;
+use crate::spatial::DistanceCalculationType;
 
 /// The script engine of a game and what it keeps outside `ScriptEngine`.
 #[derive(Default)]
@@ -656,6 +657,294 @@ impl LiveWorld<'_> {
         Some((name.to_owned(), Coord3D::default()))
     }
 
+    /// What `Team::updateState` asks of the members of a team that checks for enemies in sight:
+    /// the closest live enemy on the same map status within the member's vision range, from the
+    /// member's center, for each member up to the first that sees one.
+    fn cache_enemy_sightings(&mut self, team: TeamId) {
+        self.sim.world.team_sightings.clear();
+        let Some(t) = self.game.teams.team(team) else {
+            return;
+        };
+        if !t.check_enemy_sighted {
+            return;
+        }
+        for member in t.members.clone() {
+            let Some(slot) = self.sim.find_object(member) else {
+                continue;
+            };
+            if self
+                .sim
+                .object(slot)
+                .is_none_or(|o| o.is_effectively_dead() != FALSE)
+            {
+                continue;
+            }
+            let range = self.sim.object_vision_range(slot);
+            let sim: &SimContext = self.sim;
+            let sees = sim
+                .closest_object_from(
+                    slot,
+                    range,
+                    DistanceCalculationType::FromCenter2d,
+                    &mut |other| crate::ai::ai::allow_live_map_enemy(sim, slot, other),
+                )
+                .is_some();
+            self.sim.world.team_sightings.insert(member, sees);
+            if sees {
+                break;
+            }
+        }
+    }
+
+    /// The single-call state changes of the script actions.
+    fn change_state_now(&mut self, change: ScriptStateChange<'_>) {
+        use super::script_engine::ScriptStateChange as C;
+        use crate::rules::disabled_types::DisabledType;
+        match change {
+            C::Repulsor(id, on) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                if on {
+                    self.sim.set_status(slot, ObjectStatusType::Repulsor);
+                } else {
+                    self.sim.clear_status(slot, ObjectStatusType::Repulsor);
+                }
+            }
+            C::Unmanned(id) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                self.sim.set_disabled(slot, DisabledType::Unmanned);
+                self.sim
+                    .deselect_object(slot, crate::combat::damage::PLAYERMASK_ALL, TRUE);
+                // Neutral, so that it is drawn gray.
+                let neutral = self.neutral_player().and_then(|p| self.player_default_team(p));
+                if let Some(team) = neutral {
+                    self.set_object_team(id, team);
+                }
+            }
+            C::EvacDisposition(id, value) => {
+                use crate::modules::module::EvacDisposition;
+                let Some(contain) = self.object(id).and_then(|o| o.contain_slot) else {
+                    return;
+                };
+                // Any other value is the default.
+                let disposition = match value {
+                    1 => EvacDisposition::ToLeft,
+                    2 => EvacDisposition::ToRight,
+                    3 => EvacDisposition::BurstFromCenter,
+                    _ => EvacDisposition::Invalid,
+                };
+                let _ = self.sim.dispatch_module(contain, |m, _, _| {
+                    if let Some(c) = m.as_contain_mut() {
+                        c.set_evac_disposition(disposition);
+                    }
+                });
+            }
+            C::TrainHeld(id, held) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                if let Some(train) = self
+                    .sim
+                    .world
+                    .objects
+                    .get_mut(slot)
+                    .and_then(|o| o.railroad.as_deref_mut())
+                {
+                    train.held = Bool::from(held);
+                }
+            }
+            C::HulkLifetimeOverride(frames) => self.sim.world.hulk_max_lifetime_override = frames,
+            C::StoppingDistance(id, distance) => {
+                if distance < 0.5 {
+                    return;
+                }
+                let Some(module) = self.object(id).and_then(|o| o.ai_slot) else {
+                    return;
+                };
+                if let Some(locomotor) = self
+                    .sim
+                    .world
+                    .modules
+                    .payload_mut(module)
+                    .and_then(|m| m.as_any_mut())
+                    .and_then(|a| a.downcast_mut::<AiUpdate>())
+                    .and_then(|ai| ai.cur_locomotor_mut())
+                {
+                    locomotor.set_close_enough_dist(distance);
+                }
+            }
+            C::PanelFlag(id, flag, value) => self.panel_flag(id, flag, value),
+            C::SpecialPowerPause(id, power, pause) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                let Some(template) = self
+                    .sim
+                    .rules
+                    .special_power_store
+                    .find_special_power_template(power)
+                    .map(|t| t.id())
+                else {
+                    return;
+                };
+                self.sim.pause_special_power(slot, template, Bool::from(pause));
+            }
+            C::SpecialPowerReadyIn(id, power, seconds) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                let Some(template) = self
+                    .sim
+                    .rules
+                    .special_power_store
+                    .find_special_power_template(power)
+                    .map(|t| t.id())
+                else {
+                    return;
+                };
+                let Some(module) = self.sim.find_special_power_module(slot, template) else {
+                    return;
+                };
+                let frame = self
+                    .sim
+                    .world
+                    .frame
+                    .wrapping_add(30i32.wrapping_mul(seconds) as UnsignedInt);
+                let _ = self.sim.dispatch_module(module, |m, sim, ctx| {
+                    if let Some(sp) = m.as_special_power_mut() {
+                        sp.set_ready_frame(sim, ctx, frame);
+                    }
+                });
+            }
+            C::RankLevel(player, level) => self.set_rank_level(player, level),
+            C::StealthEnabled(id, enabled) => {
+                use crate::object::object_script_status_bits::OBJECT_STATUS_SCRIPT_UNSTEALTHED;
+                if let Some(slot) = self.slot(id) {
+                    crate::gamelogic::game_logic::set_object_script_status(
+                        self.sim,
+                        slot,
+                        OBJECT_STATUS_SCRIPT_UNSTEALTHED,
+                        !enabled,
+                    );
+                }
+            }
+            C::BuildableOverride(name, status) => {
+                use crate::object::thing_template::BuildableStatus;
+                let template = self
+                    .sim
+                    .rules
+                    .thing_factory
+                    .find_template(name)
+                    .map(|t| t.name_string.clone());
+                if let (Some(template), Some(status)) = (template, BuildableStatus::from_i32(status))
+                {
+                    self.sim.world.buildable_overrides.insert(template, status);
+                }
+            }
+            C::AddRankLevel(player, delta) => {
+                let Some(current) = self.sim.world.players.player(player).map(|p| p.rank_level)
+                else {
+                    return;
+                };
+                self.set_rank_level(player, current.wrapping_add(delta));
+            }
+            C::TeamRecruitable(team, recruitable) => {
+                if let Some(t) = self.game.teams.team_mut(team_id(team)) {
+                    t.is_recruitability_set = true;
+                    t.is_recruitable = recruitable;
+                }
+            }
+            C::RankLevelLimit(level) => self.sim.world.rank_level_limit = level,
+        }
+    }
+
+    /// `ScriptActions::changeObjectPanelFlagForSingleObject`, by the flag's name in
+    /// `TheObjectFlagsNames`.
+    fn panel_flag(&mut self, id: ObjectId, flag: &str, value: bool) {
+        use crate::gamelogic::game_logic::set_object_script_status as set_status;
+        use crate::object::object_script_status_bits::{
+            OBJECT_STATUS_SCRIPT_DISABLED, OBJECT_STATUS_SCRIPT_TARGETABLE,
+            OBJECT_STATUS_SCRIPT_UNPOWERED, OBJECT_STATUS_SCRIPT_UNSELLABLE,
+        };
+        let Some(slot) = self.slot(id) else {
+            return;
+        };
+        match flag {
+            "Enabled" => set_status(self.sim, slot, OBJECT_STATUS_SCRIPT_DISABLED, !value),
+            "Powered" => set_status(self.sim, slot, OBJECT_STATUS_SCRIPT_UNPOWERED, !value),
+            "Indestructible" => {
+                if let Some(body) = self.object(id).and_then(|o| o.body_slot) {
+                    let _ = self.sim.dispatch_module(body, |m, sim, ctx| {
+                        if let Some(b) = m.as_body_mut() {
+                            b.set_indestructible(sim, ctx, Bool::from(value));
+                        }
+                    });
+                }
+            }
+            "Unsellable" => set_status(self.sim, slot, OBJECT_STATUS_SCRIPT_UNSELLABLE, value),
+            "Selectable" => {
+                if let Some(o) = self.sim.world.objects.get_mut(slot) {
+                    o.selectable = Some(Bool::from(value));
+                }
+            }
+            "AI Recruitable" => {
+                let Some(module) = self.object(id).and_then(|o| o.ai_slot) else {
+                    return;
+                };
+                if let Some(ai) = self
+                    .sim
+                    .world
+                    .modules
+                    .payload_mut(module)
+                    .and_then(|m| m.as_any_mut())
+                    .and_then(|a| a.downcast_mut::<AiUpdate>())
+                {
+                    ai.is_recruitable = Bool::from(value);
+                }
+            }
+            "Player Targetable" => {
+                set_status(self.sim, slot, OBJECT_STATUS_SCRIPT_TARGETABLE, value);
+            }
+            _ => {}
+        }
+    }
+
+    /// `Player::setRankLevel`: the level is held to the rank count and the mission's limit; a
+    /// lower one starts the rank over first.
+    fn set_rank_level(&mut self, player: ScriptPlayer, level: Int) {
+        let count = self.sim.rules.ranks.get_rank_level_count();
+        let mut new_level = level;
+        if new_level < 1 {
+            new_level = 1;
+        } else if new_level > count {
+            new_level = count;
+        }
+        new_level = new_level.min(self.sim.world.rank_level_limit);
+        let Some(current) = self.sim.world.players.player(player).map(|p| p.rank_level) else {
+            return;
+        };
+        if new_level == current {
+            return;
+        }
+        if new_level < current {
+            // "When downgrading in rank, you lose everything."
+            self.with_players(|players, _, env| {
+                let Some(p) = players.player_mut(player) else {
+                    return;
+                };
+                let templates = env.templates;
+                let template = p
+                    .template_name_key
+                    .and_then(|key| templates.find_player_template(key, env.name_keys));
+                p.reset_rank(template, env);
+            });
+        }
+        self.sim.raise_rank_level(player, new_level);
+    }
+
     /// `Player::setUnitsShouldHunt`.
     fn player_hunt(&mut self, player: ScriptPlayer) {
         let Some(record) = self.sim.world.players.player_mut(player) else {
@@ -1022,6 +1311,7 @@ impl ScriptWorld for LiveWorld<'_> {
                 .and_then(|p| p.team_prototypes.get(n))
             {
                 for team in self.game.teams.instance_ids(prototype) {
+                    self.cache_enemy_sightings(team);
                     let mut created = None;
                     self.with_players(|players, teams, env| {
                         created = teams.begin_team_state(team, players, env);
@@ -1421,6 +1711,11 @@ impl ScriptWorld for LiveWorld<'_> {
                 self.sim.world.radar.force_on(local, zh_common::types::TRUE);
             }
         }
+        true
+    }
+
+    fn change_state(&mut self, change: ScriptStateChange<'_>) -> bool {
+        self.change_state_now(change);
         true
     }
 
@@ -2477,9 +2772,8 @@ impl PlayerWorld for FramePlayers<'_> {
             .and_then(|m| m.as_ai())
             .map(|ai| ai.is_idle() != FALSE)
     }
-    fn member_sees_enemy(&mut self, _object: ObjectId) -> bool {
-        self.missing("Team::updateState enemy sighting");
-        false
+    fn member_sees_enemy(&mut self, object: ObjectId) -> bool {
+        self.world.team_sightings.get(&object).copied().unwrap_or(false)
     }
     fn xfer_player_part(
         &mut self,

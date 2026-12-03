@@ -4,6 +4,8 @@
 //!
 //! `ZH_CAMPAIGN_SCAN=all` runs the first mission of every campaign, `ZH_CAMPAIGN_FRAMES=N` sets
 //! the frames each runs (default 1500) and prints what each reached that the port cannot do.
+//! `ZH_CAMPAIGN_ONLY=usa,gla` limits the scan to those campaigns. `ZH_CAMPAIGN_MISSION=N` runs the Nth mission of each campaign's order instead (from 0), and
+//! `ZH_CAMPAIGN_MISSION=all` every mission; a campaign with fewer missions is skipped.
 
 use std::collections::BTreeMap;
 
@@ -91,28 +93,52 @@ fn the_first_missions_run_their_scripts() {
         .unwrap_or(1500);
     let all = std::env::var("ZH_CAMPAIGN_SCAN").is_ok_and(|v| v == "all");
     let names: Vec<String> = if all {
-        m.campaign_names().map(str::to_owned).collect()
+        let only = std::env::var("ZH_CAMPAIGN_ONLY").unwrap_or_default();
+        m.campaign_names()
+            .filter(|n| only.is_empty() || only.split(',').any(|o| o.eq_ignore_ascii_case(n)))
+            .map(str::to_owned)
+            .collect()
     } else {
         vec!["usa".to_owned()]
     };
+    let which = std::env::var("ZH_CAMPAIGN_MISSION").unwrap_or_default();
+    let mut every: BTreeMap<String, u64> = BTreeMap::new();
     for name in names {
         m.set_campaign(&name);
-        let map = m.current_map();
-        if map.is_empty() {
-            continue;
-        }
-        match frames_of(&retail, &map, n) {
-            Ok(unported) => {
-                eprintln!("== {name} {map}: {} unported", unported.len());
-                for (what, count) in unported
-                    .iter()
-                    .filter(|(k, _)| k.contains("script") || k.contains("game start"))
-                {
-                    eprintln!("   {what} x{count}");
-                }
+        let order = m.mission_order();
+        let picked: Vec<usize> = match which.as_str() {
+            "all" => (0..order.len()).collect(),
+            n => vec![n.parse().unwrap_or(0)],
+        };
+        for i in picked {
+            let Some(mission) = order.get(i) else {
+                continue;
+            };
+            m.set_campaign_and_mission(&name, mission);
+            let map = m.current_map();
+            if map.is_empty() {
+                continue;
             }
-            Err(e) => eprintln!("== {name} {map}: FAILED {e}"),
+            match frames_of(&retail, &map, n) {
+                Ok(unported) => {
+                    eprintln!("== {name} #{i} {map}: {} unported", unported.len());
+                    for (what, count) in unported
+                        .iter()
+                        .filter(|(k, _)| k.contains("script") || k.contains("game start"))
+                    {
+                        eprintln!("   {what} x{count}");
+                    }
+                    for (what, count) in unported {
+                        *every.entry(what).or_default() += count;
+                    }
+                }
+                Err(e) => eprintln!("== {name} #{i} {map}: FAILED {e}"),
+            }
         }
+    }
+    eprintln!("== all: {} distinct", every.len());
+    for (what, count) in &every {
+        eprintln!("   ALL {what} x{count}");
     }
 }
 

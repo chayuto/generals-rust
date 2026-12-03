@@ -1173,6 +1173,35 @@ pub(crate) fn skipped_modules(sim: &SimContext, slot: ObjectSlot) -> Vec<(String
     out
 }
 
+/// `Object::setScriptStatus`: the bit, and the disabled type it stands for when it changes.
+pub(crate) fn set_object_script_status(sim: &mut SimContext, slot: ObjectSlot, bit: u8, set: bool) {
+    let Some(obj) = sim.world.objects.get_mut(slot) else {
+        return;
+    };
+    let old = obj.script_status;
+    if set {
+        obj.script_status |= bit;
+    } else {
+        obj.script_status &= !bit;
+    }
+    let new = obj.script_status;
+    for (flag, disabled) in [
+        (OBJECT_STATUS_SCRIPT_DISABLED, DisabledType::ScriptDisabled),
+        (
+            OBJECT_STATUS_SCRIPT_UNPOWERED,
+            DisabledType::ScriptUnderpowered,
+        ),
+    ] {
+        if new & flag != old & flag {
+            if new & flag != 0 {
+                sim.set_disabled(slot, disabled);
+            } else {
+                sim.clear_disabled(slot, disabled);
+            }
+        }
+    }
+}
+
 impl Loader<'_> {
     /// Counts the behavior modules of `template` that the sim will not attach.
     fn count_skipped_modules(&mut self, slot: ObjectSlot) {
@@ -1208,32 +1237,22 @@ impl Loader<'_> {
         }
     }
 
+    /// `getAIUpdateInterface`, on the module's own payload.
+    fn ai_update_mut(
+        &mut self,
+        slot: ObjectSlot,
+    ) -> Option<&mut crate::modules::update::ai_update::AiUpdate> {
+        let module = self.sim.world.objects.get(slot)?.ai_slot?;
+        self.sim
+            .world
+            .modules
+            .payload_mut(module)?
+            .as_any_mut()?
+            .downcast_mut()
+    }
+
     fn set_script_status(&mut self, slot: ObjectSlot, bit: u8, set: bool) {
-        let Some(obj) = self.sim.world.objects.get_mut(slot) else {
-            return;
-        };
-        let old = obj.script_status;
-        if set {
-            obj.script_status |= bit;
-        } else {
-            obj.script_status &= !bit;
-        }
-        let new = obj.script_status;
-        for (flag, disabled) in [
-            (OBJECT_STATUS_SCRIPT_DISABLED, DisabledType::ScriptDisabled),
-            (
-                OBJECT_STATUS_SCRIPT_UNPOWERED,
-                DisabledType::ScriptUnderpowered,
-            ),
-        ] {
-            if new & flag != old & flag {
-                if new & flag != 0 {
-                    self.sim.set_disabled(slot, disabled);
-                } else {
-                    self.sim.clear_disabled(slot, disabled);
-                }
-            }
-        }
+        set_object_script_status(self.sim, slot, bit, set);
     }
 
     /// `Object::updateObjValuesFromMapProperties`, less the drawable's settings.
@@ -1290,8 +1309,10 @@ impl Loader<'_> {
                 .write_ai_attitude(slot, AttitudeType::from_dict_value(value));
         }
         let flag = d.get_bool(recruit_key, Some(&mut exists));
-        if exists != FALSE && flag == FALSE {
-            self.report.unported("AIUpdateInterface::setIsRecruitable");
+        if exists != FALSE {
+            if let Some(ai) = self.ai_update_mut(slot) {
+                ai.is_recruitable = flag;
+            }
         }
         let flag = d.get_bool(selectable_key, Some(&mut exists));
         if exists != FALSE {
@@ -1301,7 +1322,10 @@ impl Loader<'_> {
         }
         let distance = d.get_real(stopping_key, Some(&mut exists));
         if exists != FALSE && distance >= 0.5 {
-            self.report.unported("Locomotor::setCloseEnoughDist");
+            if let Some(locomotor) = self.ai_update_mut(slot).and_then(|ai| ai.cur_locomotor_mut())
+            {
+                locomotor.set_close_enough_dist(distance);
+            }
         }
         let flag = d.get_bool(enabled_key, Some(&mut exists));
         if exists != FALSE {

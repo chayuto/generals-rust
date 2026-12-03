@@ -182,6 +182,50 @@ impl ScriptEngine {
                     world.move_order(MoveOrder::TeamWander(team, &second));
                 }
             }
+            at::TEAM_WANDER_IN_PLACE => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamWanderInPlace(team));
+                }
+            }
+            at::TEAM_PANIC => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamPanic(team, &second));
+                }
+            }
+            at::TEAM_FACE_WAYPOINT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamFaceWaypoint(team, &second));
+                }
+            }
+            at::NAMED_GARRISON_SPECIFIC_BUILDING => {
+                if let Some(unit) = self.unit_named(&first) {
+                    if let Some(building) = self.unit_named(&second) {
+                        world.move_order(MoveOrder::UnitGarrison(unit, building));
+                    }
+                }
+            }
+            at::NAMED_EXIT_BUILDING => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitExit(unit));
+                }
+            }
+            at::NAMED_FACE_WAYPOINT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitFaceWaypoint(unit, &second));
+                }
+            }
+            at::EXIT_SPECIFIC_BUILDING => {
+                if let Some(building) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::ExitBuilding(building));
+                }
+            }
+            at::IDLE_ALL_UNITS => {
+                for player in 0..world.player_count() {
+                    if world.player_is_human(player) {
+                        world.move_order(MoveOrder::PlayerIdle(player));
+                    }
+                }
+            }
             at::NAMED_FOLLOW_WAYPOINTS | at::NAMED_FOLLOW_WAYPOINTS_EXACT => {
                 if let Some(unit) = self.unit_named(&first) {
                     world.move_order(MoveOrder::UnitFollow {
