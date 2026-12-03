@@ -9,6 +9,7 @@ members = [
     "crates/zh_client_core",
     "crates/zh_net",
     "crates/zh_render",
+    "crates/zh_video",
     "crates/zh_app",
 ]
 
@@ -32,6 +33,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.zh_render]
+opt-level = 3
+
+[profile.dev.package.zh_video]
 opt-level = 3
 
 [profile.dev.package.zh_app]

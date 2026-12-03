@@ -1916,3 +1916,7 @@ dependencies = [
  "zh_common",
  "zh_logic",
 ]
+
+[[package]]
+name = "zh_video"
+version = "0.1.0"

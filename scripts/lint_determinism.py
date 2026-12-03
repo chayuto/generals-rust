@@ -109,7 +109,10 @@ EXEMPT_MARKER = "determinism-ok:"
 # `zh_app` (the game loop, the window and the camera) is exempt in the same way and for the same
 # reason: it is presentation and input, not part of the lockstep simulation. It reads the
 # simulation by shared reference and reaches it only through the command list.
-RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/")
+#
+# `zh_video` (the Bink decoders and the movie player) is exempt too: the audio transform is
+# floating point and the movie clock is wall time, and nothing in it reaches the simulation.
+RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/", "crates/zh_video/")
 RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011"})
 
 
