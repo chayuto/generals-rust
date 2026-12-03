@@ -91,7 +91,10 @@ struct Built {
 }
 
 fn build() -> Built {
-    let map = synthetic_map(24, 20);
+    build_map(synthetic_map(24, 20))
+}
+
+fn build_map(map: zh_assets::map::MapVisual) -> Built {
     let mesh = build_terrain_mesh(&map, MeshOptions::default()).unwrap();
     let bt = map.blend_tile_data.as_ref().unwrap();
     let widths: Vec<i32> = bt.texture_classes.iter().map(|c| c.width).collect();
@@ -1007,4 +1010,32 @@ fn a_volume_shadow_darkens_the_ground_along_the_sun_and_nothing_else() {
     // No volumes, no shade.
     let again = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &Default::default());
     assert_eq!(none, again);
+}
+
+// ---- the extra-blend pass (synthetic) ----
+
+#[test]
+fn the_extra_blend_pass_draws_a_third_tile_over_marked_cells() {
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let plain = build();
+    assert!(plain.mesh.extra.is_empty());
+    let mut map = synthetic_map(24, 20);
+    {
+        // A run of cells with a horizontal third blend (the sand class's tile).
+        let bt = map.blend_tile_data.as_mut().unwrap();
+        for x in 8..14 {
+            bt.extra_blend_tile_ndxes[9 * 24 + x] = 1;
+        }
+    }
+    let with = build_map(map);
+    assert_eq!(with.mesh.extra.len(), 6, "one cell each");
+    let a = shaded_scene(&renderer, &plain, &[], &BTreeMap::new(), &Default::default());
+    let b = shaded_scene(&renderer, &with, &[], &BTreeMap::new(), &Default::default());
+    let changed = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| p != q).count();
+    assert!(changed > 10, "the marked cells show the third tile: {changed}");
+    // The base terrain is untouched elsewhere: the changed pixels sit in a band.
+    assert!(changed < (WIDTH * HEIGHT / 4) as usize, "only those cells: {changed}");
 }

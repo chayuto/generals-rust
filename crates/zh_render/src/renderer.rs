@@ -175,6 +175,14 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let blend = textureSampleLevel(atlas, samp, i.uv2, 0.0).rgb;
     return vec4<f32>(mix(base, blend, i.weight) * i.light * shroud_at(i.world), 1.0);
 }
+
+// The extra-blend pass (`renderExtraBlendTiles`): the third tile of a three-way blend over the
+// finished terrain, its vertex alpha the weight.
+@fragment
+fn fs_extra(i: VsOut) -> @location(0) vec4<f32> {
+    let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
+    return vec4<f32>(base * i.light * shroud_at(i.world), i.weight);
+}
 "#;
 
 const BOX_SHADER: &str = r#"
@@ -296,6 +304,8 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     terrain: wgpu::RenderPipeline,
+    /// The extra-blend cells, alpha blended over the terrain.
+    terrain_extra: wgpu::RenderPipeline,
     boxes: wgpu::RenderPipeline,
     /// Shadow volumes into the stencil, then the full-screen darkening where it counts.
     volume: wgpu::RenderPipeline,
@@ -551,6 +561,17 @@ impl Renderer {
             true,
             wgpu::CompareFunction::Less,
         );
+        let terrain_extra = make(
+            "terrain extra blend",
+            TERRAIN_SHADER,
+            &terrain_layout,
+            32,
+            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x2, 3 => Float32x2],
+            "fs_extra",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+            wgpu::CompareFunction::LessEqual,
+        );
         let boxes = make(
             "boxes",
             BOX_SHADER,
@@ -751,6 +772,7 @@ impl Renderer {
             device,
             queue,
             terrain,
+            terrain_extra,
             boxes,
             volume,
             shade,
@@ -968,6 +990,27 @@ impl Renderer {
                 .collect::<Vec<u8>>(),
             wgpu::BufferUsages::INDEX,
         );
+
+        // The extra-blend cells (three-way blends): the same 32 byte vertices.
+        let extra_indices = zh_client_core::terrain_mesh::extra_indices(&scene.mesh.extra);
+        let extra_buffers = (!extra_indices.is_empty()).then(|| {
+            let mut bytes = Vec::with_capacity(scene.mesh.extra.len() * 4 * 32);
+            for v in scene.mesh.extra.iter().flat_map(|c| &c.vertices) {
+                bytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
+                bytes.extend_from_slice(&v.diffuse.to_le_bytes());
+                bytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
+            }
+            (
+                self.buffer(&bytes, wgpu::BufferUsages::VERTEX),
+                self.buffer(
+                    &extra_indices
+                        .iter()
+                        .flat_map(|i| i.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                    wgpu::BufferUsages::INDEX,
+                ),
+            )
+        });
 
         let (mut bv, mut bi) = (Vec::new(), Vec::<u32>::new());
         for b in scene.boxes {
@@ -1218,6 +1261,13 @@ impl Renderer {
                 pass.set_vertex_buffer(0, terrain_vb.slice(..));
                 pass.set_index_buffer(terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..terrain_indices.len() as u32, 0, 0..1);
+            }
+            if let Some((vb, ib)) = &extra_buffers {
+                pass.set_pipeline(&self.terrain_extra);
+                pass.set_bind_group(0, &terrain_group, &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..extra_indices.len() as u32, 0, 0..1);
             }
             if !bi.is_empty() {
                 pass.set_pipeline(&self.boxes);
