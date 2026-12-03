@@ -90,6 +90,8 @@ pub struct Shell {
     time_ms: u32,
     size: (i32, i32),
     painter: Painter,
+    /// The fonts and the string table the windows' text is drawn with (`None`: no text).
+    pub text: Option<crate::text_ui::TextUi>,
 }
 
 impl Shell {
@@ -112,6 +114,7 @@ impl Shell {
             data,
             lexicon: FunctionLexicon::engine_tables(),
             painter: Painter::new(read.clone(), images),
+            text: None,
             read,
             parsed: BTreeMap::new(),
             stack: Vec::new(),
@@ -295,6 +298,11 @@ impl Shell {
         let parsed = self.parsed.get(&path)?.as_ref()?;
         let layout =
             create_layout(&mut self.mgr, &path, parsed, &self.lexicon, &mut self.names).ok()?;
+        // The labels the layout names become the windows' text, in the fonts it names.
+        if let Some(text) = self.text.as_mut() {
+            let roots = self.mgr.layout(layout).windows.clone();
+            crate::text_ui::resolve_labels_from(&mut self.mgr, text, roots);
+        }
         Some(Screen {
             file: file.to_owned(),
             layout,
@@ -331,6 +339,7 @@ impl Shell {
                 cmds: &mut self.cmds,
                 data: &mut self.data,
                 time_ms: self.time_ms,
+                text: self.text.as_mut(),
             },
             &mut self.mgr,
         )
@@ -351,6 +360,9 @@ impl Shell {
             Kind::LanLobby => crate::lan_menus::lobby_init(&mut h, mgr, layout),
             Kind::LanGame => crate::lan_menus::game_init(&mut h, mgr, layout),
             Kind::Challenge => crate::campaign_menus::challenge_init(&mut h, mgr, layout),
+            Kind::SaveLoad => crate::save_menus::init(&mut h, mgr, layout, false),
+            Kind::SaveLoadPopup => crate::save_menus::init(&mut h, mgr, layout, true),
+            Kind::Replay => crate::replay_menu::init(&mut h, mgr, layout),
             Kind::Briefing => crate::campaign_menus::briefing_init(&mut h, mgr, layout),
             Kind::Credits | Kind::Other => {
                 mgr.layout_hide(layout, false);
@@ -439,6 +451,7 @@ impl Shell {
             Overlay::Quit if self.data.quit_is_replay => "Menus/QuitNoSave.wnd",
             Overlay::Quit => "Menus/QuitMenu.wnd",
             Overlay::Disconnect => "Menus/DisconnectScreen.wnd",
+            Overlay::SaveLoad => "Menus/PopupSaveLoad.wnd",
         };
         let Some(screen) = self.make_screen(file) else {
             return;
@@ -507,6 +520,9 @@ impl Shell {
         self.mgr = WindowManager::new(width, height);
         self.transitions.reset();
         self.size = (width, height);
+        if let Some(text) = self.text.as_mut() {
+            text.set_display((width, height));
+        }
         let active = self.is_active;
         for file in stack {
             if let Some(screen) = self.make_screen(&file) {
@@ -583,7 +599,7 @@ impl Shell {
                     return true;
                 }
                 Some(Kind::Score) => Some("ButtonOk"),
-                Some(Kind::Challenge) => Some("ButtonBack"),
+                Some(Kind::Challenge | Kind::SaveLoad | Kind::Replay) => Some("ButtonBack"),
                 _ => None,
             }
         };
@@ -751,11 +767,22 @@ impl Shell {
 
     /// The shell's windows as quads, back to front, and their textures.
     pub fn quads(&mut self) -> Vec<OverlayQuad> {
-        self.painter.quads(&self.mgr)
+        self.painter.quads_with_text(&self.mgr, self.text.as_mut())
     }
 
     pub fn overlay_textures(&self) -> Vec<OverlayTexture<'_>> {
-        self.painter.overlay_textures()
+        let mut textures = self.painter.overlay_textures();
+        if let Some(text) = &self.text {
+            let (atlas, version) = text.lib.atlas();
+            if version > 0 {
+                textures.push(OverlayTexture {
+                    id: zh_render::TEXT_ATLAS_ID,
+                    version,
+                    image: atlas,
+                });
+            }
+        }
+        textures
     }
 
     /// The display size the layouts were made for.

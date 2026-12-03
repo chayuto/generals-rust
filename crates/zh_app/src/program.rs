@@ -12,8 +12,13 @@
 //! A game ends for the score screen when the quit menu's exit is chosen, or a while after the
 //! logic's victory conditions say the local player won or lost.
 //!
-//! Not done: the shell map behind the menus, the movies and the loading screen, saved games, and
-//! returning to a replay or campaign (the program starts skirmishes only).
+//! Movies outside a game belong to the program ([`Program::movies`]): the intro (the logo, then
+//! the sizzle reel, skipped by Escape or a click) before the main menu, a campaign mission's
+//! briefing movie and the final victory movie. A movie takes the screen and the input; its sound
+//! goes to an output of its own that exists while it plays.
+//!
+//! Not done: the shell map behind the menus and the loading screen, and returning to a replay
+//! (the program starts skirmishes and campaign missions).
 
 use zh_assets::client_ini::image::ImageCollection;
 use zh_client_core::input::KEY_ESC;
@@ -41,6 +46,14 @@ pub struct Program<'a> {
     pub game: Option<App<SessionLogic<'static>>>,
     /// The setup the game was started from.
     pub setup: Option<SkirmishSetup>,
+    /// `TheGlobalData->m_shellMapName` when `ShellMapOn`: the map that runs behind the menus.
+    shell_map_name: Option<String>,
+    /// The shell map's game, ticked and drawn behind the menus while no game runs.
+    pub shell_game: Option<App<SessionLogic<'static>>>,
+    /// The shell map was asked for (the application's start), so it comes back after a game.
+    shell_map_wanted: bool,
+    /// The frames the replay that plays holds (`None`: the game is not a replay).
+    replay_frames: Option<u32>,
     pub size: (i32, i32),
     /// The application should end.
     pub quit: bool,
@@ -67,6 +80,13 @@ pub struct Program<'a> {
     pub briefing_wait: Option<f32>,
     /// The local player asked to leave a LAN game: the game ends once the network lets it go.
     leaving: bool,
+    /// The movies outside a game: the intro, the campaign's briefing and victory movies.
+    pub movies: Option<crate::movie_ui::MovieHost>,
+    /// The sound output the movies play on while one is up (`--mute` and the headless runs have
+    /// none, or a null one).
+    movie_output: Option<zh_audio::AudioOutput>,
+    /// The speech volume the movies follow (`AudioSettings`).
+    speech_volume: f32,
 }
 
 /// The scene a menu frame is drawn over: nothing.
@@ -128,6 +148,7 @@ pub fn shell_data(
             zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader),
         )),
         lan_name: "Player".to_owned(),
+        replay_rules: Some(zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader)),
         text,
         options: Options::load(&retail.user_dir),
         user_dir: retail.user_dir.clone(),
@@ -161,6 +182,17 @@ impl<'a> Program<'a> {
         let loader = retail.loader();
         let data = shell_data(retail, &loader);
         let images: ImageCollection = loader.stores.client.images.clone();
+        let movies = crate::movie_ui::MovieHost::new(
+            retail.game_dir.clone(),
+            loader
+                .stores
+                .client
+                .videos
+                .iter()
+                .map(|(name, v)| (name.clone(), v.filename.clone()))
+                .collect(),
+        );
+        let speech_volume = loader.stores.client.audio_settings.default_speech_volume;
         let shell = Shell::new(
             retail.file_reader(),
             data,
@@ -173,6 +205,11 @@ impl<'a> Program<'a> {
             shell,
             game: None,
             setup: None,
+            replay_frames: None,
+            shell_map_name: (loader.rules.global_data.shell_map_on != 0)
+                .then(|| loader.rules.global_data.shell_map_name.clone()),
+            shell_game: None,
+            shell_map_wanted: false,
             size: (width, height),
             quit: false,
             paused: false,
@@ -186,6 +223,9 @@ impl<'a> Program<'a> {
             campaign_game: false,
             briefing_wait: None,
             leaving: false,
+            movies: Some(movies),
+            movie_output: None,
+            speech_volume,
             blank: Blank {
                 mesh: Default::default(),
                 atlas: Image {
@@ -196,11 +236,94 @@ impl<'a> Program<'a> {
                 textures: Default::default(),
             },
         };
+        // The windows' text: the string table, the language's fonts and the header templates.
+        let mut text = crate::text_ui::TextUi::new(
+            crate::text_ui::GameText::load(&*retail.file_reader()),
+            loader.stores.client.language.clone(),
+            (width, height),
+        );
+        text.header_templates = loader.stores.client.ui.header_templates.clone();
+        p.shell.text = Some(text);
         p.shell.show_shell(false);
         if p.shell.screen_count() == 0 {
             return Err(format!("the shell could not open {MAIN_MENU}"));
         }
         Ok(p)
+    }
+
+    /// `Shell::showShellMap`: the shell map's game starts and runs behind the menus, with no
+    /// player's input and no control bar, its scripts moving the camera. A game that starts
+    /// takes its place; the end of that game brings it back.
+    pub fn start_shell_map(&mut self) -> Result<(), String> {
+        let Some(map) = self.shell_map_name.clone() else {
+            return Ok(());
+        };
+        self.shell_map_wanted = true;
+        let (w, h) = self.size;
+        let mut app = self.retail.start_mission(
+            &map,
+            crate::campaign::Difficulty::Normal,
+            None,
+            w,
+            h,
+            true,
+        )?;
+        // Nobody plays it: everything is seen, and none of the interface is up.
+        app.set_viewer(None);
+        app.control_bar = None;
+        app.radar = None;
+        self.shell_game = Some(app);
+        Ok(())
+    }
+
+    /// `Intro`: the logo and the sizzle reel play before the main menu, until they end or are
+    /// skipped.
+    pub fn start_intro(&mut self) {
+        if let Some(m) = self.movies.as_mut() {
+            m.play_intro();
+        }
+    }
+
+    /// A movie takes the screen and the input (the intro, a briefing's movie).
+    pub fn movie_up(&self) -> bool {
+        self.movies.as_ref().is_some_and(|m| m.is_modal())
+    }
+
+    /// One client frame of the movies outside a game: the sound output opens when a movie is
+    /// queued and closes when none is left.
+    fn update_movies(&mut self, dt: f32) {
+        let Some(movies) = self.movies.as_mut() else {
+            return;
+        };
+        if movies.is_busy() && movies.audio.is_none() && self.retail.audio.enabled {
+            let output = if self.retail.audio.null_output {
+                Ok(zh_audio::AudioOutput::null(44100))
+            } else {
+                zh_audio::AudioOutput::open()
+            };
+            match output {
+                Ok(output) => {
+                    output.set_master(self.retail.audio.master);
+                    movies.audio = Some(Box::new(crate::movie_sound::MixerMovieSink::new(
+                        std::sync::Arc::clone(&output.mixer),
+                        self.speech_volume,
+                    )));
+                    self.movie_output = Some(output);
+                }
+                Err(e) => eprintln!("zh-app: no sound for the movies: {e}"),
+            }
+        }
+        movies.set_speech_volume(self.speech_volume);
+        movies.update(dt);
+        // Nothing here waits for a movie to end (the scripts' movies are the game's).
+        movies.take_completed();
+        if let Some(out) = self.movie_output.as_mut() {
+            out.advance_null(dt);
+        }
+        if !movies.is_busy() && self.movie_output.is_some() {
+            movies.audio = None;
+            self.movie_output = None;
+        }
     }
 
     /// Whether the shell has the mouse and the keyboard.
@@ -219,6 +342,12 @@ impl<'a> Program<'a> {
     /// A device event: the shell's when it has the input, the game's otherwise. Escape in a game
     /// drops a pending target mode first, as before, and opens the quit menu when there is none.
     pub fn input(&mut self, event: InputEvent) {
+        // A movie outside a game takes every event; Escape or a click skips it.
+        if let Some(movies) = self.movies.as_mut() {
+            if movies.input(&event) {
+                return;
+            }
+        }
         // A click or a key ends the briefing.
         if self.briefing_wait.is_some()
             && matches!(event, InputEvent::LeftUp { .. } | InputEvent::KeyDown(_))
@@ -280,15 +409,34 @@ impl<'a> Program<'a> {
             return;
         };
         self.shell.data.quit_is_replay = game.logic.is_replay();
+        self.shell.data.quit_can_save = !game.logic.is_replay()
+            && !self.campaign_game
+            && !game.logic.networked()
+            && game.logic.setup.is_some();
+        self.shell.data.game_label = game
+            .logic
+            .setup
+            .as_ref()
+            .map(|s| s.map.clone())
+            .unwrap_or_default();
         self.shell.open_overlay(Overlay::Quit);
         self.paused = true;
     }
 
     /// One client frame.
     pub fn tick(&mut self, dt: f32) -> Result<bool, String> {
+        self.update_movies(dt);
         self.shell.update(dt);
         self.take_events();
         self.tick_briefing(dt);
+        if self.game.is_some() {
+            self.shell_game = None;
+        } else if let Some(shell_game) = self.shell_game.as_mut() {
+            if let Err(m) = shell_game.tick(dt) {
+                eprintln!("zh-app: the shell map stopped: {m}");
+                self.shell_game = None;
+            }
+        }
         // A network game does not wait for the quit menu: the others would stall.
         let networked = self.game.as_ref().is_some_and(|g| g.logic.networked());
         if let (Some(game), true) = (self.game.as_mut(), networked || !self.paused) {
@@ -307,6 +455,13 @@ impl<'a> Program<'a> {
                     self.shell.close_overlay(Overlay::Disconnect);
                 }
                 self.shell.sync_disconnect(&screen);
+            }
+            // A replay ends with its recording.
+            if let Some(frames) = self.replay_frames {
+                if game.logic.frame() > frames {
+                    self.end_game();
+                }
+                return Ok(!self.quit);
             }
             // A campaign mission ends when its scripts say so (`Victory`, `Defeat`, the end
             // game timer): the skirmish victory conditions do not apply.
@@ -377,6 +532,22 @@ impl<'a> Program<'a> {
                     self.shell.data.score_campaign = None;
                     self.campaign_game = false;
                 }
+                ShellEvent::SaveGame(name) => {
+                    if let Some(game) = self.game.as_mut() {
+                        let result = game.save_game_as(&name);
+                        game.save_message = Some(crate::saves::message(result));
+                    }
+                }
+                ShellEvent::LoadGame(path) => {
+                    if let Err(m) = self.load_saved(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
+                ShellEvent::PlayReplay(path) => {
+                    if let Err(m) = self.start_replay(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
                 ShellEvent::ResumeGame => self.paused = false,
                 ShellEvent::RestartGame if self.campaign_game => {
                     self.game = None;
@@ -409,11 +580,59 @@ impl<'a> Program<'a> {
         let mut app = self.retail.start_skirmish(&setup, w, h, true)?;
         app.edge_scroll = self.edge_scroll;
         app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
         self.shell.hide_shell();
         self.game = Some(app);
+        self.replay_frames = None;
         self.campaign_game = false;
         self.shell.data.score_campaign = None;
         self.setup = Some(setup);
+        self.paused = false;
+        self.over_since = None;
+        Ok(())
+    }
+
+    /// `TheGameState->loadGame`: over a game the game is replaced by the saved one; from the
+    /// shell the saved game's skirmish is started first, and the file is read into it.
+    pub fn load_saved(&mut self, path: &std::path::Path) -> Result<(), String> {
+        if self.game.is_none() {
+            let text = std::fs::read_to_string(path.with_extension("setup"))
+                .map_err(|e| format!("the saved game has no setup beside it: {e}"))?;
+            let setup = SkirmishSetup::from_text(&text)?;
+            if self
+                .shell
+                .top()
+                .is_some_and(|s| s.kind == crate::shell_menus::Kind::SaveLoad)
+            {
+                self.shell.pop_immediate(false);
+            }
+            self.start(setup)?;
+        }
+        let game = self.game.as_mut().ok_or("no game to load into")?;
+        let result = game.load_game_from(path);
+        self.paused = false;
+        self.over_since = None;
+        result
+    }
+
+    /// `RecorderClass::playbackFile`: the replay plays in the app, the shell hidden.
+    pub fn start_replay(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        // The game keeps reading the recording for as long as it plays: the bytes are kept for
+        // the rest of the run.
+        let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        let (w, h) = self.size;
+        let (mut app, frames) = self.retail.start_replay(bytes, w, h, true)?;
+        app.edge_scroll = self.edge_scroll;
+        app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
+        self.shell.hide_shell();
+        self.game = Some(app);
+        self.setup = None;
+        self.campaign_game = false;
+        self.shell.data.score_campaign = None;
+        self.replay_frames = Some(frames);
         self.paused = false;
         self.over_since = None;
         Ok(())
@@ -484,6 +703,7 @@ impl<'a> Program<'a> {
             self.finish_campaign_mission();
         }
         self.game = None;
+        self.replay_frames = None;
         self.shell.close_overlay(Overlay::Disconnect);
         self.paused = false;
         self.over_since = None;
@@ -495,6 +715,12 @@ impl<'a> Program<'a> {
         self.leaving = false;
         self.shell.show_shell(true);
         self.shell.push("Menus/ScoreScreen.wnd", false);
+        // The shell map runs again behind the score screen.
+        if self.shell_game.is_none() && self.shell_map_name.is_some() && self.shell_map_wanted {
+            if let Err(m) = self.start_shell_map() {
+                eprintln!("zh-app: {m}");
+            }
+        }
     }
 
     /// `StartCampaign` and `ContinueCampaign`: the briefing of the current mission comes up, and
@@ -516,6 +742,16 @@ impl<'a> Program<'a> {
         self.shell.data.briefing = Some(crate::campaign_menus::briefing_of(&self.shell.data));
         self.shell.push("Menus/SinglePlayerLoadScreen.wnd", from_score);
         self.briefing_wait = Some(crate::campaign_menus::BRIEFING_SECONDS);
+        // The mission's `IntroMovie` (the load screen's video in the reference) plays first.
+        let label = self
+            .shell
+            .data
+            .campaign
+            .current_mission()
+            .map(|m| m.movie_label.clone());
+        if let (Some(movies), Some(label)) = (self.movies.as_mut(), label) {
+            movies.play_campaign_movie(&label);
+        }
     }
 
     /// Counts the briefing down once it is the top screen, and starts the mission after it.
@@ -523,6 +759,10 @@ impl<'a> Program<'a> {
         let Some(left) = self.briefing_wait else {
             return;
         };
+        // The briefing's time starts when its movie has ended.
+        if self.movies.as_ref().is_some_and(|m| m.is_busy()) {
+            return;
+        }
         let up = self
             .shell
             .top()
@@ -547,6 +787,9 @@ impl<'a> Program<'a> {
 
     /// Loads the current mission's map and plays it: the shell is hidden, the briefing popped.
     pub fn launch_mission(&mut self) {
+        if let Some(movies) = self.movies.as_mut() {
+            movies.cancel();
+        }
         let campaign = &self.shell.data.campaign;
         let (map, difficulty) = (campaign.current_map(), campaign.difficulty);
         let (w, h) = self.size;
@@ -623,6 +866,18 @@ impl<'a> Program<'a> {
             victorious,
             finished,
         });
+        // `ScoreScreen`: the campaign's last victory shows its `FinalVictoryMovie`.
+        if finished {
+            let name = self
+                .shell
+                .data
+                .campaign
+                .current_campaign()
+                .map(|c| c.final_movie_name.clone());
+            if let (Some(movies), Some(name)) = (self.movies.as_mut(), name) {
+                movies.play_campaign_movie(&name);
+            }
+        }
     }
 
     /// Test hook: the scripts' `Victory`, or `Defeat`, ends the mission now.
@@ -655,17 +910,43 @@ impl<'a> Program<'a> {
         height: u32,
         f: impl FnOnce(&Scene, &Extras) -> R,
     ) -> Result<R, String> {
-        let quads = self.shell.quads();
-        let textures: Vec<OverlayTexture<'_>> = self.shell.overlay_textures();
+        let mut quads = self.shell.quads();
+        let mut textures: Vec<OverlayTexture<'_>> = self.shell.overlay_textures();
+        // A movie over everything: its picture, or black while one is about to start.
+        let mut movie_up = false;
+        if let Some(movies) = self.movies.as_ref().filter(|m| m.is_modal()) {
+            movie_up = true;
+            match movies.overlay(width as i32, height as i32, None) {
+                Some((mut q, image)) => {
+                    quads.append(&mut q);
+                    textures.push(OverlayTexture {
+                        id: crate::movie_ui::MOVIE_TEXTURE_ID,
+                        version: 0,
+                        image,
+                    });
+                }
+                None => quads.push(OverlayQuad::fill(
+                    0.0,
+                    0.0,
+                    width as f32,
+                    height as f32,
+                    [0.0, 0.0, 0.0, 1.0],
+                )),
+            }
+        }
         match self.game.as_mut() {
             Some(game) => {
                 let over: Option<render::OverFrame<'_>> =
-                    if self.shell.is_active || self.shell.has_overlay() {
+                    if self.shell.is_active || self.shell.has_overlay() || movie_up {
                         Some((&quads, textures))
                     } else {
                         None
                     };
                 render::with_frame_over(game, width, height, over, f)
+            }
+            None if self.shell_game.is_some() => {
+                let game = self.shell_game.as_mut().expect("checked");
+                render::with_frame_over(game, width, height, Some((&quads, textures)), f)
             }
             None => {
                 let scene = Scene {

@@ -304,7 +304,13 @@ impl GuiHost for TextUi {
 /// (a text entry keeps its label as its text, which the layout loader did), and the font a
 /// header template names, scaled for the display, goes to the window.
 pub fn resolve_labels(mgr: &mut WindowManager, ui: &mut TextUi) {
-    let mut stack: Vec<WinId> = mgr.top_level().to_vec();
+    let roots = mgr.top_level().to_vec();
+    resolve_labels_from(mgr, ui, roots);
+}
+
+/// [`resolve_labels`] for the windows under `roots` only (one screen of the shell).
+pub fn resolve_labels_from(mgr: &mut WindowManager, ui: &mut TextUi, roots: Vec<WinId>) {
+    let mut stack: Vec<WinId> = roots;
     while let Some(id) = stack.pop() {
         let (label, header, style, children) = {
             let w = mgr.window(id);
@@ -927,5 +933,32 @@ mod tests {
         // The asterisks are not the letters: their shapes are different quads.
         let shape = |v: &[OverlayQuad]| v.iter().map(|q| (q.rect[2] - q.rect[0]) as i32).collect::<Vec<_>>();
         assert_ne!(shape(&out), shape(&plain));
+    }
+}
+
+/// `InGameUI::drawFloatingText`: each text at its world position on the screen, drifting up one
+/// pixel for every frame it has lived (`FloatingTextMoveUpSpeed`'s default), centred on the
+/// position, with a drop shadow of its own alpha.
+pub fn draw_floating_text(
+    igu: &zh_client_core::in_game_ui::InGameUi,
+    ui: &mut TextUi,
+    view: &crate::view::TacticalView,
+    out: &mut Vec<OverlayQuad>,
+) {
+    use zh_client_core::in_game_ui::color_components;
+    if igu.floating_text.is_empty() {
+        return;
+    }
+    let font = desc_font(&ui.language.drawable_caption_font.clone(), ui, 12);
+    for f in &igu.floating_text {
+        let Some((x, y)) = view.world_to_screen(f.pos) else {
+            continue;
+        };
+        let (_, _, _, a) = color_components(f.color);
+        let drop = [0.0, 0.0, 0.0, f32::from(a) / 255.0];
+        let (width, _) = ui.size_of(&font, &f.text, 0);
+        let y = y - f.frame_count as i32;
+        let style = TextStyle::new(x - width / 2, y, argb(f.color as i32), Some(drop));
+        ui.draw(&font, &f.text, TextFormat::default(), &style, out);
     }
 }

@@ -111,6 +111,9 @@ pub enum ScriptUiCommand {
     /// An action the client carries out with its own state (the camera, the input lock), by type
     /// and parameters; waypoints and objects are still names.
     Action(Int, Vec<super::scripts::Parameter>),
+    /// `ScriptActions::doMoviePlayFullScreen` (`TheDisplay->playMovie`) and `doMoviePlayRadar`
+    /// (`TheInGameUI->playMovie`): a `Video.ini` name, played full screen or in the radar window.
+    PlayMovie { name: String, radar: bool },
 }
 
 /// What a hunt or attack action of `ScriptActions` asks of the world.

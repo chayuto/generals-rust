@@ -77,8 +77,13 @@ impl OverlayQuad {
     }
 }
 
+/// Ids from here up name pictures that change from frame to frame (a playing movie): the pipeline
+/// uploads them again each frame they are listed and drops them when they are not, where any other
+/// id is uploaded once and kept.
+pub const DYNAMIC_TEXTURE_BASE: u64 = 1 << 41;
+
 /// A texture for the quads of a frame, named by a caller's stable `id`: the pipeline uploads it
-/// the first time it sees the id and keeps it.
+/// the first time it sees the id and keeps it (unless the id is at least [`DYNAMIC_TEXTURE_BASE`]).
 #[derive(Clone, Copy)]
 pub struct OverlayTexture<'a> {
     pub id: u64,
@@ -290,6 +295,7 @@ impl OverlayPipeline {
             };
             (0, Self::upload(device, queue, &white))
         });
+        views.retain(|&id, _| id < DYNAMIC_TEXTURE_BASE || id == WHITE);
         for t in textures {
             let stale = views.get(&t.id).is_none_or(|(v, _)| *v != t.version);
             if stale {

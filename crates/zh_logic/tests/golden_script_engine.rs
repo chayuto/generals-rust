@@ -1258,6 +1258,9 @@ fn script_engine_matches_the_reference() {
         at::PLAY_SOUND_EFFECT,
         at::PLAY_SOUND_EFFECT_AT,
         at::SPEECH_PLAY,
+        // Client only (a movie): `client_and_object_actions_of_the_first_frames`.
+        at::MOVIE_PLAY_FULLSCREEN,
+        at::MOVIE_PLAY_RADAR,
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
     ];
@@ -1272,8 +1275,6 @@ fn script_engine_matches_the_reference() {
             at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
             at::PLAYER_AFFECT_RECEIVING_EXPERIENCE,
             at::RADAR_FORCE_ENABLE,
-            at::MOVIE_PLAY_FULLSCREEN,
-            at::MOVIE_PLAY_RADAR,
             at::NAMED_DAMAGE,
             at::NAMED_SET_HELD,
         ])
@@ -1502,6 +1503,16 @@ fn client_and_object_actions_of_the_first_frames() {
     }
     // Only the track change leaves state behind.
     assert_eq!(engine.current_track_name, "Track");
+
+    // The movie actions ask the client to play a `Video.ini` name, full screen or on the radar.
+    for (kind, radar) in [(at::MOVIE_PLAY_FULLSCREEN, false), (at::MOVIE_PLAY_RADAR, true)] {
+        engine.execute_action(&mut world, &mut action(kind, vec![text("Sizzle")]));
+        assert_eq!(
+            world.ui.pop(),
+            Some(ScriptUiCommand::PlayMovie { name: "Sizzle".to_string(), radar }),
+            "{kind}"
+        );
+    }
 
     // An unknown unit, team or priority set does what `updateTeam...` does.
     let before = world.calls.len();

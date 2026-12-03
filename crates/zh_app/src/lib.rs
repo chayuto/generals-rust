@@ -8,6 +8,7 @@
 //! - [`input_chain`]: devices to raw messages to the translators to commands for the logic.
 //! - [`skirmish`] and [`retail`]: starting a game from a map and a setup, or from a replay,
 //!   over the installed game's files.
+//! - [`movie_ui`]: movies: `Video.ini` names, full screen and radar playback, the intro, skipping.
 //! - [`render`]: a frame of the game as pixels, offscreen.
 //! - [`window`]: the `winit` event loop and the surface it presents on (`--window`).
 //!
@@ -27,9 +28,13 @@ pub mod keys;
 pub mod lan_menus;
 pub mod lan_net;
 pub mod map_cache;
+pub mod replay_menu;
+pub mod save_menus;
 pub mod net_game;
 pub mod menu_text;
 pub mod options;
+pub mod movie_sound;
+pub mod movie_ui;
 pub mod pacer;
 pub mod program;
 pub mod radar_ui;

@@ -18,6 +18,7 @@ zh_common = { path = "../zh_common" }
 zh_logic = { path = "../zh_logic" }
 zh_net = { path = "../zh_net" }
 zh_render = { path = "../zh_render" }
+zh_video = { path = "../zh_video" }
 # Owner decision 2026-12-02 (docs/OPEN_DECISIONS.md item 12): winit is approved for this crate only,
 # pinned exactly. Only the `rwh_06` window handles are built: no x11 or wayland, since the window
 # path is macOS first.

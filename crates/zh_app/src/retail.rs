@@ -63,6 +63,8 @@ struct ClientData {
     /// What the control bar reads of each player template.
     templates_info: Vec<(String, crate::bar_host::TemplateInfo)>,
     audio: crate::sound::AudioData,
+    /// `Video.ini`: each movie's name and its file.
+    videos: std::collections::BTreeMap<String, String>,
 }
 
 impl ClientData {
@@ -114,6 +116,13 @@ impl ClientData {
                 track_names: loader.stores.client.track_names.clone(),
                 eva: loader.stores.client.eva_events.clone(),
             },
+            videos: loader
+                .stores
+                .client
+                .videos
+                .iter()
+                .map(|(name, v)| (name.clone(), v.filename.clone()))
+                .collect(),
         }
     }
 }
@@ -195,6 +204,12 @@ impl Retail {
                 let me = app.local_player;
                 app.set_viewer(Some(me));
             }
+        }
+        if draw {
+            app.movies = Some(crate::movie_ui::MovieHost::new(
+                self.game_dir.clone(),
+                data.videos.clone(),
+            ));
         }
         // The control bar's windows over the frame (the layout is optional: a game without
         // it still draws).

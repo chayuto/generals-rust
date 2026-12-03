@@ -16,7 +16,8 @@ use zh_assets::client_ini::image::ImageCollection;
 use zh_assets::wnd;
 use zh_client_core::window::{
     DrawData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_ENTRY_FIELD, GWS_HORZ_SLIDER,
-    GWS_PROGRESS_BAR, GWS_PUSH_BUTTON, GWS_RADIO_BUTTON, GWS_STATIC_TEXT, GWS_VERT_SLIDER,
+    GWS_PROGRESS_BAR, GWS_PUSH_BUTTON, GWS_RADIO_BUTTON, GWS_SCROLL_LISTBOX, GWS_STATIC_TEXT,
+    GWS_VERT_SLIDER,
     WIN_STATE_HILITED, WIN_STATE_SELECTED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
 };
 use zh_render::texture::{dds_image, tga_image};
@@ -123,7 +124,13 @@ impl Painter {
         })
     }
 
-    fn draw_window(&mut self, mgr: &WindowManager, id: WinId, out: &mut Vec<OverlayQuad>) {
+    fn draw_window(
+        &mut self,
+        mgr: &WindowManager,
+        id: WinId,
+        out: &mut Vec<OverlayQuad>,
+        mut text: Option<&mut crate::text_ui::TextUi>,
+    ) {
         let w = mgr.window(id);
         if w.has_status(WIN_STATUS_HIDDEN) {
             return;
@@ -185,17 +192,125 @@ impl Painter {
                 ));
             }
         }
+        if w.style & GWS_SCROLL_LISTBOX != 0 {
+            self.draw_list_selection(mgr, id, out);
+        }
+        // The window's own text goes over its images and under its children's.
+        if let Some(ui) = text.as_deref_mut() {
+            crate::text_ui::draw_window_text(mgr, id, ui, out);
+        }
         let children: Vec<WinId> = w.children.iter().rev().copied().collect();
         for child in children {
-            self.draw_window(mgr, child, out);
+            self.draw_window(mgr, child, out, text.as_deref_mut());
+        }
+    }
+
+    /// The selection bar of a list box (`drawListBoxText`'s `selected` rows, `drawHiliteBar`):
+    /// the selected item images of the window's state (draw data 1 to 4: left end, right end,
+    /// centre and small centre), or the selected item colour and border when it has no images
+    /// (`W3DGadgetListBoxDraw`). The centre piece is stretched between the ends.
+    fn draw_list_selection(&mut self, mgr: &WindowManager, id: WinId, out: &mut Vec<OverlayQuad>) {
+        let w = mgr.window(id);
+        let Some(list) = mgr.list_data(id) else {
+            return;
+        };
+        let (x, y) = mgr.win_get_screen_position(id);
+        let (mut width, height) = w.size;
+        if let Some(s) = list.slider {
+            if !mgr.window(s).has_status(WIN_STATUS_HIDDEN) {
+                width -= mgr.window(s).size.0;
+            }
+        }
+        // The state picks the set (`W3DListBox.cpp`: disabled, hilited, else enabled).
+        let set = if !w.has_status(WIN_STATUS_ENABLED) {
+            &w.disabled_draw
+        } else if w.state & WIN_STATE_HILITED != 0 {
+            &w.hilite_draw
+        } else {
+            &w.enabled_draw
+        };
+        let (clip_lo, clip_hi) = (y - 3, y + height - 1);
+        let mut draw_y = y - list.display_pos;
+        for (i, row) in list.rows.iter().enumerate() {
+            if i > 0 && list.rows[i - 1].list_height > list.display_pos + list.display_height {
+                break;
+            }
+            if i as i32 == list.end_pos {
+                break;
+            }
+            if row.list_height < list.display_pos {
+                draw_y += row.height + 1;
+                continue;
+            }
+            let line = row.height + 1;
+            let selected = if list.multi_select {
+                list.selections.iter().take_while(|&&s| s >= 0).any(|&s| s == i as i32)
+            } else {
+                list.select_pos == i as i32
+            };
+            if selected {
+                let start_y = draw_y.max(clip_lo);
+                let end_y = (draw_y + line).min(clip_hi);
+                let images: Vec<Option<&str>> =
+                    (1..=4).map(|k| set[k].image.as_deref()).collect();
+                if images.iter().all(Option::is_some) && end_y > start_y {
+                    // Left end, the centre between, the right end.
+                    let size = |p: &Self, n: &str| p.images.find(n).map_or(0, |i| i.image_size.x);
+                    let (lw, rw) = (size(self, images[0].unwrap()), size(self, images[1].unwrap()));
+                    let (x0, x1) = ((x + 1) as f32, (x + width) as f32);
+                    let (top, bottom) = (start_y as f32, end_y as f32);
+                    let (lw, rw) = (lw as f32, rw as f32);
+                    let parts = [
+                        (images[2].unwrap(), [x0 + lw, top, x1 - rw, bottom]),
+                        (images[0].unwrap(), [x0, top, x0 + lw, bottom]),
+                        (images[1].unwrap(), [x1 - rw, top, x1, bottom]),
+                    ];
+                    for (name, rect) in parts {
+                        if let Some(q) = self.image_quad(name, rect, [1.0; 4]) {
+                            out.push(q);
+                        }
+                    }
+                } else if end_y > start_y {
+                    let d = &set[1];
+                    if d.border_color != wnd::WIN_COLOR_UNDEFINED {
+                        out.extend(OverlayQuad::open(
+                            x as f32,
+                            start_y as f32,
+                            width as f32,
+                            (end_y - start_y) as f32,
+                            1.0,
+                            argb(d.border_color),
+                        ));
+                    }
+                    if d.color != wnd::WIN_COLOR_UNDEFINED && (d.color as u32) >> 24 != 0 {
+                        out.push(OverlayQuad::fill(
+                            (x + 1) as f32,
+                            (start_y + 1) as f32,
+                            (width - 2) as f32,
+                            (end_y - start_y - 2).max(0) as f32,
+                            argb(d.color),
+                        ));
+                    }
+                }
+            }
+            draw_y += line;
         }
     }
 
     /// Every top-level window of the manager, back to front.
     pub fn quads(&mut self, mgr: &WindowManager) -> Vec<OverlayQuad> {
+        self.quads_with_text(mgr, None)
+    }
+
+    /// [`quads`](Self::quads) with each window's text drawn over its images.
+    pub fn quads_with_text(
+        &mut self,
+        mgr: &WindowManager,
+        mut text: Option<&mut crate::text_ui::TextUi>,
+    ) -> Vec<OverlayQuad> {
         let mut out = Vec::new();
         for &id in mgr.top_level().iter().rev() {
-            self.draw_window(mgr, id, &mut out);
+            self.draw_window(mgr, id, &mut out, text.as_deref_mut());
         }
         out
     }
