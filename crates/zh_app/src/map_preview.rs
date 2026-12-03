@@ -9,8 +9,12 @@
 //! (`W3DDevice/GameClient/GUI/GUICallbacks/W3DControlBar.cpp`), under `vendor/GeneralsX/`.
 //! Tests: `tests/retail_skirmish.rs`.
 //!
-//! Not done: the supply and tech building markers the reference draws over the picture, and the
-//! `UnknownMap` image for a map without a picture (a grey fill is drawn).
+//! The thin frame round the window is drawn too ([`skinny_border`], `drawSkinnyBorder`).
+//!
+//! Not done: the supply and tech building markers the reference draws over the picture (they
+//! need the map's objects' `KINDOF_TECH_BUILDING` and `KINDOF_SUPPLY_SOURCE_ON_PREVIEW`, which
+//! the menus' map list does not look up), and the `UnknownMap` image for a map without a
+//! picture (a grey fill is drawn).
 
 use zh_client_core::window::WindowManager;
 
@@ -150,5 +154,91 @@ mod tests {
         // A square one fills the window.
         let (ul, lr) = find_draw_positions((0, 0), (200, 100), (500.0, 250.0));
         assert_eq!((ul, lr), ((0, 0), (200, 100)));
+    }
+}
+
+/// `drawSkinnyBorder` (`W3DControlBar.cpp`): the pieces of the thin frame around a window whose
+/// corner is `(x, y)`, as `(mapped image, [left, top, right, bottom])` in pixels, in the order
+/// the reference draws them. The edge art repeats every five pixels; what is left at the end is
+/// a half piece, shifted to line up with the repeat, and the corners cover the overlap.
+pub fn skinny_border(x: i32, y: i32, width: i32, height: i32) -> Vec<(&'static str, [i32; 4])> {
+    const SIZE: i32 = 5;
+    const HALF: i32 = SIZE / 2;
+    const OFFSET: i32 = 2;
+    const OFFSET_LOWER: i32 = 5;
+    let (ox, oy) = (x, y);
+    let (max_x, max_y) = (x + width, y + height);
+    let mut out = Vec::new();
+    // The horizontal edges.
+    let (ty, by) = (oy - OFFSET, max_y - OFFSET_LOWER);
+    let mut px = ox + 3;
+    while px <= max_x - (OFFSET_LOWER + SIZE) {
+        out.push(("FrameT", [px, ty, px + SIZE, ty + SIZE]));
+        out.push(("FrameB", [px, by, px + SIZE, by + SIZE]));
+        px += SIZE;
+    }
+    let end = max_x - 5;
+    if end - px >= SIZE / 2 {
+        out.push(("FrameT", [px, ty, px + HALF, ty + SIZE]));
+        out.push(("FrameB", [px, by, px + HALF, by + SIZE]));
+        px += SIZE / 2;
+    }
+    if px < end {
+        px -= SIZE / 2 - (((end - px) + 1) & !1);
+        out.push(("FrameT", [px, ty, px + HALF, ty + SIZE]));
+        out.push(("FrameB", [px, by, px + HALF, by + SIZE]));
+    }
+    // The vertical edges.
+    let (lx, rx) = (ox - OFFSET, max_x - OFFSET_LOWER);
+    let mut py = oy + 3;
+    while py <= max_y - (OFFSET_LOWER + SIZE) {
+        out.push(("FrameL", [lx, py, lx + SIZE, py + SIZE]));
+        out.push(("FrameR", [rx, py, rx + SIZE, py + SIZE]));
+        py += SIZE;
+    }
+    let end = max_y - OFFSET_LOWER;
+    if end - py >= SIZE / 2 {
+        out.push(("FrameL", [lx, py, lx + SIZE, py + HALF]));
+        out.push(("FrameR", [rx, py, rx + SIZE, py + HALF]));
+        py += SIZE / 2;
+    }
+    if py < end {
+        py -= SIZE / 2 - (((end - py) + 1) & !1);
+        out.push(("FrameL", [lx, py, lx + SIZE, py + HALF]));
+        out.push(("FrameR", [rx, py, rx + SIZE, py + HALF]));
+    }
+    // The corners.
+    let (left, top) = (ox - 2, oy - 2);
+    let (right, bottom) = (max_x - 5, max_y - 5);
+    out.push(("FrameCornerUL", [left, top, left + SIZE, top + SIZE]));
+    out.push(("FrameCornerUR", [right, top, right + SIZE, top + SIZE]));
+    out.push(("FrameCornerLL", [left, bottom, left + SIZE, bottom + SIZE]));
+    out.push(("FrameCornerLR", [right, bottom, right + SIZE, bottom + SIZE]));
+    out
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn the_skinny_border_repeats_its_edges_and_ends_in_the_corners() {
+        // A 20 by 20 window: the pieces start three pixels in and repeat every five.
+        let pieces = skinny_border(0, 0, 20, 20);
+        let top: Vec<[i32; 4]> = pieces
+            .iter()
+            .filter(|(n, _)| *n == "FrameT")
+            .map(|(_, r)| *r)
+            .collect();
+        assert_eq!(top[0], [3, -2, 8, 3]);
+        assert_eq!(top[1], [8, -2, 13, 3]);
+        assert_eq!(top.len(), 3, "two whole pieces and a half: {top:?}");
+        assert_eq!(top[2][2] - top[2][0], 2);
+        let last: Vec<_> = pieces.iter().rev().take(4).map(|(n, _)| *n).collect();
+        assert_eq!(
+            last,
+            ["FrameCornerLR", "FrameCornerLL", "FrameCornerUR", "FrameCornerUL"]
+        );
+        assert_eq!(pieces.last().unwrap().1, [15, 15, 20, 20]);
     }
 }

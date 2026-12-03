@@ -141,6 +141,12 @@ impl Painter {
             }),
             None => out.push(OverlayQuad::fill(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], line)),
         }
+        // `drawSkinnyBorder` around the window, one pixel outside it.
+        for (name, [l, t, r, b]) in
+            crate::map_preview::skinny_border(x - 1, y - 1, width + 2, height + 2)
+        {
+            out.extend(self.image_quad(name, [f(l), f(t), f(r), f(b)], [1.0; 4]));
+        }
     }
 
     /// One mapped image as a quad over `rect` (`left, top, right, bottom`).
