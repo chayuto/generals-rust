@@ -1761,6 +1761,15 @@ pub fn check_ready_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                     cx.sim.ai_join_team(slot);
                 }
             }
+            // `deleteInstance(team)` runs `TeamInQueue::~TeamInQueue`
+            // (`AIPlayer.cpp:3524-3536`, "If we have a team, activate it"), which
+            // activates the reinforced team when it was still waiting in the ready
+            // queue (its `onCreate` script then runs in the same frame).
+            if let Some(tf) = cx.teams.as_deref_mut() {
+                if let Some(t) = tf.team_mut(item.team_id) {
+                    t.set_active();
+                }
+            }
         } else {
             if let Some(tf) = cx.teams.as_deref_mut() {
                 if let Some(t) = tf.team_mut(item.team_id) {
