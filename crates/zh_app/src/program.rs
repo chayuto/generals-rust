@@ -46,6 +46,8 @@ pub struct Program<'a> {
     pub game: Option<App<SessionLogic<'static>>>,
     /// The setup the game was started from.
     pub setup: Option<SkirmishSetup>,
+    /// The frames the replay that plays holds (`None`: the game is not a replay).
+    replay_frames: Option<u32>,
     pub size: (i32, i32),
     /// The application should end.
     pub quit: bool,
@@ -140,6 +142,7 @@ pub fn shell_data(
             zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader),
         )),
         lan_name: "Player".to_owned(),
+        replay_rules: Some(zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader)),
         text,
         options: Options::load(&retail.user_dir),
         user_dir: retail.user_dir.clone(),
@@ -196,6 +199,7 @@ impl<'a> Program<'a> {
             shell,
             game: None,
             setup: None,
+            replay_frames: None,
             size: (width, height),
             quit: false,
             paused: false,
@@ -362,6 +366,16 @@ impl<'a> Program<'a> {
             return;
         };
         self.shell.data.quit_is_replay = game.logic.is_replay();
+        self.shell.data.quit_can_save = !game.logic.is_replay()
+            && !self.campaign_game
+            && !game.logic.networked()
+            && game.logic.setup.is_some();
+        self.shell.data.game_label = game
+            .logic
+            .setup
+            .as_ref()
+            .map(|s| s.map.clone())
+            .unwrap_or_default();
         self.shell.open_overlay(Overlay::Quit);
         self.paused = true;
     }
@@ -390,6 +404,13 @@ impl<'a> Program<'a> {
                     self.shell.close_overlay(Overlay::Disconnect);
                 }
                 self.shell.sync_disconnect(&screen);
+            }
+            // A replay ends with its recording.
+            if let Some(frames) = self.replay_frames {
+                if game.logic.frame() > frames {
+                    self.end_game();
+                }
+                return Ok(!self.quit);
             }
             // A campaign mission ends when its scripts say so (`Victory`, `Defeat`, the end
             // game timer): the skirmish victory conditions do not apply.
@@ -460,6 +481,22 @@ impl<'a> Program<'a> {
                     self.shell.data.score_campaign = None;
                     self.campaign_game = false;
                 }
+                ShellEvent::SaveGame(name) => {
+                    if let Some(game) = self.game.as_mut() {
+                        let result = game.save_game_as(&name);
+                        game.save_message = Some(crate::saves::message(result));
+                    }
+                }
+                ShellEvent::LoadGame(path) => {
+                    if let Err(m) = self.load_saved(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
+                ShellEvent::PlayReplay(path) => {
+                    if let Err(m) = self.start_replay(&path) {
+                        eprintln!("zh-app: {m}");
+                    }
+                }
                 ShellEvent::ResumeGame => self.paused = false,
                 ShellEvent::RestartGame if self.campaign_game => {
                     self.game = None;
@@ -492,11 +529,59 @@ impl<'a> Program<'a> {
         let mut app = self.retail.start_skirmish(&setup, w, h, true)?;
         app.edge_scroll = self.edge_scroll;
         app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
         self.shell.hide_shell();
         self.game = Some(app);
+        self.replay_frames = None;
         self.campaign_game = false;
         self.shell.data.score_campaign = None;
         self.setup = Some(setup);
+        self.paused = false;
+        self.over_since = None;
+        Ok(())
+    }
+
+    /// `TheGameState->loadGame`: over a game the game is replaced by the saved one; from the
+    /// shell the saved game's skirmish is started first, and the file is read into it.
+    pub fn load_saved(&mut self, path: &std::path::Path) -> Result<(), String> {
+        if self.game.is_none() {
+            let text = std::fs::read_to_string(path.with_extension("setup"))
+                .map_err(|e| format!("the saved game has no setup beside it: {e}"))?;
+            let setup = SkirmishSetup::from_text(&text)?;
+            if self
+                .shell
+                .top()
+                .is_some_and(|s| s.kind == crate::shell_menus::Kind::SaveLoad)
+            {
+                self.shell.pop_immediate(false);
+            }
+            self.start(setup)?;
+        }
+        let game = self.game.as_mut().ok_or("no game to load into")?;
+        let result = game.load_game_from(path);
+        self.paused = false;
+        self.over_since = None;
+        result
+    }
+
+    /// `RecorderClass::playbackFile`: the replay plays in the app, the shell hidden.
+    pub fn start_replay(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        // The game keeps reading the recording for as long as it plays: the bytes are kept for
+        // the rest of the run.
+        let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        let (w, h) = self.size;
+        let (mut app, frames) = self.retail.start_replay(bytes, w, h, true)?;
+        app.edge_scroll = self.edge_scroll;
+        app.apply_options(&self.shell.data.options.clone());
+        app.save_dir = Some(crate::saves::save_dir(&self.shell.data.user_dir));
+        self.shell.hide_shell();
+        self.game = Some(app);
+        self.setup = None;
+        self.campaign_game = false;
+        self.shell.data.score_campaign = None;
+        self.replay_frames = Some(frames);
         self.paused = false;
         self.over_since = None;
         Ok(())
@@ -567,6 +652,7 @@ impl<'a> Program<'a> {
             self.finish_campaign_mission();
         }
         self.game = None;
+        self.replay_frames = None;
         self.shell.close_overlay(Overlay::Disconnect);
         self.paused = false;
         self.over_since = None;

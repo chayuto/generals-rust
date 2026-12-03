@@ -13,8 +13,7 @@
 //!
 //! Not done, by screen:
 //! - Main menu: the faction logos shown while the cursor is over a button (the
-//!   `MainMenuFaction*` groups), the shell map behind the menu, the campaigns, load and replay
-//!   screens, Generals Online, the update check and the resolution dialog. The transition styles
+//!   `MainMenuFaction*` groups), Generals Online, the update check and the resolution dialog. The transition styles
 //!   `zh_client_core::transitions` does not port finish at once and move nothing, so the
 //!   drop-down panels are switched by hiding the others where the reference's transitions slide
 //!   them out.
@@ -24,7 +23,8 @@
 //!   [`SkirmishMenu::error`]).
 //! - Options: the video, network and advanced display options; the values the audio will use
 //!   are saved only.
-//! - Quit menu: save and load, the confirmation boxes, surrender.
+//! - Quit menu: the confirmation boxes, surrender. (The save and load screens are in
+//!   [`crate::save_menus`], the replay screen in [`crate::replay_menu`].)
 //! - Score screen: the winner markers, the chat list, the war school advice and the replay
 //!   button.
 
@@ -72,6 +72,12 @@ pub enum ShellEvent {
     ContinueCampaign,
     /// The score screen's OK: `setCampaign( "" )`.
     LeaveCampaign,
+    /// The save screen's save: the game is saved under this name (`TheGameState->saveGame`).
+    SaveGame(String),
+    /// The load screen's load: the saved game at this path (`TheGameState->loadGame`).
+    LoadGame(std::path::PathBuf),
+    /// The replay screen's load: the replay at this path (`TheRecorder->playbackFile`).
+    PlayReplay(std::path::PathBuf),
 }
 
 /// What a callback asks of the shell.
@@ -96,6 +102,8 @@ pub enum Overlay {
     Quit,
     /// `DisconnectScreen.wnd`, over a network game that has stalled.
     Disconnect,
+    /// `PopupSaveLoad.wnd`, over the quit menu of a game.
+    SaveLoad,
 }
 
 /// Which screen a layout is.
@@ -114,6 +122,11 @@ pub enum Kind {
     Challenge,
     /// The mission briefing, `SinglePlayerLoadScreen.wnd`.
     Briefing,
+    /// `SaveLoad.wnd` (from the main menu) and `PopupSaveLoad.wnd` (over a game).
+    SaveLoad,
+    SaveLoadPopup,
+    /// `ReplayMenu.wnd`.
+    Replay,
     Other,
 }
 
@@ -135,6 +148,9 @@ impl Kind {
             "langameoptionsmenu.wnd" => Kind::LanGame,
             "challengemenu.wnd" => Kind::Challenge,
             "singleplayerloadscreen.wnd" => Kind::Briefing,
+            "saveload.wnd" => Kind::SaveLoad,
+            "popupsaveload.wnd" => Kind::SaveLoadPopup,
+            "replaymenu.wnd" => Kind::Replay,
             _ => Kind::Other,
         }
     }
@@ -174,6 +190,12 @@ pub struct ShellData {
     pub score: Vec<ScoreRow>,
     /// Whether the quit menu is for a game that can be restarted (a skirmish) or a replay.
     pub quit_is_replay: bool,
+    /// What reading a replay's header needs of the game's rules (`None` when not loaded).
+    pub replay_rules: Option<zh_logic::gamelogic::game_logic::ReplayGameRules>,
+    /// Whether the game under the quit menu can be saved (a skirmish with its setup).
+    pub quit_can_save: bool,
+    /// What a new save is called until the player types a name (the map's name).
+    pub game_label: String,
     /// The LAN lobby of this machine, once the lobby screen has opened it.
     pub lan: Option<crate::lan_menus::LanSide>,
     /// How the lobby is made (it needs the game's rules and the maps).
@@ -204,6 +226,12 @@ impl ShellData {
         }
     }
 
+    /// Every map the archives have.
+    pub fn all_maps(&mut self) -> Vec<MapInfo> {
+        self.ensure_maps();
+        self.maps.clone()
+    }
+
     /// The multiplayer maps, for the skirmish screens.
     pub fn skirmish_maps(&mut self) -> Vec<MapInfo> {
         self.ensure_maps();
@@ -229,6 +257,8 @@ pub struct Menus {
     pub quit: QuitMenu,
     pub lan: crate::lan_menus::LanMenus,
     pub challenge: crate::campaign_menus::ChallengeMenu,
+    pub save_load: crate::save_menus::SaveLoadMenu,
+    pub replay: crate::replay_menu::ReplayMenu,
     /// How many of the disconnect screen's log lines are in its list.
     pub disconnect_logged: usize,
     /// Layouts that are shutting down and wait for their transitions: the layout, and whether the
@@ -260,6 +290,8 @@ impl GuiHost for Host<'_> {
             "LanLobbyMenuSystem" => crate::lan_menus::lobby_system(self, mgr, win, msg),
             "LanGameOptionsMenuSystem" => crate::lan_menus::game_system(self, mgr, win, msg),
             "ChallengeMenuSystem" => crate::campaign_menus::challenge_system(self, mgr, win, msg),
+            "SaveLoadMenuSystem" => crate::save_menus::system(self, mgr, win, msg),
+            "ReplayMenuSystem" => crate::replay_menu::system(self, mgr, win, msg),
             _ => Handled::Ignored,
         }
     }
@@ -780,7 +812,21 @@ fn main_button(h: &mut Host, mgr: &mut WindowManager, id: &str) {
             }
             h.set_group(mgr, "MainMenuSinglePlayerMenu");
         }
-        // The other buttons (load, replay, online) lead to screens not ported.
+        "ButtonLoadGame" | "ButtonReplay" => {
+            if blocked {
+                return;
+            }
+            h.menus.main.dont_allow_transitions = true;
+            h.menus.main.button_pushed = true;
+            show_drop_down(h, mgr, DropDown::LoadReplay);
+            h.reverse_group(mgr, "MainMenuLoadReplayMenuBackTransition");
+            h.push(if id == "ButtonLoadGame" {
+                "Menus/SaveLoad.wnd"
+            } else {
+                "Menus/ReplayMenu.wnd"
+            });
+        }
+        // The other buttons (online) lead to screens the port does not have.
         _ => {}
     }
 }
@@ -1509,9 +1555,10 @@ pub fn quit_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
         if let Some(w) = h.find(mgr, &format!("{prefix}:ButtonRestart")) {
             mgr.win_enable(w, !replay);
         }
-        // Saving and loading are not ported.
+        // Save and load are for a game with a setup to start again (a skirmish).
         if let Some(w) = h.find(mgr, &format!("{prefix}:ButtonSaveLoad")) {
-            mgr.win_enable(w, false);
+            let can = h.data.quit_can_save;
+            mgr.win_enable(w, can);
         }
     }
     mgr.layout_hide(layout, false);
@@ -1539,6 +1586,7 @@ pub fn quit_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut
                     h.cmds.push(Cmd::Event(ShellEvent::ExitGame));
                 }
                 "ButtonOptions" => h.cmds.push(Cmd::OpenOverlay(Overlay::Options)),
+                "ButtonSaveLoad" => h.cmds.push(Cmd::OpenOverlay(Overlay::SaveLoad)),
                 _ => {}
             }
             Handled::Handled

@@ -351,6 +351,9 @@ impl Shell {
             Kind::LanLobby => crate::lan_menus::lobby_init(&mut h, mgr, layout),
             Kind::LanGame => crate::lan_menus::game_init(&mut h, mgr, layout),
             Kind::Challenge => crate::campaign_menus::challenge_init(&mut h, mgr, layout),
+            Kind::SaveLoad => crate::save_menus::init(&mut h, mgr, layout, false),
+            Kind::SaveLoadPopup => crate::save_menus::init(&mut h, mgr, layout, true),
+            Kind::Replay => crate::replay_menu::init(&mut h, mgr, layout),
             Kind::Briefing => crate::campaign_menus::briefing_init(&mut h, mgr, layout),
             Kind::Credits | Kind::Other => {
                 mgr.layout_hide(layout, false);
@@ -439,6 +442,7 @@ impl Shell {
             Overlay::Quit if self.data.quit_is_replay => "Menus/QuitNoSave.wnd",
             Overlay::Quit => "Menus/QuitMenu.wnd",
             Overlay::Disconnect => "Menus/DisconnectScreen.wnd",
+            Overlay::SaveLoad => "Menus/PopupSaveLoad.wnd",
         };
         let Some(screen) = self.make_screen(file) else {
             return;
@@ -583,7 +587,7 @@ impl Shell {
                     return true;
                 }
                 Some(Kind::Score) => Some("ButtonOk"),
-                Some(Kind::Challenge) => Some("ButtonBack"),
+                Some(Kind::Challenge | Kind::SaveLoad | Kind::Replay) => Some("ButtonBack"),
                 _ => None,
             }
         };
