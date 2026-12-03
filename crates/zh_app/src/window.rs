@@ -4,13 +4,14 @@
 //! This code is compiled but has not been run: opening a window is the owner's step
 //! (`AGENTS.md` section 3, rule 5). It does what the offscreen loop does, once per redraw:
 //! the device events of the window go to [`App::input`], [`App::tick`] runs a client frame of the
-//! time since the last one, [`crate::render::draw`] draws the frame offscreen at the window's
-//! physical size, and [`zh_render::Presenter`] puts the pixels on the surface. The window asks for
+//! time since the last one, and [`crate::render::with_frame`] builds the frame for the window's
+//! physical size and [`zh_render::SurfaceRenderer`] draws it straight into the surface's texture
+//! (no read back and no upload; the offscreen path stays for the tests). The window asks for
 //! the next redraw as soon as one is done, so the client and the renderer run as fast as the
 //! display allows while the pacer holds the logic at 30 a second.
 //!
 //! Left out: the cursor image, fullscreen and the window's options, a pause when the window loses
-//! focus, text input, and drawing straight into the surface.
+//! focus, and text input.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -21,7 +22,7 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
-use zh_render::{Presenter, Renderer};
+use zh_render::SurfaceRenderer;
 
 use crate::app::{App, Logic};
 use crate::input_chain::InputEvent;
@@ -34,9 +35,8 @@ pub const WINDOW_SIZE: (f64, f64) = (1280.0, 720.0);
 /// Whether the game stops after `frame_limit` logic frames (a replay has an end).
 struct Handler<'a, L: Logic> {
     app: &'a mut App<L>,
-    renderer: Renderer,
     window: Option<Arc<Window>>,
-    presenter: Option<Presenter>,
+    surface: Option<SurfaceRenderer>,
     last: Instant,
     cursor: PhysicalPosition<f64>,
     frame_limit: Option<u32>,
@@ -49,7 +49,7 @@ impl<L: Logic> Handler<'_, L> {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        let (Some(window), Some(presenter)) = (&self.window, self.presenter.as_mut()) else {
+        let (Some(window), Some(surface)) = (&self.window, self.surface.as_mut()) else {
             return;
         };
         let now = Instant::now();
@@ -68,16 +68,13 @@ impl<L: Logic> Handler<'_, L> {
             event_loop.exit();
             return;
         }
-        let (w, h) = presenter.size();
-        match render::draw(self.app, &self.renderer, w, h) {
-            Ok(pixels) => {
-                presenter.present(&pixels, w, h);
-            }
-            Err(e) => {
-                self.error = Some(e);
-                event_loop.exit();
-                return;
-            }
+        let (w, h) = surface.size();
+        if let Err(e) = render::with_frame(self.app, w, h, |scene, extras| {
+            surface.render(scene, extras)
+        }) {
+            self.error = Some(e);
+            event_loop.exit();
+            return;
         }
         window.request_redraw();
     }
@@ -100,14 +97,14 @@ impl<L: Logic> ApplicationHandler for Handler<'_, L> {
             }
         };
         let size = window.inner_size();
-        let Some(presenter) = Presenter::new(window.clone(), size.width, size.height) else {
+        let Some(surface) = SurfaceRenderer::new(window.clone(), size.width, size.height) else {
             self.error = Some("no GPU adapter can draw on the window".into());
             event_loop.exit();
             return;
         };
         self.app.edge_scroll = true;
         self.app.resize(size.width as i32, size.height as i32);
-        self.presenter = Some(presenter);
+        self.surface = Some(surface);
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
@@ -117,7 +114,7 @@ impl<L: Logic> ApplicationHandler for Handler<'_, L> {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                if let Some(p) = self.presenter.as_mut() {
+                if let Some(p) = self.surface.as_mut() {
                     p.resize(size.width, size.height);
                 }
                 self.app.resize(size.width as i32, size.height as i32);
@@ -171,14 +168,12 @@ impl<L: Logic> ApplicationHandler for Handler<'_, L> {
 /// Opens a window and runs the game in it until it is closed (or `frame_limit` logic frames have
 /// run). Needs a display and a GPU: the caller is a person at the machine.
 pub fn run<L: Logic>(app: &mut App<L>, frame_limit: Option<u32>) -> Result<(), String> {
-    let renderer = Renderer::new().ok_or("no GPU adapter")?;
     let event_loop = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut handler = Handler {
         app,
-        renderer,
         window: None,
-        presenter: None,
+        surface: None,
         last: Instant::now(),
         cursor: PhysicalPosition::new(0.0, 0.0),
         frame_limit,

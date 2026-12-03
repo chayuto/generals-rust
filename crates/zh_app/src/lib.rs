@@ -16,12 +16,16 @@
 //! is used freely here.
 
 pub mod app;
+pub mod bar_host;
+pub mod control_bar_ui;
 pub mod host;
 pub mod input_chain;
 pub mod keys;
 pub mod pacer;
+pub mod radar_ui;
 pub mod render;
 pub mod retail;
+pub mod selection_ui;
 pub mod skirmish;
 pub mod view;
 pub mod window;

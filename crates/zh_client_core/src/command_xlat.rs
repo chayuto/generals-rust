@@ -206,6 +206,14 @@ pub trait CommandHost {
     fn command_select_count(&self) -> Int {
         0
     }
+    /// `getWeaponSlot()` and `getMaxShotsToFire()` of the pending GUI command's button.
+    fn gui_weapon(&self) -> (Int, Int) {
+        (0, 0x7fff_ffff)
+    }
+    /// `getSpecialPowerTemplate()->getID()` of the pending GUI command's button.
+    fn gui_special_power(&self) -> Option<Int> {
+        None
+    }
     /// `TheMouse->isClick` (the 2d form) for the right button; the selection translator has the
     /// 3d form.
     fn right_click_is_click(

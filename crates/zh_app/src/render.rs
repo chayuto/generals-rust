@@ -1,27 +1,28 @@
 //! A frame of the game as pixels: the terrain of the map, each object's model (or a box), and the
 //! particles, drawn by `zh_render` offscreen from the app's view.
 //!
-//! The scene is built the way `crates/zh_render/examples/render_replay.rs` builds it, from the
-//! live client's drawables each frame. Left out of this first slice (the example has them): the
-//! roads, the water areas, the decal and volume shadows, the shroud and fog of war, and the
-//! selection circles and health bars. A frame shows retail content, so never commit one.
+//! The scene is built by `zh_client_core::frame_scene::build_frame_layers`, the function
+//! `crates/zh_render/examples/render_replay.rs` calls too, so the example and the app draw the same
+//! layers: models or boxes, roads, decal shadows, water, particles and the shroud of the viewing
+//! player. Over it come the selection health bars and the drag box (`crate::selection_ui`).
+//! A frame shows retail content, so never commit one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use zh_assets::map;
+use zh_client_core::frame_scene::{build_frame_layers, FrameSource, MapLayers, WaterRules};
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
-use zh_client_core::model_scene::ObjectDraw;
-use zh_client_core::particle_draw::gather_batches;
 use zh_client_core::terrain_mesh::{build_terrain_mesh, MeshOptions, TerrainMesh};
-use zh_common::types::ObjectId;
+use zh_logic::sim::RulesRegistry;
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{
-    build_atlas, procedural_class_image, texture_key, view_projection, BoxInstance, Extras, Image,
-    Renderer, TextureKey,
+    box_instances, build_atlas, frame_extras, procedural_class_image, texture_key, view_projection,
+    Extras, Image, Renderer, TextureKey,
 };
 
 use crate::app::{App, Logic};
+use crate::selection_ui::selection_overlay;
 
 /// Reads a file of the installed game by its archive path (`Art\Textures\x.tga`).
 pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
@@ -30,6 +31,14 @@ pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
 pub struct MapScene {
     pub mesh: TerrainMesh,
     pub atlas: Image,
+    /// The roads and water of the map.
+    pub layers: MapLayers,
+    /// The mean colour of each source tile (`TileData::getRGBDataForWidth(1)`), by tile index, and
+    /// the tile of each cell with the map's size and border, for the radar's terrain colours
+    /// (`WorldHeightMap::getTerrainColorAt`).
+    pub tile_means: Vec<[u8; 3]>,
+    pub cell_tiles: Vec<i16>,
+    pub cell_dims: (i32, i32, i32),
     read: FileReader,
     textures: BTreeMap<TextureKey, Image>,
     /// Textures that could not be read, so they are not asked for again.
@@ -61,7 +70,12 @@ fn terrain_textures(ini: &str) -> Vec<(String, String)> {
 
 impl MapScene {
     /// The terrain of a map's bytes (compressed or not), its tile atlas from the game's textures.
-    pub fn build(map_bytes: &[u8], read: FileReader) -> Result<Self, String> {
+    pub fn build(
+        map_bytes: &[u8],
+        read: FileReader,
+        rules: &RulesRegistry,
+        water: &WaterRules,
+    ) -> Result<Self, String> {
         let raw = map::decompress(map_bytes).map_err(|e| format!("{e:?}"))?;
         let visual = map::parse(&raw).map_err(|e| format!("{e:?}"))?;
         let mesh =
@@ -89,9 +103,40 @@ impl MapScene {
             })
             .collect();
         let atlas = build_atlas(&mesh.atlas, &widths, &images);
+        let layers = MapLayers::build(&visual, &raw, &mesh, rules, water);
+        let side = (zh_client_core::terrain_mesh::TILE_PIXEL_EXTENT / zh_render::ATLAS_SCALE) as u32;
+        let tile_means: Vec<[u8; 3]> = (0..mesh.atlas.tile_loc.len())
+            .map(|t| {
+                if !mesh.atlas.tile_present[t] {
+                    return [0; 3];
+                }
+                let (px, py) = mesh.atlas.tile_loc[t];
+                let (x0, y0) = (
+                    (px / zh_render::ATLAS_SCALE) as u32,
+                    (py / zh_render::ATLAS_SCALE) as u32,
+                );
+                let mut sum = [0u32; 3];
+                for y in y0..(y0 + side).min(atlas.height) {
+                    for x in x0..(x0 + side).min(atlas.width) {
+                        let i = ((y * atlas.width + x) * 4) as usize;
+                        for c in 0..3 {
+                            sum[c] += u32::from(atlas.rgba[i + c]);
+                        }
+                    }
+                }
+                let n = (side * side).max(1);
+                [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
+            })
+            .collect();
+        let hm = visual.height_map.as_ref();
+        let cell_dims = hm.map_or((0, 0, 0), |h| (h.width, h.height, h.border_size));
         Ok(Self {
+            tile_means,
+            cell_tiles: bt.tile_ndxes.clone(),
+            cell_dims,
             mesh,
             atlas,
+            layers,
             read,
             textures: BTreeMap::new(),
             missing: BTreeSet::new(),
@@ -100,7 +145,7 @@ impl MapScene {
 
     /// Loads the texture a model names (`Art\Textures` as a TGA or a DDS), recoloured by the house
     /// colour when it is a `ZHC` texture, unless the cache has it.
-    fn ensure_texture(&mut self, name: &str, color: i32) {
+    pub fn ensure_texture(&mut self, name: &str, color: i32) {
         let key = texture_key(name, color);
         if self.textures.contains_key(&key) || self.missing.contains(&key) {
             return;
@@ -136,13 +181,14 @@ impl MapScene {
     }
 }
 
-/// Draws the app's view of the game into `width` by `height` RGBA pixels.
-pub fn draw<L: Logic>(
+/// Builds one frame's scene for the app's view and hands it, with its extras, to `f`: the
+/// offscreen path reads the pixels back, the window path draws into its surface.
+pub fn with_frame<L: Logic, R>(
     app: &mut App<L>,
-    renderer: &Renderer,
     width: u32,
     height: u32,
-) -> Result<Vec<u8>, String> {
+    f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
+) -> Result<R, String> {
     let App {
         logic,
         view,
@@ -150,68 +196,67 @@ pub fn draw<L: Logic>(
         effects,
         models,
         scene,
+        tracker,
+        shroud_player,
+        toggles,
+        ui,
+        control_bar,
+        radar,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
     let scene = scene.as_mut().ok_or("this game has no map to draw")?;
     view.resize(width as i32, height as i32);
     let camera = view.camera();
-
-    // The objects: each drawable's model for its condition, posed and coloured by its player; a
-    // box where the template has no model.
-    let mut boxes = Vec::new();
-    let mut objects: Vec<ObjectDraw> = Vec::new();
-    let world = &sim.world;
-    for raw in 1..world.next_object_id {
-        let id = ObjectId(raw);
-        let Some(rec) = world
-            .objects
-            .slot_by_id(id)
-            .and_then(|s| world.objects.get(s))
-        else {
-            continue;
-        };
-        let color = sim.player_of_team(rec.team_id).map_or(0, |pl| pl.color);
-        let drawn = match models.as_mut() {
-            Some(m) => client.object_draws(sim, id, &mut m.assets, color),
-            None => Vec::new(),
-        };
-        if drawn.is_empty() {
-            let p = rec.thing.get_position();
-            let g = &rec.geometry;
-            let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
-            boxes.push(BoxInstance {
-                center: [p.x, p.y, p.z],
-                size: [
-                    major * 2.0,
-                    minor * 2.0,
-                    g.get_max_height_above_position().max(6.0),
-                ],
-                yaw: rec.thing.get_orientation(),
-                color: [0.6, 0.6, 0.6],
-            });
-        }
-        objects.extend(drawn);
-    }
-    let batches = effects
-        .as_ref()
-        .map(|e| gather_batches(&e.particles))
-        .unwrap_or_default();
-    for obj in &objects {
+    let layers = build_frame_layers(
+        &FrameSource {
+            sim,
+            frame: logic.frame(),
+            local_player: *shroud_player,
+            map: &scene.layers,
+            mesh: &scene.mesh,
+            client,
+            tracker,
+            effects: effects.as_ref(),
+            toggles: *toggles,
+        },
+        models.as_mut().map(|m| &mut m.assets),
+    );
+    for obj in &layers.objects {
         for g in obj.meshes.iter().flat_map(|m| &m.groups) {
             if let Some(name) = &g.texture {
                 scene.ensure_texture(name, obj.house_color);
             }
         }
     }
-    for b in &batches {
+    for b in &layers.batches {
         scene.ensure_texture(&b.texture.to_ascii_lowercase(), 0);
+    }
+    let boxes = box_instances(&layers);
+    let mut overlay = selection_overlay(sim, ui, view);
+    // The control bar under the selection feedback's rectangles, over the frame.
+    let bar_textures;
+    if let Some(bar) = control_bar.as_mut() {
+        let mut quads = bar.quads(width as i32, height as i32);
+        let mut textures = bar.overlay_textures();
+        if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
+            radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);
+            textures.push(zh_render::OverlayTexture {
+                id: crate::radar_ui::RADAR_TEXTURE_ID,
+                image: &radar.terrain,
+            });
+        }
+        quads.append(&mut overlay);
+        overlay = quads;
+        bar_textures = textures;
+    } else {
+        bar_textures = Vec::new();
     }
     let frame = zh_render::Scene {
         mesh: &scene.mesh,
         atlas: &scene.atlas,
         boxes: &boxes,
-        objects: &objects,
+        objects: &layers.objects,
         textures: &scene.textures,
         view_proj: view_projection(&camera, 10.0),
         width,
@@ -219,9 +264,21 @@ pub fn draw<L: Logic>(
         clear: [0.05, 0.07, 0.12],
     };
     let extras = Extras {
-        shroud: None,
-        fog_light: 1.0,
-        particles: &batches,
+        overlay: &overlay,
+        overlay_textures: &bar_textures,
+        ..frame_extras(&layers)
     };
-    Ok(renderer.render_with(&frame, &extras))
+    Ok(f(&frame, &extras))
+}
+
+/// Draws the app's view of the game into `width` by `height` RGBA pixels, offscreen.
+pub fn draw<L: Logic>(
+    app: &mut App<L>,
+    renderer: &Renderer,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    with_frame(app, width, height, |scene, extras| {
+        renderer.render_with(scene, extras)
+    })
 }

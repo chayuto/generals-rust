@@ -16,21 +16,24 @@
 //! separate ([`crate::render`]) and runs once per client frame at most.
 //!
 //! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
-//! audio, the shell and the control bar, the pause and speed controls, the time-frozen and
+//! audio, the shell, the pause and speed controls, the time-frozen and
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
 
+use zh_client_core::frame_scene::LayerToggles;
 use zh_client_core::live_client::LiveClient;
 use zh_client_core::live_effects::LiveEffects;
 use zh_client_core::model_assets::{ModelAssets, Plain};
 use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
+use zh_client_core::shroud::ShroudTracker;
 use zh_common::io::recorder::ReplayCommand;
 use zh_common::types::{Int, UnsignedInt};
 use zh_logic::gamelogic::session::{Checkpoint, GameSession};
 use zh_logic::sim::SimContext;
 
 use crate::host::{AppHost, UiState};
-use crate::input_chain::{InputChain, InputEvent};
+use crate::control_bar_ui::BarMouse;
+use crate::input_chain::{network_commands, InputChain, InputEvent};
 use crate::pacer::FramePacer;
 use crate::view::TacticalView;
 
@@ -145,6 +148,17 @@ pub struct App<L: Logic> {
     pub models: Option<Models>,
     /// The map's terrain, for drawing.
     pub scene: Option<crate::render::MapScene>,
+    /// The control bar's windows, drawn over the frame.
+    pub control_bar: Option<crate::control_bar_ui::ControlBarUi>,
+    /// The radar window's content (made when the map and the bar exist).
+    pub radar: Option<crate::radar_ui::RadarUi>,
+    /// The player whose shroud and fog the frame shows (`None` shows everything). A skirmish
+    /// shows the human's, a replay viewer chooses with `--player`.
+    pub shroud_player: Option<Int>,
+    /// `Drawable::m_shroudClearFrame`, per object, for the shroud player.
+    pub tracker: ShroudTracker,
+    /// Which layers a frame builds.
+    pub toggles: LayerToggles,
     /// The wall clock in milliseconds: the sum of the client frames' lengths.
     pub time_ms: UnsignedInt,
     /// Client frames run (`TheGameClient->getFrame()` counts logic frames; this counts draws).
@@ -155,6 +169,10 @@ pub struct App<L: Logic> {
     pub local_player: Int,
     /// Commands for the logic's next frame.
     outbox: Vec<ReplayCommand>,
+    /// Left button events over the control bar, for the next client frame.
+    bar_events: Vec<(BarMouse, Int, Int)>,
+    /// Orders given by a click on the radar, for the next client frame.
+    radar_messages: Vec<zh_logic::gamelogic::message_stream::GameMessage>,
     /// Every command the translators sent to the logic, for a test to look at.
     pub sent: Vec<(UnsignedInt, ReplayCommand)>,
 }
@@ -178,17 +196,109 @@ impl<L: Logic> App<L> {
             effects: None,
             models: None,
             scene: None,
+            control_bar: None,
+            radar: None,
+            shroud_player: None,
+            tracker: ShroudTracker::default(),
+            toggles: LayerToggles::default(),
             time_ms: 0,
             client_frames: 0,
             edge_scroll: false,
             local_player,
             outbox: Vec::new(),
+            bar_events: Vec::new(),
+            radar_messages: Vec::new(),
             sent: Vec::new(),
+        }
+    }
+
+    /// Chooses the player whose view the frame shows: its shroud and fog, and the effects it
+    /// can see (`None`: everything).
+    pub fn set_viewer(&mut self, player: Option<Int>) {
+        self.shroud_player = player;
+        if let Some(e) = self.effects.as_mut() {
+            e.local_player = player;
         }
     }
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // A click or the wheel over a window of the control bar is the interface's, not the
+        // world's (`GameWindowManager::winProcessMouseEvent` before the translators). The left
+        // button goes to the bar's windows at the next client frame.
+        // The radar window: a left click moves the camera, a right click orders the selection to
+        // that spot (`RadarWindowInput`).
+        if let (Some(bar), Some(radar), Some(sim)) =
+            (&self.control_bar, &self.radar, self.logic.sim())
+        {
+            let scene = self.scene.as_ref();
+            let at = match event {
+                InputEvent::LeftDown { x, y }
+                | InputEvent::RightDown { x, y }
+                | InputEvent::LeftUp { x, y }
+                | InputEvent::RightUp { x, y } => Some((x, y)),
+                _ => None,
+            };
+            if let (Some((x, y)), Some(window)) = (at, bar.radar_rect()) {
+                let inside = x >= window.0
+                    && y >= window.1
+                    && x < window.0 + window.2
+                    && y < window.1 + window.3;
+                if inside && crate::radar_ui::RadarUi::player_has_radar(sim) {
+                    match event {
+                        InputEvent::LeftDown { .. } => {
+                            if let Some(p) = radar.pixel_to_world(sim, scene, window, (x, y)) {
+                                self.view.look_at(p);
+                            }
+                        }
+                        InputEvent::RightDown { .. } if !self.ui.selected.is_empty() => {
+                            if let Some(p) = radar.pixel_to_world(sim, scene, window, (x, y)) {
+                                let mut m = zh_logic::gamelogic::message_stream::GameMessage::new(
+                                    zh_logic::gamelogic::message_stream::GameMessageType::MsgDoMoveto,
+                                    0,
+                                );
+                                m.append_location_argument(p);
+                                self.radar_messages.push(m);
+                            }
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some(bar) = &self.control_bar {
+            let at = match event {
+                InputEvent::LeftDown { x, y }
+                | InputEvent::LeftUp { x, y }
+                | InputEvent::RightDown { x, y }
+                | InputEvent::RightUp { x, y }
+                | InputEvent::MiddleDown { x, y }
+                | InputEvent::MiddleUp { x, y }
+                | InputEvent::Wheel { x, y, .. } => Some((x, y)),
+                _ => None,
+            };
+            if let Some((x, y)) = at.filter(|&(x, y)| bar.wants_mouse(x, y)) {
+                match event {
+                    InputEvent::LeftDown { .. } => self.bar_events.push((BarMouse::LeftDown, x, y)),
+                    InputEvent::LeftUp { .. } => self.bar_events.push((BarMouse::LeftUp, x, y)),
+                    _ => {}
+                }
+                return;
+            }
+        }
+        // Escape drops a pending target mode or placement. The reference has no such key (Escape
+        // opens its quit menu, which this app does not have yet); the right click is the
+        // reference's way, and this is the app's convenience on top.
+        if let InputEvent::KeyDown(zh_client_core::input::KEY_ESC) = event {
+            if self.ui.gui_command.is_some() || self.ui.pending_build.is_some() {
+                self.ui.gui_command = None;
+                self.ui.attack_move = false;
+                self.ui.pending_build = None;
+                self.ui.place_start = None;
+                return;
+            }
+        }
         self.input.push(event, self.time_ms);
     }
 
@@ -211,6 +321,20 @@ impl<L: Logic> App<L> {
             .wrapping_add((dt * 1000.0).round() as UnsignedInt);
         // GameClient::update: raw messages from the devices.
         self.input.poll(self.time_ms, self.client_frames);
+        // The control bar's windows take the clicks over them (`GameClient::update`'s window
+        // translator), and the commands they make go to the logic with the rest.
+        let bar_messages = {
+            let events = std::mem::take(&mut self.bar_events);
+            let mut messages = Vec::new();
+            if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+                for (kind, x, y) in events {
+                    messages.extend(bar.mouse_event(sim, &mut self.ui, kind, x, y));
+                }
+            }
+            messages
+        };
+        let mut bar_messages = bar_messages;
+        bar_messages.append(&mut self.radar_messages);
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
         let commands = {
@@ -230,6 +354,9 @@ impl<L: Logic> App<L> {
             ..TickReport::default()
         };
         let frame = self.logic.frame();
+        let mut commands = commands;
+        commands.extend(network_commands(&bar_messages, self.local_player));
+        report.commands = commands.len();
         self.sent
             .extend(commands.iter().cloned().map(|c| (frame, c)));
         self.outbox.extend(commands);
@@ -239,6 +366,19 @@ impl<L: Logic> App<L> {
             self.logic.step(commands)?;
             self.client_step();
             report.logic_stepped = true;
+        }
+        // The radar is made once the map and the simulation are there, and follows the logic.
+        if let (None, Some(sim), Some(_)) = (&self.radar, self.logic.sim(), &self.control_bar) {
+            self.radar = Some(crate::radar_ui::RadarUi::new(sim, self.scene.as_ref()));
+        }
+        if let (Some(radar), Some(sim), true) =
+            (self.radar.as_mut(), self.logic.sim(), report.logic_stepped)
+        {
+            radar.observe(sim, sim.world.frame);
+        }
+        // `ControlBar::update`: the bar follows the selection and the logic's new state.
+        if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            bar.update(sim, &mut self.ui, self.client_frames);
         }
         self.client_frames += 1;
         Ok(report)
@@ -256,6 +396,9 @@ impl<L: Logic> App<L> {
         }
         if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
             effects.update(sim, &self.client, &mut models.assets, frame);
+        }
+        if let Some(player) = self.shroud_player {
+            self.tracker.observe(sim, player, frame);
         }
         // What was selected and has died is no longer selected.
         let dead = |id: zh_common::types::ObjectId| {

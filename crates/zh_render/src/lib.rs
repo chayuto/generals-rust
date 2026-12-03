@@ -10,6 +10,8 @@
 
 pub mod atlas;
 mod exec;
+pub mod overlay;
+pub mod frame;
 pub mod particles;
 pub mod png;
 pub mod present;
@@ -19,7 +21,9 @@ mod view;
 
 pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
 pub use exec::block_on;
-pub use present::Presenter;
+pub use frame::{box_instances, frame_extras};
+pub use overlay::{OverlayQuad, OverlayTexture};
+pub use present::{Presenter, SurfaceRenderer};
 pub use renderer::{
     texture_key, Blend, BoxInstance, Extras, Renderer, Scene, ShroudImage, TextureKey,
 };

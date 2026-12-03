@@ -11,11 +11,23 @@
 
 use std::collections::BTreeSet;
 
-use zh_client_core::command_xlat::{ActionType, CanAttackResult, CommandHost, SelectionRule};
+use zh_client_core::command_xlat::{
+    ActionType, CanAttackResult, CommandEvaluateType, CommandHost, IssuedOrder, SelectionRule,
+};
+use zh_client_core::gui_command_xlat::{combat_drop_order, fire_weapon_order, special_power_order};
+use zh_client_core::select_xlat::GuiCommandView;
+use zh_logic::rules::command_button::{
+    CommandButton, GuiCommandType, COMMAND_OPTION_NEED_OBJECT_TARGET,
+};
 use zh_client_core::look_at::{ViewHost, ViewLocation};
-use zh_client_core::place_xlat::PlaceHost;
+use zh_client_core::place_xlat::{PendingBuild, PlaceHost};
+use zh_logic::modules::module::CanMakeType;
+use zh_logic::player::build_assistant::{is_location_legal_to_build, legal_options, LegalBuildCode, PlacementQuery};
+use zh_logic::arena::ThingTemplateId;
+use zh_logic::sim::SimView;
 use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost};
-use zh_client_core::xlat::ClientHost;
+use zh_client_core::xlat::{ClientHost, UiHint};
+use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_common::math::{Coord2D, Coord3D, ICoord2D, IRegion2D};
 use zh_common::types::{DrawableId, Int, ObjectId, Real, Relationship, UnsignedInt};
 use zh_logic::player::squad::is_selectable;
@@ -26,6 +38,18 @@ use crate::view::TacticalView;
 
 /// How many kinds a `KindOfMaskType` has.
 const KIND_COUNT: i32 = 117;
+
+/// The `KindOfMaskType` of a template as the client's masks.
+pub fn kind_mask(template: &zh_logic::object::thing_template::ThingTemplate) -> KindMask {
+    let mut kinds: KindMask = 0;
+    for k in 0..KIND_COUNT {
+        let kind = KindOfType::from_i32(k);
+        if template.is_kind_of(kind) != 0 {
+            kinds |= kind_bit(kind);
+        }
+    }
+    kinds
+}
 
 /// What `InGameUI` keeps between frames.
 #[derive(Debug, Default, Clone)]
@@ -50,6 +74,36 @@ pub struct UiState {
     /// `Mouse::setCursor`'s index; `0` is the arrow.
     pub cursor: Int,
     pub mouse_locked: bool,
+    /// `m_dragSelectRegion` while a drag select is under way (`BeginAreaSelect` of the hint spy).
+    pub drag_region: Option<IRegion2D>,
+    /// `getMousedOverDrawableID`: the drawable under the cursor.
+    pub hovered: Option<ObjectId>,
+    /// `InGameUI::m_pendingPlaceType` and `m_pendingPlaceSourceObjectID`: the structure a
+    /// build button is placing, and the builder it was clicked for.
+    pub pending_build: Option<PendingPlace>,
+    /// `getPlacementPoints`: where the placement was anchored and where the drag has reached
+    /// (screen pixels); `None` before the anchoring click.
+    pub place_start: Option<ICoord2D>,
+    pub place_end: ICoord2D,
+    /// `InGameUI::setGUICommand`: the button waiting for a target (an index into the command
+    /// store).
+    pub gui_command: Option<usize>,
+    /// `InGameUI::message`: the labels the interface said, in order.
+    pub messages: Vec<String>,
+    /// `TheEva->setShouldPlay(EVA_InsufficientFunds)` count.
+    pub eva_insufficient_funds: u32,
+    /// The next production id `requestUniqueUnitID` hands out for a factory whose queue the
+    /// logic has not yet seen a click for.
+    pub next_unit_id: std::collections::BTreeMap<ObjectId, Int>,
+}
+
+/// A structure being placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingPlace {
+    /// `ThingTemplate::getTemplateID`.
+    pub template_id: Int,
+    /// The builder (`getPendingPlaceSourceObjectID`).
+    pub source: ObjectId,
 }
 
 /// What a pass of the translators can see and change.
@@ -92,13 +146,7 @@ impl AppHost<'_> {
         let sim = self.sim?;
         let rec = self.record(id)?;
         let template = rec.thing.get_template(&sim.rules.thing_factory);
-        let mut kinds: KindMask = 0;
-        for k in 0..KIND_COUNT {
-            let kind = KindOfType::from_i32(k);
-            if template.is_kind_of(kind) != 0 {
-                kinds |= kind_bit(kind);
-            }
-        }
+        let kinds = kind_mask(template);
         let owner = sim.player_of_team(rec.team_id).map(|p| p.index);
         let local = self.local_player();
         let locally_controlled = owner == Some(local);
@@ -160,6 +208,12 @@ impl AppHost<'_> {
             .max((ux - x).abs())
             .max((uy - y).abs());
         Some((x, y, radius.max(8)))
+    }
+
+    /// The `CommandButton` waiting for a target (`InGameUI::getGUICommand`).
+    fn gui_button(&self) -> Option<&CommandButton> {
+        let id = self.ui.gui_command?;
+        self.sim?.rules.command_store.button(id)
     }
 
     /// The ground height under a point, or 0 with no map.
@@ -286,6 +340,26 @@ impl SelectionHost for AppHost<'_> {
     fn ui_select_count(&self) -> Int {
         self.ui.selected.len() as Int
     }
+    fn ui_gui_command(&self) -> Option<zh_client_core::select_xlat::GuiCommandView> {
+        let b = self.gui_button()?;
+        Some(zh_client_core::select_xlat::GuiCommandView {
+            command: b.command,
+            options: b.options,
+        })
+    }
+    fn ui_clear_gui_command(&mut self) {
+        self.ui.gui_command = None;
+    }
+    fn ui_clear_attack_move_to_mode(&mut self) {
+        self.ui.attack_move = false;
+    }
+    fn ui_pending_place_source_object_id(&self) -> ObjectId {
+        self.ui.pending_build.map_or(ObjectId::INVALID, |p| p.source)
+    }
+    fn ui_cancel_place_build(&mut self) {
+        self.ui.pending_build = None;
+        self.ui.place_start = None;
+    }
     fn ui_prevent_left_click_deselection(&self) -> bool {
         self.ui.prevent_left_click_deselection
     }
@@ -364,7 +438,93 @@ impl SelectionHost for AppHost<'_> {
     }
 }
 
-impl PlaceHost for AppHost<'_> {}
+impl PlaceHost for AppHost<'_> {
+    fn place_pending_build(&self) -> Option<PendingBuild> {
+        let p = self.ui.pending_build?;
+        let sim = self.sim?;
+        let line = sim
+            .rules
+            .thing_factory
+            .find_by_template_id_final(p.template_id as zh_common::types::UnsignedShort)
+            .is_some_and(|t| t.is_kind_of(KindOfType::LineBuild) != 0);
+        Some(PendingBuild {
+            template_id: p.template_id,
+            is_line_build: line,
+        })
+    }
+    fn place_is_anchored(&self) -> bool {
+        self.ui.place_start.is_some()
+    }
+    fn place_set_start(&mut self, start: Option<ICoord2D>) {
+        self.ui.place_start = start;
+        if let Some(s) = start {
+            self.ui.place_end = s;
+        }
+    }
+    fn place_set_end(&mut self, end: ICoord2D) {
+        self.ui.place_end = end;
+    }
+    fn place_points(&self) -> (ICoord2D, ICoord2D) {
+        (self.ui.place_start.unwrap_or_default(), self.ui.place_end)
+    }
+    fn place_radius_cursor_none(&mut self) {}
+    fn place_builder(&self) -> Option<ObjectId> {
+        let p = self.ui.pending_build?;
+        self.record(p.source).map(|r| r.id)
+    }
+    fn place_cancel(&mut self) {
+        self.ui.pending_build = None;
+        self.ui.place_start = None;
+    }
+    fn place_can_make(&self, builder: ObjectId, build: PendingBuild) -> CanMakeType {
+        let Some(sim) = self.sim else {
+            return CanMakeType::Ok;
+        };
+        let Some(slot) = sim.world.objects.slot_by_id(builder) else {
+            return CanMakeType::NoPrereq;
+        };
+        sim.production_can_make_unit(slot, ThingTemplateId(build.template_id as u32), None)
+    }
+    fn place_is_location_legal(
+        &mut self,
+        builder: ObjectId,
+        build: PendingBuild,
+        at: Coord3D,
+        angle: Real,
+    ) -> LegalBuildCode {
+        let Some(sim) = self.sim else {
+            return LegalBuildCode::Ok;
+        };
+        let options = legal_options::CLEAR_PATH
+            | legal_options::TERRAIN_RESTRICTIONS
+            | legal_options::NO_OBJECT_OVERLAP
+            | legal_options::SHROUD_REVEALED
+            | legal_options::USE_QUICK_PATHFIND;
+        let extent = sim
+            .terrain
+            .terrain_logic()
+            .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+        let query = PlacementQuery {
+            pos: &at,
+            what: ThingTemplateId(build.template_id as u32),
+            angle,
+            options,
+            builder: sim.world.objects.slot_by_id(builder),
+            skirmish_ai: false,
+            pathfind_extent: &extent,
+        };
+        is_location_legal_to_build(sim, &query)
+    }
+    fn place_message(&mut self, label: &str) {
+        self.ui.messages.push(label.to_owned());
+    }
+    fn place_eva_insufficient_funds(&mut self) {
+        self.ui.eva_insufficient_funds += 1;
+    }
+    fn place_logic_frame(&self) -> UnsignedInt {
+        self.sim.map_or(0, |s| s.world.frame)
+    }
+}
 
 impl CommandHost for AppHost<'_> {
     fn ui_is_waypoint_mode(&self) -> bool {
@@ -384,12 +544,105 @@ impl CommandHost for AppHost<'_> {
     }
     fn can_selected_do_action(
         &self,
-        _action: ActionType,
-        _target: Option<ObjectId>,
-        _rule: SelectionRule,
+        action: ActionType,
+        target: Option<ObjectId>,
+        rule: SelectionRule,
         _special: bool,
     ) -> bool {
-        false
+        // Only the rally point is answered: `InGameUI::canSelectedObjectsDoAction` with
+        // `ACTIONTYPE_SET_RALLY_POINT` wants no object under the cursor and a locally controlled
+        // `KINDOF_AUTO_RALLYPOINT` object.
+        if action != ActionType::SetRallyPoint || target.is_some() || self.ui.selected.is_empty()
+        {
+            return false;
+        }
+        let can = |id: &ObjectId| {
+            self.view_of(*id).is_some_and(|d| {
+                d.is_kind_of(KindOfType::AutoRallyPoint)
+                    && d.object.is_some_and(|o| o.locally_controlled)
+            })
+        };
+        match rule {
+            SelectionRule::Any => self.ui.selected.iter().any(can),
+            SelectionRule::All => self.ui.selected.iter().all(can),
+        }
+    }
+    fn gui_weapon(&self) -> (Int, Int) {
+        self.gui_button()
+            .map_or((0, 0x7fff_ffff), |b| (b.weapon_slot as Int, b.max_shots_to_fire))
+    }
+    fn gui_special_power(&self) -> Option<Int> {
+        self.gui_button()?.special_power_id.map(|p| p as Int)
+    }
+    /// `InGameUI::canSelectedObjectsDoSpecialPower` and the weapon and combat drop checks of
+    /// `handleGuiCommand`, in the form this client can answer: a special power needs a selected
+    /// object with the power's module, an object target needs an object that fits the button's
+    /// relationship options.
+    fn gui_command_valid(
+        &mut self,
+        command: GuiCommandView,
+        target: Option<ObjectId>,
+        _pos: Coord3D,
+    ) -> bool {
+        let Some(sim) = self.sim else {
+            return false;
+        };
+        let needs_object = command.options & COMMAND_OPTION_NEED_OBJECT_TARGET != 0;
+        match command.command {
+            GuiCommandType::SpecialPower => {
+                let Some(power) = self.gui_button().and_then(|b| b.special_power_id) else {
+                    return false;
+                };
+                if needs_object && target.is_none() {
+                    return false;
+                }
+                self.ui.selected.iter().any(|&id| {
+                    sim.world
+                        .objects
+                        .slot_by_id(id)
+                        .is_some_and(|s| sim.find_special_power_module(s, power).is_some())
+                })
+            }
+            GuiCommandType::FireWeapon => !needs_object || target.is_some(),
+            GuiCommandType::CombatDrop => true,
+            _ => false,
+        }
+    }
+    fn issue_gui_command(
+        &mut self,
+        command: GuiCommandView,
+        ty: CommandEvaluateType,
+        target: Option<DrawableId>,
+        pos: Coord3D,
+    ) -> IssuedOrder {
+        let Some(b) = self.gui_button() else {
+            return IssuedOrder::default();
+        };
+        let target = target.map(|d| ObjectId(d.0));
+        match command.command {
+            GuiCommandType::SpecialPower => match b.special_power_id {
+                Some(p) => special_power_order(
+                    p as Int,
+                    b.options,
+                    ty,
+                    target,
+                    pos,
+                    ObjectId::INVALID,
+                ),
+                None => IssuedOrder::default(),
+            },
+            GuiCommandType::FireWeapon => fire_weapon_order(
+                b.weapon_slot as Int,
+                b.max_shots_to_fire,
+                b.special_power_id.map(|p| p as Int),
+                b.options,
+                ty,
+                target,
+                pos,
+            ),
+            GuiCommandType::CombatDrop => combat_drop_order(b.options, ty, target, pos),
+            _ => IssuedOrder::default(),
+        }
     }
     fn can_selected_attack(&self, target: Option<ObjectId>, _force: bool) -> CanAttackResult {
         // The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is
@@ -415,6 +668,21 @@ impl CommandHost for AppHost<'_> {
 impl ClientHost for AppHost<'_> {
     fn is_in_replay_game(&self) -> bool {
         self.in_replay
+    }
+    /// The hints `InGameUI` keeps for the draw: the drag region (`setSelectionRegion`, cleared by
+    /// `endAreaSelectHint`) and the drawable the cursor is over (`m_mousedOverDrawableID`).
+    fn ui_hint(&mut self, hint: UiHint, msg: &GameMessage) {
+        match hint {
+            UiHint::BeginAreaSelect => {
+                self.ui.drag_region = Some(msg.get_argument(0).pixel_region);
+            }
+            UiHint::EndAreaSelect => self.ui.drag_region = None,
+            UiHint::Mouseover => {
+                self.ui.hovered = (msg.message_type() == GameMessageType::MsgMouseoverDrawableHint)
+                    .then(|| ObjectId(msg.get_argument(0).drawable_id.0));
+            }
+            _ => {}
+        }
     }
     fn local_player_active(&self) -> bool {
         true

@@ -5,10 +5,11 @@
 //! (`init`, `update`) and `Core/GameEngine/Source/Common/MessageStream.cpp`. Translators run by
 //! priority: `MetaEventTranslator` 20, `HotKeyTranslator` 25, `PlaceEventTranslator` 30,
 //! `SelectionTranslator` 50, `LookAtTranslator` 60, `CommandTranslator` 70, `HintSpyTranslator`
-//! 100. Left out: the window translator (10) and `GUICommandTranslator` (40), which need the
-//! window manager and the control bar.
+//! 100, and `GUICommandTranslator` 40. Left out: the window translator (10), which the app
+//! replaces with its own control bar routing (`App::input`).
 
 use zh_client_core::command_xlat::CommandTranslator;
+use zh_client_core::gui_command_xlat::GuiCommandTranslator;
 use zh_client_core::input::{
     ButtonEvent, Keyboard, Mouse, MouseButtonState, MouseIO, KEY_STATE_DOWN, KEY_STATE_UP,
     MOUSE_WHEEL_DELTA,
@@ -18,7 +19,7 @@ use zh_client_core::place_xlat::PlaceEventTranslator;
 use zh_client_core::select_xlat::SelectionTranslator;
 use zh_client_core::xlat::{
     ClientHost, ClientStream, HintSpyTranslator, HotKeyTranslator, MetaEventTranslator, MetaMap,
-    PRIORITY_COMMAND, PRIORITY_HINT_SPY, PRIORITY_HOT_KEY, PRIORITY_LOOK_AT, PRIORITY_META_EVENT,
+    PRIORITY_COMMAND, PRIORITY_GUI_COMMAND, PRIORITY_HINT_SPY, PRIORITY_HOT_KEY, PRIORITY_LOOK_AT, PRIORITY_META_EVENT,
     PRIORITY_PLACE_EVENT, PRIORITY_SELECTION,
 };
 use zh_common::io::recorder::ReplayCommand;
@@ -106,6 +107,7 @@ impl InputChain {
             Box::new(PlaceEventTranslator::default()),
             PRIORITY_PLACE_EVENT,
         );
+        stream.attach_translator(Box::new(GuiCommandTranslator), PRIORITY_GUI_COMMAND);
         stream.attach_translator(Box::new(SelectionTranslator::new()), PRIORITY_SELECTION);
         stream.attach_translator(Box::new(LookAtTranslator::new()), PRIORITY_LOOK_AT);
         stream.attach_translator(Box::new(CommandTranslator::new()), PRIORITY_COMMAND);
@@ -193,19 +195,24 @@ impl InputChain {
         let survivors = self
             .stream
             .propagate_messages(&self.keyboard, &self.mouse, host);
-        survivors
-            .iter()
-            .filter(|m| is_message_type_within_network_range(m.message_type() as i32))
-            .map(|m| {
-                // `GameMessage`s the translators make carry player 0; the command list stamps
-                // the local player (`GameMessage::GameMessage`).
-                let net = game_message_to_net(m);
-                ReplayCommand {
-                    msg_type: net.game_message_type,
-                    player_index: player,
-                    args: net.args,
-                }
-            })
-            .collect()
+        network_commands(&survivors, player)
     }
+}
+
+/// The messages of the network range, as the commands of `player` that the logic runs.
+pub fn network_commands(messages: &[GameMessage], player: Int) -> Vec<ReplayCommand> {
+    messages
+        .iter()
+        .filter(|m| is_message_type_within_network_range(m.message_type() as i32))
+        .map(|m| {
+            // `GameMessage`s the translators make carry player 0; the command list stamps
+            // the local player (`GameMessage::GameMessage`).
+            let net = game_message_to_net(m);
+            ReplayCommand {
+                msg_type: net.game_message_type,
+                player_index: player,
+                args: net.args,
+            }
+        })
+        .collect()
 }

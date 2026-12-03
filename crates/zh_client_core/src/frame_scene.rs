@@ -1,0 +1,355 @@
+//! One frame's scene, built the same way for the replay example and the game window: the layers
+//! the renderer draws, as data (`zh_render::Scene` and `Extras` take them from here).
+//!
+//! The layers: the terrain (not here, it is the mesh), the
+//! roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
+//! (`RTS3DScene::renderOneObject` with the shroud status), the water areas
+//! (`WaterRenderObjClass::renderWater`), the particles (`W3DParticleSystemManager`) and the
+//! shroud texture of the local player (`W3DShroud`). Boxes stand for objects without a model.
+//!
+//! What belongs to the map alone (roads, water outlines) is built once, in [`MapLayers`]; the rest
+//! is built from the simulation by [`build_frame_layers`] each frame. The example
+//! `crates/zh_render/examples/render_replay.rs` and `zh_app::render` both call it, so they cannot
+//! drift apart. Presentation only, never part of the lockstep: floating point is free here.
+
+use std::collections::BTreeMap;
+
+use zh_assets::client_ini::world::{WaterSetting, WaterTransparencySetting};
+use zh_assets::map::{HeightMapData, MapVisual};
+use zh_common::types::{ObjectId, FALSE};
+use zh_logic::object::thing_template::SHADOW_VOLUME;
+use zh_logic::sim::{RulesRegistry, SimContext};
+use zh_logic::spatial::PolygonTriggerList;
+
+use crate::live_client::LiveClient;
+use crate::live_effects::LiveEffects;
+use crate::model_assets::ModelAssets;
+use crate::model_scene::ObjectDraw;
+use crate::particle_draw::{gather_batches, ParticleBatch};
+use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
+use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
+use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
+use crate::terrain_mesh::{MeshOptions, TerrainMesh};
+use crate::water::{water_draw, WaterPolygon, WaterStyle};
+
+/// The water tables of the client INI files (`TheWaterTransparency`, the `WaterSet`s by time of
+/// day), which the simulation's rules do not hold.
+#[derive(Clone, Debug, Default)]
+pub struct WaterRules {
+    pub sets: BTreeMap<String, WaterSetting>,
+    pub transparency: WaterTransparencySetting,
+}
+
+/// Which layers a frame builds (all of them by default).
+#[derive(Clone, Copy, Debug)]
+pub struct LayerToggles {
+    pub roads: bool,
+    pub water: bool,
+    pub shadows: bool,
+}
+
+impl Default for LayerToggles {
+    fn default() -> Self {
+        Self {
+            roads: true,
+            water: true,
+            shadows: true,
+        }
+    }
+}
+
+/// What a map gives the layers, built once.
+#[derive(Clone, Debug, Default)]
+pub struct MapLayers {
+    /// The terrain's height map, for the decals to lie on.
+    pub height_map: Option<HeightMapData>,
+    /// The roads, one draw per road type.
+    pub roads: Vec<ObjectDraw>,
+    /// The first vertex of the middle of the first road layer (for a camera to look at).
+    pub road_focus: Option<[f32; 3]>,
+    pub water_polygons: Vec<WaterPolygon>,
+    pub water_style: Option<WaterStyle>,
+}
+
+impl MapLayers {
+    /// The roads and water of a map. `raw_map` is the decompressed map file (the water outlines
+    /// are polygon triggers).
+    pub fn build(
+        visual: &MapVisual,
+        raw_map: &[u8],
+        mesh: &TerrainMesh,
+        rules: &RulesRegistry,
+        water: &WaterRules,
+    ) -> Self {
+        let mut out = MapLayers {
+            height_map: visual.height_map.clone(),
+            ..MapLayers::default()
+        };
+        // The roads of the map (`W3DRoadBuffer`).
+        if let Some(hm) = visual.height_map.as_ref() {
+            let find = |name: &str| {
+                rules
+                    .terrain_roads
+                    .roads
+                    .iter()
+                    .find(|r| r.name == name)
+                    .map(|r| RoadType {
+                        id: r.id,
+                        texture: r.texture.clone(),
+                        width: r.road_width,
+                        width_in_texture: r.road_width_in_texture,
+                    })
+            };
+            let terrain = MapTerrain {
+                height_map: hm,
+                mesh,
+            };
+            let layers = build_roads(&visual.objects, &find, &terrain);
+            out.road_focus = layers
+                .first()
+                .and_then(|l| l.vertices.get(l.vertices.len() / 2))
+                .map(|v| v.0);
+            out.roads = layers.iter().map(road_draw).collect();
+        }
+        // The water areas (`PolygonTrigger::isWaterArea`).
+        let (ex, ey) = (
+            rules.global_data.water_extent_x as i32,
+            rules.global_data.water_extent_y as i32,
+        );
+        let mut triggers = PolygonTriggerList::new();
+        let _ = triggers.parse_polygon_triggers_chunk_stream(raw_map, ex, ey);
+        out.water_polygons = triggers
+            .triggers()
+            .iter()
+            .filter(|t| t.is_water_area != FALSE)
+            .map(|t| WaterPolygon {
+                points: t.points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                is_river: t.is_river != FALSE,
+                river_start: t.river_start,
+            })
+            .collect();
+        let tod = visual.lighting.as_ref().map_or(2, |l| l.time_of_day);
+        let tod_name = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"]
+            .get((tod - 1).max(0) as usize)
+            .copied()
+            .unwrap_or("AFTERNOON");
+        if !out.water_polygons.is_empty() {
+            let set = water.sets.get(tod_name).cloned().unwrap_or_default();
+            let d = set.water_diffuse_color;
+            let (ambient, lights) = visual
+                .lighting
+                .as_ref()
+                .map_or(([0.0; 3], Vec::new()), |g| {
+                    let l = &g.terrain_lighting[(tod - 1).clamp(0, 3) as usize];
+                    (
+                        l[0].ambient,
+                        (0..MeshOptions::default().num_global_lights)
+                            .map(|i| (l[i].diffuse, -l[i].light_pos[2]))
+                            .collect(),
+                    )
+                });
+            let t = &water.transparency;
+            out.water_style = Some(WaterStyle {
+                texture: t.standing_water_texture.clone(),
+                additive: t.additive_blend != FALSE,
+                standing_color: [
+                    t.standing_water_color.red,
+                    t.standing_water_color.green,
+                    t.standing_water_color.blue,
+                ],
+                water_diffuse: [d.red, d.green, d.blue, d.alpha],
+                ambient,
+                lights,
+            });
+        }
+        out
+    }
+}
+
+/// A plain box for an object whose template has no model: `center` is the middle of the base.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameBox {
+    pub center: [f32; 3],
+    pub size: [f32; 3],
+    pub yaw: f32,
+    pub color: [f32; 3],
+}
+
+/// The shroud texture of the local player, as pixels with its transform.
+#[derive(Clone, Debug)]
+pub struct ShroudFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub offset: [f32; 2],
+    pub scale: [f32; 2],
+}
+
+/// Everything one frame draws besides the terrain.
+#[derive(Clone, Debug, Default)]
+pub struct FrameLayers {
+    pub boxes: Vec<FrameBox>,
+    /// Roads, decals, models and water, in that order.
+    pub objects: Vec<ObjectDraw>,
+    pub batches: Vec<ParticleBatch>,
+    pub shroud: Option<ShroudFrame>,
+    /// `Extras::fog_light`.
+    pub fog_light: f32,
+    /// Objects the local player does not see at all.
+    pub hidden: usize,
+    /// Where the objects of the player the camera looks over stand (the local player's, else the
+    /// first coloured player's).
+    pub focus: Vec<[f32; 3]>,
+}
+
+/// What a frame reads.
+pub struct FrameSource<'a> {
+    pub sim: &'a SimContext,
+    pub frame: u32,
+    /// The player whose shroud and fog apply, `None` to see everything.
+    pub local_player: Option<i32>,
+    pub map: &'a MapLayers,
+    pub mesh: &'a TerrainMesh,
+    pub client: &'a LiveClient,
+    pub tracker: &'a ShroudTracker,
+    pub effects: Option<&'a LiveEffects>,
+    pub toggles: LayerToggles,
+}
+
+/// Builds the layers of one frame from the simulation (the shared body of the replay example and
+/// the game window). `assets` are the models; without them every object is a box.
+pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets>) -> FrameLayers {
+    let sim = src.sim;
+    let world = &sim.world;
+    let mut out = FrameLayers::default();
+    let mut decals: Vec<Decal> = Vec::new();
+    let mut focus_color: Option<i32> = None;
+    for raw in 1..world.next_object_id {
+        let id = ObjectId(raw);
+        let Some(rec) = world
+            .objects
+            .slot_by_id(id)
+            .and_then(|s| world.objects.get(s))
+        else {
+            continue;
+        };
+        let p = rec.thing.get_position();
+        let yaw = rec.thing.get_orientation();
+        let owner = sim.player_of_team(rec.team_id);
+        let color = owner.map_or(0, |pl| pl.color);
+        let looked_at = match src.local_player {
+            Some(n) => owner.is_some_and(|pl| pl.index == n),
+            None => color & 0xff_ffff != 0xff_ffff && *focus_color.get_or_insert(color) == color,
+        };
+        if looked_at {
+            out.focus.push([p.x, p.y, p.z]);
+        }
+        // What the local player sees of it: nothing under shroud, a ghost of a fogged structure.
+        let shown = src.local_player.map_or(DrawShroud::Clear, |n| {
+            src.tracker.status(sim, id, n, src.frame)
+        });
+        if shown == DrawShroud::Hidden {
+            out.hidden += 1;
+            continue;
+        }
+        // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
+        let template = rec.thing.get_template(&sim.rules.thing_factory);
+        if shown != DrawShroud::Ghost && src.toggles.shadows {
+            if let Some(kind) = decal_kind(template.get_shadow_type()) {
+                if template.shadow_size_x > 0.0 && template.shadow_size_y > 0.0 {
+                    let name = template.shadow_texture_name.as_str();
+                    decals.push(Decal {
+                        position: [p.x, p.y],
+                        yaw,
+                        size: [template.shadow_size_x, template.shadow_size_y],
+                        texture: if name.len() <= 1 {
+                            "shadow".into()
+                        } else {
+                            format!("{name}.tga")
+                        },
+                        kind,
+                    });
+                }
+            }
+            // Stand-in: a template with a volume shadow (`W3DVolumetricShadow`, not ported) gets
+            // a multiplicative blob the size of its footprint, under the same decal pipeline.
+            if template.get_shadow_type() & SHADOW_VOLUME != 0 {
+                let g = &rec.geometry;
+                decals.push(Decal {
+                    position: [p.x, p.y],
+                    yaw,
+                    size: [
+                        (g.get_major_radius() * 2.2).max(8.0),
+                        (g.get_minor_radius() * 2.2).max(8.0),
+                    ],
+                    texture: "shadow.tga".into(),
+                    kind: DecalKind::Multiplicative,
+                });
+            }
+        }
+        let mut drawn = match assets.as_deref_mut() {
+            Some(a) => src.client.object_draws(sim, id, a, color),
+            None => Vec::new(),
+        };
+        for d in &mut drawn {
+            d.shrouded = shown == DrawShroud::Partial;
+            d.fogged = shown == DrawShroud::Ghost;
+        }
+        if drawn.is_empty() {
+            let g = &rec.geometry;
+            let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
+            out.boxes.push(FrameBox {
+                center: [p.x, p.y, p.z],
+                size: [
+                    major * 2.0,
+                    minor * 2.0,
+                    g.get_max_height_above_position().max(6.0),
+                ],
+                yaw,
+                color: [0.6, 0.6, 0.6],
+            });
+        }
+        out.objects.extend(drawn);
+    }
+    // After the models, in the order the example always drew them: roads, decals, water.
+    if src.toggles.roads {
+        out.objects.extend(src.map.roads.iter().cloned());
+    }
+    if let Some(hm) = src.map.height_map.as_ref() {
+        let terrain = MapTerrain {
+            height_map: hm,
+            mesh: src.mesh,
+        };
+        out.objects
+            .extend(decals.iter().map(|d| decal_draw(d, &terrain)));
+    }
+    // The water areas, animated by the frame.
+    if src.toggles.water {
+        if let (false, Some(style)) = (src.map.water_polygons.is_empty(), &src.map.water_style) {
+            out.objects.push(water_draw(
+                &src.map.water_polygons,
+                style,
+                0.002 * src.frame as f32,
+            ));
+        }
+    }
+    out.batches = src
+        .effects
+        .map(|e| gather_batches(&e.particles))
+        .unwrap_or_default();
+    // The shroud of the local player.
+    let settings = ShroudSettings::from_global(&sim.rules.global_data);
+    out.fog_light = settings.fogged_light_fraction();
+    if let Some(n) = src.local_player {
+        let t = ShroudTexture::from_sim(sim, n, settings);
+        let (offset, scale) = t.uv_transform();
+        out.shroud = Some(ShroudFrame {
+            width: t.texture_width,
+            height: t.texture_height,
+            rgba: t.render_rgba(),
+            offset,
+            scale,
+        });
+    }
+    out
+}

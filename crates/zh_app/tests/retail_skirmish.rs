@@ -150,3 +150,67 @@ fn a_selected_unit_given_a_move_order_moves_in_the_logic() {
     );
     eprintln!("unit {} moved {moved:.0} units toward the target in 120 frames", id.0);
 }
+
+/// Selecting a unit by a scripted click draws its health bar over it: two frames of the same
+/// state, one with the selection and one without, differ near the unit and nowhere else. (The
+/// reference draws no circle under selected units in Zero Hour, only the health bar.) The pixels
+/// stay in memory: retail content is never written out.
+#[test]
+fn a_selected_unit_shows_its_health_bar_in_the_frame() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(setup) = setup_from_replay(&retail) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    const SIZE: (u32, u32) = (640, 360);
+    let mut app = retail
+        .start_skirmish(&setup, SIZE.0 as i32, SIZE.1 as i32, true)
+        .unwrap();
+    app.ui.alternate_mouse = true;
+    let player = app.local_player;
+    assert_eq!(app.shroud_player, Some(player), "a skirmish shows the human's view");
+    let mut unit = None;
+    for _ in 0..300 {
+        app.tick(1.0 / 30.0).unwrap();
+        unit = mobile_unit(&app.logic.session.state.sim, player);
+        if unit.is_some() {
+            break;
+        }
+    }
+    let (id, at) = unit.expect("the human player has a unit that can move");
+    app.view.look_at(at);
+    let (ux, uy) = app.view.world_to_screen(at).unwrap();
+    app.input(InputEvent::LeftDown { x: ux, y: uy });
+    app.input(InputEvent::LeftUp { x: ux, y: uy });
+    app.tick(1.0 / 30.0).unwrap();
+    app.tick(1.0 / 30.0).unwrap();
+    assert_eq!(app.ui.selected, vec![id], "the click selected the unit");
+
+    let selected = zh_app::render::draw(&mut app, &renderer, SIZE.0, SIZE.1).unwrap();
+    app.ui.selected.clear();
+    app.ui.hovered = None;
+    let plain = zh_app::render::draw(&mut app, &renderer, SIZE.0, SIZE.1).unwrap();
+    let mut inside = 0;
+    let mut outside = 0;
+    for (i, (a, b)) in selected.chunks_exact(4).zip(plain.chunks_exact(4)).enumerate() {
+        if a == b {
+            continue;
+        }
+        let (x, y) = ((i as u32 % SIZE.0) as i32, (i as u32 / SIZE.0) as i32);
+        // The bar is over the unit's top: within its width and a little above the click.
+        if (x - ux).abs() < 100 && y < uy + 10 && y > uy - 120 {
+            inside += 1;
+        } else {
+            outside += 1;
+        }
+    }
+    assert!(inside >= 20, "the health bar shows near the unit: {inside} pixels");
+    assert_eq!(outside, 0, "nothing else changed");
+}

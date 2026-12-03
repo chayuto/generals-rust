@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use zh_client_core::frame_scene::WaterRules;
 use zh_client_core::live_effects::{EventQueue, LiveEffects};
 use zh_client_core::model_assets::ModelAssets;
 use zh_client_core::particle_sys::ParticleSettings;
@@ -50,6 +51,9 @@ struct ClientData {
     templates:
         std::collections::BTreeMap<String, zh_assets::client_ini::particle::ParticleSystemTemplate>,
     fx_lists: std::collections::BTreeMap<String, zh_assets::client_ini::fx_list::FxList>,
+    water: WaterRules,
+    images: zh_assets::client_ini::image::ImageCollection,
+    schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
 }
 
 impl ClientData {
@@ -70,6 +74,12 @@ impl ClientData {
             },
             templates: loader.stores.client.particle_systems.clone(),
             fx_lists: loader.stores.client.fx_lists.clone(),
+            water: WaterRules {
+                sets: loader.stores.client.water_sets.clone(),
+                transparency: loader.stores.client.water_transparency.clone(),
+            },
+            images: loader.stores.client.images.clone(),
+            schemes: loader.stores.client.ui.control_bar_schemes.clone(),
         }
     }
 }
@@ -132,14 +142,38 @@ impl Retail {
             app.models = Some(Models {
                 assets: ModelAssets::new(move |path: &str| reader(path)),
             });
-            app.scene = Some(MapScene::build(map_bytes, read)?);
+            app.scene = Some(MapScene::build(
+                map_bytes,
+                Arc::clone(&read),
+                &app.logic.session.state.sim.rules,
+                &data.water,
+            )?);
             let events = EventQueue::new();
             app.logic.session.state.sim.client = events.sink();
             let mut effects =
                 LiveEffects::new(&data.templates, &data.fx_lists, data.particles, events);
             effects.local_player = None;
             app.effects = Some(effects);
+            // A skirmish shows what the human sees; a replay shows everything unless asked.
+            if app.logic.session.replay().is_none() {
+                let me = app.local_player;
+                app.set_viewer(Some(me));
+            }
         }
+        // The control bar's windows over the frame (the layout is optional: a game without
+        // it still draws).
+        let mut art = crate::bar_host::ButtonArt::default();
+        if let Some(bytes) = self.file_reader()("Data\\INI\\CommandButton.ini") {
+            art.extend(crate::bar_host::ButtonArt::parse(&String::from_utf8_lossy(&bytes)));
+        }
+        app.control_bar = crate::control_bar_ui::ControlBarUi::new(
+            self.file_reader(),
+            data.images.clone(),
+            width,
+            height,
+        )
+        .ok()
+        .map(|bar| bar.with_art(art, data.schemes.clone()));
         Ok(app)
     }
 
