@@ -13,7 +13,8 @@ use crate::sim::relations::OverrideChange;
 use zh_common::types::Int;
 
 use super::script_engine::{
-    parm, MapChange, PlayerStateChange, NamedReveal, ScriptEngine, ScriptUiCommand, ScriptWorld, SequentialScript,
+    parm, MapChange, NamedReveal, PlayerStateChange, ScriptEngine, ScriptStateChange, ScriptUiCommand,
+    ScriptWorld, SequentialScript,
 };
 use super::script_types::action_type as at;
 use super::scripts::ScriptAction;
@@ -37,6 +38,8 @@ pub const CLIENT_CAMERA_ACTIONS: &[Int] = &[
     at::CAMERA_MOD_SET_FINAL_PITCH,
     at::CAMERA_FOLLOW_NAMED,
     at::CAMERA_STOP_FOLLOW,
+    at::CAMERA_TETHER_NAMED,
+    at::CAMERA_STOP_TETHER_NAMED,
     at::DISABLE_INPUT,
     at::ENABLE_INPUT,
 ];
@@ -82,6 +85,7 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::TEAM_FLASH,
     at::OBJECT_CREATE_RADAR_EVENT,
     at::NAMED_CUSTOM_COLOR,
+    at::INGAME_POPUP_MESSAGE,
 ];
 
 /// Every action type carried out by the engine or this module.
@@ -261,6 +265,24 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_EXIT_ALL_BUILDINGS,
     at::NAMED_SET_ATTITUDE,
     at::TEAM_SET_ATTITUDE,
+    at::TEAM_WANDER_IN_PLACE,
+    at::TEAM_PANIC,
+    at::TEAM_FACE_WAYPOINT,
+    at::NAMED_GARRISON_SPECIFIC_BUILDING,
+    at::EXIT_SPECIFIC_BUILDING,
+    at::IDLE_ALL_UNITS,
+    // `ScriptStateChange`.
+    at::NAMED_SET_REPULSOR,
+    at::NAMED_SET_UNMANNED_STATUS,
+    at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
+    at::SET_TRAIN_HELD,
+    at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
+    at::NAMED_SET_STOPPING_DISTANCE,
+    at::UNIT_AFFECT_OBJECT_PANEL_FLAGS,
+    at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN,
+    at::NAMED_SET_SPECIAL_POWER_COUNTDOWN,
+    at::PLAYER_SET_RANKLEVEL,
+    at::PLAYER_SET_RANKLEVELLIMIT,
     // `script_action_create.rs`.
     at::CREATE_OBJECT,
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
@@ -329,6 +351,9 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_FLASH,
     at::OBJECT_CREATE_RADAR_EVENT,
     at::NAMED_CUSTOM_COLOR,
+    at::INGAME_POPUP_MESSAGE,
+    at::CAMERA_TETHER_NAMED,
+    at::CAMERA_STOP_TETHER_NAMED,
     at::ENABLE_SCORING,
     at::DISABLE_SCORING,
     at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
@@ -876,6 +901,83 @@ impl ScriptEngine {
             }
             at::RADAR_FORCE_ENABLE => {
                 return world.set_player_state(PlayerStateChange::RadarForceOnLocal);
+            }
+            at::NAMED_SET_REPULSOR => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::Repulsor(unit, second.int_val != 0));
+                }
+            }
+            at::NAMED_SET_UNMANNED_STATUS => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::Unmanned(unit));
+                }
+            }
+            at::NAMED_SET_EVAC_LEFT_OR_RIGHT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::EvacDisposition(unit, second.int_val));
+                }
+            }
+            at::SET_TRAIN_HELD => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::TrainHeld(unit, second.int_val != 0));
+                }
+            }
+            // `doOverrideHulkLifetime`: seconds to frames, truncated; negative turns it off.
+            at::SCRIPTING_OVERRIDE_HULK_LIFETIME => {
+                let seconds = parm(&a.parms, 0).real_val;
+                let frames = if seconds < 0.0 {
+                    -1
+                } else {
+                    (seconds * 30.0) as Int
+                };
+                return world.change_state(ScriptStateChange::HulkLifetimeOverride(frames));
+            }
+            at::NAMED_SET_STOPPING_DISTANCE => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::StoppingDistance(
+                        unit,
+                        second.real_val,
+                    ));
+                }
+            }
+            at::UNIT_AFFECT_OBJECT_PANEL_FLAGS => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::PanelFlag(
+                        unit,
+                        &second.string_val,
+                        third.int_val != 0,
+                    ));
+                }
+            }
+            at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::SpecialPowerPause(
+                        unit,
+                        &second.string_val,
+                        true,
+                    ));
+                }
+            }
+            at::NAMED_SET_SPECIAL_POWER_COUNTDOWN => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::SpecialPowerReadyIn(
+                        unit,
+                        &second.string_val,
+                        third.int_val,
+                    ));
+                }
+            }
+            at::PLAYER_SET_RANKLEVEL => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    return world.change_state(ScriptStateChange::RankLevel(p, second.int_val));
+                }
+            }
+            at::PLAYER_SET_RANKLEVELLIMIT => {
+                return world.change_state(ScriptStateChange::RankLevelLimit(
+                    parm(&a.parms, 0).int_val,
+                ));
             }
             at::FREEZE_TIME => self.freeze_by_script = true,
             at::UNFREEZE_TIME => self.freeze_by_script = false,

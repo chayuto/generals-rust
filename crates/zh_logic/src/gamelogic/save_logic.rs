@@ -24,7 +24,6 @@ const VERSION: XferVersion = if cfg!(feature = "retail-xfer-save") {
 
 /// `GameLogic::reset`'s rank level limit. Only scripts change it, and the port does
 /// not run those actions.
-const RANK_LEVEL_LIMIT: Int = 1000;
 
 /// `m_rankPointsToAddAtGameStart`, which only a campaign sets.
 const RANK_POINTS_AT_START: Int = 0;
@@ -109,7 +108,7 @@ pub fn save_logic_tail(
         trigger.clone().xfer(xfer)?;
     }
 
-    let mut limit = RANK_LEVEL_LIMIT;
+    let mut limit = sim.world.rank_level_limit;
     xfer.xfer_int(&mut limit)?;
     // `BuildAssistant::xferTheSellList`.
     let mut sold = sim.world.sell_list.len() as Int;

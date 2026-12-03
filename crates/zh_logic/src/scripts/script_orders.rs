@@ -29,6 +29,7 @@ const GUARD_NORMAL: Int = 0;
 
 /// One order of the actions that move, guard or stop. Names are looked up here,
 /// at the point where the reference looks them up.
+#[derive(Debug)]
 pub enum MoveOrder<'a> {
     TeamMoveTo(ScriptTeamId, &'a str),
     /// To the closest object of a type, or of an object type list, in the area
@@ -90,6 +91,18 @@ pub enum MoveOrder<'a> {
     /// `doTeamGarrisonNearestBuilding`: the infantry fill the buildings near the
     /// first member, nearest first.
     TeamGarrisonNearest(ScriptTeamId),
+    /// `doTeamWanderInPlace`.
+    TeamWanderInPlace(ScriptTeamId),
+    /// `doTeamPanic`: like a wander along the path of the label.
+    TeamPanic(ScriptTeamId, &'a str),
+    /// `doTeamFaceWaypoint`: the waypoint's name.
+    TeamFaceWaypoint(ScriptTeamId, &'a str),
+    /// `doUnitGarrisonSpecificBuilding`: the unit, then the structure.
+    UnitGarrison(ObjectId, ObjectId),
+    /// `doExitSpecificBuilding`.
+    ExitBuilding(ObjectId),
+    /// `Player::setUnitsShouldIdleOrResume( true )`.
+    PlayerIdle(ScriptPlayer),
 }
 
 impl LiveWorld<'_> {
@@ -223,6 +236,112 @@ impl LiveWorld<'_> {
                     let mut parms = AiCommandParms::new(AiCommandType::Wander, source);
                     parms.waypoint = Some(way);
                     send_order(self.sim, slot, parms);
+                }
+            }
+            MoveOrder::TeamWanderInPlace(team) => {
+                for id in self.team_members(team) {
+                    let Some(slot) = self.slot(id) else {
+                        continue;
+                    };
+                    if self.sim.object(slot).is_none_or(|o| o.ai_slot.is_none()) {
+                        continue;
+                    }
+                    self.sim
+                        .ai_choose_locomotor_set(slot, LocomotorSetType::Wander);
+                    let parms = AiCommandParms::new(AiCommandType::WanderInPlace, source);
+                    send_order(self.sim, slot, parms);
+                }
+            }
+            MoveOrder::TeamPanic(team, label) => {
+                for id in self.team_members(team) {
+                    let Some(slot) = self.slot(id) else {
+                        continue;
+                    };
+                    if self.sim.object(slot).is_none_or(|o| o.ai_slot.is_none()) {
+                        continue;
+                    }
+                    let Some(at) = self.position_of_unit(id) else {
+                        continue;
+                    };
+                    let Some(way) = self.waypoint_on_path(&at, label) else {
+                        return;
+                    };
+                    self.sim
+                        .ai_choose_locomotor_set(slot, LocomotorSetType::Panic);
+                    let mut parms = AiCommandParms::new(AiCommandType::Panic, source);
+                    parms.waypoint = Some(way);
+                    send_order(self.sim, slot, parms);
+                }
+            }
+            MoveOrder::TeamFaceWaypoint(team, name) => {
+                let Some(to) = self.waypoint_location(name) else {
+                    return;
+                };
+                for id in self.team_members(team) {
+                    if self.object(id).is_none_or(|o| o.ai_slot.is_none()) {
+                        continue;
+                    }
+                    self.clear_waypoint_queue(id);
+                    let mut parms = AiCommandParms::new(AiCommandType::FacePosition, source);
+                    parms.pos = to;
+                    self.order_unit(id, parms, true);
+                }
+            }
+            MoveOrder::UnitGarrison(unit, building) => {
+                let Some(slot) = self.slot(building) else {
+                    return;
+                };
+                let Some((module, _)) = self.sim.contain_module(slot) else {
+                    return;
+                };
+                let Some(contain) = module.as_contain() else {
+                    return;
+                };
+                let entered = u32::from(contain.get_player_entered_mask());
+                if self.sim.object_is_kind_of(slot, KindOfType::Structure) == 0 {
+                    return;
+                }
+                let owner = self
+                    .object(unit)
+                    .and_then(|o| self.sim.controlling_player(o.team_id));
+                if entered != 0 && owner.is_none_or(|p| entered != 1u32.wrapping_shl(p as u32)) {
+                    return;
+                }
+                let mut parms = AiCommandParms::new(AiCommandType::Enter, source);
+                parms.obj = Some(building);
+                self.order_unit(unit, parms, false);
+            }
+            MoveOrder::ExitBuilding(building) => {
+                let Some(slot) = self.slot(building) else {
+                    return;
+                };
+                if self.sim.object_is_kind_of(slot, KindOfType::Structure) == 0 {
+                    return;
+                }
+                if self.object(building).is_some_and(|o| o.ai_slot.is_some()) {
+                    let parms = AiCommandParms::new(AiCommandType::Evacuate, source);
+                    self.order_unit(building, parms, false);
+                } else if self.sim.contain_module(slot).is_some() {
+                    self.sim.contain_remove_all(slot, FALSE);
+                }
+            }
+            MoveOrder::PlayerIdle(player) => {
+                for team in self.player_teams(player) {
+                    for id in self.team_members(team.0 as ScriptTeamId) {
+                        let Some(slot) = self.slot(id) else {
+                            continue;
+                        };
+                        if self.sim.object_is_kind_of(slot, KindOfType::Structure) != 0 {
+                            continue;
+                        }
+                        let Some(at) = self.position_of_unit(id) else {
+                            continue;
+                        };
+                        // Moving to where it stands makes it stop.
+                        let mut parms = AiCommandParms::new(AiCommandType::MoveToPosition, source);
+                        parms.pos = at;
+                        send_order(self.sim, slot, parms);
+                    }
                 }
             }
             MoveOrder::UnitFollow { unit, label, exact } => {

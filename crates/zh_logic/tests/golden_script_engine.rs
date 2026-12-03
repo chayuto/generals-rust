@@ -19,6 +19,7 @@ use zh_common::xfer::{XferLoad, XferSave};
 use zh_logic::gamelogic::global_data::GameDifficulty;
 use zh_logic::scripts::script_types::{action_type as at, condition_type as ct};
 use zh_logic::scripts::script_actions::{CLIENT_CAMERA_ACTIONS, CLIENT_VISUAL_ACTIONS};
+use zh_logic::scripts::script_world::MoveOrder;
 use zh_logic::scripts::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/SCRIPT_ENGINE.json");
@@ -603,6 +604,24 @@ impl ScriptWorld for World {
     }
     fn ui(&mut self, command: ScriptUiCommand) {
         self.ui.push(command);
+    }
+    fn change_state(&mut self, change: ScriptStateChange<'_>) -> bool {
+        self.calls.push(format!("{change:?}"));
+        true
+    }
+    fn move_order(&mut self, order: MoveOrder<'_>) {
+        // The orders the reference scenarios give are not looked at.
+        if matches!(
+            order,
+            MoveOrder::TeamWanderInPlace(_)
+                | MoveOrder::TeamPanic(..)
+                | MoveOrder::TeamFaceWaypoint(..)
+                | MoveOrder::UnitGarrison(..)
+                | MoveOrder::ExitBuilding(_)
+                | MoveOrder::PlayerIdle(_)
+        ) {
+            self.calls.push(format!("{order:?}"));
+        }
     }
     fn exit_game(&mut self) {
         self.calls.push("exit".to_string());
@@ -1210,6 +1229,24 @@ fn script_engine_matches_the_reference() {
         at::NAMED_SET_ATTITUDE,
         at::TEAM_SET_ATTITUDE,
         at::TEAM_LOAD_TRANSPORTS,
+        // The campaigns' state changes and orders: `the_campaign_state_changes_and_orders_reach_the_world`.
+        at::TEAM_WANDER_IN_PLACE,
+        at::TEAM_PANIC,
+        at::TEAM_FACE_WAYPOINT,
+        at::NAMED_GARRISON_SPECIFIC_BUILDING,
+        at::EXIT_SPECIFIC_BUILDING,
+        at::IDLE_ALL_UNITS,
+        at::NAMED_SET_REPULSOR,
+        at::NAMED_SET_UNMANNED_STATUS,
+        at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
+        at::SET_TRAIN_HELD,
+        at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
+        at::NAMED_SET_STOPPING_DISTANCE,
+        at::UNIT_AFFECT_OBJECT_PANEL_FLAGS,
+        at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN,
+        at::NAMED_SET_SPECIAL_POWER_COUNTDOWN,
+        at::PLAYER_SET_RANKLEVEL,
+        at::PLAYER_SET_RANKLEVELLIMIT,
         // No vector of their own: held by the generated games
         // (`docs/golden_vectors/generated/TRIAGE.txt`), which reach them.
         at::TEAM_GARRISON_NEAREST_BUILDING,
@@ -1473,7 +1510,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 235);
+    assert_eq!(PORTED_ACTIONS.len(), 255);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1707,6 +1744,80 @@ fn map_reveals_need_a_waypoint_and_a_player() {
         ["reveal 4 2.5 1", "reveal 4 2.5 1", "unreveal 4 2.5 1"]
     );
     assert!(engine.named_reveals.is_empty());
+}
+
+fn real(value: Real) -> Parameter {
+    let mut p = Parameter::new(ParameterType::Real, 0);
+    p.real_val = value;
+    p
+}
+
+#[test]
+fn the_campaign_state_changes_and_orders_reach_the_world() {
+    let cases: Vec<(Int, Vec<Parameter>, &str)> = vec![
+        (at::TEAM_WANDER_IN_PLACE, vec![text("T")], "TeamWanderInPlace(7)"),
+        (at::TEAM_PANIC, vec![text("T"), text("Path")], "TeamPanic(7, \"Path\")"),
+        (at::TEAM_FACE_WAYPOINT, vec![text("T"), text("W")], "TeamFaceWaypoint(7, \"W\")"),
+        (
+            at::NAMED_GARRISON_SPECIFIC_BUILDING,
+            vec![text("A"), text("B")],
+            "UnitGarrison(ObjectId(1), ObjectId(3))",
+        ),
+        (at::EXIT_SPECIFIC_BUILDING, vec![text("B")], "ExitBuilding(ObjectId(3))"),
+        // Only the human player's units are idled.
+        (at::IDLE_ALL_UNITS, vec![], "PlayerIdle(1)"),
+        (at::NAMED_SET_REPULSOR, vec![text("A"), number(1)], "Repulsor(ObjectId(1), true)"),
+        (at::NAMED_SET_UNMANNED_STATUS, vec![text("A")], "Unmanned(ObjectId(1))"),
+        (
+            at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
+            vec![text("A"), number(2)],
+            "EvacDisposition(ObjectId(1), 2)",
+        ),
+        (at::SET_TRAIN_HELD, vec![text("A"), number(1)], "TrainHeld(ObjectId(1), true)"),
+        // Seconds to frames, truncated; a negative time turns the override off.
+        (at::SCRIPTING_OVERRIDE_HULK_LIFETIME, vec![real(2.5)], "HulkLifetimeOverride(75)"),
+        (at::SCRIPTING_OVERRIDE_HULK_LIFETIME, vec![real(-1.0)], "HulkLifetimeOverride(-1)"),
+        (
+            at::NAMED_SET_STOPPING_DISTANCE,
+            vec![text("A"), real(3.0)],
+            "StoppingDistance(ObjectId(1), 3.0)",
+        ),
+        (
+            at::UNIT_AFFECT_OBJECT_PANEL_FLAGS,
+            vec![text("A"), text("Powered"), number(0)],
+            "PanelFlag(ObjectId(1), \"Powered\", false)",
+        ),
+        (
+            at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN,
+            vec![text("A"), text("SuperweaponX")],
+            "SpecialPowerPause(ObjectId(1), \"SuperweaponX\", true)",
+        ),
+        (
+            at::NAMED_SET_SPECIAL_POWER_COUNTDOWN,
+            vec![text("A"), text("SuperweaponX"), number(90)],
+            "SpecialPowerReadyIn(ObjectId(1), \"SuperweaponX\", 90)",
+        ),
+        (at::PLAYER_SET_RANKLEVEL, vec![text("PlyrB"), number(3)], "RankLevel(2, 3)"),
+        (at::PLAYER_SET_RANKLEVELLIMIT, vec![number(4)], "RankLevelLimit(4)"),
+    ];
+    for (kind, parms, want) in cases {
+        let mut world = small_world();
+        world.waypoint = Some(Coord3D::default());
+        let mut engine = ScriptEngine::new();
+        engine.new_map(&mut world, vec![None]);
+        engine.create_named_cache(&world);
+        engine.execute_action(&mut world, &mut action(kind, parms));
+        assert_eq!(world.calls, [want], "action {kind}");
+        assert_eq!(world.unported, 0, "action {kind}");
+    }
+    // A name that matches nothing changes nothing.
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    engine.new_map(&mut world, vec![None]);
+    engine.create_named_cache(&world);
+    engine.execute_action(&mut world, &mut action(at::NAMED_SET_REPULSOR, vec![text("Nobody"), number(1)]));
+    engine.execute_action(&mut world, &mut action(at::TEAM_PANIC, vec![text("NoTeam"), text("P")]));
+    assert!(world.calls.is_empty());
 }
 
 #[test]

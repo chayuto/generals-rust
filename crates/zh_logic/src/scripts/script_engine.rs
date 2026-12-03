@@ -93,6 +93,35 @@ pub enum PlayerStateChange {
     RadarForceOnLocal,
 }
 
+/// A change of one object's, one player's or the game's state that a script action makes with a
+/// single call into the object, the player or the game logic. Names are already looked up; the
+/// special power and the panel flag are still names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScriptStateChange<'a> {
+    /// `Object::setStatus( OBJECT_STATUS_REPULSOR, on )` (`doNamedSetRepulsor`).
+    Repulsor(ObjectId, bool),
+    /// `doNamedSetUnmanned`: disabled as unmanned, deselected, and turned neutral.
+    Unmanned(ObjectId),
+    /// `doNamedSetGarrisonEvacDisposition`, by the `EvacDisposition` value.
+    EvacDisposition(ObjectId, Int),
+    /// `RailroadBehavior::setHeld` (`doNamedSetTrainHeld`).
+    TrainHeld(ObjectId, bool),
+    /// `GameLogic::setHulkMaxLifetimeOverride`, in frames, or -1 for none.
+    HulkLifetimeOverride(Int),
+    /// `Locomotor::setCloseEnoughDist` of the unit's current locomotor.
+    StoppingDistance(ObjectId, Real),
+    /// `changeObjectPanelFlagForSingleObject`: the flag's name and its new value.
+    PanelFlag(ObjectId, &'a str, bool),
+    /// `SpecialPowerModuleInterface::pauseCountdown` of the unit's module for the named power.
+    SpecialPowerPause(ObjectId, &'a str, bool),
+    /// `SpecialPowerModuleInterface::setReadyFrame( now + 30 * seconds )`.
+    SpecialPowerReadyIn(ObjectId, &'a str, Int),
+    /// `Player::setRankLevel`.
+    RankLevel(ScriptPlayer, Int),
+    /// `GameLogic::setRankLevelLimit`.
+    RankLevelLimit(Int),
+}
+
 /// Calls into the client and the game flow.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScriptUiCommand {
@@ -443,6 +472,11 @@ pub trait ScriptWorld {
     /// The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has
     /// nothing to change (`true`), `false` would count the action as unported.
     fn set_player_state(&mut self, _change: PlayerStateChange) -> bool {
+        true
+    }
+    /// The single-call state changes of [`ScriptStateChange`]; a world that keeps no such state has
+    /// nothing to change (`true`), `false` would count the action as unported.
+    fn change_state(&mut self, _change: ScriptStateChange<'_>) -> bool {
         true
     }
     /// `aiGuardPosition` of the object's own position, normal guard mode.

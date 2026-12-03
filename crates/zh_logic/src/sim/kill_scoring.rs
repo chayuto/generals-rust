@@ -5,7 +5,7 @@
 //! Test: `crates/zh_logic/tests/golden_kill_scoring.rs`.
 //!
 //! `TheControlBar`, `TheEva` and the floating cash text are the client's. The rank
-//! level limit of a mission (`getRankLevelLimit`) is not modelled.
+//! level limit of a mission (`getRankLevelLimit`) is `SimWorld::rank_level_limit`.
 
 use super::*;
 use crate::economy::score_keeper::ScoreObjectView;
@@ -176,7 +176,11 @@ impl SimContext {
             return false;
         }
         // Cap at the lowest points of the last level.
-        let level_cap = self.rules.ranks.get_rank_level_count();
+        let level_cap = self
+            .rules
+            .ranks
+            .get_rank_level_count()
+            .min(self.world.rank_level_limit);
         let Some(point_cap) = self
             .rules
             .ranks
@@ -208,8 +212,10 @@ impl SimContext {
     }
 
     /// `Player::setRankLevel` for a level above the present one.
-    fn raise_rank_level(&mut self, index: Int, new_level: Int) -> bool {
-        let new_level = new_level.min(self.rules.ranks.get_rank_level_count());
+    pub(crate) fn raise_rank_level(&mut self, index: Int, new_level: Int) -> bool {
+        let new_level = new_level
+            .min(self.rules.ranks.get_rank_level_count())
+            .min(self.world.rank_level_limit);
         let Some(old_level) = self.world.players.player(index).map(|p| p.rank_level) else {
             return false;
         };
