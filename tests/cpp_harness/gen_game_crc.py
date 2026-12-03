@@ -139,10 +139,79 @@ def order_hit(frame, location, internal_dict):
         if want and str(o) != want:
             return False
         ORDER.append("%s object %d nextMood %d queue %d" % (name, o, frame.EvaluateExpression("(int)this->m_nextMoodCheckTime").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_queueForPathFrame").GetValueAsSigned())
-                     + " goalType %d waiting %d path %d loco %d state %d complete %d moving %d" % tuple(frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+                     + " goalType %d waiting %d path %d loco %d state %d complete %d moving %d blocked %d blockedFrames %d stuck %d pathStamp %d" % tuple(frame.EvaluateExpression(e).GetValueAsSigned() for e in (
                          "(int)this->m_locomotorGoalType", "(int)this->m_waitingForPath", "(this->m_path != 0)", "(this->m_curLocomotor != 0)",
-                         "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving")))
+                         "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving",
+                         "(int)this->m_isBlocked", "(int)this->m_blockedFrames", "(int)this->m_isBlockedAndStuck", "(int)this->m_pathTimestamp")))
         return False
+    allow_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(9))
+                        if "PartitionFilter" in (f.GetFunctionName() or "") and "::allow(" in (f.GetFunctionName() or "")), None)
+    if allow_frame is not None and os.environ.get("ZH_ALLOW_ID"):
+        # Which filters see the object `ZH_ALLOW_ID` (the last one to is the one that rejects it).
+        other = allow_frame.EvaluateExpression("(int)objOther->m_id").GetValueAsSigned()
+        if str(other) == os.environ["ZH_ALLOW_ID"] and (not ORDER or ORDER[-1] != allow_frame.GetFunctionName().split("(")[0]):
+            ORDER.append(allow_frame.GetFunctionName().split("(")[0])
+        return False
+    if name.startswith("AttackPriorityInfo::getPriority"):
+        # The template asked about (x1) and the set's name, in the order the candidates come.
+        import lldb
+        err = lldb.SBError()
+        process = frame.GetThread().GetProcess()
+        data = frame.EvaluateExpression("(unsigned long)((ThingTemplate*)$x1)->m_nameString.m_data").GetValueAsUnsigned()
+        ORDER.append("%s template %s" % (name, process.ReadCStringFromMemory(data + 4, 80, err) if data else "(null)"))
+        return False
+    if name.startswith("AIHuntState::update"):
+        # The hunter, its team, whether the team attacks a common target and which one it has,
+        # and when the state scans next.
+        owner = "((Object*)this->m_machine->m_owner)"
+        values = [frame.EvaluateExpression(e) for e in (
+            "(int)%s->m_id" % owner, "(int)%s->m_team->m_id" % owner,
+            "(int)%s->m_team->m_proto->m_teamTemplate.m_attackCommonTarget" % owner,
+            "(int)%s->m_team->m_commonAttackTarget" % owner,
+            "(int)this->m_nextEnemyScanTime", "(int)this->m_huntMachine->m_goalObjectID")]
+        if want and str(values[0].GetValueAsSigned()) != want:
+            return False
+        ORDER.append("%s owner %d team %d common %d teamTarget %d nextScan %d goal %d %s" % (
+            name, *(v.GetValueAsSigned() for v in values), [v.GetError().GetCString() for v in values if v.GetError().Fail()]))
+        return False
+    if name.startswith("AIAttackApproachTargetState::computePath"):
+        # The owner, the victim it remembers and the one it has, and the last recompute.
+        values = [frame.EvaluateExpression(e) for e in (
+            "(int)this->getMachineOwner()->getID()", "(float)this->m_prevVictimPos.x", "(float)this->m_prevVictimPos.y",
+            "(int)this->m_approachTimestamp", "(int)this->getMachineGoalObject()->getID()",
+            "(float)this->getMachineGoalObject()->getPosition()->x", "(float)this->getMachineGoalObject()->getPosition()->y",
+            "(float)this->getMachineOwner()->getPosition()->x", "(float)this->getMachineOwner()->getPosition()->y",
+            "(int)this->m_waitingForPath")]
+        if want and str(values[0].GetValueAsSigned()) != want:
+            return False
+        ORDER.append("%s owner %d prev %s %s stamp %d victim %d at %s %s ours %s %s waiting %d" % (
+            name, values[0].GetValueAsSigned(), values[1].GetValue(), values[2].GetValue(), values[3].GetValueAsSigned(),
+            values[4].GetValueAsSigned(), values[5].GetValue(), values[6].GetValue(), values[7].GetValue(), values[8].GetValue(),
+            values[9].GetValueAsSigned()))
+        return False
+    if name.startswith("Path::computePointOnPath"):
+        try:
+            # The mover, where it stands and the optimized chain of its path (nodes are read from
+            # the heap; `obj` is x1 and `pos` x3).
+            import lldb
+            import struct as _struct
+            mover = frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned()
+            if want and str(mover) != want:
+                return False
+            err = lldb.SBError()
+            process = frame.GetThread().GetProcess()
+            px = _struct.unpack("<ff", process.ReadMemory(frame.FindRegister("x3").GetValueAsUnsigned(), 8, err))
+            chain = []
+            node = frame.EvaluateExpression("(unsigned long)((Path*)$x0)->m_path").GetValueAsUnsigned()
+            while node and len(chain) < 40:
+                x, y = _struct.unpack("<ff", process.ReadMemory(node + int(os.environ.get("ZH_NODE_POS", "40")), 8, err))
+                chain.append("(%.2f %.2f)" % (x, y))
+                node = frame.EvaluateExpression("(unsigned long)((PathNode*)%d)->m_nextOpti" % node).GetValueAsUnsigned()
+            ORDER.append("%s object %d pos %.4f %.4f optimized %s" % (name, mover, px[0], px[1], " ".join(chain)))
+            return False
+        except Exception as exc:
+            ORDER.append('error %r' % (exc,))
+            return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
         expr = "(int)((Object*)this)->m_id" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
@@ -189,7 +258,7 @@ def order_hit(frame, location, internal_dict):
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()
     else:
-        if "queueForPath" in name:
+        if "queueForPath" in name or "requestAttackPath" in name:
             text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
         elif name.startswith(("Object::getRelationship", "AIUpdateInterface::isAttacking", "AIUpdateInterface::isBusy", "AIUpdateInterface::isMoving")):
             # `this` (and the other object, for a relationship) by id.
