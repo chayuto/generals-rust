@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use zh_assets::client_ini::world::{WaterSetting, WaterTransparencySetting};
 use zh_assets::map::{HeightMapData, MapVisual};
 use zh_common::io::map_object::MAP_HEIGHT_SCALE;
+use zh_common::math::Coord3D;
 use zh_common::types::{ObjectId, FALSE};
 use zh_logic::object::thing_template::SHADOW_VOLUME;
 use zh_logic::sim::{RulesRegistry, SimContext};
@@ -27,6 +28,7 @@ use crate::live_effects::LiveEffects;
 use crate::model_assets::ModelAssets;
 use crate::model_scene::ObjectDraw;
 use crate::particle_draw::{gather_batches, ParticleBatch};
+use crate::pose_trail::move_draw;
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use crate::scorch::scorch_draw;
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
@@ -260,8 +262,12 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         else {
             continue;
         };
-        let p = rec.thing.get_position();
-        let yaw = rec.thing.get_orientation();
+        let sim_pos = rec.thing.get_position();
+        let sim_pose = ([sim_pos.x, sim_pos.y, sim_pos.z], rec.thing.get_orientation());
+        // Between the last two logic frames when the frame is drawn at a phase of the step.
+        let pose = src.client.interpolated_pose(id, sim_pose);
+        let p = Coord3D::new(pose.0[0], pose.0[1], pose.0[2]);
+        let yaw = pose.1;
         let owner = sim.player_of_team(rec.team_id);
         let color = owner.map_or(0, |pl| pl.color);
         let looked_at = match src.local_player {
@@ -305,6 +311,9 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             Some(a) => src.client.object_draws(sim, id, a, color),
             None => Vec::new(),
         };
+        for d in &mut drawn {
+            move_draw(d, sim_pose, pose);
+        }
         if volume_caster {
             if drawn.is_empty() {
                 // Stand-in for a box without a model: a multiplicative blob the size of its

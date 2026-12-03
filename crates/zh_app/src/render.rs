@@ -189,6 +189,9 @@ pub fn with_frame<L: Logic, R>(
     height: u32,
     f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
 ) -> Result<R, String> {
+    // Objects are drawn between the last two logic frames by the frame's phase of the step
+    // (`zh_client_core::pose_trail`).
+    app.client.interpolation = Some(app.logic_frame_phase());
     let App {
         logic,
         view,

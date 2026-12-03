@@ -38,6 +38,7 @@ use crate::model_scene::{
     draw_posed, pose_model, root_transform, BoneControl, ObjectDraw, Playing,
 };
 use crate::pose::Matrix3D;
+use crate::pose_trail::{Pose, PoseTrail};
 
 /// `Matrix3D::Rotate_Z` on the identity.
 pub fn rotation_z(angle: Real) -> Matrix3D {
@@ -84,6 +85,10 @@ pub fn turret_angles(sim: &SimContext, rec: &ObjectRecord, turret: usize) -> (Re
 #[derive(Debug, Default)]
 pub struct LiveClient {
     drawables: DrawableArena,
+    /// The poses of the last two logic frames (see `pose_trail`).
+    trail: PoseTrail,
+    /// The fraction of the logic step a frame is drawn at, `None` to draw the current pose.
+    pub interpolation: Option<f32>,
     /// `GameClientRandomValue`'s stream, apart from the simulation's.
     rng: PrngState,
 }
@@ -97,8 +102,18 @@ impl LiveClient {
         &self.drawables
     }
 
+    /// The pose to draw `id` at: between the last two logic frames by `interpolation`, or its
+    /// current pose `now` without a phase or a history.
+    pub fn interpolated_pose(&self, id: ObjectId, now: Pose) -> Pose {
+        match self.interpolation {
+            Some(phase) => self.trail.at(id, phase).unwrap_or(now),
+            None => now,
+        }
+    }
+
     /// One client frame after logic frame `frame`.
     pub fn update(&mut self, sim: &SimContext, env: &mut dyn RenderEnv, frame: UnsignedInt) {
+        self.trail.observe(sim, frame);
         let world = &sim.world;
         let rules = &sim.rules;
         let now_ms = (frame as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
