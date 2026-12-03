@@ -202,6 +202,7 @@ pub fn with_frame<L: Logic, R>(
         ui,
         control_bar,
         radar,
+        movies,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
@@ -236,7 +237,9 @@ pub fn with_frame<L: Logic, R>(
     let mut overlay = selection_overlay(sim, ui, view);
     // The control bar under the selection feedback's rectangles, over the frame.
     let bar_textures;
+    let mut radar_window = None;
     if let Some(bar) = control_bar.as_mut() {
+        radar_window = bar.radar_rect();
         let mut quads = bar.quads(width as i32, height as i32);
         let mut textures = bar.overlay_textures();
         if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
@@ -251,6 +254,18 @@ pub fn with_frame<L: Logic, R>(
         bar_textures = textures;
     } else {
         bar_textures = Vec::new();
+    }
+    // A movie over everything: the whole screen, or the radar window.
+    let mut bar_textures = bar_textures;
+    if let Some((mut quads, image)) = movies
+        .as_ref()
+        .and_then(|m| m.overlay(width as i32, height as i32, radar_window))
+    {
+        overlay.append(&mut quads);
+        bar_textures.push(zh_render::OverlayTexture {
+            id: crate::movie_ui::MOVIE_TEXTURE_ID,
+            image,
+        });
     }
     let frame = zh_render::Scene {
         mesh: &scene.mesh,

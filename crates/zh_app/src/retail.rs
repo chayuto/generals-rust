@@ -54,6 +54,8 @@ struct ClientData {
     water: WaterRules,
     images: zh_assets::client_ini::image::ImageCollection,
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
+    /// `Video.ini`: each movie's name and its file.
+    videos: std::collections::BTreeMap<String, String>,
 }
 
 impl ClientData {
@@ -80,6 +82,13 @@ impl ClientData {
             },
             images: loader.stores.client.images.clone(),
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
+            videos: loader
+                .stores
+                .client
+                .videos
+                .iter()
+                .map(|(name, v)| (name.clone(), v.filename.clone()))
+                .collect(),
         }
     }
 }
@@ -159,6 +168,12 @@ impl Retail {
                 let me = app.local_player;
                 app.set_viewer(Some(me));
             }
+        }
+        if draw {
+            app.movies = Some(crate::movie_ui::MovieHost::new(
+                self.game_dir.clone(),
+                data.videos.clone(),
+            ));
         }
         // The control bar's windows over the frame (the layout is optional: a game without
         // it still draws).

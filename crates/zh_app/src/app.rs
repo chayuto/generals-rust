@@ -47,6 +47,12 @@ pub trait Logic {
     fn sim(&self) -> Option<&SimContext>;
     /// `TheGameLogic->isInReplayGame()`.
     fn is_replay(&self) -> bool;
+    /// The movies the scripts asked to play since the last call, `(Video.ini name, on the radar)`.
+    fn take_movie_requests(&mut self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+    /// `TheScriptEngine->notifyOfCompletedVideo`.
+    fn notify_video_completed(&mut self, _name: &str) {}
 }
 
 /// A real game: a [`GameSession`], recording the CRC checkpoints it takes.
@@ -87,6 +93,25 @@ impl Logic for SessionLogic<'_> {
     }
     fn is_replay(&self) -> bool {
         self.session.replay().is_some()
+    }
+    fn take_movie_requests(&mut self) -> Vec<(String, bool)> {
+        use zh_logic::scripts::ScriptUiCommand;
+        let mut out = Vec::new();
+        self.session.state.scripts.ui.retain(|c| match c {
+            ScriptUiCommand::PlayMovie { name, radar } => {
+                out.push((name.clone(), *radar));
+                false
+            }
+            _ => true,
+        });
+        out
+    }
+    fn notify_video_completed(&mut self, name: &str) {
+        self.session
+            .state
+            .scripts
+            .engine
+            .notify_of_completed_video(name);
     }
 }
 
@@ -152,6 +177,8 @@ pub struct App<L: Logic> {
     pub control_bar: Option<crate::control_bar_ui::ControlBarUi>,
     /// The radar window's content (made when the map and the bar exist).
     pub radar: Option<crate::radar_ui::RadarUi>,
+    /// The movies (`Display::playMovie`): the intro, the scripts' movies, the campaign's.
+    pub movies: Option<crate::movie_ui::MovieHost>,
     /// The player whose shroud and fog the frame shows (`None` shows everything). A skirmish
     /// shows the human's, a replay viewer chooses with `--player`.
     pub shroud_player: Option<Int>,
@@ -198,6 +225,7 @@ impl<L: Logic> App<L> {
             scene: None,
             control_bar: None,
             radar: None,
+            movies: None,
             shroud_player: None,
             tracker: ShroudTracker::default(),
             toggles: LayerToggles::default(),
@@ -223,6 +251,12 @@ impl<L: Logic> App<L> {
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // A full screen movie takes the input; Escape or a click ends it.
+        if let Some(m) = self.movies.as_mut() {
+            if m.input(&event) {
+                return;
+            }
+        }
         // A click or the wheel over a window of the control bar is the interface's, not the
         // world's (`GameWindowManager::winProcessMouseEvent` before the translators). The left
         // button goes to the bar's windows at the next client frame.
@@ -302,6 +336,25 @@ impl<L: Logic> App<L> {
         self.input.push(event, self.time_ms);
     }
 
+    /// The movies' part of a client frame: the scripts' requests start, the playing movie
+    /// advances, and the ones that ended are reported to the script engine.
+    fn update_movies(&mut self, dt: f32) {
+        let Some(movies) = self.movies.as_mut() else {
+            return;
+        };
+        for (name, radar) in self.logic.take_movie_requests() {
+            if radar {
+                movies.play_radar(&name);
+            } else {
+                movies.play_fullscreen(&name);
+            }
+        }
+        movies.update(dt);
+        for name in movies.take_completed() {
+            self.logic.notify_video_completed(&name);
+        }
+    }
+
     /// `getLogicFramePhase`: how far this client frame is from the last logic frame to the next.
     pub fn logic_frame_phase(&self) -> f32 {
         self.pacer.logic_frame_phase()
@@ -315,6 +368,7 @@ impl<L: Logic> App<L> {
 
     /// One client frame of `dt` seconds (`GameEngine::update`).
     pub fn tick(&mut self, dt: f32) -> Result<TickReport, String> {
+        self.update_movies(dt);
         self.pacer.update(dt);
         self.time_ms = self
             .time_ms

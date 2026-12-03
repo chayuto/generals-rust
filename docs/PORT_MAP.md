@@ -370,6 +370,7 @@
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/movie_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/radar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
@@ -584,6 +585,14 @@
 | `zh_render` | `crates/zh_render/src/view.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/args.rs` | `implemented` |
 | `zh_sim` | `crates/zh_sim/src/trace.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/audio.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/bits.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/container.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/huff.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/idct.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/player.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/tables.rs` | `implemented` |
+| `zh_video` | `crates/zh_video/src/video.rs` | `implemented` |
 
 ## Golden Vector Oracles
 

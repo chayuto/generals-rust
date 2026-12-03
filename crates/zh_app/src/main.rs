@@ -16,7 +16,8 @@ use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
 use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app (--replay NAME | --skirmish MAP) [--frames A:B] [--every N] \
-[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] (--offscreen | --window)";
+[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] [--intro] [--movie NAME] \
+(--offscreen | --window)";
 
 #[derive(Default)]
 struct Args {
@@ -33,6 +34,10 @@ struct Args {
     window: bool,
     /// `--player N`: show what player N sees (the shroud and fog of war).
     player: Option<i32>,
+    /// `--intro`: play the start-up movies first (Escape or a click skips each).
+    intro: bool,
+    /// `--movie NAME`: play a `Video.ini` movie full screen first.
+    movie: Option<String>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -90,6 +95,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                         .map_err(|_| "--player N is a number")?,
                 )
             }
+            "--intro" => a.intro = true,
+            "--movie" => a.movie = Some(value("--movie")?),
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
             "--help" | "-h" => return Err(String::new()),
@@ -169,6 +176,14 @@ fn run() -> Result<(), String> {
 }
 
 fn drive(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<u32>) -> Result<(), String> {
+    if let Some(movies) = app.movies.as_mut() {
+        if args.intro {
+            movies.play_intro();
+        }
+        if let Some(name) = &args.movie {
+            movies.play_fullscreen(name);
+        }
+    }
     if args.window {
         return window::run(app, limit);
     }

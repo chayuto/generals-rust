@@ -1851,6 +1851,7 @@ dependencies = [
  "zh_logic",
  "zh_net",
  "zh_render",
+ "zh_video",
 ]
 
 [[package]]
