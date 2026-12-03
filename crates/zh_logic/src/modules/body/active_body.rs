@@ -397,6 +397,9 @@ impl ActiveBody {
                     }
                 }
             }
+        } else if is_now_subdued != FALSE {
+            // There is no coming back from being jammed, and projectiles can't even heal.
+            sim.projectile_now_jammed(ctx.owner_slot);
         }
     }
 

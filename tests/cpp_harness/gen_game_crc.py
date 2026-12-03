@@ -122,9 +122,30 @@ def order_hit(frame, location, internal_dict):
     text = name
     import os
     want = os.environ.get("ZH_ORDER_OBJECT")
+    if name.startswith(("TurretAIIdleState::update", "TurretAIHoldTurretState::", "AITNGuardIdleState::", "AITunnelNetworkGuardState::update")):
+        o = frame.EvaluateExpression("(int)this->m_machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d nextIdleScan %d" % (name, o, frame.EvaluateExpression("(int)this->m_timestamp" if "Hold" in name else "(int)this->m_nextEnemyScanTime" if "TNGuardIdle" in name else "(int)this->m_nextIdleScan").GetValueAsSigned()))
+        return False
+    if name.startswith("TurretAI::updateTurretAI"):
+        o = frame.EvaluateExpression("(int)this->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d sleepUntil %d smSleepTill %d" % (name, o, frame.EvaluateExpression("(int)this->m_sleepUntil").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_turretStateMachine->m_sleepTill").GetValueAsSigned()))
+        return False
+    if name.startswith("AIUpdateInterface::update"):
+        o = frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d nextMood %d queue %d" % (name, o, frame.EvaluateExpression("(int)this->m_nextMoodCheckTime").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_queueForPathFrame").GetValueAsSigned())
+                     + " goalType %d waiting %d path %d loco %d state %d complete %d moving %d" % tuple(frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+                         "(int)this->m_locomotorGoalType", "(int)this->m_waitingForPath", "(this->m_path != 0)", "(this->m_curLocomotor != 0)",
+                         "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving")))
+        return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
-        expr = "(int)((Object*)this)->getID()" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
+        expr = "(int)((Object*)this)->m_id" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
@@ -170,6 +191,28 @@ def order_hit(frame, location, internal_dict):
     else:
         if "queueForPath" in name:
             text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
+        elif name.startswith(("Object::getRelationship", "AIUpdateInterface::isAttacking", "AIUpdateInterface::isBusy", "AIUpdateInterface::isMoving")):
+            # `this` (and the other object, for a relationship) by id.
+            ids = [frame.EvaluateExpression("(int)((Object*)this)->m_id" if name.startswith("Object") else "(int)this->m_object->m_id").GetValueAsSigned()]
+            if name.startswith("Object"):
+                ids.append(frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned())
+            text += " ids %s" % ids
+        elif name.startswith("GarrisonContain::putObjectAtGarrisonPoint"):
+            # The unit, the target, the condition and the place index (registers x1..x4).
+            regs = [frame.FindRegister("x%d" % n).GetValueAsUnsigned() & 0xffffffff for n in (2, 3, 4)]
+            unit = frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned()
+            text += " unit %d target %d condition %d place %d building %d" % (unit, regs[0], regs[1], regs[2], frame.EvaluateExpression("(int)this->getObject()->m_id").GetValueAsSigned())
+            pts = []
+            for i in range(40):
+                f = [frame.EvaluateExpression("(float)this->m_garrisonPoint[%d][%d].%s" % (regs[1], i, c)).GetValue() for c in "xyz"]
+                used = frame.EvaluateExpression("(int)(this->m_garrisonPointData[%d].object != 0)" % i).GetValueAsSigned()
+                pts.append("%d:%s,%s,%s%s" % (i, f[0], f[1], f[2], "*" if used else ""))
+            text += " points " + " ".join(pts)
+        elif "MoveAwayFromUnit" in name or "aiMoveAwayFromUnit" in name or "Pathfinder::moveAllies" in name:
+            if "moveAllies" in name:
+                text += " mover %d blocked %d" % (frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned(), frame.EvaluateExpression("(int)path->m_blockedByAlly").GetValueAsSigned())
+            else:
+                text += " object %d from %d" % (frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned(), frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned())
         elif "doPathfind" in name or "requestPath" in name or "aiEnter" in name or "privateEnter" in name or "privateAttackObject" in name:
             owner = frame.EvaluateExpression("(int)this->m_object->m_id")
             text += " object %d" % owner.GetValueAsSigned()
@@ -242,7 +285,7 @@ def order_hit(frame, location, internal_dict):
                                              else "(int)this->getMachineOwner()->getID()")
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
-                                     for i in range(1, 5))
+                                     for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
     ORDER.append(text)
     return False
 

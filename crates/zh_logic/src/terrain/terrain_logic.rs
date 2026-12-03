@@ -192,6 +192,8 @@ pub struct TerrainLogic {
     water_grid_enabled: Bool,
     map_objects: Vec<MapObject>,
     world_dict: Dict,
+    /// The time of day of the map's `GlobalLighting` chunk, as `TerrainVisual::load` reads it.
+    lighting_time_of_day: Option<Int>,
     elevated: Box<dyn ElevatedLayers>,
     water_grid: Option<Box<dyn WaterGrid>>,
     bridges: BridgeList,
@@ -208,6 +210,7 @@ struct MeasurePass {
     map: HeightMap,
     objects: Vec<MapObject>,
     world_dict: Dict,
+    lighting_time_of_day: Option<Int>,
     /// The caller's generator, lent for the pass.
     name_keys: NameKeyGenerator,
 }
@@ -227,6 +230,16 @@ fn parse_world_dict(
     pass: &mut MeasurePass,
 ) -> Result<bool, DataChunkError> {
     pass.world_dict = file.read_dict(&mut pass.name_keys)?;
+    Ok(true)
+}
+
+/// `WorldHeightMap::ParseLightingDataChunk`: the chunk's first field is the time of day.
+fn parse_lighting_time_of_day(
+    file: &mut DataChunkInput<'_, MeasurePass>,
+    _info: &DataChunkInfo,
+    pass: &mut MeasurePass,
+) -> Result<bool, DataChunkError> {
+    pass.lighting_time_of_day = Some(file.read_int()?);
     Ok(true)
 }
 
@@ -345,6 +358,7 @@ impl TerrainLogic {
             water_grid_enabled: FALSE,
             map_objects: Vec::new(),
             world_dict: Dict::new(),
+            lighting_time_of_day: None,
             elevated: Box::new(NoElevatedLayers),
             water_grid: None,
             bridges: BridgeList::default(),
@@ -446,6 +460,7 @@ impl TerrainLogic {
             map: HeightMap::default(),
             objects: Vec::new(),
             world_dict: Dict::new(),
+            lighting_time_of_day: None,
             name_keys: std::mem::take(name_keys),
         };
         let parsed = {
@@ -453,6 +468,7 @@ impl TerrainLogic {
             if file.is_valid_file_type() {
                 file.register_parser("HeightMapData", "", parse_size_only);
                 file.register_parser("WorldInfo", "", parse_world_dict);
+                file.register_parser("GlobalLighting", "", parse_lighting_time_of_day);
                 file.register_parser("ObjectsList", "", parse_objects_list);
                 file.parse(&mut pass)
             } else {
@@ -463,6 +479,7 @@ impl TerrainLogic {
             map: measured,
             objects,
             world_dict,
+            lighting_time_of_day,
             name_keys: keys,
         } = pass;
         *name_keys = keys;
@@ -471,6 +488,7 @@ impl TerrainLogic {
         }
         self.map_objects = objects;
         self.world_dict = world_dict;
+        self.lighting_time_of_day = lighting_time_of_day;
 
         self.triggers.delete_triggers();
         self.triggers
@@ -552,6 +570,12 @@ impl TerrainLogic {
     }
 
     /// `MapObject::TheWorldDict`.
+    /// The time of day the map's lighting chunk names (`TheGlobalData->m_timeOfDay` after
+    /// `TerrainVisual::load`); `None` when the map has no such chunk.
+    pub fn lighting_time_of_day(&self) -> Option<Int> {
+        self.lighting_time_of_day
+    }
+
     pub fn world_dict(&self) -> &Dict {
         &self.world_dict
     }
