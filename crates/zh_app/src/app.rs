@@ -16,7 +16,7 @@
 //! separate ([`crate::render`]) and runs once per client frame at most.
 //!
 //! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
-//! audio, the shell, the pause and speed controls, the time-frozen and
+//! audio, the pause and speed controls, the time-frozen and
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
 
@@ -299,7 +299,7 @@ impl<L: Logic> App<L> {
             }
         }
         // Escape drops a pending target mode or placement. The reference has no such key (Escape
-        // opens its quit menu, which this app does not have yet); the right click is the
+        // opens its quit menu, which `Program` opens when there is nothing to drop); the right click is the
         // reference's way, and this is the app's convenience on top.
         if let InputEvent::KeyDown(zh_client_core::input::KEY_ESC) = event {
             if self.ui.gui_command.is_some() || self.ui.pending_build.is_some() {

@@ -55,7 +55,7 @@ pub struct Program<'a> {
     edge_scroll: bool,
     /// Every event the shell made, for a test to look at.
     pub seen: Vec<ShellEvent>,
-    /// The menu frame's stand-in terrain.
+    /// The menu frame's blank terrain.
     blank: Blank,
 }
 

@@ -822,6 +822,80 @@ mod tests {
         assert!(s.click("Button"));
     }
 
+    /// A shell whose `MainMenu.wnd` is the sample screen, with one flash group on its button.
+    fn shell_with_transition() -> Shell {
+        use zh_assets::client_ini::ui::{TransitionGroup, TransitionWindow};
+        let read: FileReader = Arc::new(|path: &str| {
+            let lower = path.to_ascii_lowercase();
+            let name = lower.rsplit('\\').next()?.strip_suffix(".wnd")?.to_owned();
+            match name.as_str() {
+                "mainmenu" => Some(screen_text("MainMenu").into_bytes()),
+                "b" => Some(screen_text("b").into_bytes()),
+                _ => None,
+            }
+        });
+        let mut group = TransitionGroup {
+            name: "Flash".into(),
+            fire_once: 1,
+            ..TransitionGroup::default()
+        };
+        group.windows.push(TransitionWindow {
+            win_name: "MainMenu.wnd:Button".into(),
+            style: 0,
+            frame_delay: 0,
+        });
+        let mut blocks = BTreeMap::new();
+        blocks.insert("Flash".to_owned(), group);
+        Shell::new(
+            read,
+            ShellData::default(),
+            ImageCollection::default(),
+            &blocks,
+            (800, 600),
+        )
+    }
+
+    #[test]
+    fn a_push_over_the_main_menu_waits_for_its_transitions() {
+        let mut s = shell_with_transition();
+        s.show_shell(false);
+        assert_eq!(s.stack_files(), [MAIN_MENU]);
+        // Run a transition on the menu's button, then push another screen over the menu.
+        let names = &mut s.names;
+        s.transitions
+            .set_group(&mut s.mgr, "Flash", false, &mut |n| names.name_to_key(n).0);
+        assert!(!s.transitions.is_finished());
+        assert!(s.push("Menus/B.wnd", false));
+        // The menu is shutting down: the new screen is not made until the transition is done.
+        assert_eq!(s.stack_files(), [MAIN_MENU]);
+        s.update(1.0 / 30.0);
+        assert_eq!(s.stack_files(), [MAIN_MENU], "one frame is not enough");
+        for _ in 0..40 {
+            s.update(1.0 / 30.0);
+        }
+        assert_eq!(s.stack_files(), [MAIN_MENU, "Menus/B.wnd"]);
+        let main = s.find_screen(MAIN_MENU).unwrap().layout;
+        assert!(s.mgr.layout(main).hidden, "the menu was shut down");
+        // Popping B shows the menu again.
+        s.pop();
+        assert_eq!(s.stack_files(), [MAIN_MENU]);
+        assert!(!s.mgr.layout(main).hidden);
+    }
+
+    #[test]
+    fn the_main_menu_exit_pops_it_and_asks_the_application_to_quit() {
+        let mut s = shell_with_transition();
+        s.show_shell(false);
+        s.cmds.push(Cmd::Pop);
+        s.cmds.push(Cmd::Event(ShellEvent::Quit));
+        s.process();
+        for _ in 0..5 {
+            s.update(1.0 / 30.0);
+        }
+        assert_eq!(s.screen_count(), 0);
+        assert_eq!(s.events, [ShellEvent::Quit]);
+    }
+
     #[test]
     fn paths_of_layouts_are_in_the_window_directory() {
         assert_eq!(Shell::path_of("Menus/MainMenu.wnd"), "Window\\Menus\\MainMenu.wnd");
