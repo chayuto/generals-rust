@@ -27,6 +27,6 @@ pub use frame::{box_instances, frame_extras};
 pub use overlay::{OverlayQuad, OverlayTexture};
 pub use present::{Presenter, SurfaceRenderer};
 pub use renderer::{
-    texture_key, Blend, BoxInstance, Extras, Renderer, Scene, ShroudImage, TextureKey,
+    texture_key, Blend, BoxInstance, Extras, DEFAULT_SHADOW_COLOR, Renderer, Scene, ShroudImage, TextureKey,
 };
 pub use view::{default_tactical_camera, default_view_camera, view_projection, ViewDefaults};

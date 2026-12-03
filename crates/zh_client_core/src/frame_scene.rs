@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use zh_assets::client_ini::world::{WaterSetting, WaterTransparencySetting};
 use zh_assets::map::{HeightMapData, MapVisual};
+use zh_common::io::map_object::MAP_HEIGHT_SCALE;
 use zh_common::types::{ObjectId, FALSE};
 use zh_logic::object::thing_template::SHADOW_VOLUME;
 use zh_logic::sim::{RulesRegistry, SimContext};
@@ -28,6 +29,7 @@ use crate::model_scene::ObjectDraw;
 use crate::particle_draw::{gather_batches, ParticleBatch};
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
+use crate::shadow_volume::{light_position, object_volume, SHADOW_EXTRUSION_BUFFER};
 use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use crate::terrain_mesh::{MeshOptions, TerrainMesh};
 use crate::water::{water_draw, WaterPolygon, WaterStyle};
@@ -69,6 +71,10 @@ pub struct MapLayers {
     pub road_focus: Option<[f32; 3]>,
     pub water_polygons: Vec<WaterPolygon>,
     pub water_style: Option<WaterStyle>,
+    /// The sun's position for the shadows (`W3DShadowManager::setTimeOfDay`).
+    pub sun_position: [f32; 3],
+    /// The lowest height of the terrain: where a shadow volume ends.
+    pub min_height: f32,
 }
 
 impl MapLayers {
@@ -85,6 +91,16 @@ impl MapLayers {
             height_map: visual.height_map.clone(),
             ..MapLayers::default()
         };
+        // The sun of the object lighting of the map's time of day, and the floor under it.
+        let tod = visual.lighting.as_ref().map_or(2, |l| l.time_of_day);
+        out.sun_position = light_position(visual.lighting.as_ref().map_or(
+            [-0.6, 0.4, -0.7],
+            |g| g.terrain_objects_lighting[(tod - 1).clamp(0, 3) as usize][0].light_pos,
+        ));
+        if let Some(hm) = visual.height_map.as_ref() {
+            let lowest = hm.data.iter().copied().min().unwrap_or(0);
+            out.min_height = f32::from(lowest) * MAP_HEIGHT_SCALE;
+        }
         // The roads of the map (`W3DRoadBuffer`).
         if let Some(hm) = visual.height_map.as_ref() {
             let find = |name: &str| {
@@ -128,7 +144,6 @@ impl MapLayers {
                 river_start: t.river_start,
             })
             .collect();
-        let tod = visual.lighting.as_ref().map_or(2, |l| l.time_of_day);
         let tod_name = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"]
             .get((tod - 1).max(0) as usize)
             .copied()
@@ -197,6 +212,9 @@ pub struct FrameLayers {
     pub fog_light: f32,
     /// Objects the local player does not see at all.
     pub hidden: usize,
+    /// The shadow volumes of the models with `SHADOW_VOLUME` (`W3DVolumetricShadow`): triangles,
+    /// three vertices each, in world space.
+    pub shadow_volumes: Vec<[f32; 3]>,
     /// Where the objects of the player the camera looks over stand (the local player's, else the
     /// first coloured player's).
     pub focus: Vec<[f32; 3]>,
@@ -254,6 +272,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         }
         // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
         let template = rec.thing.get_template(&sim.rules.thing_factory);
+        let mut volume_caster = false;
         if shown != DrawShroud::Ghost && src.toggles.shadows {
             if let Some(kind) = decal_kind(template.get_shadow_type()) {
                 if template.shadow_size_x > 0.0 && template.shadow_size_y > 0.0 {
@@ -271,9 +290,16 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                     });
                 }
             }
-            // Stand-in: a template with a volume shadow (`W3DVolumetricShadow`, not ported) gets
-            // a multiplicative blob the size of its footprint, under the same decal pipeline.
-            if template.get_shadow_type() & SHADOW_VOLUME != 0 {
+            volume_caster = template.get_shadow_type() & SHADOW_VOLUME != 0;
+        }
+        let mut drawn = match assets.as_deref_mut() {
+            Some(a) => src.client.object_draws(sim, id, a, color),
+            None => Vec::new(),
+        };
+        if volume_caster {
+            if drawn.is_empty() {
+                // Stand-in for a box without a model: a multiplicative blob the size of its
+                // footprint, under the decal pipeline.
                 let g = &rec.geometry;
                 decals.push(Decal {
                     position: [p.x, p.y],
@@ -285,12 +311,16 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                     texture: "shadow.tga".into(),
                     kind: DecalKind::Multiplicative,
                 });
+            } else if src.map.sun_position[2] > 0.0 {
+                // `W3DVolumetricShadow`: the volume of each model of the drawable, down to the
+                // lowest ground of the map.
+                let floor = src.map.min_height - SHADOW_EXTRUSION_BUFFER;
+                for d in &drawn {
+                    out.shadow_volumes
+                        .extend(object_volume(d, src.map.sun_position, floor));
+                }
             }
         }
-        let mut drawn = match assets.as_deref_mut() {
-            Some(a) => src.client.object_draws(sim, id, a, color),
-            None => Vec::new(),
-        };
         for d in &mut drawn {
             d.shrouded = shown == DrawShroud::Partial;
             d.fogged = shown == DrawShroud::Ghost;

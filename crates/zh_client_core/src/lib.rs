@@ -63,6 +63,7 @@ mod radar_tests;
 pub mod roads;
 pub mod select_xlat;
 pub mod shadow;
+pub mod shadow_volume;
 pub mod shroud;
 pub mod transitions;
 pub mod water;

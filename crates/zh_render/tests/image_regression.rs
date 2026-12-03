@@ -918,3 +918,93 @@ fn particles_draw_in_each_blend_mode_and_respect_the_shroud() {
         assert_eq!(changed(&dark_base, &dark), 0, "shroud hides shader {shader}");
     }
 }
+
+// ---- volume shadows (synthetic) ----
+
+/// A cube of edge `s` with its base centre at `c`, as a drawn model (opaque, outward faces).
+fn cube_draw(c: [f32; 3], s: f32) -> ObjectDraw {
+    use zh_client_core::model_scene::{DrawGroup, DrawVertex, MeshDraw};
+    let h = s / 2.0;
+    let corner = |i: u32| {
+        [
+            c[0] + if i & 1 == 0 { -h } else { h },
+            c[1] + if i & 2 == 0 { -h } else { h },
+            c[2] + if i & 4 == 0 { 0.0 } else { s },
+        ]
+    };
+    let vertices = (0..8)
+        .map(|i| DrawVertex {
+            pos: corner(i),
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+            color: [1.0; 4],
+        })
+        .collect();
+    // Corner index bits: x = 1, y = 2, z = 4. Faces counter-clockwise seen from outside.
+    let quads: [[u32; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let indices = quads
+        .iter()
+        .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]])
+        .collect();
+    ObjectDraw {
+        meshes: vec![MeshDraw {
+            vertices,
+            groups: vec![DrawGroup {
+                texture: None,
+                shader: 0,
+                indices,
+            }],
+        }],
+        ..ObjectDraw::default()
+    }
+}
+
+#[test]
+fn a_volume_shadow_darkens_the_ground_along_the_sun_and_nothing_else() {
+    use zh_client_core::shadow_volume::{light_position, object_volume};
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("no GPU adapter: skipped the pixel check");
+        return;
+    };
+    let built = build();
+    let light = light_position([-0.5, 0.3, -0.8]);
+    // A cube flying clear of the ground (terrain is at 90 on the synthetic map), so its shadow
+    // falls on the ground apart from it.
+    let cube = cube_draw([115.0, 60.0, 130.0], 14.0);
+    let volume = object_volume(&cube, light, 80.0);
+    assert!(volume.len() >= 6 * 4, "at least the four sides");
+    let none = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &Default::default());
+    let extras = zh_render::Extras {
+        shadow_volumes: &volume,
+        ..Default::default()
+    };
+    let shaded = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &extras);
+    // The shade multiplies by 0xa0 / 255 = 0.627 where it lands, and changes nothing elsewhere.
+    let mut darkened = 0;
+    for (p, q) in none.chunks_exact(4).zip(shaded.chunks_exact(4)) {
+        if p == q {
+            continue;
+        }
+        darkened += 1;
+        for k in 0..3 {
+            let want = f32::from(p[k]) * 160.0 / 255.0;
+            assert!(
+                (f32::from(q[k]) - want).abs() <= 2.0,
+                "{:?} -> {:?}, expected {want}",
+                p,
+                q
+            );
+        }
+    }
+    assert!(darkened > 100, "the shadow covers some ground: {darkened}");
+    // No volumes, no shade.
+    let again = shaded_scene(&renderer, &built, &[], &BTreeMap::new(), &Default::default());
+    assert_eq!(none, again);
+}
