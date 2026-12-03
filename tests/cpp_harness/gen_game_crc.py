@@ -197,6 +197,17 @@ def order_hit(frame, location, internal_dict):
             if name.startswith("Object"):
                 ids.append(frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned())
             text += " ids %s" % ids
+        elif name.startswith("GarrisonContain::putObjectAtGarrisonPoint"):
+            # The unit, the target, the condition and the place index (registers x1..x4).
+            regs = [frame.FindRegister("x%d" % n).GetValueAsUnsigned() & 0xffffffff for n in (2, 3, 4)]
+            unit = frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned()
+            text += " unit %d target %d condition %d place %d building %d" % (unit, regs[0], regs[1], regs[2], frame.EvaluateExpression("(int)this->getObject()->m_id").GetValueAsSigned())
+            pts = []
+            for i in range(40):
+                f = [frame.EvaluateExpression("(float)this->m_garrisonPoint[%d][%d].%s" % (regs[1], i, c)).GetValue() for c in "xyz"]
+                used = frame.EvaluateExpression("(int)(this->m_garrisonPointData[%d].object != 0)" % i).GetValueAsSigned()
+                pts.append("%d:%s,%s,%s%s" % (i, f[0], f[1], f[2], "*" if used else ""))
+            text += " points " + " ".join(pts)
         elif "MoveAwayFromUnit" in name or "aiMoveAwayFromUnit" in name or "Pathfinder::moveAllies" in name:
             if "moveAllies" in name:
                 text += " mover %d blocked %d" % (frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned(), frame.EvaluateExpression("(int)path->m_blockedByAlly").GetValueAsSigned())
