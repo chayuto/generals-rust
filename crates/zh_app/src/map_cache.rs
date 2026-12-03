@@ -18,7 +18,7 @@ use zh_common::io::big_file_system::BigFileSystem;
 use crate::menu_text::MenuText;
 
 /// What `MapMetaData` keeps of a map that the menus use.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MapInfo {
     /// The map's file name without the directory or the extension, which is also its directory
     /// name in `Maps\`: `Maps\<name>\<name>.map`.
@@ -28,7 +28,14 @@ pub struct MapInfo {
     pub is_multiplayer: bool,
     /// The `mapName` text key, if the map has one.
     pub name_tag: String,
+    /// `m_extent.hi`: the map's width and height in world units (`lo` is the origin).
+    pub extent: (f32, f32),
+    /// The start spots `Player_1_Start`, `Player_2_Start`, ... as `(x, y)` in world units.
+    pub spots: Vec<(f32, f32)>,
 }
+
+/// `MAP_XY_FACTOR`: the width of a height map square in world units.
+pub const MAP_XY_FACTOR: f32 = 10.0;
 
 /// The number of start spots: `Player_1_Start`, `Player_2_Start`, ... with no gap.
 pub fn start_spot_count(waypoint_names: &[String]) -> i32 {
@@ -55,6 +62,27 @@ pub fn read_map_info(name: &str, bytes: &[u8], text: &MenuText) -> Option<MapInf
         })
         .collect();
     let num_players = start_spot_count(&waypoint_names);
+    // `getExtent`: the squares inside the border, in world units.
+    let extent = visual.height_map.as_ref().map_or((0.0, 0.0), |h| {
+        (
+            (h.width - 2 * h.border_size) as f32 * MAP_XY_FACTOR,
+            (h.height - 2 * h.border_size) as f32 * MAP_XY_FACTOR,
+        )
+    });
+    let spots: Vec<(f32, f32)> = (1..=num_players)
+        .filter_map(|n| {
+            let want = format!("Player_{n}_Start");
+            visual.objects.iter().find_map(|o| {
+                o.properties
+                    .iter()
+                    .any(|(k, v)| {
+                        k.eq_ignore_ascii_case("waypointName")
+                            && matches!(v, DictValue::AsciiString(s) if *s == want)
+                    })
+                    .then_some((o.location[0], o.location[1]))
+            })
+        })
+        .collect();
     let name_tag = visual
         .world_info
         .iter()
@@ -79,6 +107,8 @@ pub fn read_map_info(name: &str, bytes: &[u8], text: &MenuText) -> Option<MapInf
         num_players,
         is_multiplayer: num_players >= 2,
         name_tag,
+        extent,
+        spots,
     })
 }
 

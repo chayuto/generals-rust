@@ -29,6 +29,7 @@ pub mod keys;
 pub mod lan_menus;
 pub mod lan_net;
 pub mod map_cache;
+pub mod map_preview;
 pub mod replay_menu;
 pub mod save_menus;
 pub mod net_game;

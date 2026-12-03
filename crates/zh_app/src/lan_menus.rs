@@ -12,7 +12,7 @@
 //! `Core/GameEngine/Source/GameNetwork/LANAPICallbacks.cpp` for what each event shows.
 //!
 //! Not done: the map select list of the LAN screen (the skirmish list is reused, without a
-//! preview), the map preview and start spot buttons, the countdown before the start, the direct
+//! preview), the countdown before the start, the direct
 //! connect screen, the map transfer, the tooltips of the game list and the slot rows, the
 //! remembered player name between runs, and the message boxes of a refused join (the reason goes
 //! to the chat list).
@@ -426,6 +426,14 @@ pub fn game_sync(h: &mut Host, mgr: &mut WindowManager) {
         .find(|m| m.name.eq_ignore_ascii_case(&map_name))
         .map_or(map_name, |m| m.display_name.clone());
     h.set_text_of(mgr, &format!("{GAME}:TextEntryMapDisplay"), &shown);
+    let info = h
+        .menus
+        .lan
+        .maps
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case(&game_map_name(&game.opts.map)))
+        .cloned();
+    crate::map_preview::position_start_spots(h, mgr, GAME, info.as_ref());
     if let Some(w) = h.find(mgr, &format!("{GAME}:ComboBoxStartingCash")) {
         let at = h
             .data

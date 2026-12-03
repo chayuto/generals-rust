@@ -33,6 +33,8 @@ pub struct Painter {
     images: ImageCollection,
     read: FileReader,
     textures: BTreeMap<String, (u64, Option<Image>)>,
+    /// The windows that draw a map's picture, set by the shell before it draws.
+    pub previews: BTreeMap<WinId, crate::map_preview::PreviewView>,
 }
 
 fn argb(c: i32) -> [f32; 4] {
@@ -73,6 +75,7 @@ impl Painter {
             images,
             read,
             textures: BTreeMap::new(),
+            previews: BTreeMap::new(),
         }
     }
 
@@ -106,6 +109,55 @@ impl Painter {
         image.as_ref().map(|_| *id)
     }
 
+    /// The picture of a map, `Maps\<map>\<map>.tga`.
+    fn preview_texture(&mut self, map: &str) -> Option<u64> {
+        let key = format!("map:{}", map.to_ascii_lowercase());
+        if !self.textures.contains_key(&key) {
+            let image = (self.read)(&format!("Maps\\{map}\\{map}.tga")).and_then(|b| tga_image(&b));
+            let id = TEXTURE_BASE + self.textures.len() as u64;
+            self.textures.insert(key.clone(), (id, image));
+        }
+        let (id, image) = &self.textures[&key];
+        image.as_ref().map(|_| *id)
+    }
+
+    /// `W3DDrawMapPreview`: black bars where the picture does not fill the window, the picture
+    /// (a grey fill without one) at the map's aspect, and a line along each bar's inner edge.
+    fn draw_map_preview(
+        &mut self,
+        view: &crate::map_preview::PreviewView,
+        (x, y): (i32, i32),
+        (width, height): (i32, i32),
+        out: &mut Vec<OverlayQuad>,
+    ) {
+        let (ul, lr) = crate::map_preview::find_draw_positions((x, y), (width, height), view.extent);
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let line = [50.0 / 255.0, 50.0 / 255.0, 50.0 / 255.0, 1.0];
+        let f = |v: i32| v as f32;
+        if view.extent.0 / width as f32 >= view.extent.1 / height as f32 {
+            out.push(OverlayQuad::fill(f(x), f(y), f(width), f(ul.1 - y - 1), black));
+            out.push(OverlayQuad::fill(f(x), f(lr.1 + 1), f(width), f(y + height - lr.1 - 1), black));
+            out.push(OverlayQuad::fill(f(x), f(ul.1), f(width), 1.0, line));
+            out.push(OverlayQuad::fill(f(x), f(lr.1 + 1), f(width), 1.0, line));
+        } else {
+            out.push(OverlayQuad::fill(f(x), f(y), f(ul.0 - x - 1), f(height), black));
+            out.push(OverlayQuad::fill(f(lr.0 + 1), f(y), f(width - (lr.0 - x) - 1), f(height), black));
+            out.push(OverlayQuad::fill(f(ul.0), f(y), 1.0, f(height), line));
+            out.push(OverlayQuad::fill(f(lr.0 + 1), f(y), 1.0, f(height), line));
+        }
+        let rect = [f(ul.0), f(ul.1), f(lr.0), f(lr.1)];
+        match self.preview_texture(&view.map) {
+            Some(tex) => out.push(OverlayQuad {
+                rect,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                color: [1.0; 4],
+                texture: Some(tex),
+                rotated: false,
+            }),
+            None => out.push(OverlayQuad::fill(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], line)),
+        }
+    }
+
     /// One mapped image as a quad over `rect` (`left, top, right, bottom`).
     pub fn image_quad(
         &mut self,
@@ -121,6 +173,8 @@ impl Painter {
             uv: [lo.x, lo.y, hi.x, hi.y],
             color,
             texture: Some(tex),
+            // `IMAGE_STATUS_ROTATED_90_CLOCKWISE`.
+            rotated: img.status & 1 != 0,
         })
     }
 
@@ -137,7 +191,15 @@ impl Painter {
         }
         let (x, y) = mgr.win_get_screen_position(id);
         let (width, height) = w.size;
-        if width > 0 && height > 0 && w.callbacks.draw.as_deref() != Some("W3DNoDraw") {
+        let preview = self.previews.get(&id).filter(|v| v.window == w.name).cloned();
+        if let Some(view) = &preview {
+            self.draw_map_preview(view, (x, y), (width, height), out);
+        }
+        if preview.is_none()
+            && width > 0
+            && height > 0
+            && w.callbacks.draw.as_deref() != Some("W3DNoDraw")
+        {
             let data = pick(w).clone();
             let mut drew = false;
             if let Some(name) = data.image.as_deref() {

@@ -836,6 +836,7 @@ impl Shell {
 
     /// The shell's windows as quads, back to front, and their textures.
     pub fn quads(&mut self) -> Vec<OverlayQuad> {
+        self.painter.previews = self.data.previews.clone();
         let mut out = self.painter.quads_with_text(&self.mgr, self.text.as_mut());
         self.tooltip_quads(&mut out);
         out

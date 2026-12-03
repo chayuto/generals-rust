@@ -17,8 +17,8 @@
 //!   `zh_client_core::transitions` does not port finish at once and move nothing, so the
 //!   drop-down panels are switched by hiding the others where the reference's transitions slide
 //!   them out.
-//! - Skirmish options: the map preview picture and the start spot buttons on it (the buttons
-//!   are shown for the map's spots, not placed), the battle honours, the game speed slider's
+//! - Skirmish options: the supply and tech markers on the map preview ([`crate::map_preview`]
+//!   draws the picture and places the start spot buttons), the battle honours, the game speed slider's
 //!   effect, tooltips, and the message boxes of a refused start (the reason is kept in
 //!   [`SkirmishMenu::error`]).
 //! - Options: the video, network and advanced display options; the values the audio will use
@@ -224,6 +224,8 @@ pub struct ShellData {
     pub score_campaign: Option<crate::campaign_menus::ScoreCampaign>,
     /// The message boxes that are up.
     pub boxes: crate::message_box::MessageBoxState,
+    /// The windows that draw a map's picture (`W3DDrawMapPreview`).
+    pub previews: BTreeMap<WinId, crate::map_preview::PreviewView>,
 }
 
 impl ShellData {
@@ -1038,12 +1040,13 @@ fn skirmish_show_map(h: &mut Host, mgr: &mut WindowManager) {
         .map(|m| m.display_name.clone())
         .unwrap_or_else(|| h.menus.skirmish.map.clone());
     h.set_text_of(mgr, &format!("{SKIRMISH}:TextEntryMapDisplay"), &name);
-    let spots = h.menus.skirmish.map_players.unwrap_or(0);
-    for i in 0..8usize {
-        if let Some(w) = skirmish_win(h, mgr, "ButtonMapStartPosition", i) {
-            mgr.win_hide(w, (i as i32) >= spots);
-        }
-    }
+    let info = h
+        .data
+        .maps
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case(&h.menus.skirmish.map))
+        .cloned();
+    crate::map_preview::position_start_spots(h, mgr, SKIRMISH, info.as_ref());
     if let Some(w) = h.find(mgr, &format!("{SKIRMISH}:ComboBoxStartingCash")) {
         let cash = h.menus.skirmish.starting_cash;
         let at = h.data.money.iter().position(|&m| m == cash).unwrap_or(0);
