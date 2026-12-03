@@ -94,6 +94,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_app/src/script_ui.rs`
 
+- client: comment: A tether (`CAMERA_TETHER_NAMED`, `doCameraTetherNamed`) keeps the view on the unit each frame until `CAMERA_STOP_TETHER_NAMED`; the `play` slack of th
 - client: comment: Each ignored action is still taken as handled, so it is not reported as unported.
 - client: comment: The path's first waypoint stands in for the whole path.
 
@@ -745,6 +746,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - client: comment: Left out because it is not game state: the debug window and particle editor hooks, debug messages, profiling, and `ScriptActions::update` and `ScriptC
 - unknown: comment: Not ported.
 - not-needed: comment: The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has nothing to change (`true`), `false` would count the action as
+- not-needed: comment: The single-call state changes of [`ScriptStateChange`]; a world that keeps no such state has nothing to change (`true`), `false` would count the actio
 - not-needed: macro: unimplemented!
 - not-needed: macro: unimplemented!
 - not-needed: macro: unimplemented!
@@ -786,10 +788,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - not-needed: comment: Conditions and actions the engine does not port are counted by the engine (`ScriptEngine::unported_conditions` and `unported_actions`); an unported co
 - not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
 - not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
-
-### `crates/zh_logic/src/sim/kill_scoring.rs`
-
-- state: comment: The rank level limit of a mission (`getRankLevelLimit`) is not modelled.
 
 ### `crates/zh_logic/src/sim/mod.rs`
 

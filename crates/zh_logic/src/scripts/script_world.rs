@@ -80,6 +80,7 @@ use crate::rules::science::{ScienceType, SCIENCE_INVALID};
 use crate::rules::upgrade::{UpgradeCenter, UpgradeMaskType};
 use crate::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
 use crate::spatial::sides_list::SidesList;
+use crate::spatial::DistanceCalculationType;
 
 /// The script engine of a game and what it keeps outside `ScriptEngine`.
 #[derive(Default)]
@@ -620,6 +621,45 @@ impl LiveWorld<'_> {
         Some((name.to_owned(), Coord3D::default()))
     }
 
+    /// What `Team::updateState` asks of the members of a team that checks for enemies in sight:
+    /// the closest live enemy on the same map status within the member's vision range, from the
+    /// member's center, for each member up to the first that sees one.
+    fn cache_enemy_sightings(&mut self, team: TeamId) {
+        self.sim.world.team_sightings.clear();
+        let Some(t) = self.game.teams.team(team) else {
+            return;
+        };
+        if !t.check_enemy_sighted {
+            return;
+        }
+        for member in t.members.clone() {
+            let Some(slot) = self.sim.find_object(member) else {
+                continue;
+            };
+            if self
+                .sim
+                .object(slot)
+                .is_none_or(|o| o.is_effectively_dead() != FALSE)
+            {
+                continue;
+            }
+            let range = self.sim.object_vision_range(slot);
+            let sim: &SimContext = self.sim;
+            let sees = sim
+                .closest_object_from(
+                    slot,
+                    range,
+                    DistanceCalculationType::FromCenter2d,
+                    &mut |other| crate::ai::ai::allow_live_map_enemy(sim, slot, other),
+                )
+                .is_some();
+            self.sim.world.team_sightings.insert(member, sees);
+            if sees {
+                break;
+            }
+        }
+    }
+
     /// The single-call state changes of the script actions.
     fn change_state_now(&mut self, change: ScriptStateChange<'_>) {
         use super::script_engine::ScriptStateChange as C;
@@ -744,6 +784,19 @@ impl LiveWorld<'_> {
                 });
             }
             C::RankLevel(player, level) => self.set_rank_level(player, level),
+            C::AddRankLevel(player, delta) => {
+                let Some(current) = self.sim.world.players.player(player).map(|p| p.rank_level)
+                else {
+                    return;
+                };
+                self.set_rank_level(player, current.wrapping_add(delta));
+            }
+            C::TeamRecruitable(team, recruitable) => {
+                if let Some(t) = self.game.teams.team_mut(team_id(team)) {
+                    t.is_recruitability_set = true;
+                    t.is_recruitable = recruitable;
+                }
+            }
             C::RankLevelLimit(level) => self.sim.world.rank_level_limit = level,
         }
     }
@@ -1198,6 +1251,7 @@ impl ScriptWorld for LiveWorld<'_> {
                 .and_then(|p| p.team_prototypes.get(n))
             {
                 for team in self.game.teams.instance_ids(prototype) {
+                    self.cache_enemy_sightings(team);
                     let mut created = None;
                     self.with_players(|players, teams, env| {
                         created = teams.begin_team_state(team, players, env);
@@ -2658,9 +2712,8 @@ impl PlayerWorld for FramePlayers<'_> {
             .and_then(|m| m.as_ai())
             .map(|ai| ai.is_idle() != FALSE)
     }
-    fn member_sees_enemy(&mut self, _object: ObjectId) -> bool {
-        self.missing("Team::updateState enemy sighting");
-        false
+    fn member_sees_enemy(&mut self, object: ObjectId) -> bool {
+        self.world.team_sightings.get(&object).copied().unwrap_or(false)
     }
     fn xfer_player_part(
         &mut self,

@@ -118,6 +118,10 @@ pub enum ScriptStateChange<'a> {
     SpecialPowerReadyIn(ObjectId, &'a str, Int),
     /// `Player::setRankLevel`.
     RankLevel(ScriptPlayer, Int),
+    /// `Player::setRankLevel( getRankLevel() + delta )` (`doPlayerAddRankLevels`).
+    AddRankLevel(ScriptPlayer, Int),
+    /// `Team::setRecruitable`.
+    TeamRecruitable(ScriptTeamId, bool),
     /// `GameLogic::setRankLevelLimit`.
     RankLevelLimit(Int),
 }

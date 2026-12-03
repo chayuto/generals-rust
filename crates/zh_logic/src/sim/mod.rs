@@ -2855,6 +2855,9 @@ pub struct SimWorld {
     pub hulk_max_lifetime_override: Int,
     /// `GameLogic::m_rankLevelLimit`: reset to 1000 for every game, set by a script.
     pub rank_level_limit: Int,
+    /// What `Team::updateState` asks of each member for one team: whether it sees an enemy,
+    /// worked out by the scripts' world just before the team updates.
+    pub team_sightings: BTreeMap<ObjectId, bool>,
     pub deselected_objects: Vec<(ObjectId, UnsignedShort, Bool)>,
     /// `BuildAssistant::m_sellList`, newest first.
     pub sell_list: Vec<crate::player::build_assistant::ObjectSellInfo>,
@@ -3017,6 +3020,7 @@ impl SimWorld {
             slow_death_scale: 1.0,
             hulk_max_lifetime_override: -1,
             rank_level_limit: 1000,
+            team_sightings: BTreeMap::new(),
             deselected_objects: Vec::new(),
             sell_list: Vec::new(),
             player_squads: BTreeMap::new(),

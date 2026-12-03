@@ -1237,6 +1237,20 @@ impl Loader<'_> {
         }
     }
 
+    /// `getAIUpdateInterface`, on the module's own payload.
+    fn ai_update_mut(
+        &mut self,
+        slot: ObjectSlot,
+    ) -> Option<&mut crate::modules::update::ai_update::AiUpdate> {
+        let module = self.sim.world.objects.get(slot)?.ai_slot?;
+        self.sim
+            .world
+            .modules
+            .payload_mut(module)?
+            .as_any_mut()?
+            .downcast_mut()
+    }
+
     fn set_script_status(&mut self, slot: ObjectSlot, bit: u8, set: bool) {
         set_object_script_status(self.sim, slot, bit, set);
     }
@@ -1295,8 +1309,10 @@ impl Loader<'_> {
                 .write_ai_attitude(slot, AttitudeType::from_dict_value(value));
         }
         let flag = d.get_bool(recruit_key, Some(&mut exists));
-        if exists != FALSE && flag == FALSE {
-            self.report.unported("AIUpdateInterface::setIsRecruitable");
+        if exists != FALSE {
+            if let Some(ai) = self.ai_update_mut(slot) {
+                ai.is_recruitable = flag;
+            }
         }
         let flag = d.get_bool(selectable_key, Some(&mut exists));
         if exists != FALSE {
@@ -1306,7 +1322,10 @@ impl Loader<'_> {
         }
         let distance = d.get_real(stopping_key, Some(&mut exists));
         if exists != FALSE && distance >= 0.5 {
-            self.report.unported("Locomotor::setCloseEnoughDist");
+            if let Some(locomotor) = self.ai_update_mut(slot).and_then(|ai| ai.cur_locomotor_mut())
+            {
+                locomotor.set_close_enough_dist(distance);
+            }
         }
         let flag = d.get_bool(enabled_key, Some(&mut exists));
         if exists != FALSE {

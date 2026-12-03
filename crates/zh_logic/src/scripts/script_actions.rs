@@ -40,6 +40,7 @@ pub const CLIENT_CAMERA_ACTIONS: &[Int] = &[
     at::CAMERA_STOP_FOLLOW,
     at::CAMERA_TETHER_NAMED,
     at::CAMERA_STOP_TETHER_NAMED,
+    at::CAMERA_MOD_FREEZE_ANGLE,
     at::DISABLE_INPUT,
     at::ENABLE_INPUT,
 ];
@@ -78,6 +79,7 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::NAMED_HIDE_SPECIAL_POWER_DISPLAY,
     at::NAMED_SHOW_SPECIAL_POWER_DISPLAY,
     at::DISABLE_SPECIAL_POWER_DISPLAY,
+    at::ENABLE_SPECIAL_POWER_DISPLAY,
     at::DISABLE_BORDER_SHROUD,
     at::ENABLE_BORDER_SHROUD,
     at::MAP_SWITCH_BORDER,
@@ -283,6 +285,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_SET_SPECIAL_POWER_COUNTDOWN,
     at::PLAYER_SET_RANKLEVEL,
     at::PLAYER_SET_RANKLEVELLIMIT,
+    at::PLAYER_ADD_RANKLEVEL,
+    at::TEAM_AVAILABLE_FOR_RECRUITMENT,
     // `script_action_create.rs`.
     at::CREATE_OBJECT,
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
@@ -354,6 +358,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::INGAME_POPUP_MESSAGE,
     at::CAMERA_TETHER_NAMED,
     at::CAMERA_STOP_TETHER_NAMED,
+    at::CAMERA_MOD_FREEZE_ANGLE,
+    at::ENABLE_SPECIAL_POWER_DISPLAY,
     at::ENABLE_SCORING,
     at::DISABLE_SCORING,
     at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
@@ -972,6 +978,19 @@ impl ScriptEngine {
             at::PLAYER_SET_RANKLEVEL => {
                 if let Some(p) = self.player_from_name(world, &first) {
                     return world.change_state(ScriptStateChange::RankLevel(p, second.int_val));
+                }
+            }
+            at::PLAYER_ADD_RANKLEVEL => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    return world.change_state(ScriptStateChange::AddRankLevel(p, second.int_val));
+                }
+            }
+            at::TEAM_AVAILABLE_FOR_RECRUITMENT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    return world.change_state(ScriptStateChange::TeamRecruitable(
+                        team,
+                        second.int_val != 0,
+                    ));
                 }
             }
             at::PLAYER_SET_RANKLEVELLIMIT => {
