@@ -41,7 +41,7 @@ const CONSTANTS: &str = "special_power_uses_delay slow_death_scale";
 
 /// What the running game makes: state, event records, caches filled on first use and
 /// answers only tests give. None of it is loaded data.
-const STATE: &str = "frame rng ai_groups objects modules sleepy_updates objects_to_destroy \
+const STATE: &str = "frame rng rank_level_limit team_sightings ai_groups objects modules sleepy_updates objects_to_destroy \
     next_object_id counter_after_loaded_object team_members team_waypoints player_team_prototypes kills_scored \
     upgrades_recorded spawned_ocls delivered_payloads transferred_object_names damage_watch \
     triggered_fx_lists scorches triggered_damage_fx team_attack_priorities attack_priorities \
