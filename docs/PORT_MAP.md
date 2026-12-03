@@ -376,7 +376,9 @@
 | `zh_app` | `crates/zh_app/src/lan_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/lan_net.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/map_cache.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/map_preview.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/menu_text.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/message_box.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/movie_sound.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/movie_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/net_game.rs` | `implemented` |
@@ -444,6 +446,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/control_bar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/flood_water.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/frame_scene.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets_tests.rs` | `implemented` |

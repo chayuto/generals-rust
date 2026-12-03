@@ -32,7 +32,7 @@ pub struct FloodWater {
 impl FloodWater {
     /// `addWaterVelocity`: the wave's front at `(x, y)` lifts the water there to `height`.
     pub fn add(&mut self, x: f32, y: f32, height: f32, frame: UnsignedInt) {
-        let key = ((x / CELL).floor() as i32, (y / CELL).floor() as i32);
+        let key = ((x / CELL).floor() as i32, (y / CELL).floor() as i32); // determinism-ok: client-only water cells, never reach the simulation
         self.cells.insert(key, (height, frame));
     }
 
