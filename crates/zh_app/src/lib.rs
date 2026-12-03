@@ -27,6 +27,7 @@ pub mod render;
 pub mod retail;
 pub mod selection_ui;
 pub mod skirmish;
+pub mod text_ui;
 pub mod view;
 pub mod window;
 

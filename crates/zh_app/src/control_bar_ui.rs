@@ -46,7 +46,9 @@ use zh_logic::gamelogic::message_stream::GameMessage;
 use zh_logic::rules::command_button::MAX_COMMANDS_PER_SET;
 use zh_logic::sim::SimContext;
 use zh_render::texture::{dds_image, tga_image};
-use zh_render::{Image, OverlayQuad, OverlayTexture};
+use zh_render::{Image, OverlayQuad, OverlayTexture, TextFormat, TextStyle, TEXT_ATLAS_ID};
+
+use crate::text_ui::{self, GameText, TextUi};
 
 use crate::bar_host::{BarHost, ButtonArt};
 use crate::host::UiState;
@@ -68,12 +70,25 @@ struct ButtonLook {
 }
 
 /// The `ControlBarSystem` of the layout: it hears `GBM_SELECTED` from the push buttons under it.
-#[derive(Default)]
-struct BarGui {
+struct BarGui<'a> {
     selected: Vec<WinId>,
+    /// The measuring hooks of the window system.
+    text: &'a mut TextUi,
 }
 
-impl GuiHost for BarGui {
+impl GuiHost for BarGui<'_> {
+    fn text_width(&mut self, win: &GameWindow, text: &str) -> i32 {
+        self.text.text_width(win, text)
+    }
+    fn font_height(&mut self, font: &zh_client_core::window::FontSpec) -> i32 {
+        GuiHost::font_height(self.text, font)
+    }
+    fn default_font(&mut self) -> zh_client_core::window::FontSpec {
+        self.text.default_font()
+    }
+    fn text_height(&mut self, text: &str, word_wrap: i32) -> i32 {
+        GuiHost::text_height(self.text, text, word_wrap)
+    }
     fn system(&mut self, _mgr: &mut WindowManager, _win: WinId, msg: &mut Msg) -> Handled {
         if msg.msg == GBM_SELECTED {
             if let Some(from) = msg.from {
@@ -147,6 +162,23 @@ pub struct ControlBarUi {
     pub portrait: Option<(String, i32)>,
     /// The local player's side, which picks the scheme (`setControlBarSchemeByPlayer`).
     side: String,
+    /// The fonts, the string table and the text drawing of the window system.
+    pub text: TextUi,
+    /// The mouse position, for the tooltip of the button under it.
+    hover: Option<(i32, i32)>,
+    /// What each command button's tooltip says, from the last update.
+    tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
+    /// The money text the window was last given.
+    money_text: String,
+}
+
+/// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
+/// string table and the cost of the thing it builds.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Tip {
+    name_label: String,
+    description_label: String,
+    cost: Option<u32>,
 }
 
 /// The image a window of a state draws, from its three draw sets
@@ -226,11 +258,7 @@ fn digits(
     }
 }
 
-fn argb(c: i32) -> [f32; 4] {
-    let c = c as u32;
-    let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
-    [ch(16), ch(8), ch(0), ch(24)]
-}
+use crate::text_ui::argb;
 
 impl ControlBarUi {
     /// Reads and creates the control bar's windows for a `width` by `height` display.
@@ -245,6 +273,7 @@ impl ControlBarUi {
         let lexicon = FunctionLexicon::engine_tables();
         let mut names = NameKeyGenerator::new();
         names.init();
+        let text_read = std::sync::Arc::clone(&read);
         let mut ui = Self {
             mgr: WindowManager::new(width, height),
             images,
@@ -263,9 +292,34 @@ impl ControlBarUi {
             readout: PlayerReadout::default(),
             portrait: None,
             side: String::new(),
+            text: TextUi::new(
+                GameText::load(&*text_read),
+                Default::default(),
+                (width, height),
+            ),
+            hover: None,
+            tips: Default::default(),
+            money_text: String::new(),
         };
         ui.rebuild(width, height)?;
         Ok(ui)
+    }
+
+    /// Gives the window system the language data (fonts) and the header templates.
+    pub fn with_language(
+        mut self,
+        language: zh_assets::client_ini::game::GlobalLanguage,
+        headers: BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
+    ) -> Self {
+        self.text.language = language;
+        self.text.header_templates = headers;
+        let _ = self.rebuild(self.size.0, self.size.1);
+        self
+    }
+
+    /// The mouse position over the display, for tooltips (`None`: not over it).
+    pub fn set_hover(&mut self, at: Option<(i32, i32)>) {
+        self.hover = at;
     }
 
     /// Gives the bar the art of the command buttons and the control bar schemes (the panel).
@@ -323,8 +377,11 @@ impl ControlBarUi {
             &self.lexicon,
             &mut self.names,
         )?;
+        text_ui::resolve_labels(&mut mgr, &mut self.text);
+        self.text.set_display((width, height));
         self.mgr = mgr;
         self.size = (width, height);
+        self.money_text.clear();
         self.find_windows();
         Ok(())
     }
@@ -396,6 +453,14 @@ impl ControlBarUi {
         Some((x, y, w.size.0, w.size.1))
     }
 
+    /// The money window's rectangle `(x, y, width, height)` and the text it shows.
+    pub fn money_display(&self) -> Option<((i32, i32, i32, i32), String)> {
+        let id = self.windows.money?;
+        let w = self.mgr.window(id);
+        let (x, y) = self.mgr.win_get_screen_position(id);
+        Some(((x, y, w.size.0, w.size.1), self.mgr.static_text_get_text(id)))
+    }
+
     /// The top-level windows' count (a layout loaded and made).
     pub fn window_count(&self) -> usize {
         self.mgr.top_level().len()
@@ -455,6 +520,19 @@ impl ControlBarUi {
                 power_consumption: p.energy.get_consumption(),
             };
         }
+        // `InGameUI::updateMoneyDisplay`: the money window's text.
+        if let Some(m) = self.windows.money {
+            let text = self.text.text.format_one(
+                "GUI:ControlBarMoneyDisplay",
+                "$ %d",
+                &self.readout.money.to_string(),
+            );
+            if text != self.money_text {
+                self.mgr
+                    .gadget_set_text(&mut zh_client_core::gadget::NoHost, m, &text);
+                self.money_text = text;
+            }
+        }
     }
 
     fn show(&mut self, window: Option<WinId>, shown: bool) {
@@ -505,6 +583,23 @@ impl ControlBarUi {
                 ..ButtonLook::default()
             };
             let shown = parents.command && !s.hidden && s.command.is_some();
+            self.tips[i] = s.command.and_then(|b| store.button(b)).map(|b| {
+                let (name_label, description_label) = self
+                    .art
+                    .labels(&b.name)
+                    .map(|(t, d)| (t.to_owned(), d.to_owned()))
+                    .unwrap_or_default();
+                let cost = (!b.object.is_empty())
+                    .then(|| sim.rules.thing_factory.find_template_final(&b.object))
+                    .flatten()
+                    .map(|t| t.build_cost as u32)
+                    .filter(|c| *c > 0);
+                Tip {
+                    name_label,
+                    description_label,
+                    cost,
+                }
+            });
             self.set_button(w.command[i], shown, s.enabled && !s.not_ready, look);
         }
         for i in 0..MAX_BUILD_QUEUE_BUTTONS {
@@ -571,7 +666,10 @@ impl ControlBarUi {
         x: i32,
         y: i32,
     ) -> Vec<GameMessage> {
-        let mut gui = BarGui::default();
+        let mut gui = BarGui {
+            selected: Vec::new(),
+            text: &mut self.text,
+        };
         let msg = match event {
             BarMouse::LeftDown => GWM_LEFT_DOWN,
             BarMouse::LeftUp => GWM_LEFT_UP,
@@ -760,8 +858,14 @@ impl ControlBarUi {
             return;
         }
         if Some(id) == self.windows.money {
-            let area = (x as f32, y as f32, width as f32, height as f32);
-            digits(self.readout.money, area, [1.0, 0.85, 0.2, 1.0], out);
+            let before = out.len();
+            let gold = [1.0, 0.85, 0.2, 1.0];
+            text_ui::draw_window_text_or(&self.mgr, id, &mut self.text, Some(gold), out);
+            if out.len() == before {
+                // No system font: the seven segment digits.
+                let area = (x as f32, y as f32, width as f32, height as f32);
+                digits(self.readout.money, area, gold, out);
+            }
             return;
         }
         if Some(id) == self.windows.power {
@@ -829,6 +933,7 @@ impl ControlBarUi {
         if w.name.ends_with(":ControlBarParent") {
             self.draw_scheme(out);
         }
+        text_ui::draw_window_text(&self.mgr, id, &mut self.text, out);
         // `children` is front first: the back ones are drawn first.
         for &child in w.children.iter().rev() {
             self.draw_window(child, out);
@@ -846,11 +951,146 @@ impl ControlBarUi {
         for id in tops.into_iter().rev() {
             self.draw_window(id, &mut out);
         }
+        self.draw_tooltip(&mut out);
         out
+    }
+
+    /// The tooltip of the command button, the money display or the power bar under the mouse
+    /// (`ControlBar::populateBuildTooltipLayout`): its name, its cost and its description, on a
+    /// dark panel above the window.
+    fn draw_tooltip(&mut self, out: &mut Vec<OverlayQuad>) {
+        let Some((mx, my)) = self.hover else { return };
+        let inside = |mgr: &WindowManager, id: WinId| {
+            let w = mgr.window(id);
+            let (x, y) = mgr.win_get_screen_position(id);
+            !w.has_status(WIN_STATUS_HIDDEN)
+                && mx >= x
+                && my >= y
+                && mx < x + w.size.0
+                && my < y + w.size.1
+        };
+        // (name, cost, description) and the window's top edge.
+        let mut tip: Option<(String, Option<String>, String, i32)> = None;
+        let t = &self.text.text;
+        for (i, win) in self.windows.command.iter().enumerate() {
+            let (Some(win), Some(info)) = (win, &self.tips[i]) else {
+                continue;
+            };
+            if info.name_label.is_empty() || !inside(&self.mgr, *win) {
+                continue;
+            }
+            let cost = info.cost.map(|c| t.format_one("TOOLTIP:Cost", "Cost: $%d", &c.to_string()));
+            let description = if info.description_label.is_empty() {
+                String::new()
+            } else {
+                t.fetch(&info.description_label)
+            };
+            let name = t.fetch(&info.name_label).replace('&', "");
+            let top = self.mgr.win_get_screen_position(*win).1;
+            tip = Some((name, cost, description, top));
+            break;
+        }
+        if tip.is_none() {
+            for (win, name, desc) in [
+                (self.windows.money, "CONTROLBAR:Money", "CONTROLBAR:MoneyDescription"),
+                (self.windows.power, "CONTROLBAR:Power", "CONTROLBAR:PowerDescription"),
+            ] {
+                let Some(win) = win else { continue };
+                if !inside(&self.mgr, win) {
+                    continue;
+                }
+                let mut description = t.fetch(desc);
+                if name.ends_with("Power") {
+                    // The description holds two numbers: the production and the consumption.
+                    let r = self.readout;
+                    for v in [r.power_production, r.power_consumption] {
+                        if let Some(at) = description.find("%d") {
+                            description.replace_range(at..at + 2, &v.to_string());
+                        }
+                    }
+                }
+                let top = self.mgr.win_get_screen_position(win).1;
+                tip = Some((t.fetch(name), None, description, top));
+                break;
+            }
+        }
+        let Some((name, cost, description, top)) = tip else {
+            return;
+        };
+        let mut spec = {
+            let d = &self.text.language.tooltip_font;
+            if d.name.is_empty() || d.size <= 0 {
+                self.text.default_font()
+            } else {
+                zh_client_core::window::FontSpec {
+                    name: d.name.clone(),
+                    size: self.text.adjust_font_size(d.size),
+                    bold: d.bold as i32,
+                }
+            }
+        };
+        let wrap = (self.size.0 / 4).clamp(160, 320);
+        let mut lines: Vec<(String, [f32; 4], bool)> = vec![(name, [1.0; 4], true)];
+        if let Some(c) = cost {
+            lines.push((c, [1.0, 0.85, 0.2, 1.0], false));
+        }
+        if !description.is_empty() {
+            lines.push((description, [0.85, 0.9, 1.0, 1.0], false));
+        }
+        let pad = 6;
+        let mut width = 0;
+        let mut height = 0;
+        let mut sized = Vec::new();
+        for (text, color, bold) in &lines {
+            spec.bold = i32::from(*bold);
+            let (w, h) = self.text.size_of(&spec, text, wrap);
+            width = width.max(w);
+            height += h;
+            sized.push((text.clone(), *color, *bold, h));
+        }
+        if height == 0 {
+            // No font to draw with.
+            return;
+        }
+        let (bw, bh) = (width + 2 * pad, height + 2 * pad);
+        let bx = (mx - bw / 2).clamp(0, (self.size.0 - bw).max(0));
+        let by = (top - bh - 4).max(0);
+        out.push(OverlayQuad::fill(
+            bx as f32,
+            by as f32,
+            bw as f32,
+            bh as f32,
+            [0.04, 0.05, 0.09, 0.94],
+        ));
+        out.extend(OverlayQuad::open(
+            bx as f32,
+            by as f32,
+            bw as f32,
+            bh as f32,
+            1.0,
+            [0.65, 0.7, 0.8, 1.0],
+        ));
+        let mut y = by + pad;
+        for (text, color, bold, h) in sized {
+            spec.bold = i32::from(bold);
+            let style = TextStyle::new(bx + pad, y, color, Some([0.0, 0.0, 0.0, 1.0]));
+            let fmt = TextFormat {
+                word_wrap: wrap,
+                ..Default::default()
+            };
+            self.text.draw(&spec, &text, fmt, &style, out);
+            y += h;
+        }
     }
 
     /// The textures the quads of the last [`quads`](Self::quads) used.
     pub fn overlay_textures(&self) -> Vec<OverlayTexture<'_>> {
+        let (atlas, version) = self.text.lib.atlas();
+        let glyphs = (version > 0).then_some(OverlayTexture {
+            id: TEXT_ATLAS_ID,
+            version,
+            image: atlas,
+        });
         self.textures
             .values()
             .filter_map(|(id, image)| {
@@ -858,6 +1098,7 @@ impl ControlBarUi {
                     .as_ref()
                     .map(|image| OverlayTexture { id: *id, version: 0, image })
             })
+            .chain(glyphs)
             .collect()
     }
 }

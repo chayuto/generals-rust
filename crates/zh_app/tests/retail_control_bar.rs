@@ -1104,3 +1104,71 @@ fn the_selected_units_portrait_draws_in_the_portrait_window() {
     assert!(differing > (w * h / 3) as usize);
     assert!(colours.len() > 6);
 }
+
+// ---- text ----
+
+/// The money shows as text from the string table in the font of its window, and a command
+/// button under the mouse has a tooltip over it. With `ZH_BAR_PNG` set, the frame is written
+/// there (scratch only).
+#[test]
+fn the_money_shows_as_text_and_a_hovered_button_has_a_tooltip() {
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    if !std::path::Path::new("/System/Library/Fonts/Supplemental/Arial.ttf").exists() {
+        eprintln!("skipped: no Arial");
+        return;
+    }
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    let player = app.local_player;
+    tick(&mut app, 60);
+    let sim = &app.logic.session.state.sim;
+    let factory = objects_of(sim, player)
+        .into_iter()
+        .find(|&id| {
+            is_kind_of_structure(sim, id)
+                && sim
+                    .world
+                    .objects
+                    .slot_by_id(id)
+                    .and_then(|s| sim.production_module(s))
+                    .is_some()
+        })
+        .expect("a producing structure");
+    assert!(select(&mut app, factory));
+    tick(&mut app, 3);
+    let plain = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    {
+        let bar = app.control_bar.as_ref().unwrap();
+        assert!(bar.text.text.len() > 1000, "the string table loaded");
+        let (_, money) = bar.money_display().expect("the money window");
+        assert!(money.contains("10000"), "the money text: {money:?}");
+        assert!(!money.contains("MISSING"), "{money:?}");
+        assert!(bar.text.lib.atlas().1 > 0, "glyphs were rasterised");
+    }
+    // Over the first command button: its tooltip.
+    let (x, y, w, h) = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .command_button_rect(0)
+        .unwrap();
+    app.input(InputEvent::MouseMove {
+        x: x + w / 2,
+        y: y + h / 2,
+    });
+    tick(&mut app, 2);
+    let hovered = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let changed = plain
+        .chunks(4)
+        .zip(hovered.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(changed > 800, "the tooltip changed {changed} pixels");
+    if let Ok(path) = std::env::var("ZH_BAR_PNG") {
+        std::fs::write(path, png(1280, 720, &hovered)).unwrap();
+    }
+}
