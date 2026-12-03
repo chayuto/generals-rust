@@ -236,6 +236,14 @@ impl<'a> Program<'a> {
                 textures: Default::default(),
             },
         };
+        // The windows' text: the string table, the language's fonts and the header templates.
+        let mut text = crate::text_ui::TextUi::new(
+            crate::text_ui::GameText::load(&*retail.file_reader()),
+            loader.stores.client.language.clone(),
+            (width, height),
+        );
+        text.header_templates = loader.stores.client.ui.header_templates.clone();
+        p.shell.text = Some(text);
         p.shell.show_shell(false);
         if p.shell.screen_count() == 0 {
             return Err(format!("the shell could not open {MAIN_MENU}"));

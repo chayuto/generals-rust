@@ -304,7 +304,13 @@ impl GuiHost for TextUi {
 /// (a text entry keeps its label as its text, which the layout loader did), and the font a
 /// header template names, scaled for the display, goes to the window.
 pub fn resolve_labels(mgr: &mut WindowManager, ui: &mut TextUi) {
-    let mut stack: Vec<WinId> = mgr.top_level().to_vec();
+    let roots = mgr.top_level().to_vec();
+    resolve_labels_from(mgr, ui, roots);
+}
+
+/// [`resolve_labels`] for the windows under `roots` only (one screen of the shell).
+pub fn resolve_labels_from(mgr: &mut WindowManager, ui: &mut TextUi, roots: Vec<WinId>) {
+    let mut stack: Vec<WinId> = roots;
     while let Some(id) = stack.pop() {
         let (label, header, style, children) = {
             let w = mgr.window(id);

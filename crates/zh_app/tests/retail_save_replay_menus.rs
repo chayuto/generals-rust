@@ -318,3 +318,48 @@ fn the_shell_map_runs_and_draws_behind_the_main_menu() {
         std::fs::write(std::path::Path::new(&dir).join("menu_shell_map.png"), file).unwrap();
     }
 }
+
+#[test]
+fn the_selected_row_of_the_load_list_is_highlighted() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let dir = temp_user_dir("highlight");
+    let saves = dir.join("Save");
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::write(saves.join("First.sav"), b"x").unwrap();
+    std::fs::write(saves.join("Second.sav"), b"x").unwrap();
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.shell.data.user_dir = dir.to_string_lossy().into_owned();
+    frames(&mut p, 10);
+    click(&mut p, "ButtonLoadReplay");
+    click(&mut p, "ButtonLoadGame");
+    assert_eq!(p.shell.list_rows("ListboxGames"), Some(2));
+    p.shell.select_list_row("ListboxGames", 0);
+    frames(&mut p, 2);
+    let first = menu_pixels(&mut p, &renderer);
+    p.shell.select_list_row("ListboxGames", 1);
+    frames(&mut p, 2);
+    let second = menu_pixels(&mut p, &renderer);
+    let changed = first
+        .chunks(4)
+        .zip(second.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    // Two bars moved by a row: at least a few hundred pixels differ.
+    assert!(
+        changed > 300,
+        "only {changed} pixels moved with the selection"
+    );
+    if let Ok(out) = std::env::var("ZH_SHELL_FRAME_DIR") {
+        std::fs::create_dir_all(&out).unwrap();
+        let file = zh_render::png::encode_rgba(800, 600, &second);
+        std::fs::write(std::path::Path::new(&out).join("load_screen.png"), file).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

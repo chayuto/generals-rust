@@ -274,6 +274,8 @@ pub struct Host<'a> {
     pub cmds: &'a mut Vec<Cmd>,
     pub data: &'a mut ShellData,
     pub time_ms: u32,
+    /// The fonts and the text measuring the lists and entries size their rows by.
+    pub text: Option<&'a mut crate::text_ui::TextUi>,
 }
 
 impl GuiHost for Host<'_> {
@@ -298,6 +300,34 @@ impl GuiHost for Host<'_> {
 
     fn time_ms(&mut self) -> u32 {
         self.time_ms
+    }
+
+    fn text_width(&mut self, win: &zh_client_core::window::GameWindow, text: &str) -> i32 {
+        self.text.as_deref_mut().map_or(0, |t| t.text_width(win, text))
+    }
+
+    fn font_height(&mut self, font: &zh_client_core::window::FontSpec) -> i32 {
+        match self.text.as_deref_mut() {
+            Some(t) => zh_client_core::gadget::GuiHost::font_height(t, font),
+            None => font.size,
+        }
+    }
+
+    fn default_font(&mut self) -> zh_client_core::window::FontSpec {
+        match self.text.as_deref_mut() {
+            Some(t) => crate::text_ui::TextUi::default_font(t),
+            None => zh_client_core::window::FontSpec {
+                name: "Arial".to_owned(),
+                size: 12,
+                bold: 0,
+            },
+        }
+    }
+
+    fn text_height(&mut self, text: &str, word_wrap: i32) -> i32 {
+        self.text
+            .as_deref_mut()
+            .map_or(0, |t| zh_client_core::gadget::GuiHost::text_height(t, text, word_wrap))
     }
 }
 
