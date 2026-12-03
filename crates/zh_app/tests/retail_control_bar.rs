@@ -184,6 +184,10 @@ fn click_slot(app: &mut TestApp, slot: usize) {
 }
 
 fn start() -> Option<TestApp> {
+    start_sized(1280, 720, false)
+}
+
+fn start_sized(width: i32, height: i32, draw: bool) -> Option<TestApp> {
     let Ok(retail) = Retail::open() else {
         eprintln!("skipped: the game is not installed");
         return None;
@@ -192,7 +196,7 @@ fn start() -> Option<TestApp> {
         eprintln!("skipped: no replay {REPLAY}");
         return None;
     };
-    let mut app = retail.start_skirmish(&setup, 1280, 720, false).unwrap();
+    let mut app = retail.start_skirmish(&setup, width, height, draw).unwrap();
     // Left selects, right orders: the clicks on the bar and the map are left clicks.
     app.ui.alternate_mouse = true;
     assert!(app.control_bar.is_some(), "the control bar's layout loaded");
@@ -265,6 +269,32 @@ fn the_bar_trains_a_unit_builds_a_structure_and_follows_the_money() {
     }
     // The queue shows on the bar.
     assert!(app.control_bar.as_ref().unwrap().bar.parents.build_queue);
+    // A second unit queued and then cancelled through the queue's second button leaves the
+    // first one in the logic's queue.
+    click_slot(&mut app, slot);
+    tick(&mut app, 3);
+    let count = |app: &TestApp| {
+        let sim = &app.logic.session.state.sim;
+        let fslot = sim.world.objects.slot_by_id(factory).unwrap();
+        sim.production_module(fslot).unwrap().production_count()
+    };
+    assert_eq!(count(&app), 2, "the second click queued a second unit");
+    {
+        let (x, y, w, h) = app
+            .control_bar
+            .as_ref()
+            .unwrap()
+            .queue_button_rect(1)
+            .unwrap();
+        click(&mut app, x + w / 2, y + h / 2);
+        assert!(
+            app.sent
+                .iter()
+                .any(|(_, c)| c.msg_type == GameMessageType::MsgCancelUnitCreate as i32),
+            "the click on the queue button made a cancel command"
+        );
+        assert_eq!(count(&app), 1, "the cancelled unit left the logic's queue");
+    }
     // Some frames later the unit exists (and the money was paid).
     let mut built = false;
     for _ in 0..40 {
@@ -438,3 +468,118 @@ fn is_kind_of_structure(sim: &SimContext, id: ObjectId) -> bool {
 
 #[allow(dead_code)]
 fn unused(_: ThingTemplateId, _: &dyn Logic) {}
+
+/// An uncompressed PNG of RGBA pixels, for looking at a frame by hand (`ZH_BAR_PNG=<path>`).
+fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    fn crc(data: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend(data);
+        out.extend(&body);
+        out.extend(crc(&body).to_be_bytes());
+    }
+    let mut raw = Vec::new();
+    for row in rgba.chunks((width * 4) as usize) {
+        raw.push(0);
+        raw.extend(row);
+    }
+    let mut z = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65535).collect();
+    for (i, b) in blocks.iter().enumerate() {
+        z.push(u8::from(i + 1 == blocks.len()));
+        z.extend((b.len() as u16).to_le_bytes());
+        z.extend((!(b.len() as u16)).to_le_bytes());
+        z.extend(*b);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend(((b << 16) | a).to_be_bytes());
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let mut ihdr = Vec::new();
+    ihdr.extend(width.to_be_bytes());
+    ihdr.extend(height.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// With the command centre selected the bar's buttons are drawn: the pixels where the first
+/// train button is differ from the frame with nothing selected, and show more than one colour.
+#[test]
+fn the_selected_factorys_buttons_draw_over_the_frame() {
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    let player = app.local_player;
+    tick(&mut app, 60);
+    let sim = &app.logic.session.state.sim;
+    let factory = objects_of(sim, player)
+        .into_iter()
+        .find(|&id| {
+            is_kind_of_structure(sim, id)
+                && sim
+                    .world
+                    .objects
+                    .slot_by_id(id)
+                    .and_then(|s| sim.production_module(s))
+                    .is_some()
+        })
+        .expect("a producing structure");
+    let none = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    assert!(select(&mut app, factory));
+    tick(&mut app, 3);
+    let selected = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let (x, y, w, h) = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .command_button_rect(0)
+        .unwrap();
+    let mut differing = 0;
+    let mut colours = std::collections::BTreeSet::new();
+    for py in y.max(0)..(y + h).min(720) {
+        for px in x.max(0)..(x + w).min(1280) {
+            let i = ((py * 1280 + px) * 4) as usize;
+            if none[i..i + 4] != selected[i..i + 4] {
+                differing += 1;
+            }
+            colours.insert([selected[i] >> 4, selected[i + 1] >> 4, selected[i + 2] >> 4]);
+        }
+    }
+    assert!(
+        differing > (w * h / 3) as usize,
+        "{differing} of {} pixels of the first button changed",
+        w * h
+    );
+    assert!(
+        colours.len() > 6,
+        "the button shows its art: {} colours",
+        colours.len()
+    );
+    if let Ok(path) = std::env::var("ZH_BAR_PNG") {
+        std::fs::write(path, png(1280, 720, &selected)).unwrap();
+    }
+}

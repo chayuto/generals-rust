@@ -74,7 +74,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_app/src/control_bar_ui.rs`
 
 - client: comment: A push button never does: its image draw function draws nothing without an image, and the images of the command buttons come from the control bar's co
-- client: comment: The windows that the reference's `ControlBar::init` shows or hides and the buttons `populateCommand` fills (the control bar's context, `zh_client_core
 
 ### `crates/zh_app/src/host.rs`
 

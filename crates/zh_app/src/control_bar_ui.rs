@@ -98,6 +98,8 @@ struct BarWindows {
     observer_info: Option<WinId>,
     observer_list: Option<WinId>,
     unit_selected: Option<WinId>,
+    /// The unit-attack button window (a black square until its art is wired).
+    attack_button: Option<WinId>,
     money: Option<WinId>,
     power: Option<WinId>,
 }
@@ -136,6 +138,8 @@ pub struct ControlBarUi {
     looks: BTreeMap<WinId, ButtonLook>,
     last_selected: Vec<ObjectId>,
     pub readout: PlayerReadout,
+    /// The local player's side, which picks the scheme (`setControlBarSchemeByPlayer`).
+    side: String,
 }
 
 /// The image a window of a state draws, from its three draw sets
@@ -179,9 +183,13 @@ const SEGMENTS: [[bool; 7]; 10] = [
     [true, true, true, true, false, true, true],
 ];
 
-/// A number as seven segment digits centred in `(x, y, w, h)`: the stand-in for the money text
-/// until there are fonts.
-fn digits(value: u32, (x, y, w, h): (f32, f32, f32, f32), color: [f32; 4], out: &mut Vec<OverlayQuad>) {
+/// A number as seven segment digits centred in `(x, y, w, h)`, drawn where the money text goes.
+fn digits(
+    value: u32,
+    (x, y, w, h): (f32, f32, f32, f32),
+    color: [f32; 4],
+    out: &mut Vec<OverlayQuad>,
+) {
     let text = value.to_string();
     let dh = (h * 0.8).max(5.0);
     let dw = dh * 0.5;
@@ -246,17 +254,14 @@ impl ControlBarUi {
             looks: BTreeMap::new(),
             last_selected: Vec::new(),
             readout: PlayerReadout::default(),
+            side: String::new(),
         };
         ui.rebuild(width, height)?;
         Ok(ui)
     }
 
     /// Gives the bar the art of the command buttons and the control bar schemes (the panel).
-    pub fn with_art(
-        mut self,
-        art: ButtonArt,
-        schemes: BTreeMap<String, ControlBarScheme>,
-    ) -> Self {
+    pub fn with_art(mut self, art: ButtonArt, schemes: BTreeMap<String, ControlBarScheme>) -> Self {
         self.art = art;
         self.schemes = schemes;
         self
@@ -287,7 +292,10 @@ impl ControlBarUi {
     pub fn command_button_state(&self, slot: usize) -> Option<(bool, bool)> {
         let id = (*self.windows.command.get(slot)?)?;
         let w = self.mgr.window(id);
-        Some((!w.has_status(WIN_STATUS_HIDDEN), w.has_status(WIN_STATUS_ENABLED)))
+        Some((
+            !w.has_status(WIN_STATUS_HIDDEN),
+            w.has_status(WIN_STATUS_ENABLED),
+        ))
     }
 
     /// The image a command button slot shows this frame.
@@ -331,8 +339,7 @@ impl ControlBarUi {
             };
             if let Some(i) = number("ButtonCommand").filter(|&i| i < MAX_COMMANDS_PER_SET) {
                 found.command[i] = Some(id);
-            } else if let Some(i) = number("ButtonQueue").filter(|&i| i < MAX_BUILD_QUEUE_BUTTONS)
-            {
+            } else if let Some(i) = number("ButtonQueue").filter(|&i| i < MAX_BUILD_QUEUE_BUTTONS) {
                 found.queue[i] = Some(id);
             }
             let slot = match name {
@@ -344,6 +351,7 @@ impl ControlBarUi {
                 "ObserverPlayerInfoWindow" => &mut found.observer_info,
                 "ObserverPlayerListWindow" => &mut found.observer_list,
                 "WinUnitSelected" => &mut found.unit_selected,
+                "WinUAttack" => &mut found.attack_button,
                 "MoneyDisplay" => &mut found.money,
                 "PowerWindow" => &mut found.power,
                 _ => continue,
@@ -400,6 +408,7 @@ impl ControlBarUi {
         self.apply(sim);
         let local = sim.world.players.local_player();
         if let Some(p) = sim.world.players.player(local) {
+            self.side = p.side.clone();
             self.readout = PlayerReadout {
                 money: p.money.count_money(),
                 power_production: p.energy.get_production(sim.world.frame),
@@ -438,6 +447,7 @@ impl ControlBarUi {
         self.show(w.observer_info, parents.observer_info);
         self.show(w.observer_list, parents.observer_list);
         self.show(w.unit_selected, self.bar.portrait.is_some());
+        self.show(w.attack_button, false);
         let store = &sim.rules.command_store;
         for i in 0..MAX_COMMANDS_PER_SET {
             let s = self.bar.slots[i].clone();
@@ -474,7 +484,11 @@ impl ControlBarUi {
                         .filter_map(|b| store.button(b))
                         .find(|b| {
                             !b.upgrade.is_empty()
-                                && sim.rules.name_keys.lookup_key(&b.upgrade).map(|k| k.0 as u32)
+                                && sim
+                                    .rules
+                                    .name_keys
+                                    .lookup_key(&b.upgrade)
+                                    .map(|k| k.0 as u32)
                                     == Some(u)
                         })
                         .and_then(|b| self.art.image(&b.name))
@@ -522,7 +536,8 @@ impl ControlBarUi {
             BarMouse::LeftDown => GWM_LEFT_DOWN,
             BarMouse::LeftUp => GWM_LEFT_UP,
         };
-        self.mgr.win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
+        self.mgr
+            .win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
         let mut out = Vec::new();
         for window in gui.selected {
             let Some(target) = self.target_of(window) else {
@@ -640,6 +655,32 @@ impl ControlBarUi {
         out.extend(OverlayQuad::open(fx, fy, fw, fh, 1.0, [0.0, 0.0, 0.0, 0.9]));
     }
 
+    /// The images of the player's `ControlBarScheme` (the panel), scaled from the resolution the
+    /// scheme was made for to the display's (`ControlBarScheme::drawBackground`). The scheme is
+    /// the one of the player's side, else the default one.
+    fn draw_scheme(&mut self, out: &mut Vec<OverlayQuad>) {
+        let scheme = self
+            .schemes
+            .values()
+            .find(|s| !s.side.is_empty() && s.side.eq_ignore_ascii_case(&self.side))
+            .or_else(|| self.schemes.get("default"))
+            .cloned();
+        let Some(scheme) = scheme else { return };
+        let (res_x, res_y) = (
+            scheme.screen_creation_res.x.max(1) as f32,
+            scheme.screen_creation_res.y.max(1) as f32,
+        );
+        let (sx, sy) = (self.size.0 as f32 / res_x, self.size.1 as f32 / res_y);
+        // The back layers first: a higher layer number is further back.
+        let mut images: Vec<_> = scheme.images.iter().collect();
+        images.sort_by_key(|i| std::cmp::Reverse(i.layer));
+        for i in images {
+            let (x, y) = (i.position.x as f32 * sx, i.position.y as f32 * sy);
+            let rect = [x, y, x + i.size.x as f32 * sx, y + i.size.y as f32 * sy];
+            out.extend(self.image_quad(&i.image, rect, [1.0; 4]));
+        }
+    }
+
     fn draw_window(&mut self, id: WinId, out: &mut Vec<OverlayQuad>) {
         let w = self.mgr.window(id).clone();
         if w.has_status(WIN_STATUS_HIDDEN) {
@@ -660,7 +701,7 @@ impl ControlBarUi {
             self.draw_power((x, y, width, height), out);
             return;
         }
-        let no_draw =w.callbacks.draw.as_deref().is_some_and(custom_draw);
+        let no_draw = w.callbacks.draw.as_deref().is_some_and(custom_draw);
         if !no_draw {
             let data = pick_draw(&w);
             let image = data
@@ -718,6 +759,9 @@ impl ControlBarUi {
                 ));
             }
         }
+        if w.name.ends_with(":ControlBarParent") {
+            self.draw_scheme(out);
+        }
         // `children` is front first: the back ones are drawn first.
         for &child in w.children.iter().rev() {
             self.draw_window(child, out);
@@ -748,5 +792,32 @@ impl ControlBarUi {
                     .map(|image| OverlayTexture { id: *id, image })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digits_stay_inside_their_area_and_one_has_two_segments() {
+        let area = (100.0, 50.0, 126.0, 23.0);
+        let mut quads = Vec::new();
+        digits(1, area, [1.0; 4], &mut quads);
+        assert_eq!(quads.len(), 2, "a one is two segments");
+        let mut all = Vec::new();
+        digits(8_675_309, area, [1.0; 4], &mut all);
+        assert!(all.len() > 20);
+        for q in &all {
+            assert!(q.rect[0] >= area.0 - 0.01 && q.rect[2] <= area.0 + area.2 + 0.01);
+            assert!(q.rect[1] >= area.1 - 0.01 && q.rect[3] <= area.1 + area.3 + 0.01);
+        }
+    }
+
+    #[test]
+    fn every_digit_lights_at_least_two_segments() {
+        for (d, seg) in SEGMENTS.iter().enumerate() {
+            assert!(seg.iter().filter(|&&on| on).count() >= 2, "digit {d}");
+        }
     }
 }
