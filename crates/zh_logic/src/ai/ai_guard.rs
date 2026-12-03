@@ -140,6 +140,24 @@ pub struct GuardMachine {
     has_enter: bool,
 }
 
+impl GuardMachine {
+    /// What the reference's save leaves out of the machine and a game goes on to use:
+    /// the port's extra block holds it, either direction.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)?;
+        let mut flags = Bool::from(self.has_attack) | Bool::from(self.has_enter) << 1;
+        xfer.xfer_bool(&mut flags)?;
+        self.has_attack = flags & 1 != 0;
+        self.has_enter = flags & 2 != 0;
+        xfer.xfer_int(&mut self.mode)?;
+        xfer.xfer_coord3d(&mut self.guardee_pos)?;
+        xfer.xfer_unsigned_int(&mut self.idle_next_enemy_scan)?;
+        xfer.xfer_unsigned_int(&mut self.next_return_scan)?;
+        Ok(())
+    }
+}
+
 impl Default for GuardMachine {
     fn default() -> Self {
         Self {

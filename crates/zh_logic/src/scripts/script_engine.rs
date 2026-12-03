@@ -1063,6 +1063,74 @@ impl ScriptEngine {
     // Scripts and groups.
 
     /// The script at `r`.
+    /// What each script keeps that the reference's save leaves out (version 1 of
+    /// `Script::xfer` has no `m_frameToEvaluateAt`; the conditions' private data is
+    /// in none): per script in side, ungrouped scripts, group order, its next
+    /// evaluation frame, then each condition's data and frame.
+    pub fn script_state(&self) -> Vec<UnsignedInt> {
+        let mut out = Vec::new();
+        for list in self.sides.iter().flatten() {
+            for script in list
+                .scripts
+                .iter()
+                .chain(list.groups.iter().flat_map(|g| g.scripts.iter()))
+            {
+                out.push(script.frame_to_evaluate_at);
+                let conditions = script.or_conditions.iter().flat_map(|o| o.conditions.iter());
+                out.push(conditions.clone().count() as UnsignedInt);
+                for c in conditions {
+                    out.push(c.custom_data as UnsignedInt);
+                    out.push(c.custom_frame);
+                }
+            }
+        }
+        out
+    }
+
+    /// Puts back what [`Self::script_state`] gave; false, with nothing changed, when
+    /// the scripts are not the ones it was taken from.
+    pub fn restore_script_state(&mut self, state: &[UnsignedInt]) -> bool {
+        let mut at = 0;
+        let mut ok = true;
+        let mut plan: Vec<(usize, usize)> = Vec::new();
+        for list in self.sides.iter().flatten() {
+            for script in list
+                .scripts
+                .iter()
+                .chain(list.groups.iter().flat_map(|g| g.scripts.iter()))
+            {
+                let n = script.or_conditions.iter().map(|o| o.conditions.len()).sum::<usize>();
+                if state.get(at + 1).map(|&c| c as usize) != Some(n) {
+                    ok = false;
+                    break;
+                }
+                plan.push((at, n));
+                at += 2 + 2 * n;
+            }
+        }
+        if !ok || at != state.len() {
+            return false;
+        }
+        let mut plan = plan.into_iter();
+        for list in self.sides.iter_mut().flatten() {
+            let ScriptList { scripts, groups } = list;
+            for script in scripts
+                .iter_mut()
+                .chain(groups.iter_mut().flat_map(|g| g.scripts.iter_mut()))
+            {
+                let Some((at, _)) = plan.next() else { return false };
+                script.frame_to_evaluate_at = state[at];
+                let mut k = at + 2;
+                for c in script.or_conditions.iter_mut().flat_map(|o| o.conditions.iter_mut()) {
+                    c.custom_data = state[k] as Int;
+                    c.custom_frame = state[k + 1];
+                    k += 2;
+                }
+            }
+        }
+        true
+    }
+
     pub fn script(&self, r: ScriptRef) -> Option<&Script> {
         let list = self.sides.get(r.side)?.as_ref()?;
         match r.group {

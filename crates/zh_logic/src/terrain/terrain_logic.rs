@@ -529,6 +529,19 @@ impl TerrainLogic {
         self.height_map = Some(map);
     }
 
+    /// The ground samples as they are now, which buildings have lowered (the port's
+    /// extra save block keeps them; the reference file does not).
+    pub fn height_samples(&self) -> &[u8] {
+        self.height_map.as_ref().map_or(&[], |m| m.samples())
+    }
+
+    /// Puts back what [`Self::height_samples`] gave; false when the map is another size.
+    pub fn restore_height_samples(&mut self, samples: &[u8]) -> bool {
+        self.height_map
+            .as_mut()
+            .is_some_and(|m| m.restore_samples(samples))
+    }
+
     pub fn height_map(&self) -> Option<&HeightMap> {
         self.height_map.as_ref()
     }

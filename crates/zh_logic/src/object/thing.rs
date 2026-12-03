@@ -194,6 +194,13 @@ impl Thing {
         self.cached_angle
     }
 
+    /// Puts back the angle a saved game had (the port's extra save block): the
+    /// matrix in the file gives the angle only to the last bit, and the next turn
+    /// is made from the angle.
+    pub fn restore_cached_angle(&mut self, angle: Real) {
+        self.cached_angle = angle;
+    }
+
     #[inline]
     pub const fn get_transform_matrix(&self) -> &Matrix3D {
         &self.transform

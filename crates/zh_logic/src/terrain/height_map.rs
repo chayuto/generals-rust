@@ -112,6 +112,15 @@ impl HeightMap {
         &self.data
     }
 
+    /// Replaces the samples with ones of the same count.
+    pub fn restore_samples(&mut self, samples: &[u8]) -> bool {
+        if samples.len() != self.data.len() {
+            return false;
+        }
+        self.data.copy_from_slice(samples);
+        true
+    }
+
     /// `BaseHeightMapRenderObjClass::getMaxHeight`.
     pub fn max_height(&self) -> Real {
         self.max_height
