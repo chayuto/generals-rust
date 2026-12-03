@@ -21,7 +21,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 2 | Behaviours with module data only | `AssaultTransportAIUpdate`. `MobMemberSlavedUpdate` is ported (unit tests in the module; the Angry Mob games of `gen_games.py`; its `DEBUG_ASSERTCRASH` and colour tint are left out). `DeployStyleAIUpdate` is ported (`golden_s18_deploy_style.rs`); its saved module loads (no saved file with a deployer has checked it); not exercised by its vectors: the sounds, the drawable frame of manual animations, a `retail-crc` build, a deployer under construction, the Nuke Cannon's own retail data | Troop Crawler, Angry Mob |
 | 3 | The Chinook combat drop (`DO_COMBAT_DROP` fails on entering; it needs the `RopeStart` and `RopeEnd` bones and the ropes, saved with drawable ids) | `ChinookCombatDropState`. The rappel state it orders is ported (`rappel.rs`, `golden_s11_container_states.rs`); not ported: the score and experience for the enemies killed inside (`scoreTheKill`; the vectors' sides are not playable, so nothing held it); not exercised: bridges, stealthed enemies inside, garrison and tunnel targets, loading a save. Get-repaired needs no state: no machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`, and the order docks (`privateGetRepaired`; jets and Chinooks have their own). Guard-retaliate is ported (`S18_RetaliateStates.json`); its enter and hijack paths still reach the seams. Killing loaded holders is held by the rappel and wreck scenes (a rider thrown out of a dead transport now ignores it as an obstacle) | Chinook drops |
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
-| 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `AssaultTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this (`RailedTransport` is ported: `railed_transport_ai_update.rs`) (`DeployStyle` takes it: `golden_s18_deploy_style.rs` holds the saved name and the targets that follow) | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
+| 5 | Attack priority set on a team | `AIUpdateInterface::setAttackInfo`. Skipped only for `AssaultTransport` and `Wander` AI, which have module data and no module (items 2 and 12), so porting those classes closes this (`RailedTransport` is ported, in `railed_transport_ai_update.rs`; `DeployStyle` takes it: `golden_s18_deploy_style.rs` holds the saved name and the targets that follow) | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
 | 7 | Partly ported (`golden_script_named_orders.rs`): command buttons pressed by script on a unit or team, alone, on a named object or at a waypoint, and a named unit's special power at a waypoint or object. Also ported: a button along a waypoint path, part of a team, the `doTeamUseCommandButtonOn...` searches and the most valuable object. Left: `canDoSpecialPowerAtLocation` (a button with a position option only), reported as missing where a search or a partial team asks it; a dozer button at a position (reported as missing); a path power hands the module no waypoint, so an update module that follows the path (particle cannon) does not. `TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED` reads a third parameter its reference template does not declare; the vectors add one as a map would carry it. Not exercised by the vectors: equal distances or build costs, a button source off the map, a reskinned template, upgrade buttons in a search, where a fired power lands (only its recharge is seen), control bar overrides, team override relationships (the lookup itself is held by item 9) | `Object::doCommandButton*`, `ScriptActions` | ported 449, 288, 137, 49, 16, 16, 13 |
 | 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
@@ -54,6 +54,25 @@ waypoint reached by moving (the vectors set it), a saved game (the port does not
 transport statuses of `UNIT_EMPTIED`; whether the reference does was not checked).
 
 Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and interface.
+
+## Retail module usage
+
+`cargo test -p zh_app --test retail_module_usage -- --nocapture` loads the retail
+`ThingTemplate`s and lists each behavior module with no create function, with the
+number of templates that list it. Result: 2115 templates, 183 distinct behavior
+modules, one without a port: `WaveGuideUpdate` (2 templates, `WaveGuideGLA01`; only the
+GLA dam mission, where `DamDie` frees them). Porting it needs three seams that do not
+exist: `aiFollowWaypointPath` and `setPathExtraDistance` on another object's AI, and
+`TerrainLogic::deleteBridge` for the flooded bridge. Its particle systems, sounds, water
+velocity and shore effects are client only and need no port. Every other module a retail
+template lists is ported; what remains in the `state` list is script seams, saved-game
+parts and descriptions, ranked above.
+
+Team create actions at game start (`TeamExecutesActionsOnCreate`, `MD_GLA05`) are
+ported: the singleton teams of `PlayerList::newGame` queue their script and the start
+runs it before `ScriptEngine::newMap`, as the reference does; teams that the map's
+objects make run theirs after the objects are placed (the reference runs them as each is
+made). Not exercised: what the script of `MD_GLA05` does before the map has objects.
 
 ## What the check cannot see
 
@@ -313,13 +332,13 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/ai/seams.rs`
 
-- state: comment: What `AIUpdateInterface` and its states ask of code that is not ported yet.
-- state: comment: What the AI asks of code that is not ported yet.
-- state: comment: `onEnter` of a state that is not ported.
-- state: comment: `onExit` of a state that is not ported.
-- state: comment: `update` of a state that is not ported.
-- state: comment: `xfer` of a state that is not ported.
-- state: seam: trait AiSeams
+- not-needed: comment: What `AIUpdateInterface` and its states ask of code that is not ported yet.
+- not-needed: comment: What the AI asks of code that is not ported yet.
+- not-needed: comment: `onEnter` of a state that is not ported.
+- not-needed: comment: `onExit` of a state that is not ported.
+- not-needed: comment: `update` of a state that is not ported.
+- not-needed: comment: `xfer` of a state that is not ported.
+- not-needed: seam: trait AiSeams
 
 ### `crates/zh_logic/src/combat/locomotor.rs`
 
@@ -356,13 +375,12 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: ScriptEngine::runScript
 - unknown: call: bridge model not supplied
 - unknown: call: mobile starting unit without AI
-- state: call: team create actions
 - state: call: team generic script
 - not-needed: comment: Calls into code that is not ported, by name.
 - not-needed: comment: Everything the start left out, by reason.
 - unknown: comment: The reference gives every mobile starting unit an AI; the port has none for a class it has not ported.
 - not-needed: comment: The terrain, whose waypoints stand in for `TheMapCache` too.
-- state: string: module not ported
+- not-needed: string: module not ported
 
 ### `crates/zh_logic/src/gamelogic/load_game.rs`
 
@@ -393,9 +411,9 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/gamelogic/session.rs`
 
-- state: comment: The steps of a frame with no port.
-- state: comment: The unported parts of a frame the session does carry out.
-- state: comment: What a game reaches and the port cannot do is tallied ([`GameSession::unported`]); the steps no tally can see are named in [`UNPORTED_FRAME_STEPS`].
+- not-needed: comment: The steps of a frame with no port.
+- not-needed: comment: The unported parts of a frame the session does carry out.
+- not-needed: comment: What a game reaches and the port cannot do is tallied ([`GameSession::unported`]); the steps no tally can see are named in [`UNPORTED_FRAME_STEPS`].
 
 ### `crates/zh_logic/src/modules/behavior/bridge_behavior.rs`
 
@@ -459,10 +477,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Drawable-only work (hiding the closed chute, the sway instance matrices and the opening sound) is not modelled.
 
-### `crates/zh_logic/src/modules/contain/railed_transport_contain.rs`
-
-- state: comment: The dock update is not ported; its open flag is read and written through `SimView::dock_is_open` / `SimApi::set_dock_open`.
-
 ### `crates/zh_logic/src/modules/contain/transport_contain.rs`
 
 - not-needed: comment: Not modelled: the combat-bike weapon reload transfer for salvager heroes.
@@ -475,13 +489,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_logic/src/modules/module.rs`
 
 - not-needed: comment: Placeholder `ModuleData` recorded for unported modules during phased `WP-5.x` bring-up.
-- state: comment: The Worker and Chinook supply halves are unported.
-- state: comment: `AIUpdateInterface::processCollision` (unported).
 
 ### `crates/zh_logic/src/modules/module_data.rs`
 
 - not-needed: comment: Gives the built-in stubs of [`DATA_ONLY_MODULES`] their data parsers.
-- state: comment: `ModuleData` of the logic modules whose behaviour is not ported: the field tables, so that the retail object data parses completely.
+- not-needed: comment: `ModuleData` of the logic modules whose behaviour is not ported: the field tables, so that the retail object data parses completely.
 
 ### `crates/zh_logic/src/modules/module_factory.rs`
 
@@ -492,7 +504,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - state: comment: Not here: mood targets (S12); the derived AI classes (S15, S17, S18; the dozer and worker are in `dozer_ai_update.rs` and `worker_ai_update.rs`, see [
 - state: comment: The flight deck builds its spaces and runways before it loads over them, which has no port: its members are written only.
-- state: comment: `AIUpdateInterface` itself, which also stands in for the unported classes.
+- not-needed: comment: `AIUpdateInterface` itself, which also stands in for the unported classes.
 
 ### `crates/zh_logic/src/modules/update/ai_update/allies.rs`
 
@@ -604,18 +616,10 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - unknown: comment: `add_projectile` is called by weapon code that is not ported yet, so nothing in the simulation calls it.
 
-### `crates/zh_logic/src/modules/update/prone_update.rs`
-
-- state: comment: `go_prone` is the target of `AIUpdateInterface::privateGoProne`, which is not ported.
-
 ### `crates/zh_logic/src/modules/update/radius_decal_update.rs`
 
 - unknown: comment: Decal templates are not ported; `create_radius_decal` takes the template name and radius that decide whether the reference decal is empty.
 - unknown: comment: Its callers, and the callers of `set_kill_when_no_longer_attacking`, are not ported yet.
-
-### `crates/zh_logic/src/modules/update/smart_bomb_target_homing_update.rs`
-
-- state: comment: `set_target_position` is called by `DeliverPayloadAIUpdate`, which is not ported.
 
 ### `crates/zh_logic/src/modules/update/special_ability_update.rs`
 
@@ -750,8 +754,8 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: AIPlayer::newMap
 - state: call: AIPlayer::setAIDifficulty
 - state: call: AIPlayer::update
-- state: call: AIUpdateInterface::setAttackInfo
-- state: call: AIUpdateInterface::setAttackInfo
+- not-needed: call: AIUpdateInterface::setAttackInfo
+- not-needed: call: AIUpdateInterface::setAttackInfo
 - state: call: AcademyStats::recordIncome
 - state: call: BodyModule::getInitialHealth
 - state: call: Object::setCustomIndicatorColor

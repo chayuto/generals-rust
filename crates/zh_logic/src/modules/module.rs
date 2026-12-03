@@ -2063,7 +2063,7 @@ pub trait AiUpdateFacet {
     fn get_ignored_obstacle_id(&self) -> ObjectId {
         ObjectId::INVALID
     }
-    /// `AIUpdateInterface::processCollision` (unported). The reference answers `FALSE`
+    /// `AIUpdateInterface::processCollision`, which `AiUpdate` implements. The reference answers `FALSE`
     /// except for blocked panicking infantry and squishable dead infantry.
     fn process_collision(
         &mut self,
@@ -2376,7 +2376,7 @@ pub enum SupplyRole {
 }
 
 /// `SupplyTruckAIInterface`, as far as the docks use it. The Worker and Chinook
-/// supply halves are unported.
+/// supply halves are in `worker_ai_update.rs` and `chinook_ai_update.rs`.
 pub trait SupplyTruckAiFacet {
     fn number_boxes(&self) -> Int;
     /// `getMaxBoxes`.
