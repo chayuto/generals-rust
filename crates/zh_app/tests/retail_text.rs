@@ -121,6 +121,36 @@ fn a_menu_screens_labels_are_resolved_measured_and_drawn() {
     assert!(labelled >= 5, "{labelled} labelled buttons and texts");
     assert!(missing * 4 <= labelled, "{missing} of {labelled} missing");
 
+    // A list box of the screen measures its rows with the real font: each row is as tall as
+    // the font's rows (`DisplayString::getSize`), not 0.
+    let replay_file = wnd::parse(&read("Window\\Menus\\ReplayMenu.wnd").expect("the replay menu"))
+        .expect("the replay menu parses");
+    let mut mgr = WindowManager::new(800, 600);
+    create_layout(
+        &mut mgr,
+        "ReplayMenu.wnd",
+        &replay_file,
+        &FunctionLexicon::engine_tables(),
+        &mut names,
+    )
+    .expect("the replay menu is made");
+    resolve_labels(&mut mgr, &mut ui);
+    let mut stack: Vec<_> = mgr.top_level().to_vec();
+    let mut list = None;
+    while let Some(id) = stack.pop() {
+        stack.extend(mgr.window(id).children.iter().copied());
+        if mgr.window(id).style & zh_client_core::window::GWS_SCROLL_LISTBOX != 0 {
+            list = Some(id);
+        }
+    }
+    let list = list.expect("the screen has a list box");
+    for t in ["Row one", "Row two", "Row three"] {
+        mgr.list_box_add_entry_text(&mut ui, list, t, 0xffff_ffff, -1, 0, true);
+    }
+    let total = mgr.list_data(list).unwrap().total_height;
+    assert!(total >= 3 * 10, "three rows are {total} pixels tall");
+    assert_eq!(mgr.list_box_get_text(list, 2, 0).0, "Row three");
+
     let mut quads = Vec::new();
     draw_tree_text(&mgr, &mut ui, &mut quads);
     assert!(quads.len() > 40, "{} glyph quads", quads.len());
