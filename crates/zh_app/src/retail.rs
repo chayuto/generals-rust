@@ -241,19 +241,36 @@ impl Retail {
         &self,
         map: &str,
         difficulty: crate::campaign::Difficulty,
+        challenge_template: Option<i32>,
         width: i32,
         height: i32,
         draw: bool,
     ) -> Result<App<SessionLogic<'static>>, String> {
         let loader = self.loader();
         let data = ClientData::from(&loader);
-        let options = GameOptions {
+        let mut options = GameOptions {
             map: map.as_bytes().to_vec(),
             ..GameOptions::default()
         };
+        // A challenge match has the game info the challenge menu filled: one human slot
+        // (`TheChallengeGameInfo`, `startNextCampaignGame`) playing as the chosen general; the
+        // opponents come from the map's own sides.
+        if let Some(template) = challenge_template {
+            options.slots[0] = zh_common::io::recorder::ReplaySlot {
+                state: zh_common::io::recorder::slot_state::PLAYER,
+                accepted: true,
+                has_map: true,
+                player_template: template,
+                team_number: -1,
+                name: "Player".chars().map(|c| c as u32).collect(),
+                ..Default::default()
+            };
+        }
         let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
             .ok_or_else(|| format!("the map {map} is not installed"))?;
-        parms.game = None;
+        if challenge_template.is_none() {
+            parms.game = None;
+        }
         parms.seed = 0;
         parms.difficulty = difficulty as i32;
         parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));

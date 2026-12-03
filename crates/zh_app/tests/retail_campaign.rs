@@ -37,7 +37,7 @@ fn click(p: &mut Program, name: &str) {
 
 
 fn frames_of(retail: &Retail, map: &str, n: u32) -> Result<BTreeMap<String, u64>, String> {
-    let mut app = retail.start_mission(map, Difficulty::Normal, 800, 600, false)?;
+    let mut app = retail.start_mission(map, Difficulty::Normal, None, 800, 600, false)?;
     for _ in 0..n {
         app.logic.session.step().map_err(|e| format!("{e:?}"))?;
     }
@@ -182,4 +182,72 @@ fn the_menus_lead_into_a_campaign_and_on_to_the_next_mission() {
     assert_eq!(p.shell.data.campaign.current_mission().unwrap().name, "mission02");
     assert!(!p.shell.data.score_campaign.unwrap().victorious);
     std::fs::remove_dir_all(&user).ok();
+}
+
+#[test]
+fn the_challenge_screen_starts_a_match_as_the_chosen_general() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.draw_game = false;
+    frames(&mut p, 10);
+    click(&mut p, "ButtonSinglePlayer");
+    click(&mut p, "ButtonChallenge");
+    click(&mut p, "ButtonEasy");
+    frames(&mut p, 30);
+    assert_eq!(p.shell.top().unwrap().kind, Kind::Challenge, "{:?}", p.shell.stack_files());
+    let enabled: Vec<usize> = (0..12)
+        .filter(|&i| {
+            p.shell
+                .find_window(&format!("GeneralPosition{i}"))
+                .is_some_and(|w| p.shell.is_shown(w))
+        })
+        .collect();
+    eprintln!("generals shown: {enabled:?}");
+    assert!(!enabled.is_empty());
+    let first = enabled[0];
+    click(&mut p, &format!("GeneralPosition{first}"));
+    assert!(p.shell.is_shown(p.shell.find_window("ButtonPlay").unwrap()));
+    click(&mut p, "ButtonPlay");
+    assert!(p.game.is_some() && p.campaign_game, "{:?}", p.shell.stack_files());
+    let c = &p.shell.data.campaign;
+    eprintln!(
+        "challenge {:?} mission {:?} template {} difficulty {:?}",
+        c.current_campaign().map(|c| &c.name),
+        c.current_mission().map(|m| (&m.name, &m.map_name, &m.general_name)),
+        c.challenge_template,
+        c.difficulty
+    );
+    for i in 0..600 {
+        game_frames(&mut p, 1);
+        if p.game.is_none() {
+            eprintln!("the match ended at frame {i}: {:?}", p.shell.data.score_campaign);
+            break;
+        }
+    }
+    let game = p.game.as_ref().unwrap();
+    let sim = game.logic.sim().unwrap();
+    let local = sim.world.players.local_player();
+    let target = zh_app::retail::camera_target(sim);
+    eprintln!(
+        "local player {local} {:?} camera {:?}",
+        sim.world.players.player(local).map(|p| p.name.clone()),
+        (target.x, target.y)
+    );
+
+    // A won match offers the next opponent of the ladder, played as the same general.
+    let first_map = p.shell.data.campaign.current_map();
+    p.force_campaign_end(true);
+    game_frames(&mut p, 5);
+    assert_eq!(p.shell.top().unwrap().kind, Kind::Score);
+    let next = p.shell.data.campaign.current_map();
+    assert!(!next.is_empty() && next != first_map || p.shell.data.campaign.current_mission().is_some());
+    eprintln!("next match: {next}");
+    click(&mut p, "ButtonContinue");
+    assert!(p.game.is_some() && p.campaign_game);
+    assert_eq!(p.shell.data.campaign.challenge_template, 7);
+    game_frames(&mut p, 200);
+    assert!(p.game.is_some());
 }

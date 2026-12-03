@@ -550,9 +550,15 @@ impl<'a> Program<'a> {
         let campaign = &self.shell.data.campaign;
         let (map, difficulty) = (campaign.current_map(), campaign.difficulty);
         let (w, h) = self.size;
+        let template = self
+            .shell
+            .data
+            .campaign
+            .is_challenge()
+            .then_some(self.shell.data.campaign.challenge_template);
         let result = self
             .retail
-            .start_mission(&map, difficulty, w, h, self.draw_game);
+            .start_mission(&map, difficulty, template, w, h, self.draw_game);
         if self
             .shell
             .top()
