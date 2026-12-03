@@ -61,6 +61,10 @@ pub struct Program<'a> {
     pub net_config: zh_net::NetConfig,
     /// The game that runs is a LAN game.
     lan_game: bool,
+    /// The game that runs is a campaign mission (`TheCampaignManager` has the campaign).
+    pub campaign_game: bool,
+    /// Seconds left of the briefing screen, while it is up (or being brought up).
+    pub briefing_wait: Option<f32>,
     /// The local player asked to leave a LAN game: the game ends once the network lets it go.
     leaving: bool,
 }
@@ -132,6 +136,21 @@ pub fn shell_data(
         money,
         default_money,
         map_loader: Some(Box::new(move |text| map_cache::scan(&fs, text))),
+        campaign: crate::campaign::CampaignManager::new(&loader.stores.client.campaigns),
+        generals: loader
+            .stores
+            .client
+            .challenge_generals
+            .position
+            .iter()
+            .map(|persona| crate::campaign_menus::GeneralInfo {
+                persona: persona.clone(),
+                template: store.get_template_num_by_name(
+                    &persona.str_player_template_name,
+                    &loader.rules.name_keys,
+                ),
+            })
+            .collect(),
         ..ShellData::default()
     }
 }
@@ -164,6 +183,8 @@ impl<'a> Program<'a> {
             draw_game: true,
             net_config: zh_net::NetConfig::default(),
             lan_game: false,
+            campaign_game: false,
+            briefing_wait: None,
             leaving: false,
             blank: Blank {
                 mesh: Default::default(),
@@ -198,6 +219,17 @@ impl<'a> Program<'a> {
     /// A device event: the shell's when it has the input, the game's otherwise. Escape in a game
     /// drops a pending target mode first, as before, and opens the quit menu when there is none.
     pub fn input(&mut self, event: InputEvent) {
+        // A click or a key ends the briefing.
+        if self.briefing_wait.is_some()
+            && matches!(event, InputEvent::LeftUp { .. } | InputEvent::KeyDown(_))
+            && self
+                .shell
+                .top()
+                .is_some_and(|s| s.kind == crate::shell_menus::Kind::Briefing)
+        {
+            self.skip_briefing();
+            return;
+        }
         if self.menus_have_input() {
             match event {
                 InputEvent::MouseMove { x, y } => {
@@ -256,6 +288,7 @@ impl<'a> Program<'a> {
     pub fn tick(&mut self, dt: f32) -> Result<bool, String> {
         self.shell.update(dt);
         self.take_events();
+        self.tick_briefing(dt);
         // A network game does not wait for the quit menu: the others would stall.
         let networked = self.game.as_ref().is_some_and(|g| g.logic.networked());
         if let (Some(game), true) = (self.game.as_mut(), networked || !self.paused) {
@@ -274,6 +307,14 @@ impl<'a> Program<'a> {
                     self.shell.close_overlay(Overlay::Disconnect);
                 }
                 self.shell.sync_disconnect(&screen);
+            }
+            // A campaign mission ends when its scripts say so (`Victory`, `Defeat`, the end
+            // game timer): the skirmish victory conditions do not apply.
+            if self.campaign_game {
+                if game.logic.session.state.scripts.exit_requested {
+                    self.end_game();
+                }
+                return Ok(!self.quit);
             }
             if let Some(sim) = game.logic.sim() {
                 let over = sim.world.victory_conditions.is_local_allied_victory()
@@ -329,7 +370,18 @@ impl<'a> Program<'a> {
                         net.network_mut().con_mgr_mut().vote_for_player_disconnect(slot);
                     }
                 }
+                ShellEvent::StartCampaign => self.begin_campaign_mission(false),
+                ShellEvent::ContinueCampaign => self.begin_campaign_mission(true),
+                ShellEvent::LeaveCampaign => {
+                    self.shell.data.campaign.set_campaign("");
+                    self.shell.data.score_campaign = None;
+                    self.campaign_game = false;
+                }
                 ShellEvent::ResumeGame => self.paused = false,
+                ShellEvent::RestartGame if self.campaign_game => {
+                    self.game = None;
+                    self.launch_mission();
+                }
                 ShellEvent::RestartGame => {
                     if let Some(setup) = self.setup.clone() {
                         self.game = None;
@@ -359,6 +411,8 @@ impl<'a> Program<'a> {
         app.apply_options(&self.shell.data.options.clone());
         self.shell.hide_shell();
         self.game = Some(app);
+        self.campaign_game = false;
+        self.shell.data.score_campaign = None;
         self.setup = Some(setup);
         self.paused = false;
         self.over_since = None;
@@ -426,6 +480,9 @@ impl<'a> Program<'a> {
             .and_then(|g| g.logic.sim())
             .map(score_rows)
             .unwrap_or_default();
+        if self.campaign_game {
+            self.finish_campaign_mission();
+        }
         self.game = None;
         self.shell.close_overlay(Overlay::Disconnect);
         self.paused = false;
@@ -438,6 +495,139 @@ impl<'a> Program<'a> {
         self.leaving = false;
         self.shell.show_shell(true);
         self.shell.push("Menus/ScoreScreen.wnd", false);
+    }
+
+    /// `StartCampaign` and `ContinueCampaign`: the briefing of the current mission comes up, and
+    /// the mission loads when the player has seen it. After a mission the score screen is on the
+    /// stack and goes first.
+    fn begin_campaign_mission(&mut self, from_score: bool) {
+        if self.shell.data.campaign.current_mission().is_none() {
+            return;
+        }
+        self.game = None;
+        if from_score {
+            self.shell.pop_immediate(false);
+        }
+        if self.shell.data.campaign.is_challenge() {
+            // The challenge has its own load screen (not ported): straight to the match.
+            self.launch_mission();
+            return;
+        }
+        self.shell.data.briefing = Some(crate::campaign_menus::briefing_of(&self.shell.data));
+        self.shell.push("Menus/SinglePlayerLoadScreen.wnd", from_score);
+        self.briefing_wait = Some(crate::campaign_menus::BRIEFING_SECONDS);
+    }
+
+    /// Counts the briefing down once it is the top screen, and starts the mission after it.
+    fn tick_briefing(&mut self, dt: f32) {
+        let Some(left) = self.briefing_wait else {
+            return;
+        };
+        let up = self
+            .shell
+            .top()
+            .is_some_and(|s| s.kind == crate::shell_menus::Kind::Briefing);
+        if !up {
+            return;
+        }
+        if left - dt <= 0.0 {
+            self.skip_briefing();
+        } else {
+            self.briefing_wait = Some(left - dt);
+        }
+    }
+
+    /// A click or a key on the briefing (and the test hook): the mission loads now.
+    pub fn skip_briefing(&mut self) {
+        if self.briefing_wait.take().is_some() {
+            self.shell.data.briefing = None;
+            self.launch_mission();
+        }
+    }
+
+    /// Loads the current mission's map and plays it: the shell is hidden, the briefing popped.
+    pub fn launch_mission(&mut self) {
+        let campaign = &self.shell.data.campaign;
+        let (map, difficulty) = (campaign.current_map(), campaign.difficulty);
+        let (w, h) = self.size;
+        let result = self
+            .retail
+            .start_mission(&map, difficulty, w, h, self.draw_game);
+        if self
+            .shell
+            .top()
+            .is_some_and(|s| s.kind == crate::shell_menus::Kind::Briefing)
+        {
+            self.shell.pop_immediate(false);
+        }
+        match result {
+            Ok(mut app) => {
+                app.edge_scroll = self.edge_scroll;
+                app.apply_options(&self.shell.data.options.clone());
+                self.shell.hide_shell();
+                self.game = Some(app);
+                self.setup = None;
+                self.campaign_game = true;
+                self.shell.data.score_campaign = None;
+                self.paused = false;
+                self.over_since = None;
+            }
+            Err(m) => eprintln!("zh-app: {m}"),
+        }
+    }
+
+    /// The end of a mission, before the game is dropped: what the scripts said decides the win
+    /// (`SetVictorious`); the rank points carry on, a win goes to the next mission and the
+    /// position is saved (the reference saves the whole game here, `TheGameState->missionSave`).
+    fn finish_campaign_mission(&mut self) {
+        let Some(game) = self.game.as_ref() else {
+            return;
+        };
+        let victorious = game
+            .logic
+            .session
+            .state
+            .scripts
+            .ui
+            .iter()
+            .rev()
+            .find_map(|c| match c {
+                zh_logic::scripts::script_engine::ScriptUiCommand::SetVictorious(v) => Some(*v),
+                _ => None,
+            })
+            .unwrap_or(false);
+        let skill = game.logic.sim().map_or(0, |sim| {
+            sim.world
+                .players
+                .player(sim.world.players.local_player())
+                .map_or(0, |p| p.skill_points)
+        });
+        let campaign = &mut self.shell.data.campaign;
+        campaign.victorious = victorious;
+        campaign.rank_points = skill;
+        let mut finished = false;
+        if victorious {
+            campaign.goto_next_mission();
+            finished = campaign.current_map().is_empty();
+            if let Err(e) = campaign.save(&self.shell.data.user_dir) {
+                eprintln!("zh-app: the campaign position was not saved: {e}");
+            }
+        }
+        self.shell.data.score_campaign = Some(crate::campaign_menus::ScoreCampaign {
+            victorious,
+            finished,
+        });
+    }
+
+    /// Test hook: the scripts' `Victory`, or `Defeat`, ends the mission now.
+    pub fn force_campaign_end(&mut self, victorious: bool) {
+        if let Some(game) = self.game.as_mut() {
+            let scripts = &mut game.logic.session.state.scripts;
+            scripts
+                .ui
+                .push(zh_logic::scripts::script_engine::ScriptUiCommand::SetVictorious(victorious));
+            scripts.exit_requested = true;
+        }
     }
 
     /// The window's size changed.

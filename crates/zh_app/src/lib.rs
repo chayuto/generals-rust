@@ -17,6 +17,7 @@
 
 pub mod app;
 pub mod campaign;
+pub mod campaign_menus;
 pub mod bar_host;
 pub mod control_bar_ui;
 pub mod host;

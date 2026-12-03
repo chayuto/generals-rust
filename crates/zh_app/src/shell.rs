@@ -350,6 +350,8 @@ impl Shell {
             Kind::Disconnect => menus::disconnect_init(&mut h, mgr, layout),
             Kind::LanLobby => crate::lan_menus::lobby_init(&mut h, mgr, layout),
             Kind::LanGame => crate::lan_menus::game_init(&mut h, mgr, layout),
+            Kind::Challenge => crate::campaign_menus::challenge_init(&mut h, mgr, layout),
+            Kind::Briefing => crate::campaign_menus::briefing_init(&mut h, mgr, layout),
             Kind::Credits | Kind::Other => {
                 mgr.layout_hide(layout, false);
                 mgr.layout_bring_forward(layout);
@@ -581,6 +583,7 @@ impl Shell {
                     return true;
                 }
                 Some(Kind::Score) => Some("ButtonOk"),
+                Some(Kind::Challenge) => Some("ButtonBack"),
                 _ => None,
             }
         };
