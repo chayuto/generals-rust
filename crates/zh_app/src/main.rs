@@ -16,7 +16,8 @@ use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
 use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app [--replay NAME | --skirmish MAP] [--frames A:B] [--every N] \
-[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] (--offscreen | --window)";
+[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] \
+[--lan-name NAME] [--lan-loopback N] (--offscreen | --window)";
 
 #[derive(Default)]
 struct Args {
@@ -33,6 +34,11 @@ struct Args {
     window: bool,
     /// `--player N`: show what player N sees (the shroud and fog of war).
     player: Option<i32>,
+    /// `--lan-name NAME`: the name in the LAN lobby.
+    lan_name: Option<String>,
+    /// `--lan-loopback N`: play LAN games as instance N on 127.0.0.1 only (for two copies on one
+    /// machine); without it the LAN lobby uses the real network.
+    lan_loopback: Option<u8>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -90,6 +96,14 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                         .map_err(|_| "--player N is a number")?,
                 )
             }
+            "--lan-name" => a.lan_name = Some(value("--lan-name")?),
+            "--lan-loopback" => {
+                a.lan_loopback = Some(
+                    value("--lan-loopback")?
+                        .parse()
+                        .map_err(|_| "--lan-loopback N is a number")?,
+                )
+            }
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
             "--help" | "-h" => return Err(String::new()),
@@ -140,6 +154,13 @@ fn run_offscreen<L: Logic>(
 /// menu in `--out DIR` as `menu.png`.
 fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), String> {
     let mut program = zh_app::program::Program::new(retail, w, h)?;
+    if let Some(name) = &args.lan_name {
+        program.shell.data.lan_name = name.clone();
+    }
+    if let Some(index) = args.lan_loopback {
+        // 40000 and up: eight instances of sixteen ports each.
+        program.shell.data.lan_net = Some(zh_app::lan_net::LanNet::Loopback { index, base: 40_000 });
+    }
     if args.window {
         return window::run(&mut program, None);
     }
