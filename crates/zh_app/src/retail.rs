@@ -105,6 +105,8 @@ impl ClientData {
                             shortcut_set: t.special_power_shortcut_command_set().to_owned(),
                             shortcut_window: t.special_power_shortcut_win_name().to_owned(),
                             shortcut_count: t.special_power_shortcut_button_count(),
+                            enabled_image: t.enabled_image().to_owned(),
+                            flag_image: t.flag_water_mark().to_owned(),
                         },
                     )
                 })
@@ -284,6 +286,20 @@ impl Retail {
         Ok((app, frames))
     }
 
+    /// The human's faction when none is asked for: the first template a player can pick (a
+    /// playable side that is not the observer), as the lobby's Random resolves to one of them.
+    pub fn default_human_template(&self) -> i32 {
+        let loader = self.loader();
+        let store = &loader.stores.player_templates;
+        (0..store.player_template_count())
+            .find(|&i| {
+                store
+                    .get_nth_player_template(i)
+                    .is_some_and(|t| t.is_playable_side() != 0 && t.is_observer() == 0)
+            })
+            .unwrap_or(1)
+    }
+
     /// A skirmish game with no recording: the human's orders go to the logic through the
     /// translators and the command list.
     pub fn start_skirmish(
@@ -371,6 +387,7 @@ impl Retail {
         }
         parms.seed = 0;
         parms.difficulty = difficulty as i32;
+        parms.single_player = true;
         parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
         let map_bytes = parms.map.bytes.clone();
         let session = GameSession::start(loader, parms, None)

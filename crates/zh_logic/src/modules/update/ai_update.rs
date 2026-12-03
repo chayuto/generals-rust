@@ -43,6 +43,7 @@ use crate::modules::update::transport_ai_update;
 use crate::modules::update::wander_ai_update;
 use crate::modules::update::deploy_style_ai_update::{self, DeployStyleAi};
 use crate::modules::update::assault_transport_ai_update::{self, AssaultTransportAi};
+use crate::modules::update::railed_transport_ai_update::{self, RailedTransportAi};
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
 use crate::modules::behavior::flight_deck_behavior;
@@ -376,6 +377,8 @@ pub enum AiCall {
     SetAllowedToChase(Bool),
     /// `AssaultTransportAIInterface::beginAssault`; nothing for any other unit.
     BeginAssault(Option<ObjectId>),
+    /// `setPathExtraDistance`.
+    SetPathExtraDistance(Real),
 }
 
 /// The command entry of a resident AI module.
@@ -507,6 +510,8 @@ pub enum DerivedAi {
     DeployStyle(Box<DeployStyleAi>),
     /// `AssaultTransportAIUpdate`.
     AssaultTransport(Box<AssaultTransportAi>),
+    /// `RailedTransportAIUpdate`.
+    RailedTransport(Box<RailedTransportAi>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -687,6 +692,7 @@ impl AiUpdate {
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
             | DerivedAi::AssaultTransport(_)
+            | DerivedAi::RailedTransport(_)
             | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
@@ -997,6 +1003,14 @@ impl AiUpdate {
             };
             return deploy.xfer(xfer);
         }
+        if let DerivedAi::RailedTransport(_) = self.derived {
+            RailedTransportAi::xfer_version(xfer)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::RailedTransport(rail) = &mut self.derived else {
+                return Ok(());
+            };
+            return rail.xfer(xfer);
+        }
         if let DerivedAi::AssaultTransport(_) = self.derived {
             let derived_version = AssaultTransportAi::xfer_version(xfer)?;
             self.xfer_base(xfer, sim, owner, version)?;
@@ -1022,6 +1036,7 @@ impl AiUpdate {
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
             | DerivedAi::AssaultTransport(_)
+            | DerivedAi::RailedTransport(_)
             | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
@@ -1989,6 +2004,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Jet(_) => jet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::AssaultTransport(_) => assault_transport_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::RailedTransport(_) => railed_transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::FlightDeck(_) => flight_deck_behavior::do_command(sim, ctx, parms),
     }
@@ -2148,7 +2164,12 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             plain_order(sim, ctx, source, state_id::ATTACK_AREA);
         }
         // The base class does nothing; dozers and workers take these over (S16).
-        C::Repair | C::ResumeConstruction | C::ExecuteRailedTransport => {}
+        C::ExecuteRailedTransport => {
+            if matches!(ai(sim, ctx).derived, DerivedAi::RailedTransport(_)) {
+                railed_transport_ai_update::execute_railed_transport(sim, ctx);
+            }
+        }
+        C::Repair | C::ResumeConstruction => {}
         C::GetRepaired if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) => {
             jet_ai_update::enter_or_repair(sim, ctx, AiActionQuery::GetRepairedAt, obj, source)
         }
@@ -2190,6 +2211,9 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         }
         C::Exit => private_exit(sim, ctx, obj, source, state_id::EXIT),
         C::ExitInstantly => private_exit(sim, ctx, obj, source, state_id::EXIT_INSTANTLY),
+        C::Evacuate if matches!(ai(sim, ctx).derived, DerivedAi::RailedTransport(_)) => {
+            railed_transport_ai_update::evacuate(sim, ctx)
+        }
         C::Evacuate | C::EvacuateInstantly => {
             if is_disabled(sim, owner, DisabledType::Subdued) {
                 return;
@@ -2801,6 +2825,7 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
             }
         }
         AiCall::SetAllowedToChase(allow) => ai(sim, ctx).allowed_to_chase = *allow,
+        AiCall::SetPathExtraDistance(distance) => ai(sim, ctx).path_extra_distance = *distance,
         AiCall::BeginAssault(target) => assault_transport_ai_update::begin_assault(sim, ctx, *target),
         AiCall::QuickExit(path) => {
             let locked = ai(sim, ctx).machine.locked;
@@ -2827,8 +2852,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 4;
-        xfer.xfer_version(&mut version, 4)?;
+        let mut version: XferVersion = 5;
+        xfer.xfer_version(&mut version, 5)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2870,6 +2895,49 @@ impl AiUpdate {
             xfer.xfer_int(&mut self.whole_position.1)?;
             xfer.xfer_bool(&mut self.allowed_to_chase)?;
         }
+        if version >= 5 {
+            // The source of a jet's last command and of a hacker's pending one.
+            match &mut self.derived {
+                DerivedAi::Jet(jet) => {
+                    hack_internet_ai_update::xfer_command_hidden(&mut jet.most_recent_command, xfer)?;
+                }
+                DerivedAi::HackInternet(hacker) => {
+                    if let Some(pending) = hacker.pending.as_mut() {
+                        hack_internet_ai_update::xfer_command_hidden(pending, xfer)?;
+                    }
+                }
+                _ => {}
+            }
+            // The state machines of the turrets and of a dozer's actions, which a retail
+            // save leaves out (its version 1 holds a dozer's task and nothing of the
+            // machines); the plain build's save holds them already.
+            if cfg!(feature = "retail-xfer-save") {
+                for turret in self.turrets.iter_mut().flatten() {
+                    turret.xfer_with_machine_version(xfer, 2)?;
+                }
+                match &mut self.derived {
+                    DerivedAi::Dozer(dozer) => dozer.brain.xfer_primary(xfer, 2)?,
+                    DerivedAi::Worker(worker) => worker.brain.xfer_primary(xfer, 2)?,
+                    _ => {}
+                }
+            }
+            // The members of the retaliate and tunnel network guard machines that a
+            // load makes again.
+            let mut retaliate = Bool::from(self.machine.guard_retaliate.machine.is_some());
+            xfer.xfer_bool(&mut retaliate)?;
+            match (retaliate != FALSE, self.machine.guard_retaliate.machine.as_mut()) {
+                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+                (false, None) => {}
+                _ => return Err(XferError::InvalidData),
+            }
+            let mut tn_guard = Bool::from(self.machine.tn_guard.machine.is_some());
+            xfer.xfer_bool(&mut tn_guard)?;
+            match (tn_guard != FALSE, self.machine.tn_guard.machine.as_mut()) {
+                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+                (false, None) => {}
+                _ => return Err(XferError::InvalidData),
+            }
+        }
         Ok(())
     }
 }
@@ -2898,6 +2966,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::DeliverPayload(_) => deliver_payload_ai_update::update,
                 DerivedAi::DeployStyle(_) => deploy_style_ai_update::update,
                 DerivedAi::AssaultTransport(_) => assault_transport_ai_update::update,
+                DerivedAi::RailedTransport(_) => railed_transport_ai_update::update,
             },
             do_pathfind,
         })

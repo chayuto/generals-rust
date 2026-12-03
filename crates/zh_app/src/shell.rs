@@ -92,6 +92,10 @@ pub struct Shell {
     painter: Painter,
     /// The fonts and the string table the windows' text is drawn with (`None`: no text).
     pub text: Option<crate::text_ui::TextUi>,
+    /// The mouse, the window whose tooltip waits or shows and when the mouse came to it.
+    hover: Option<(i32, i32)>,
+    tip_win: Option<WinId>,
+    tip_since: u32,
 }
 
 impl Shell {
@@ -126,6 +130,9 @@ impl Shell {
             events: Vec::new(),
             time_ms: 0,
             size,
+            hover: None,
+            tip_win: None,
+            tip_since: 0,
         }
     }
 
@@ -426,6 +433,12 @@ impl Shell {
                 Cmd::OpenOverlay(which) => self.open_overlay(which),
                 Cmd::CloseOverlay(which) => self.close_overlay(which),
                 Cmd::Event(e) => self.events.push(e),
+                Cmd::MessageBox(spec) => self.open_message_box(*spec),
+                Cmd::Action(action) => {
+                    let (mut h, mgr) = self.host();
+                    crate::message_box::run_action(&mut h, mgr, action);
+                }
+                Cmd::CloseBox(root) => self.close_message_box(root),
             }
         }
     }
@@ -452,6 +465,7 @@ impl Shell {
             Overlay::Quit => "Menus/QuitMenu.wnd",
             Overlay::Disconnect => "Menus/DisconnectScreen.wnd",
             Overlay::SaveLoad => "Menus/PopupSaveLoad.wnd",
+            Overlay::MessageBox => return,
         };
         let Some(screen) = self.make_screen(file) else {
             return;
@@ -473,6 +487,44 @@ impl Shell {
                 .set_group(&mut self.mgr, group, true, &mut |n| names.name_to_key(n).0);
         }
         self.process();
+    }
+
+    /// `gogoMessageBox`: the box's layout is made, arranged for the buttons asked, and made
+    /// modal. It goes when a button is pressed.
+    pub fn open_message_box(&mut self, spec: crate::message_box::MessageBoxSpec) {
+        let Some(screen) = self.make_screen(spec.file()) else {
+            return;
+        };
+        let Some(&root) = self.mgr.layout(screen.layout).windows.first() else {
+            return;
+        };
+        crate::message_box::arrange(&mut self.mgr, root, &spec);
+        self.overlays.push((Overlay::MessageBox, screen.clone()));
+        self.data.boxes.open.push((root, spec));
+        self.mgr.win_set_modal(root);
+        self.mgr.layout_hide(screen.layout, false);
+        self.mgr.layout_bring_forward(screen.layout);
+        self.process();
+    }
+
+    /// The box whose first window is `root` goes.
+    fn close_message_box(&mut self, root: WinId) {
+        self.data.boxes.open.retain(|(r, _)| *r != root);
+        let Some(at) = self
+            .overlays
+            .iter()
+            .position(|(o, s)| *o == Overlay::MessageBox && self.mgr.layout(s.layout).windows.first() == Some(&root))
+        else {
+            return;
+        };
+        let (_, screen) = self.overlays.remove(at);
+        self.mgr.win_unset_modal(root);
+        self.destroy_screen(&screen);
+    }
+
+    /// Whether a message box is up.
+    pub fn message_box_open(&self) -> bool {
+        !self.data.boxes.open.is_empty()
     }
 
     /// Shows the disconnect manager's state on the disconnect screen, when it is up.
@@ -505,6 +557,12 @@ impl Shell {
         self.transitions.update(&mut self.mgr, dt * 30.0);
         self.run_updates();
         self.process();
+        // The window the mouse rests on, and since when (for its tooltip's delay).
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
     }
 
     /// Resizes the display: the layouts are made again for the new size, and initialised, as
@@ -514,7 +572,13 @@ impl Shell {
             return;
         }
         let stack: Vec<String> = self.stack_files();
-        let overlays: Vec<Overlay> = self.overlays.iter().map(|(o, _)| *o).collect();
+        let overlays: Vec<Overlay> = self
+            .overlays
+            .iter()
+            .map(|(o, _)| *o)
+            .filter(|o| *o != Overlay::MessageBox)
+            .collect();
+        self.data.boxes.open.clear();
         self.stack.clear();
         self.overlays.clear();
         self.mgr = WindowManager::new(width, height);
@@ -544,6 +608,7 @@ impl Shell {
 
     /// A mouse event at `(x, y)`; true when a window used it.
     pub fn mouse(&mut self, kind: ShellMouse, x: i32, y: i32) -> bool {
+        self.hover = Some((x, y));
         let msg = match kind {
             ShellMouse::Move => GWM_MOUSE_POS,
             ShellMouse::LeftDown => GWM_LEFT_DOWN,
@@ -587,6 +652,10 @@ impl Shell {
     /// Escape: the back button of the top overlay, else of the top screen.
     fn escape(&mut self) -> bool {
         let back = if let Some((which, _)) = self.overlays.last() {
+            // A message box is answered with its buttons.
+            if *which == Overlay::MessageBox {
+                return true;
+            }
             Some(match which {
                 Overlay::Quit => "ButtonReturn",
                 _ => "ButtonBack",
@@ -767,7 +836,111 @@ impl Shell {
 
     /// The shell's windows as quads, back to front, and their textures.
     pub fn quads(&mut self) -> Vec<OverlayQuad> {
-        self.painter.quads_with_text(&self.mgr, self.text.as_mut())
+        self.painter.previews = self.data.previews.clone();
+        let mut out = self.painter.quads_with_text(&self.mgr, self.text.as_mut());
+        self.tooltip_quads(&mut out);
+        out
+    }
+
+    /// The label of the tooltip the mouse is over: the first window from the one under the
+    /// cursor up that has tooltip text (`GameWindowManager::findWindowUnderMouse`).
+    fn tooltip_target(&self) -> Option<WinId> {
+        let (x, y) = self.hover?;
+        let mut at = self.mgr.get_window_under_cursor(x, y, true);
+        while let Some(id) = at {
+            let w = self.mgr.window(id);
+            if !w.tooltip_label.is_empty() {
+                return Some(id);
+            }
+            at = w.parent;
+        }
+        None
+    }
+
+    /// `GameWindowManager::winProcessMouseEvent` sets `TheMouse->setCursorTooltip` to the text the
+    /// window's `TOOLTIPTEXT` names, after its `TOOLTIPDELAY`; `Mouse::drawTooltip` draws it in a
+    /// box 20 pixels right of the cursor (left of it near the edge), the text in the tooltip font.
+    fn tooltip_quads(&mut self, out: &mut Vec<OverlayQuad>) {
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
+        let (Some(id), Some((mx, my))) = (target, self.hover) else {
+            return;
+        };
+        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        if self.time_ms.wrapping_sub(self.tip_since) < delay {
+            return;
+        }
+        let label = self.mgr.window(id).tooltip_label.clone();
+        let (width, height) = self.size;
+        let Some(ui) = self.text.as_mut() else { return };
+        let Some(text) = ui.text.get(&label).map(str::to_owned) else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        let spec = {
+            let d = &ui.language.tooltip_font;
+            if d.name.is_empty() || d.size <= 0 {
+                ui.default_font()
+            } else {
+                zh_client_core::window::FontSpec {
+                    name: d.name.clone(),
+                    size: ui.adjust_font_size(d.size),
+                    bold: d.bold as i32,
+                }
+            }
+        };
+        // `m_tooltipWidth`: a fraction of the display, at least 120 pixels.
+        let wrap = ((width as f32 * 0.15) as i32).max(120).min(width);
+        let (w, h) = ui.size_of(&spec, &text, wrap);
+        let (mut x, mut y) = (mx + 20, my);
+        if x + w + 4 > width {
+            x -= 20 + w;
+        }
+        if y + h + 4 > height {
+            y -= h;
+        }
+        out.push(OverlayQuad::fill(
+            x as f32,
+            y as f32,
+            (w + 2) as f32,
+            (h + 2) as f32,
+            [0.0, 0.0, 0.0, 0.5],
+        ));
+        out.extend(OverlayQuad::open(
+            x as f32,
+            y as f32,
+            (w + 2) as f32,
+            (h + 2) as f32,
+            1.0,
+            [0.08, 0.08, 0.08, 1.0],
+        ));
+        let style = zh_render::TextStyle::new(x + 2, y + 1, [0.86, 0.86, 0.86, 1.0], Some([0.08, 0.08, 0.08, 0.5]));
+        let fmt = zh_render::TextFormat {
+            word_wrap: wrap,
+            ..Default::default()
+        };
+        ui.draw(&spec, &text, fmt, &style, out);
+    }
+
+    /// The tooltip text the mouse shows now (for a test): `None` before its delay is up.
+    pub fn tooltip_shown(&mut self) -> Option<String> {
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
+        let id = target?;
+        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        if self.time_ms.wrapping_sub(self.tip_since) < delay {
+            return None;
+        }
+        let label = self.mgr.window(id).tooltip_label.clone();
+        self.text.as_ref()?.text.get(&label).map(str::to_owned)
     }
 
     pub fn overlay_textures(&self) -> Vec<OverlayTexture<'_>> {

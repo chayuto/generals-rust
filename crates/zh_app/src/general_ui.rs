@@ -110,6 +110,8 @@ pub(crate) struct GeneralUi {
     pub shortcut_text: [String; MAX_SHORTCUTS],
     pub populated_at: Option<u32>,
     pub populated_for: (usize, usize),
+    /// The shortcut column's slide (`m_animateWindowManagerForGenShortcuts`).
+    pub slide: ShortcutSlide,
     // ---- the buttons beside the radar
     pub idle_workers: Vec<ObjectId>,
     pub scheme_buttons: BTreeMap<WinId, SchemeButton>,
@@ -123,6 +125,90 @@ pub(crate) struct GeneralUi {
     pub floating_seen: usize,
 }
 
+/// `ProcessAnimateWindowSlideFromRight` of the shortcut column: it comes in from the right edge
+/// of the screen (`WIN_ANIMATION_SLIDE_RIGHT`, 500 ms of the reference's registration is its
+/// delay-free start), fast at first and slowing over the last 80 pixels, and goes back out the
+/// same way when nothing is left to show.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct ShortcutSlide {
+    pub phase: SlidePhase,
+    /// The window's position at rest, and where it is now.
+    pub rest: (i32, i32),
+    pub cur_x: f32,
+    pub vel: f32,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SlidePhase {
+    /// At rest (shown) or hidden: nothing moves.
+    #[default]
+    Idle,
+    In,
+    Out,
+}
+
+/// `getDisplayWidthScaler`'s reference width.
+const SLIDE_BASE_WIDTH: f32 = 800.0;
+
+impl ShortcutSlide {
+    /// `initAnimateWindow`: the window starts a display width right of its rest position.
+    pub fn begin_in(&mut self, rest: (i32, i32), display_width: i32) {
+        self.phase = SlidePhase::In;
+        self.rest = rest;
+        self.cur_x = (rest.0 + display_width) as f32;
+        self.vel = -40.0 * display_width as f32 / SLIDE_BASE_WIDTH;
+    }
+
+    /// `reverseAnimateWindow` begun: the velocity turns round.
+    pub fn begin_out(&mut self) {
+        self.phase = SlidePhase::Out;
+        self.vel = -self.vel;
+    }
+
+    /// One `updateAnimateWindow` or `reverseAnimateWindow` of `delta` frames. Returns the
+    /// window's new x and whether the movement is over.
+    pub fn step(&mut self, delta: f32, display_width: i32) -> (i32, bool) {
+        let scaler = display_width as f32 / SLIDE_BASE_WIDTH;
+        let (max_vel, threshold) = (-40.0 * scaler, 80.0 * scaler);
+        let end = self.rest.0 as f32;
+        let start = end + display_width as f32;
+        match self.phase {
+            SlidePhase::Idle => (self.rest.0, true),
+            SlidePhase::In => {
+                self.cur_x += self.vel * delta;
+                if self.cur_x < end {
+                    self.cur_x = end;
+                    self.phase = SlidePhase::Idle;
+                    return (self.rest.0, true);
+                }
+                if self.cur_x - end <= threshold {
+                    self.vel *= 0.67f32.powf(delta);
+                }
+                if self.vel >= -1.0 {
+                    self.vel = -1.0;
+                }
+                (self.cur_x as i32, false)
+            }
+            SlidePhase::Out => {
+                self.cur_x += self.vel * delta;
+                if self.cur_x > start {
+                    self.cur_x = start;
+                    return (start as i32, true);
+                }
+                if self.cur_x - end <= threshold {
+                    self.vel *= (2.0f32 - 0.67).powf(delta);
+                } else {
+                    self.vel = -max_vel;
+                }
+                if self.vel > -max_vel {
+                    self.vel = -max_vel;
+                }
+                (self.cur_x as i32, false)
+            }
+        }
+    }
+}
+
 impl GeneralUi {
     fn new() -> Self {
         Self {
@@ -133,7 +219,7 @@ impl GeneralUi {
 }
 
 /// `Window\<name>`, read and made into windows for the manager.
-fn read_layout(
+pub(crate) fn read_layout(
     ui: &mut ControlBarUi,
     mgr: &mut zh_client_core::window::WindowManager,
     path: &str,
@@ -520,6 +606,17 @@ impl ControlBarUi {
         }
         if Some(window) == w.idle_worker {
             return Some(self.select_next_idle_worker(sim, ui));
+        }
+        // The beacon's buttons (`ControlBarSystem`): clear the text, or delete the beacon.
+        if Some(window) == w.beacon_clear && self.multiplayer {
+            self.clear_beacon_text();
+            return Some(Vec::new());
+        }
+        if Some(window) == w.beacon_delete && self.multiplayer {
+            return Some(vec![GameMessage::new(
+                GameMessageType::MsgRemoveBeacon,
+                sim.world.players.local_player(),
+            )]);
         }
         if Some(window) == w.beacon_button {
             // `ControlBarSystem`: a beacon is placed in a multiplayer game by the next click.
@@ -1267,7 +1364,95 @@ impl ControlBarUi {
             }
         }
         if let Some(p) = self.gen.shortcut_parent {
-            self.show(Some(p), any_shown);
+            // `canShowSpecialPowerShortcut`: a button that selects all units of a type, or an
+            // object of the player with a shortcut power (a shown button), and the local player
+            // is not an observer (`updateSpecialPowerShortcut` hides the column for one).
+            let can_show = any_shown && crate::observer_ui::player_is_active(sim, local);
+            self.slide_shortcut(p, can_show);
+        }
+    }
+
+    /// The tooltips of the shown promotion and shortcut buttons: the labels of the command button
+    /// each window holds (`populateBuildTooltipLayout`).
+    pub(crate) fn refresh_window_tips(&mut self, sim: &SimContext) {
+        use zh_client_core::window::WIN_STATUS_HIDDEN;
+        self.win_tips.clear();
+        let held: Vec<(WinId, ButtonId)> = self.gen.win_buttons.iter().map(|(w, b)| (*w, *b)).collect();
+        for (win, bid) in held {
+            // Shown: the window and every window above it.
+            let mut at = Some(win);
+            let mut shown = true;
+            while let Some(id) = at {
+                let w = self.mgr.window(id);
+                if w.has_status(WIN_STATUS_HIDDEN) {
+                    shown = false;
+                    break;
+                }
+                at = w.parent;
+            }
+            if !shown {
+                continue;
+            }
+            let Some(button) = sim.rules.command_store.button(bid as _) else {
+                continue;
+            };
+            let Some((name, description)) = self.art.labels(&button.name) else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            self.win_tips.insert(
+                win,
+                crate::control_bar_ui::Tip {
+                    name_label: name.to_owned(),
+                    description_label: description.to_owned(),
+                    cost: None,
+                },
+            );
+        }
+    }
+
+    /// `updateSpecialPowerShortcut`'s show and hide with the slide: a column that can show comes
+    /// in from the right, one that cannot goes back out and is hidden when it is gone.
+    fn slide_shortcut(&mut self, parent: WinId, can_show: bool) {
+        use zh_client_core::window::WIN_STATUS_HIDDEN;
+        let width = self.size.0;
+        let hidden = self.mgr.window(parent).has_status(WIN_STATUS_HIDDEN);
+        let delta = self.frame_ratio.clamp(0.05, 4.0);
+        let slide = &mut self.gen.slide;
+        if can_show && hidden {
+            // `showSpecialPowerShortcut` then `animateSpecialPowerShortcut(TRUE)`.
+            let rest = if slide.phase == SlidePhase::Out {
+                slide.rest
+            } else {
+                self.mgr.window(parent).region.0
+            };
+            slide.begin_in(rest, width);
+            self.mgr.win_set_position(parent, rest.0 + width, rest.1);
+            self.show(Some(parent), true);
+            return;
+        }
+        if !can_show && !hidden && slide.phase == SlidePhase::Idle {
+            // `animateSpecialPowerShortcut(FALSE)` once the column has finished moving in.
+            slide.rest = self.mgr.window(parent).region.0;
+            slide.cur_x = slide.rest.0 as f32;
+            slide.vel = -1.0;
+            slide.begin_out();
+        }
+        if slide.phase == SlidePhase::Idle {
+            return;
+        }
+        let out = slide.phase == SlidePhase::Out;
+        let (x, done) = slide.step(delta, width);
+        let y = slide.rest.1;
+        self.mgr.win_set_position(parent, x, y);
+        if done && out {
+            // The column is gone: hidden, and its rest position kept for the next time.
+            let rest = self.gen.slide.rest;
+            self.gen.slide.phase = SlidePhase::Idle;
+            self.show(Some(parent), false);
+            self.mgr.win_set_position(parent, rest.0, rest.1);
         }
     }
 }
@@ -1332,4 +1517,70 @@ pub fn superweapon_ready_message(sim: &SimContext, power: &str, id: ObjectId) ->
         "ENEMY"
     };
     Some(format!("SUPERWEAPONREADY_{who}_{kind}"))
+}
+
+impl ControlBarUi {
+    /// The beacon's text entry shows and has the keyboard.
+    pub fn beacon_entry_focused(&self) -> bool {
+        self.beacon_editing
+            && self.windows.beacon_edit.is_some_and(|e| {
+                self.mgr.win_get_focus() == Some(e) && !self.mgr.is_hidden(e)
+            })
+    }
+
+    /// `ButtonClearBeaconText`: the entry is emptied.
+    pub fn clear_beacon_text(&mut self) {
+        if let Some(entry) = self.windows.beacon_edit {
+            self.mgr
+                .text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, "");
+        }
+    }
+
+    /// The text in the beacon's entry.
+    pub fn beacon_text(&self) -> String {
+        self.windows
+            .beacon_edit
+            .map(|e| self.mgr.text_entry_get_text(e))
+            .unwrap_or_default()
+    }
+
+    /// A key pressed while the beacon's entry has the keyboard: a printable one is typed,
+    /// backspace takes a character off, enter finishes the edit (`GEM_EDIT_DONE` of
+    /// `ControlBarSystem`: `MSG_SET_BEACON_TEXT` with the text and a terminating null).
+    pub fn beacon_key(
+        &mut self,
+        key: u8,
+        shift: bool,
+        one_selected: bool,
+        player: Int,
+    ) -> Vec<GameMessage> {
+        use zh_client_core::input::{Keyboard, KEY_BACKSPACE, KEY_ENTER};
+        let Some(entry) = self.windows.beacon_edit else {
+            return Vec::new();
+        };
+        let mut text = self.mgr.text_entry_get_text(entry);
+        if key == KEY_ENTER {
+            if !one_selected {
+                return Vec::new();
+            }
+            let mut m = GameMessage::new(GameMessageType::MsgSetBeaconText, player);
+            for c in text.encode_utf16() {
+                m.append_wide_char_argument(c);
+            }
+            m.append_wide_char_argument(0);
+            return vec![m];
+        }
+        if key == KEY_BACKSPACE {
+            text.pop();
+        } else if let Some(c) = char::from_u32(
+            u32::from(Keyboard::new().get_printable_key(key, i32::from(shift))),
+        )
+        .filter(|c| !c.is_control())
+        {
+            text.push(c);
+        }
+        self.mgr
+            .text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, &text);
+        Vec::new()
+    }
 }

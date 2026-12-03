@@ -107,6 +107,9 @@ pub struct RadarUi {
     pub radar: Radar,
     /// The terrain texture, 128 by 128, north at the top.
     pub terrain: Image,
+    /// Counts the times the terrain picture was made again (`TheRadar->refreshTerrain`), for the
+    /// texture's upload.
+    pub terrain_version: u32,
     /// The last health ratio seen of each of the local player's objects.
     health: std::collections::BTreeMap<ObjectId, f32>,
     /// Shroud runs `(x0, x1, cell_y, fog)` in radar cells, and the frame they were made.
@@ -124,6 +127,14 @@ fn argb(c: i32) -> [f32; 4] {
 }
 
 impl RadarUi {
+    /// `Radar::refreshTerrain`: the terrain picture is read again from the ground as it is now (a
+    /// flood wave has changed the water).
+    pub fn refresh_terrain(&mut self, sim: &SimContext, scene: Option<&MapScene>) {
+        let fresh = Self::new(sim, scene);
+        self.terrain = fresh.terrain;
+        self.terrain_version += 1;
+    }
+
     /// The radar of a map (`Radar::newMap` and `W3DRadar::buildTerrainTexture`).
     pub fn new(sim: &SimContext, scene: Option<&MapScene>) -> Self {
         let mut radar = Radar::new();
@@ -151,6 +162,7 @@ impl RadarUi {
                 height: h as u32,
                 rgba,
             },
+            terrain_version: 0,
             health: Default::default(),
             shroud: Vec::new(),
             shroud_frame: None,
@@ -278,6 +290,7 @@ impl RadarUi {
             uv: [0.0, 0.0, 1.0, 1.0],
             color: [1.0; 4],
             texture: Some(RADAR_TEXTURE_ID),
+            rotated: false,
         });
         let (sx, sy) = (
             size.0 as f32 / RADAR_CELL_WIDTH as f32,

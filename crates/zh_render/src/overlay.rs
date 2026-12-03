@@ -53,6 +53,10 @@ pub struct OverlayQuad {
     pub color: [f32; 4],
     /// The texture's `id` in the frame's [`OverlayTexture`] list, `None` for a plain colour.
     pub texture: Option<u64>,
+    /// The texture rectangle is stored turned 90 degrees clockwise
+    /// (`IMAGE_STATUS_ROTATED_90_CLOCKWISE` of a mapped image): the corners take their
+    /// coordinates as `W3DDisplay::drawImage` gives them.
+    pub rotated: bool,
 }
 
 impl OverlayQuad {
@@ -63,6 +67,7 @@ impl OverlayQuad {
             uv: [0.0; 4],
             color,
             texture: None,
+            rotated: false,
         }
     }
 
@@ -100,14 +105,14 @@ fn vertices(q: &OverlayQuad) -> [f32; 48] {
     let [u0, v0, u1, v1] = q.uv;
     let c = q.color;
     let p = |x: f32, y: f32, u: f32, v: f32| [x, y, u, v, c[0], c[1], c[2], c[3]];
-    let corners = [
-        p(l, t, u0, v0),
-        p(r, t, u1, v0),
-        p(l, b, u0, v1),
-        p(r, t, u1, v0),
-        p(r, b, u1, v1),
-        p(l, b, u0, v1),
-    ];
+    // A rotated image maps the top left corner to the texture's top right and the bottom right
+    // to its bottom left.
+    let (tl, tr, bl, br) = if q.rotated {
+        (p(l, t, u1, v0), p(r, t, u1, v1), p(l, b, u0, v0), p(r, b, u0, v1))
+    } else {
+        (p(l, t, u0, v0), p(r, t, u1, v0), p(l, b, u0, v1), p(r, b, u1, v1))
+    };
+    let corners = [tl, tr, bl, tr, br, bl];
     let mut out = [0.0; 48];
     for (i, v) in corners.iter().enumerate() {
         out[i * 8..i * 8 + 8].copy_from_slice(v);

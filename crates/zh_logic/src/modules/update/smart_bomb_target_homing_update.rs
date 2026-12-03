@@ -4,7 +4,7 @@
 //! Packet: `packets/phase5/PKT-366_SmartBombTargetHomingUpdate.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
 //!
-//! `set_target_position` is called by `DeliverPayloadAIUpdate`, which is not ported.
+//! `set_target_position` is called by the delivery of `DeliverPayloadAIUpdate` (`SimContext`).
 //! Neither the target nor the received flag is part of the C++ snapshot.
 
 use crate::arena::{FacetMask, ModuleContext};

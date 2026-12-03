@@ -115,6 +115,10 @@ pub trait Logic {
     }
     /// `TheScriptEngine->notifyOfCompletedVideo`.
     fn notify_video_completed(&mut self, _name: &str) {}
+    /// Answers the scripts' questions about the length of audio events (`AudioManager::
+    /// getAudioLengthMS`) with `length_ms`. Only a single player game asks the client; any
+    /// other has none, as the reference's headless build.
+    fn answer_audio_lengths(&mut self, _length_ms: &mut dyn FnMut(&str) -> f32) {}
 }
 
 /// What starts a skirmish again for a load: the game, the map's path and the map's bytes.
@@ -208,6 +212,20 @@ impl Logic for SessionLogic<'_> {
     }
     fn take_notices(&mut self) -> Vec<String> {
         self.net.as_mut().map_or_else(Vec::new, |n| n.take_notices())
+    }
+    fn answer_audio_lengths(&mut self, length_ms: &mut dyn FnMut(&str) -> f32) {
+        if self.session.replay().is_some() {
+            return;
+        }
+        let state = &mut self.session.state;
+        if state.sim.world.single_player_game == 0 {
+            return;
+        }
+        let lengths = &mut state.scripts.audio_lengths;
+        lengths.answering = true;
+        for event in lengths.requests() {
+            lengths.answer(&event, length_ms(&event));
+        }
     }
     fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
         if self.session.replay().is_some() {
@@ -334,6 +352,8 @@ pub struct App<L: Logic> {
     pub view: TacticalView,
     /// The scripts' camera and input lock.
     pub script_client: crate::script_ui::ScriptClient,
+    /// How many of the script client's popups have been shown.
+    popups_shown: usize,
     pub ui: UiState,
     pub input: InputChain,
     pub client: LiveClient,
@@ -401,6 +421,7 @@ impl<L: Logic> App<L> {
             pacer,
             view,
             script_client: crate::script_ui::ScriptClient::default(),
+            popups_shown: 0,
             ui: UiState::default(),
             input: InputChain::new(w, h),
             client: LiveClient::new(),
@@ -440,6 +461,22 @@ impl<L: Logic> App<L> {
         }
     }
 
+    /// The observer bar chose a player to see through (or went back): the frame follows that
+    /// player's shroud and the selection is dropped (`rts::changePlayerCommon`).
+    fn take_observer_view(&mut self) {
+        let Some(change) = self
+            .control_bar
+            .as_mut()
+            .and_then(|b| b.observer.viewer_change.take())
+        else {
+            return;
+        };
+        let home = Some(self.local_player);
+        self.set_viewer(change.or(home));
+        self.tracker = ShroudTracker::default();
+        self.ui.selected.clear();
+    }
+
     /// Applies the player's options (`OptionsMenu`'s `saveOptions`): the right button scheme and
     /// the scroll speed.
     pub fn apply_options(&mut self, options: &crate::options::Options) {
@@ -449,6 +486,18 @@ impl<L: Logic> App<L> {
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // The text of a beacon is typed into the control bar's entry, not given to the keys.
+        if let InputEvent::KeyDown(key) = event {
+            if self.control_bar.as_ref().is_some_and(|b| b.beacon_entry_focused()) {
+                let shift = self.input.keyboard.is_shift();
+                let one = self.ui.selected.len() == 1;
+                if let Some(bar) = self.control_bar.as_mut() {
+                    let messages = bar.beacon_key(key, shift, one, self.local_player);
+                    self.radar_messages.extend(messages);
+                }
+                return;
+            }
+        }
         // A full screen movie takes the input; Escape or a click ends it.
         if let Some(m) = self.movies.as_mut() {
             if m.input(&event) {
@@ -594,6 +643,10 @@ impl<L: Logic> App<L> {
 
     /// One client frame of `dt` seconds (`GameEngine::update`).
     pub fn tick(&mut self, dt: f32) -> Result<TickReport, String> {
+        if let Some(sound) = self.sound.as_mut() {
+            self.logic
+                .answer_audio_lengths(&mut |event| sound.manager.audio_length_ms(event));
+        }
         self.update_movies(dt);
         self.pacer.update(dt);
         self.time_ms = self
@@ -625,6 +678,10 @@ impl<L: Logic> App<L> {
         bar_messages.append(&mut self.radar_messages);
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
+        self.ui.observer_look = self
+            .control_bar
+            .as_ref()
+            .is_some_and(|b| b.observer.look_at.is_some());
         let commands = {
             let mut host = AppHost {
                 sim: self.logic.sim(),
@@ -637,6 +694,11 @@ impl<L: Logic> App<L> {
             };
             self.input.propagate(&mut host, self.local_player)
         };
+        if std::mem::take(&mut self.ui.observer_toggle) {
+            if let Some(bar) = self.control_bar.as_mut() {
+                bar.toggle_observed();
+            }
+        }
         let mut report = TickReport {
             commands: commands.len(),
             ..TickReport::default()
@@ -651,7 +713,9 @@ impl<L: Logic> App<L> {
         // GameEngine::update: the logic, when the pacer says it is due, then the client's step.
         // A network game's frame is the network's to allow (`canUpdateNetworkGameLogic`); the
         // pacer is asked only in a local game.
-        let due = !self.logic.networked() && self.pacer.can_update_logic(true);
+        // A popup message of the scripts that pauses holds the logic (`setGamePaused`).
+        let held = self.control_bar.as_ref().is_some_and(|b| b.popup_pauses());
+        let due = !self.logic.networked() && !held && self.pacer.can_update_logic(true);
         let fps = if dt > 0.0 { 1.0 / dt } else { 30.0 };
         let stepped = {
             let _t = zh_client_core::prof::scope("logic");
@@ -681,8 +745,10 @@ impl<L: Logic> App<L> {
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
             bar.multiplayer = multiplayer;
             let _t = zh_client_core::prof::scope("bar_update");
+            bar.frame_ratio = self.pacer.base_over_update_fps_ratio();
             bar.update(sim, &mut self.ui, self.client_frames);
         }
+        self.take_observer_view();
         {
             let _t = zh_client_core::prof::scope("sound");
             self.sound_step(dt, report.logic_stepped);
@@ -748,6 +814,13 @@ impl<L: Logic> App<L> {
                 .pump(sv.ui, &mut self.view, &waypoint, &object);
         }
         self.script_client.update(dt, &mut self.view);
+        // `InGameUI::popupMessage` for each message the scripts asked for since.
+        if let Some(bar) = self.control_bar.as_mut() {
+            while let Some(p) = self.script_client.popups.get(self.popups_shown) {
+                bar.show_popup(&p.message, p.x, p.y, p.width, p.pause);
+                self.popups_shown += 1;
+            }
+        }
     }
 
     /// `GameClient::step`: the drawables and the effects follow the logic frame that just ran.
@@ -766,6 +839,12 @@ impl<L: Logic> App<L> {
         if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
             let _t = zh_client_core::prof::scope("  effects");
             effects.update(sim, &self.client, &mut models.assets, frame);
+            // A flood wave reached the end of its path: `TheRadar->refreshTerrain`.
+            if std::mem::take(&mut effects.radar_refresh) {
+                if let Some(radar) = self.radar.as_mut() {
+                    radar.refresh_terrain(sim, self.scene.as_ref());
+                }
+            }
         }
         if let Some(player) = self.shroud_player {
             let _t = zh_client_core::prof::scope("  shroud_track");

@@ -112,6 +112,12 @@ pub(crate) struct BarWindows {
     pub(crate) command_parent: Option<WinId>,
     pub(crate) queue_parent: Option<WinId>,
     pub(crate) beacon_parent: Option<WinId>,
+    /// `EditBeaconText`, `StaticTextBeaconLabel`, `ButtonClearBeaconText` and
+    /// `ButtonDeleteBeacon`.
+    pub(crate) beacon_edit: Option<WinId>,
+    pub(crate) beacon_label: Option<WinId>,
+    pub(crate) beacon_clear: Option<WinId>,
+    pub(crate) beacon_delete: Option<WinId>,
     pub(crate) construction_parent: Option<WinId>,
     pub(crate) ocl_parent: Option<WinId>,
     pub(crate) observer_info: Option<WinId>,
@@ -198,17 +204,29 @@ pub struct ControlBarUi {
     pub(crate) gen: crate::general_ui::GeneralUi,
     /// The game is a LAN game: a beacon may be placed.
     pub multiplayer: bool,
+    /// The beacon's text entry is shown and has the keyboard.
+    pub(crate) beacon_editing: bool,
     /// Where a click made the view look (the idle worker button).
     pub pending_look_at: Option<zh_common::math::Coord3D>,
+    /// The observer bar's state (`ControlBarObserver.cpp`).
+    pub observer: crate::observer_ui::Observer,
+    /// `TheFramePacer->getBaseOverUpdateFpsRatio()`, for the window animations.
+    pub frame_ratio: f32,
+    /// The tooltips of the promotion and shortcut buttons that show (`ControlBar::showBuildTooltipLayout`
+    /// for a window whose command button the window holds).
+    pub(crate) win_tips: BTreeMap<WinId, Tip>,
+    pub(crate) observer_windows: crate::observer_ui::ObserverWindows,
+    /// The popup message window of a script that is up.
+    pub(crate) popup: Option<crate::popup_ui::PopupWindows>,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
 /// string table and the cost of the thing it builds.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Tip {
-    name_label: String,
-    description_label: String,
-    cost: Option<u32>,
+pub(crate) struct Tip {
+    pub(crate) name_label: String,
+    pub(crate) description_label: String,
+    pub(crate) cost: Option<u32>,
 }
 
 /// The image a window of a state draws, from its three draw sets
@@ -337,7 +355,13 @@ impl ControlBarUi {
             messages_seen: 0,
             gen: Default::default(),
             multiplayer: false,
+            beacon_editing: false,
+            observer: Default::default(),
+            frame_ratio: 1.0,
+            win_tips: BTreeMap::new(),
+            observer_windows: Default::default(),
             pending_look_at: None,
+            popup: None,
         };
         ui.rebuild(width, height)?;
         Ok(ui)
@@ -437,6 +461,7 @@ impl ControlBarUi {
         text_ui::resolve_labels(&mut mgr, &mut self.text);
         self.text.set_display((width, height));
         self.mgr = mgr;
+        self.popup = None;
         self.size = (width, height);
         self.money_text.clear();
         self.find_windows();
@@ -446,6 +471,7 @@ impl ControlBarUi {
     /// The windows `ControlBar::init` looks up by name.
     fn find_windows(&mut self) {
         let mut found = BarWindows::default();
+        let mut observer = crate::observer_ui::ObserverWindows::default();
         let mut stack: Vec<WinId> = self.mgr.top_level().to_vec();
         while let Some(id) = stack.pop() {
             let w = self.mgr.window(id);
@@ -470,6 +496,10 @@ impl ControlBarUi {
                 "CommandWindow" => &mut found.command_parent,
                 "ProductionQueueWindow" => &mut found.queue_parent,
                 "BeaconWindow" => &mut found.beacon_parent,
+                "EditBeaconText" => &mut found.beacon_edit,
+                "StaticTextBeaconLabel" => &mut found.beacon_label,
+                "ButtonClearBeaconText" => &mut found.beacon_clear,
+                "ButtonDeleteBeacon" => &mut found.beacon_delete,
                 "UnderConstructionWindow" => &mut found.construction_parent,
                 "OCLTimerWindow" => &mut found.ocl_parent,
                 "ObserverPlayerInfoWindow" => &mut found.observer_info,
@@ -490,11 +520,15 @@ impl ControlBarUi {
                 "OCLTimerProgressBar" => &mut found.ocl_progress,
                 "OCLTimerStaticText" => &mut found.ocl_text,
                 "ExpBarForeground" => &mut found.exp_bar,
-                _ => continue,
+                _ => {
+                    observer.find(name, id);
+                    continue;
+                }
             };
             *slot = Some(id);
         }
         self.windows = found;
+        self.observer_windows = observer;
         self.looks.clear();
         self.find_general_windows();
     }
@@ -586,12 +620,16 @@ impl ControlBarUi {
             ui.place_start = None;
         }
         {
-            let mut host = BarHost {
-                sim,
-                ui,
-                art: &self.art,
-            };
-            self.bar.update(&mut host, client_frame);
+            self.check_observer(sim);
+            // An observer's bar does not evaluate the selection (`ControlBar::update`).
+            if !self.observer.bar {
+                let mut host = BarHost {
+                    sim,
+                    ui,
+                    art: &self.art,
+                };
+                self.bar.update(&mut host, client_frame);
+            }
         }
         self.apply(sim);
         self.portrait = ui.selected.first().and_then(|&id| {
@@ -628,6 +666,8 @@ impl ControlBarUi {
             }
         }
         self.update_general(sim, ui, client_frame);
+        self.update_observer(sim);
+        self.refresh_window_tips(sim);
     }
 
     pub(crate) fn show(&mut self, window: Option<WinId>, shown: bool) {
@@ -655,6 +695,19 @@ impl ControlBarUi {
         self.show(w.command_parent, parents.command);
         self.show(w.queue_parent, parents.build_queue);
         self.show(w.beacon_parent, parents.beacon);
+        // `populateBeacon`: the text of a beacon is edited by the player whose it is, who has the
+        // keyboard until the context changes.
+        let editing = parents.beacon && self.bar.beacon.shown;
+        for win in [w.beacon_edit, w.beacon_label, w.beacon_clear] {
+            self.show(win, editing);
+        }
+        if editing != self.beacon_editing {
+            self.beacon_editing = editing;
+            if let Some(entry) = w.beacon_edit.filter(|_| editing) {
+                self.mgr.text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, "");
+                self.mgr.win_set_focus(Some(entry), &mut |_, _, _| true);
+            }
+        }
         self.show(w.construction_parent, parents.under_construction);
         self.show(w.ocl_parent, parents.ocl_timer);
         self.show(w.observer_info, parents.observer_info);
@@ -773,6 +826,12 @@ impl ControlBarUi {
             .win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
         let mut out = Vec::new();
         for window in gui.selected {
+            if self.observer_click(sim, window) {
+                continue;
+            }
+            if self.popup_click(window) {
+                continue;
+            }
             if let Some(messages) = self.general_click(sim, ui, window) {
                 out.extend(messages);
                 continue;
@@ -828,6 +887,8 @@ impl ControlBarUi {
             uv: [lo.x, lo.y, hi.x, hi.y],
             color,
             texture: Some(tex),
+            // `IMAGE_STATUS_ROTATED_90_CLOCKWISE`.
+            rotated: img.status & 1 != 0,
         })
     }
 
@@ -1001,6 +1062,7 @@ impl ControlBarUi {
                         uv: [lo.x, lo.y, hi.x, hi.y],
                         color: [1.0; 4],
                         texture: Some(tex),
+                        rotated: false,
                     });
                     drew = true;
                 }
@@ -1118,6 +1180,26 @@ impl ControlBarUi {
                 }
                 tip = Some((t.fetch(name), None, description, win));
                 break;
+            }
+        }
+        if tip.is_none() {
+            for (win, info) in &self.win_tips {
+                if !inside(&self.mgr, *win) {
+                    continue;
+                }
+                let description = if info.description_label.is_empty() {
+                    String::new()
+                } else {
+                    t.fetch(&info.description_label)
+                };
+                let name = t.fetch(&info.name_label).replace('&', "");
+                tip = Some((name, None, description, *win));
+                break;
+            }
+        }
+        if tip.is_none() {
+            if let Some((name, win)) = self.observer_tip_at(mx, my) {
+                tip = Some((name, None, String::new(), win));
             }
         }
         let Some((name, cost, description, target)) = tip else {

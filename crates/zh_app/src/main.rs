@@ -31,7 +31,9 @@ struct Args {
     every: u32,
     out: Option<PathBuf>,
     size: (u32, u32),
-    human: i32,
+    /// `--human T`: the human's faction; unset is the first playable faction (the lobby's
+    /// resolved random), and the observer's template is still allowed.
+    human: Option<i32>,
     ai: i32,
     /// `--opponents N`: how many AI opponents (the map must have the start positions).
     opponents: i32,
@@ -70,7 +72,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut a = Args {
         every: 30,
         size: (1280, 720),
-        human: 1,
+        human: None,
         ai: 2,
         opponents: 1,
         seed: 1,
@@ -106,9 +108,11 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                 );
             }
             "--human" => {
-                a.human = value("--human")?
-                    .parse()
-                    .map_err(|_| "--human T is a number")?
+                a.human = Some(
+                    value("--human")?
+                        .parse()
+                        .map_err(|_| "--human T is a number")?,
+                )
             }
             "--ai" => a.ai = value("--ai")?.parse().map_err(|_| "--ai T is a number")?,
             "--opponents" => {
@@ -300,7 +304,10 @@ fn run() -> Result<(), String> {
         map,
         seed: args.seed,
         starting_cash: 10_000,
-        human: slot(args.human, 0),
+        human: slot(
+            args.human.unwrap_or_else(|| retail.default_human_template()),
+            0,
+        ),
         ais: (0..args.opponents.max(1))
             .map(|i| {
                 // The opponents take the factions in turn from `--ai`.

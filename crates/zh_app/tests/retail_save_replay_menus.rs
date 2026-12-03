@@ -260,6 +260,73 @@ fn the_replay_screen_lists_the_replays_and_plays_the_chosen_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_replay_screen_deletes_and_copies_through_the_message_box() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Ok(replay) = retail.replay_bytes(REPLAY) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    let dir = temp_user_dir("replay_box");
+    let copies = dir.join("Desktop");
+    std::fs::create_dir_all(dir.join("Replays")).unwrap();
+    std::fs::write(dir.join("Replays").join("Alpha.rep"), &replay).unwrap();
+    std::fs::write(dir.join("Replays").join("Beta.rep"), &replay).unwrap();
+
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    p.shell.data.user_dir = dir.to_string_lossy().into_owned();
+    p.shell.data.boxes.copy_dir = Some(copies.clone());
+    frames(&mut p, 10);
+    click(&mut p, "ButtonLoadReplay");
+    click(&mut p, "ButtonReplay");
+    assert_eq!(p.shell.list_rows("ListboxReplayFiles"), Some(2));
+    // The buttons are enabled now.
+    let del = p.shell.find_window("ButtonDeleteReplay").unwrap();
+    assert!(p.shell.mgr.is_enabled(del));
+
+    // Copy asks; No does nothing.
+    click(&mut p, "ButtonCopyReplay");
+    assert!(p.shell.message_box_open());
+    assert!(p.shell.is_shown(p.shell.find_window("ButtonYes").unwrap()));
+    assert!(p.shell.is_shown(p.shell.find_window("ButtonNo").unwrap()));
+    assert!(!p.shell.is_shown(p.shell.find_window("ButtonOk").unwrap()));
+    click(&mut p, "ButtonNo");
+    assert!(!p.shell.message_box_open());
+    assert!(!copies.join("Alpha.rep").exists());
+    // Yes copies the chosen file, and the list is as it was.
+    click(&mut p, "ButtonCopyReplay");
+    click(&mut p, "ButtonYes");
+    assert!(!p.shell.message_box_open());
+    assert_eq!(std::fs::read(copies.join("Alpha.rep")).unwrap(), replay);
+    assert_eq!(p.shell.list_rows("ListboxReplayFiles"), Some(2));
+
+    // Delete asks, and Yes removes the file and the row.
+    click(&mut p, "ButtonDeleteReplay");
+    assert!(p.shell.message_box_open());
+    click(&mut p, "ButtonNo");
+    assert!(dir.join("Replays").join("Alpha.rep").exists());
+    click(&mut p, "ButtonDeleteReplay");
+    click(&mut p, "ButtonYes");
+    assert!(!dir.join("Replays").join("Alpha.rep").exists());
+    assert_eq!(p.shell.list_rows("ListboxReplayFiles"), Some(1));
+    assert_eq!(
+        p.shell.list_text("ListboxReplayFiles", 0).as_deref(),
+        Some("Beta")
+    );
+    // A file deleted behind the list's back is refused with a box that says so.
+    std::fs::remove_file(dir.join("Replays").join("Beta.rep")).unwrap();
+    click(&mut p, "ButtonLoadReplay");
+    assert!(p.shell.message_box_open());
+    assert!(p.game.is_none());
+    click(&mut p, "ButtonOk");
+    assert!(!p.shell.message_box_open());
+    assert_eq!(p.shell.list_rows("ListboxReplayFiles"), Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn menu_pixels(p: &mut Program, renderer: &zh_render::Renderer) -> Vec<u8> {
     p.frame(800, 600, |scene, extras| {
         renderer.render_with(scene, extras)

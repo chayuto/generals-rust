@@ -295,6 +295,14 @@ impl PlayerTemplate {
         &self.str_medallion_selected
     }
 
+    pub fn enabled_image(&self) -> &str {
+        &self.enabled_image
+    }
+
+    pub fn flag_water_mark(&self) -> &str {
+        &self.flag_water_mark
+    }
+
     pub fn has_head_water_mark_image(&self, lookup: &dyn PlayerTemplateImageLookup) -> bool {
         lookup.has_image(&self.head_water_mark)
     }

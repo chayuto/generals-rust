@@ -404,7 +404,7 @@ impl ScriptWorld for Scene {
     ) -> bool {
         unimplemented!()
     }
-    fn team_is_contained(&mut self, _: &Parameter, _: bool) -> bool {
+    fn team_is_contained(&mut self, _: Option<ScriptTeamId>, _: &Parameter, _: bool) -> bool {
         unimplemented!()
     }
     fn unported_condition(&mut self, _: &Condition) -> bool {

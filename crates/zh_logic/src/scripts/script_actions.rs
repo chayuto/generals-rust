@@ -284,6 +284,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     // `ScriptStateChange`.
     at::NAMED_SET_REPULSOR,
     at::NAMED_SET_UNMANNED_STATUS,
+    at::NAMED_SET_BOOBYTRAPPED,
+    at::TEAM_SET_BOOBYTRAPPED,
     at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
     at::SET_TRAIN_HELD,
     at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
@@ -310,7 +312,10 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::CREATE_REINFORCEMENT_TEAM,
     // `golden_script_team_move.rs`.
     at::TEAM_MERGE_INTO_TEAM,
+    at::PLAYER_TRANSFER_OWNERSHIP_PLAYER,
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
+    at::DEBUG_MESSAGE_BOX,
+    at::DEBUG_STRING,
     // `golden_script_team_transfer.rs`.
     at::TEAM_TRANSFER_TO_PLAYER,
     // The client's camera, input lock and visuals (`ScriptUiCommand::Action`) and the actions
@@ -434,6 +439,9 @@ impl ScriptEngine {
             at::CREATE_REINFORCEMENT_TEAM => {
                 world.create_reinforcement_team(&first, &second.string_val);
             }
+            // `doDebugMessage`: the reference reaches a debug library that a retail build does
+            // not load.
+            at::DEBUG_MESSAGE_BOX | at::DEBUG_STRING => {}
             // `doTeamIncreasePriority` and `doTeamDecreasePriority`; the debug
             // message they append changes nothing in the simulation.
             at::TEAM_INCREASE_PRIORITY | at::TEAM_DECREASE_PRIORITY => {
@@ -442,6 +450,13 @@ impl ScriptEngine {
                 }
             }
             at::TEAM_MERGE_INTO_TEAM => self.merge_team_into(world, &first, &second.string_val),
+            at::PLAYER_TRANSFER_OWNERSHIP_PLAYER => {
+                let from = self.player_from_name(world, &first);
+                let to = self.player_from_name(world, &second.string_val);
+                if let (Some(from), Some(to)) = (from, to) {
+                    world.transfer_player_assets(to, from);
+                }
+            }
             at::NAMED_TRANSFER_OWNERSHIP_PLAYER => {
                 let unit = self.unit_named(&first).filter(|&id| world.object_exists(id));
                 let team = self
@@ -938,6 +953,18 @@ impl ScriptEngine {
             at::NAMED_SET_UNMANNED_STATUS => {
                 if let Some(unit) = self.unit_named(&first) {
                     return world.change_state(ScriptStateChange::Unmanned(unit));
+                }
+            }
+            at::NAMED_SET_BOOBYTRAPPED => {
+                if let Some(unit) = self.unit_named(&second.string_val) {
+                    return world.change_state(ScriptStateChange::BoobyTrap(&first, unit));
+                }
+            }
+            at::TEAM_SET_BOOBYTRAPPED => {
+                if let Some(team) = self.team_named(world, &second.string_val) {
+                    for unit in world.team_members(team) {
+                        world.change_state(ScriptStateChange::BoobyTrap(&first, unit));
+                    }
                 }
             }
             at::NAMED_SET_EVAC_LEFT_OR_RIGHT => {

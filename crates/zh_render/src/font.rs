@@ -620,6 +620,7 @@ impl FontLibrary {
             uv,
             color,
             texture: Some(TEXT_ATLAS_ID),
+            rotated: false,
         });
     }
 

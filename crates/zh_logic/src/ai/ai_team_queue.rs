@@ -281,6 +281,7 @@ impl TeamInQueue {
                     destroyed_teams,
                     team_scripts: None,
                     save_sources: None,
+                    team_seconds: rules.ai_data.team_seconds as Int,
                 };
                 let mut env = PlayerEnv {
                     templates: &stores.player_templates,
@@ -1061,6 +1062,7 @@ pub fn build_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,
@@ -1178,6 +1180,7 @@ pub fn recruit_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,
@@ -1246,6 +1249,7 @@ pub fn recruit_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,

@@ -159,7 +159,8 @@ impl MapLayers {
             .get((tod - 1).max(0) as usize)
             .copied()
             .unwrap_or("AFTERNOON");
-        if !out.water_polygons.is_empty() {
+        // The style is made even for a map with no water areas: a flood wave brings its own.
+        {
             let set = water.sets.get(tod_name).cloned().unwrap_or_default();
             let d = set.water_diffuse_color;
             let (ambient, lights) = visual
@@ -433,12 +434,21 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
     }
     // The water areas, animated by the frame.
     if src.toggles.water {
-        if let (false, Some(style)) = (src.map.water_polygons.is_empty(), &src.map.water_style) {
-            out.objects.push(water_draw(
-                &src.map.water_polygons,
-                style,
-                0.002 * src.frame as f32,
-            ));
+        // The water a flood wave has pushed over the ground joins the map's water areas.
+        let flood = src.effects.map(|e| e.flood.polygons()).unwrap_or_default();
+        if let (false, Some(style)) = (
+            src.map.water_polygons.is_empty() && flood.is_empty(),
+            &src.map.water_style,
+        ) {
+            let v_origin = 0.002 * src.frame as f32;
+            if flood.is_empty() {
+                out.objects
+                    .push(water_draw(&src.map.water_polygons, style, v_origin));
+            } else {
+                let mut all = src.map.water_polygons.clone();
+                all.extend(flood);
+                out.objects.push(water_draw(&all, style, v_origin));
+            }
         }
     }
     let _t = crate::prof::scope("  particles+shroud");

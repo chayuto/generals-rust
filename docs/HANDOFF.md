@@ -907,9 +907,14 @@ pathfinder, the partition, the squads and the team flags at the load frame.
 
 **Reference-only defects not fixed:** loading a reference file still has no `m_dieCalled`, path timestamps or
 groups (they are only in the port's block), so a retail save loaded at 9000 still differs. Derived state the
-round trip does not exercise and the extra block does not hold: turret state machines, dozer action machines
-(only the task is saved), jet command source, the tunnel-network and retaliate guard machines' unsaved members
-(the loaded game still enters those states again), the generic script copies' condition data. The extra block
+round trip does not exercise and the extra block does not hold: the generic script copies' condition data.
+The extra block now also holds (`AiUpdate::xfer_hidden` version 5; not reached by any game of the round trip,
+which has no jet that was ordered, no hacker with a pending order and no retaliating guard at a save): the source
+and team of a jet's last command and of a hacker's pending one (`xfer_command_hidden`: the reference's
+`AICommandParmsStorage::doXfer` writes the command twice and never the source), the members of the retaliate and
+tunnel network guard machines that a load makes again (`RetaliateMachine::xfer_hidden`,
+`TnGuardMachine::xfer_hidden`), and, in a `retail-xfer-save` build only, the turret state machines and the dozer
+and worker action machines (the plain build saves them already: machine version 2). The extra block
 adds the ground samples, the pathfinder state and the partition lists, about 0.5 MB a file.
 
 **Cargo pitfall.** Worktrees share `target-shared`; cargo's metadata hash ignores the checkout path, so a

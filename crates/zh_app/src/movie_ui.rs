@@ -462,6 +462,7 @@ impl MovieHost {
                     uv: [0.0, 0.0, 1.0, 1.0],
                     color: [1.0; 4],
                     texture: Some(MOVIE_TEXTURE_ID),
+                    rotated: false,
                 },
             ],
             &p.image,

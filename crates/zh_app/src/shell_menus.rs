@@ -17,13 +17,13 @@
 //!   `zh_client_core::transitions` does not port finish at once and move nothing, so the
 //!   drop-down panels are switched by hiding the others where the reference's transitions slide
 //!   them out.
-//! - Skirmish options: the map preview picture and the start spot buttons on it (the buttons
-//!   are shown for the map's spots, not placed), the battle honours, the game speed slider's
+//! - Skirmish options: the supply and tech markers on the map preview ([`crate::map_preview`]
+//!   draws the picture and places the start spot buttons), the battle honours, the game speed slider's
 //!   effect, tooltips, and the message boxes of a refused start (the reason is kept in
 //!   [`SkirmishMenu::error`]).
 //! - Options: the video, network and advanced display options; the values the audio will use
 //!   are saved only.
-//! - Quit menu: the confirmation boxes, surrender. (The save and load screens are in
+//! - Quit menu: the surrender of a network game. (The save and load screens are in
 //!   [`crate::save_menus`], the replay screen in [`crate::replay_menu`].)
 //! - Score screen: the winner markers, the chat list, the war school advice and the replay
 //!   button.
@@ -91,6 +91,12 @@ pub enum Cmd {
     OpenOverlay(Overlay),
     CloseOverlay(Overlay),
     Event(ShellEvent),
+    /// `gogoMessageBox`.
+    MessageBox(Box<crate::message_box::MessageBoxSpec>),
+    /// What a button of a message box does.
+    Action(crate::message_box::BoxAction),
+    /// The message box whose first window this is goes (`winDestroy` after its callback).
+    CloseBox(WinId),
 }
 
 /// The screens that are not on the shell's stack but over what is there
@@ -104,6 +110,8 @@ pub enum Overlay {
     Disconnect,
     /// `PopupSaveLoad.wnd`, over the quit menu of a game.
     SaveLoad,
+    /// A message box (`gogoMessageBox`); several may be up.
+    MessageBox,
 }
 
 /// Which screen a layout is.
@@ -214,6 +222,10 @@ pub struct ShellData {
     pub briefing: Option<crate::campaign_menus::Briefing>,
     /// What the score screen shows of the campaign, when the game was a campaign mission.
     pub score_campaign: Option<crate::campaign_menus::ScoreCampaign>,
+    /// The message boxes that are up.
+    pub boxes: crate::message_box::MessageBoxState,
+    /// The windows that draw a map's picture (`W3DDrawMapPreview`).
+    pub previews: BTreeMap<WinId, crate::map_preview::PreviewView>,
 }
 
 impl ShellData {
@@ -294,6 +306,9 @@ impl GuiHost for Host<'_> {
             "ChallengeMenuSystem" => crate::campaign_menus::challenge_system(self, mgr, win, msg),
             "SaveLoadMenuSystem" => crate::save_menus::system(self, mgr, win, msg),
             "ReplayMenuSystem" => crate::replay_menu::system(self, mgr, win, msg),
+            "MessageBoxSystem" | "QuitMessageBoxSystem" => {
+                crate::message_box::system(self, mgr, win, msg)
+            }
             _ => Handled::Ignored,
         }
     }
@@ -1025,12 +1040,13 @@ fn skirmish_show_map(h: &mut Host, mgr: &mut WindowManager) {
         .map(|m| m.display_name.clone())
         .unwrap_or_else(|| h.menus.skirmish.map.clone());
     h.set_text_of(mgr, &format!("{SKIRMISH}:TextEntryMapDisplay"), &name);
-    let spots = h.menus.skirmish.map_players.unwrap_or(0);
-    for i in 0..8usize {
-        if let Some(w) = skirmish_win(h, mgr, "ButtonMapStartPosition", i) {
-            mgr.win_hide(w, (i as i32) >= spots);
-        }
-    }
+    let info = h
+        .data
+        .maps
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case(&h.menus.skirmish.map))
+        .cloned();
+    crate::map_preview::position_start_spots(h, mgr, SKIRMISH, info.as_ref());
     if let Some(w) = h.find(mgr, &format!("{SKIRMISH}:ComboBoxStartingCash")) {
         let cash = h.menus.skirmish.starting_cash;
         let at = h.data.money.iter().position(|&m| m == cash).unwrap_or(0);
@@ -1607,13 +1623,29 @@ pub fn quit_system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut
                     h.cmds.push(Cmd::CloseOverlay(Overlay::Quit));
                     h.cmds.push(Cmd::Event(ShellEvent::ResumeGame));
                 }
+                // `RestartConfirmationTitle` and `QuitPopupTitle` ask first; the answer
+                // closes the menu (`restartMissionMenu`, `exitQuitMenu`).
                 "ButtonRestart" => {
-                    h.cmds.push(Cmd::CloseOverlay(Overlay::Quit));
-                    h.cmds.push(Cmd::Event(ShellEvent::RestartGame));
+                    use crate::message_box::{BoxAction, MessageBoxSpec};
+                    let t = |l: &str| h.data.text.text(l);
+                    let spec = MessageBoxSpec::yes_no(
+                        &t("GUI:RestartConfirmationTitle"),
+                        &t("GUI:RestartConfirmation"),
+                        Some(BoxAction::RestartGame),
+                        None,
+                    );
+                    h.cmds.push(Cmd::MessageBox(Box::new(spec)));
                 }
                 "ButtonExit" => {
-                    h.cmds.push(Cmd::CloseOverlay(Overlay::Quit));
-                    h.cmds.push(Cmd::Event(ShellEvent::ExitGame));
+                    use crate::message_box::{BoxAction, MessageBoxSpec};
+                    let t = |l: &str| h.data.text.text(l);
+                    let spec = MessageBoxSpec::quit_yes_no(
+                        &t("GUI:QuitPopupTitle"),
+                        &t("GUI:QuitPopupMessage"),
+                        Some(BoxAction::ExitGame),
+                        None,
+                    );
+                    h.cmds.push(Cmd::MessageBox(Box::new(spec)));
                 }
                 "ButtonOptions" => h.cmds.push(Cmd::OpenOverlay(Overlay::Options)),
                 "ButtonSaveLoad" => h.cmds.push(Cmd::OpenOverlay(Overlay::SaveLoad)),
