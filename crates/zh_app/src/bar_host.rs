@@ -10,9 +10,11 @@
 //! `CommandButton`); the art of a button (`ButtonImage`) is not in the logic's rules, so
 //! [`ButtonArt`] reads it from the same INI text.
 //!
-//! Not answered (the defaults of the traits stand): sciences and the purchase-science window,
-//! special powers and their shortcut bar, weapons, containers' inventory, rally points, the
-//! upgrade store (a player or object upgrade button is shown and always affordable), the
+//! Answered for the general (`general_ui`): sciences, the purchase-science command sets, special
+//! power readiness and the most ready object of a shortcut power.
+//!
+//! Not answered (the defaults of the traits stand): weapons, containers' inventory, rally points,
+//! the upgrade store (a player or object upgrade button is shown and always affordable), the
 //! `isMoving` and dozer-task questions, and the voice responses.
 
 use std::collections::BTreeMap;

@@ -21,9 +21,8 @@
 //! `GameMessage`s or a pending placement. The money and the power bar are drawn as plain shapes
 //! (a seven segment digit set), as there is no font renderer yet.
 //!
-//! Not done: text, the radar, the portrait and the unit upgrade slots, tooltips, button borders
-//! by command type, the generals' rank and purchase science windows, the video buffers, and the
-//! command kinds that need a target (the GUI command of `InGameUI`).
+//! The general's windows, the shortcut bar and the idle worker, beacon and upgrade cameo buttons
+//! are in [`crate::general_ui`]. Not done: button borders by command type and the video buffers.
 //! A window that takes input (`get_window_under_cursor`) swallows the mouse, so a click on the bar
 //! does not order the units behind it.
 

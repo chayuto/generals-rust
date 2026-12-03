@@ -367,6 +367,7 @@
 | `zh_app` | `crates/zh_app/src/app.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/bar_host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/control_bar_ui.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/general_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
@@ -386,8 +387,8 @@
 | `zh_app` | `crates/zh_app/src/shell.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/shell_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
-| `zh_app` | `crates/zh_app/src/text_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/slots.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/text_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window_paint.rs` | `implemented` |
