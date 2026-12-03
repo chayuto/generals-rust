@@ -27,6 +27,25 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
     let mut rng = PrngState::new();
     rng.init_random_with_seed(5);
 
+    // The type and control bits are where the manager looks for them: unit voices are `VOICE`
+    // sounds of one player, a weapon's shots are world sounds that can be shrouded.
+    let voices: Vec<_> = client
+        .audio_events
+        .iter()
+        .filter(|(k, _)| k.ends_with("voiceselect"))
+        .collect();
+    assert!(voices.len() > 50, "{} select voices", voices.len());
+    let marked = voices
+        .iter()
+        .filter(|(_, i)| i.type_flags & zh_audio::event::ST_VOICE != 0)
+        .count();
+    assert!(marked * 10 >= voices.len() * 9, "{marked} of {} are VOICE", voices.len());
+    let shots = client
+        .audio_events
+        .get("gattlingtankweapon")
+        .expect("the gattling tank's shot");
+    assert!(shots.type_flags & zh_audio::event::ST_WORLD != 0 && shots.max_distance > shots.min_distance);
+
     // Every 25th sound effect and dialog event, and the named ones the game plays at once.
     let mut names: Vec<&String> = client
         .audio_events

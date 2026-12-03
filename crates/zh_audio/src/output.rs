@@ -132,3 +132,40 @@ impl AudioOutput {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_null_output_measures_what_it_mixes() {
+        let mut out = AudioOutput::null(1000);
+        assert!(out.is_null());
+        let sound = Arc::new(crate::decode::Sound {
+            rate: 1000,
+            channels: 1,
+            samples: vec![0.5; 500],
+        });
+        out.mixer.lock().unwrap().play(sound, (1.0, 1.0), 1.0);
+        out.advance_null(0.25);
+        assert!((out.null_peak - 0.5).abs() < 1e-6);
+        assert!((out.null_rms() - 0.5).abs() < 1e-3);
+        out.set_master(0.0);
+        out.advance_null(0.25);
+        assert_eq!(out.mixer.lock().unwrap().voice_count(), 0);
+    }
+
+    /// Opens the default device and lets the stream run with nothing to play (silence): the
+    /// callback pulls from the mixer. Skips when there is no device.
+    #[test]
+    fn the_device_stream_pulls_from_the_mixer() {
+        let Ok(out) = AudioOutput::open() else {
+            eprintln!("skipped: no audio output device");
+            return;
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let mixed = out.mixer.lock().unwrap().frames_mixed;
+        assert!(mixed > 0, "the stream pulled no frames from the mixer");
+        eprintln!("{}: {mixed} frames in 200 ms", out.device);
+    }
+}
