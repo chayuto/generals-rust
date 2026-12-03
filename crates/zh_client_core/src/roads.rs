@@ -32,7 +32,7 @@ use zh_common::math::gamemath::{gm_acosf, gm_cosf, gm_sinf};
 use crate::model_scene::{DrawGroup, DrawVertex, MeshDraw, ObjectDraw};
 use crate::terrain_mesh::MAP_XY_FACTOR;
 
-const TEE_WIDTH_ADJUSTMENT_UNUSED: f32 = 1.03;
+const TEE_WIDTH_ADJUSTMENT: f32 = 1.03;
 const CORNER_RADIUS: f32 = 1.5;
 const TIGHT_CORNER_RADIUS: f32 = 0.5;
 const DEFAULT_ROAD_SCALE: f32 = 8.0;
@@ -140,10 +140,19 @@ struct RoadPt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `TCorner`, in the order the reference loads them in.
 enum Kind {
     Segment,
     Curve,
+    Tee,
+    FourWay,
+    ThreeWayY,
+    ThreeWayH,
+    ThreeWayHFlip,
+    AlphaJoin,
 }
+
+mod junction;
 
 /// `RoadSegment`.
 #[derive(Clone, Debug)]
@@ -951,12 +960,13 @@ pub fn build_roads(
     find: &dyn Fn(&str) -> Option<RoadType>,
     terrain: &dyn RoadTerrain,
 ) -> Vec<RoadLayer> {
-    let _ = TEE_WIDTH_ADJUSTMENT_UNUSED;
     let mut buffer = Buffer { roads: Vec::new() };
     let mut types = Vec::new();
     buffer.add_map_objects(objects, find, &mut types);
     buffer.update_counts_and_flags();
+    buffer.insert_tee_intersections();
     buffer.insert_curve_segments();
+    buffer.insert_cross_type_joins();
     let n = buffer.roads.len();
     for i in 0..n {
         if buffer.roads[i].kind == Kind::Segment {
@@ -966,6 +976,19 @@ pub fn build_roads(
     for i in 0..n {
         if buffer.roads[i].kind == Kind::Curve {
             load_curve(&mut buffer.roads[i], terrain);
+        }
+    }
+    // The junction pieces (`preloadRoadsInVertexAndIndexBuffers`).
+    for i in 0..buffer.roads.len() {
+        let r = &mut buffer.roads[i];
+        match r.kind {
+            Kind::ThreeWayY => junction::load_y(r, terrain),
+            Kind::ThreeWayH => junction::load_h(r, terrain, false),
+            Kind::ThreeWayHFlip => junction::load_h(r, terrain, true),
+            Kind::Tee => junction::load_tee(r, terrain, false),
+            Kind::FourWay => junction::load_tee(r, terrain, true),
+            Kind::AlphaJoin => junction::load_alpha_join(r, terrain),
+            Kind::Segment | Kind::Curve => {}
         }
     }
     // `loadRoadsInVertexAndIndexBuffers`: per type, segments then curves.
@@ -978,7 +1001,16 @@ pub fn build_roads(
             texture: t.texture.clone(),
             ..RoadLayer::default()
         };
-        for kind in [Kind::Segment, Kind::Curve] {
+        for kind in [
+            Kind::Segment,
+            Kind::Curve,
+            Kind::Tee,
+            Kind::FourWay,
+            Kind::ThreeWayY,
+            Kind::ThreeWayH,
+            Kind::ThreeWayHFlip,
+            Kind::AlphaJoin,
+        ] {
             for r in buffer
                 .roads
                 .iter()
