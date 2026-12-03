@@ -97,6 +97,8 @@ pub struct StartParms {
     /// `ScriptEngine::setGlobalDifficulty`: `GameDifficulty` of a single player game (1, normal,
     /// is the default of every other game).
     pub difficulty: Int,
+    /// `GameLogic::isInSinglePlayerGame`: a campaign or challenge mission.
+    pub single_player: bool,
     /// `Data\Scripts\SkirmishScripts.scb`.
     pub skirmish_scripts: Option<Vec<u8>>,
     /// `Data\Scripts\MultiplayerScripts.scb`, the victory and defeat scripts.
@@ -1748,6 +1750,7 @@ pub fn start_new_game_observed(
     sim.world.next_object_id = 1;
     // A new game keeps the restriction itself: a replay or save has no `TheGameInfo`.
     sim.world.global_difficulty = parms.difficulty;
+    sim.world.single_player_game = parms.single_player as _;
     sim.world.superweapon_restriction = game.as_ref().map_or(0, |g| g.superweapon_restriction);
 
     // The terrain, whose waypoints stand in for `TheMapCache` too.

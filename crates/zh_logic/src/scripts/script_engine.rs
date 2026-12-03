@@ -128,6 +128,8 @@ pub enum ScriptStateChange<'a> {
     BuildableOverride(&'a str, Int),
     /// `GameLogic::setRankLevelLimit`.
     RankLevelLimit(Int),
+    /// `doNamedSetBoobytrapped` for one victim: the template of the charge and the victim.
+    BoobyTrap(&'a str, ObjectId),
 }
 
 /// Calls into the client and the game flow.
@@ -328,6 +330,10 @@ pub trait ScriptWorld {
     ) -> Vec<Int>;
     fn player_attacked_by(&self, player: ScriptPlayer, attacker: ScriptPlayer) -> bool;
 
+    /// `Player::transferAssetsFromThat`: every unit of `from` but its beacons goes to the
+    /// default team of `to`, with all of its money. (The reference also cancels the upgrades
+    /// `from` has in production that `to` has already; that is not ported.)
+    fn transfer_player_assets(&mut self, _to: ScriptPlayer, _from: ScriptPlayer) {}
     /// `Money::withdraw`.
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt);
     /// `Money::deposit`.

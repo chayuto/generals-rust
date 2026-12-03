@@ -675,6 +675,15 @@ impl LiveWorld<'_> {
                     self.sim.clear_status(slot, ObjectStatusType::Repulsor);
                 }
             }
+            C::BoobyTrap(template, id) => {
+                let (Some(slot), Some(template)) = (
+                    self.slot(id),
+                    self.sim.rules.thing_factory.find_template_id(template),
+                ) else {
+                    return;
+                };
+                self.sim.boobytrap_object(template, slot);
+            }
             C::Unmanned(id) => {
                 let Some(slot) = self.slot(id) else {
                     return;
@@ -1101,6 +1110,45 @@ impl ScriptWorld for LiveWorld<'_> {
                 .copied()
                 .unwrap_or(false)
         })
+    }
+
+    fn transfer_player_assets(&mut self, to: ScriptPlayer, from: ScriptPlayer) {
+        let Some(default_team) = self.default_team(to) else {
+            return;
+        };
+        let templates = &self.game.stores.player_templates;
+        let beacon = self
+            .player(from)
+            .and_then(|p| p.template_name_key)
+            .and_then(|key| templates.find_player_template(key, &self.sim.rules.name_keys))
+            .and_then(|t| {
+                self.sim
+                    .rules
+                    .thing_factory
+                    .find_template_final(t.beacon_template())
+            });
+        // Beacons stay, the rest is moved after the walk over the teams.
+        let mut moving = Vec::new();
+        for team in self.player_teams(from) {
+            for &slot in self.members(team) {
+                let Some(o) = self.sim.world.objects.get(slot) else {
+                    continue;
+                };
+                let is_beacon = self
+                    .template_of(o)
+                    .zip(beacon)
+                    .is_some_and(|(own, b)| own.is_equivalent_to(b) != FALSE);
+                if !is_beacon {
+                    moving.push(o.id);
+                }
+            }
+        }
+        for id in moving {
+            self.set_object_team(id, default_team.0 as ScriptTeamId);
+        }
+        let money = self.player_money(from);
+        self.money_withdraw(from, money);
+        self.money_deposit(to, money, true, false);
     }
 
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt) {
@@ -1745,8 +1793,14 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn set_all_difficulty_bonuses(&mut self, _enable: bool) {
-        self.missing("Object::setReceivingDifficultyBonus");
+    fn set_all_difficulty_bonuses(&mut self, enable: bool) {
+        // `ScriptActions::doEnableOrDisableObjectDifficultyBonuses`: every object, then the
+        // engine's choice for the objects made later.
+        let slots: Vec<_> = self.sim.world.objects.world_iter().collect();
+        for slot in slots {
+            self.sim.set_receiving_difficulty_bonus(slot, enable as _);
+        }
+        self.sim.world.objects_should_receive_difficulty_bonus = enable as _;
     }
 
     fn has_thing_template(&self, name: &str) -> bool {

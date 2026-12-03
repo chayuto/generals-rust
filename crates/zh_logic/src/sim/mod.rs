@@ -728,6 +728,8 @@ pub struct ObjectRecord {
     pub model_condition: ModelConditionFlags,
     pub special_model_condition_until: UnsignedInt,
     pub weapon_bonus_condition: UnsignedInt,
+    /// `Object::m_isReceivingDifficultyBonus`.
+    pub is_receiving_difficulty_bonus: Bool,
     pub experience_tracker: ExperienceTrackerState,
     pub weapon_set: WeaponSet,
     /// A barrel count to answer in place of `Drawable::getBarrelCount`'s models; 0 for none.
@@ -857,6 +859,7 @@ impl ObjectRecord {
             model_condition: ModelConditionFlags::new(),
             special_model_condition_until: 0,
             weapon_bonus_condition: 0,
+            is_receiving_difficulty_bonus: FALSE,
             experience_tracker: ExperienceTrackerState::default(),
             weapon_set: WeaponSet::new(),
             weapon_barrel_count: [0; WEAPONSLOT_COUNT],
@@ -2855,6 +2858,11 @@ pub struct SimWorld {
     pub hulk_max_lifetime_override: Int,
     /// `GameLogic::m_rankLevelLimit`: reset to 1000 for every game, set by a script.
     pub rank_level_limit: Int,
+    /// `GameLogic::isInSinglePlayerGame`: a campaign or challenge mission, never a skirmish, a
+    /// multiplayer game or a replay.
+    pub single_player_game: Bool,
+    /// `ScriptEngine::m_objectsShouldReceiveDifficultyBonus`, which a new object follows.
+    pub objects_should_receive_difficulty_bonus: Bool,
     /// What `Team::updateState` asks of each member for one team: whether it sees an enemy,
     /// worked out by the scripts' world just before the team updates.
     pub team_sightings: BTreeMap<ObjectId, bool>,
@@ -3020,6 +3028,8 @@ impl SimWorld {
             slow_death_scale: 1.0,
             hulk_max_lifetime_override: -1,
             rank_level_limit: 1000,
+            single_player_game: FALSE,
+            objects_should_receive_difficulty_bonus: TRUE,
             team_sightings: BTreeMap::new(),
             deselected_objects: Vec::new(),
             sell_list: Vec::new(),
@@ -3261,6 +3271,78 @@ impl SimContext {
                 }
             }
         }
+    }
+
+    /// `Object::setReceivingDifficultyBonus`, with `Player::friend_applyDifficultyBonusesForObject`:
+    /// a single player game scales the health and sets the solo weapon bonus of the player's
+    /// type and difficulty.
+    pub fn set_receiving_difficulty_bonus(&mut self, slot: ObjectSlot, receive: Bool) {
+        let Some(obj) = self.world.objects.get_mut(slot) else {
+            return;
+        };
+        if receive == obj.is_receiving_difficulty_bonus {
+            return;
+        }
+        obj.is_receiving_difficulty_bonus = receive;
+        if self.world.single_player_game == FALSE {
+            return;
+        }
+        let team = obj.team_id;
+        let difficulty = <Self as SimView>::player_difficulty_of(self, slot).clamp(0, 2) as usize;
+        let player_type = self
+            .player_of_member(team)
+            .map_or(PlayerType::Human, |p| p.player_type) as usize;
+        let factor = self.rules.global_data.solo_player_health_bonus_for_difficulty[player_type]
+            [difficulty];
+        if factor != 1.0 {
+            let max = <Self as SimView>::object_max_health(self, slot);
+            let new_max = if receive != FALSE { max * factor } else { max / factor };
+            <Self as SimApi>::set_max_health(self, slot, new_max, MaxHealthChangeType::PreserveRatio);
+        }
+        let cond = [
+            [
+                WeaponBonusConditionType::SoloHumanEasy,
+                WeaponBonusConditionType::SoloHumanNormal,
+                WeaponBonusConditionType::SoloHumanHard,
+            ],
+            [
+                WeaponBonusConditionType::SoloAiEasy,
+                WeaponBonusConditionType::SoloAiNormal,
+                WeaponBonusConditionType::SoloAiHard,
+            ],
+        ][player_type][difficulty];
+        if receive != FALSE {
+            <Self as SimApi>::set_weapon_bonus_condition(self, slot, cond);
+        } else {
+            <Self as SimApi>::clear_weapon_bonus_condition(self, slot, cond);
+        }
+    }
+
+    /// `ScriptActions::doNamedSetBoobytrapped` for one victim: a charge of `template` on the
+    /// victim's team, put at a random spot on the perimeter of the victim's footprint and
+    /// armed on it (`StickyBombUpdate::initStickyBomb`). Gives the charge.
+    pub fn boobytrap_object(&mut self, template: ThingTemplateId, victim: ObjectSlot) -> Option<ObjectSlot> {
+        let (team, geometry) = self.world.objects.get(victim).map(|o| (o.team_id, o.geometry.clone()))?;
+        let charge = self.spawn_object(template, team, Coord3D::default(), 0.0);
+        self.update_upgrade_modules(charge);
+        let mut found = None;
+        for ms in self.behavior_slots(charge) {
+            if self.dispatch_module(ms, |m, _, _| m.as_sticky_bomb_mut().is_some()) == Ok(true) {
+                found = Some(ms);
+                break;
+            }
+        }
+        let ms = found?;
+        // The charge is put randomly on the outside of the perimeter, then taken to the world.
+        let mut pos = Coord3D::default();
+        geometry.make_random_offset_on_perimeter(&mut pos, &mut self.world.rng);
+        let pos = self.world.objects.get(victim)?.thing.transform_point(&pos);
+        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            if let Some(f) = m.as_sticky_bomb_mut() {
+                f.init_sticky_bomb_with(sim, ctx, victim, None, Some(pos));
+            }
+        });
+        Some(charge)
     }
 
     /// The player `Object::getRelationship` takes a member of `team_id` for.
@@ -5361,6 +5443,15 @@ impl SimContext {
         // `initObject`: a new object takes its player's upgrades, then its active
         // battle plan bonuses.
         self.update_upgrade_modules(slot);
+        if self
+            .world
+            .objects
+            .get(slot)
+            .is_some_and(|o| o.is_receiving_difficulty_bonus == FALSE)
+            && self.world.objects_should_receive_difficulty_bonus != FALSE
+        {
+            self.set_receiving_difficulty_bonus(slot, TRUE);
+        }
         battle_plan_update::battle_plan_team_member(self, team, slot, TRUE);
 
         self.note_object_count_for_trigger_areas(slot);

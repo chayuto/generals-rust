@@ -1240,6 +1240,9 @@ fn script_engine_matches_the_reference() {
         at::IDLE_ALL_UNITS,
         at::NAMED_SET_REPULSOR,
         at::NAMED_SET_UNMANNED_STATUS,
+        at::NAMED_SET_BOOBYTRAPPED,
+        at::TEAM_SET_BOOBYTRAPPED,
+        at::PLAYER_TRANSFER_OWNERSHIP_PLAYER,
         at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
         at::SET_TRAIN_HELD,
         at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
@@ -1520,7 +1523,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 273);
+    assert_eq!(PORTED_ACTIONS.len(), 276);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1778,6 +1781,7 @@ fn the_campaign_state_changes_and_orders_reach_the_world() {
         (at::IDLE_ALL_UNITS, vec![], "PlayerIdle(1)"),
         (at::NAMED_SET_REPULSOR, vec![text("A"), number(1)], "Repulsor(ObjectId(1), true)"),
         (at::NAMED_SET_UNMANNED_STATUS, vec![text("A")], "Unmanned(ObjectId(1))"),
+        (at::NAMED_SET_BOOBYTRAPPED, vec![text("Charge"), text("A")], "BoobyTrap(\"Charge\", ObjectId(1))"),
         (
             at::NAMED_SET_EVAC_LEFT_OR_RIGHT,
             vec![text("A"), number(2)],

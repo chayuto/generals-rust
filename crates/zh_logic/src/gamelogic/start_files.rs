@@ -132,6 +132,7 @@ pub fn start_parms(
         map,
         seed: options.seed as u32,
         difficulty: 1,
+        single_player: false,
         game: Some(options),
         skirmish_scripts: read("Data\\Scripts\\SkirmishScripts.scb"),
         multiplayer_scripts: read("Data\\Scripts\\MultiplayerScripts.scb"),
