@@ -28,6 +28,7 @@ use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::save_object::{save_object, ObjectSaveEnv};
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_logic::object::thing::ThingTerrainAccess;
 
 const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
 const GAME_REPLAY: i32 = 3;
@@ -420,8 +421,15 @@ fn snapshot_diff(
                     let from = at.unwrap_or(0).saturating_sub(4);
                     v[from..(from + 16).min(v.len())].to_vec()
                 };
+                let text: String = parts[0]
+                    .1
+                    .iter()
+                    .take(120)
+                    .map(|&b| if b.is_ascii_alphanumeric() || b == b'_' { b as char } else { '.' })
+                    .collect();
+                let classes: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
                 out.push(format!(
-                    "object {id} {}: {} bytes against {}, first difference at {at:?}: {:02x?} against {:02x?}",
+                    "object {id} [{text}] {classes:?} {}: {} bytes against {}, first difference at {at:?}: {:02x?} against {:02x?}",
                     x.0,
                     x.1.len(),
                     y.1.len(),
@@ -478,7 +486,55 @@ fn detail_of_a_difference() {
                 snapshots(&mut saved.session),
                 snapshots(&mut loaded.session),
             );
+            let watch: Option<i32> = std::env::var("ROUND_TRIP_OBJECT")
+                .ok()
+                .and_then(|v| v.parse().ok());
             for played in 0..PLAYED {
+                if let Some(id) = watch {
+                    let at = |game: &mut GameSession<'_>| {
+                        let (sim, _) = game.save_parts();
+                        sim.world
+                            .objects
+                            .slot_by_id(ObjectId(id))
+                            .and_then(|s| sim.world.objects.get(s))
+                            .map(|o| {
+                                let p = *o.thing.get_position();
+                                let g = sim.terrain.as_ref().get_ground_height(p.x, p.y, None);
+                                (p, o.layer, g)
+                            })
+                    };
+                    let loco = |game: &mut GameSession<'_>| {
+                        let (sim, _) = game.save_parts();
+                        let slot = sim.world.objects.slot_by_id(ObjectId(id))?;
+                        let ms = sim.world.objects.get(slot)?.ai_slot?;
+                        sim.dispatch_module(ms, |module, _sim, _| {
+                            let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
+                            Some(format!(
+                                "set {:?} cur {:?} goal {:?} {:?} loco {:?}",
+                                ai.cur_locomotor_set,
+                                ai.cur_locomotor,
+                                ai.locomotor_goal_type,
+                                ai.locomotor_goal_data,
+                                ai.cur_locomotor().map(|l| (
+                                    l.template.name.clone(),
+                                    l.preferred_height,
+                                    l.preferred_height_damping,
+                                    l.flags,
+                                    l.max_lift,
+                                    l.maintain_pos
+                                ))
+                            ))
+                        })
+                        .ok()
+                        .flatten()
+                    };
+                    if played == 0 {
+                        eprintln!("saved ai: {:?}", loco(&mut saved.session));
+                        eprintln!("loaded ai: {:?}", loco(&mut loaded.session));
+                    }
+                    eprintln!("frame +{played} object {id} saved: {:?}", at(&mut saved.session));
+                    eprintln!("frame +{played} object {id} loaded: {:?}", at(&mut loaded.session));
+                }
                 let ours = digest(&mut saved.session);
                 let theirs = digest(&mut loaded.session);
                 if !same(&ours, &theirs) {

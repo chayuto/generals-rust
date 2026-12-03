@@ -27,7 +27,7 @@ use crate::sim::{SimApi, SimContext, SimView};
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 2;
+const VERSION: XferVersion = 3;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -266,6 +266,15 @@ pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferErro
     let mut size = state.len() as UnsignedInt;
     x.xfer_unsigned_int(&mut size)?;
     x.xfer_user(&mut state)?;
+
+    // The ground, which buildings have lowered.
+    let mut ground = sim
+        .terrain
+        .terrain_logic()
+        .map_or_else(Vec::new, |t| t.height_samples().to_vec());
+    let mut size = ground.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut size)?;
+    x.xfer_user(&mut ground)?;
     Ok(())
 }
 
@@ -274,7 +283,7 @@ pub fn save_extra(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferErro
 pub fn load_extra(sim: &mut SimContext, x: &mut XferLoad<'_>) -> Result<(), XferError> {
     let mut version = VERSION;
     x.xfer_version(&mut version, VERSION)?;
-    if version != VERSION && version != 1 {
+    if version == 0 || version > VERSION {
         return Err(XferError::InvalidData);
     }
     let mut rng = sim.world.rng.clone();
@@ -411,6 +420,21 @@ pub fn load_extra(sim: &mut SimContext, x: &mut XferLoad<'_>) -> Result<(), Xfer
         x.xfer_user(&mut state)?;
         if let Some(pathfinder) = sim.world.pathfinder.as_mut().filter(|_| size > 0) {
             if !pathfinder.load_state(&state) {
+                return Err(XferError::InvalidData);
+            }
+        }
+    }
+    if version >= 3 {
+        let mut size: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut size)?;
+        let mut ground = vec![0; size as usize];
+        x.xfer_user(&mut ground)?;
+        if size > 0 {
+            let fits = sim
+                .terrain
+                .terrain_logic_mut()
+                .is_some_and(|t| t.restore_height_samples(&ground));
+            if !fits {
                 return Err(XferError::InvalidData);
             }
         }
