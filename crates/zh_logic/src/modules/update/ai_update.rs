@@ -43,6 +43,7 @@ use crate::modules::update::transport_ai_update;
 use crate::modules::update::wander_ai_update;
 use crate::modules::update::deploy_style_ai_update::{self, DeployStyleAi};
 use crate::modules::update::assault_transport_ai_update::{self, AssaultTransportAi};
+use crate::modules::update::railed_transport_ai_update::{self, RailedTransportAi};
 use crate::modules::update::hack_internet_ai_update::{self, HackInternetAi};
 use crate::modules::update::missile_ai_update::{self, MissileAi};
 use crate::modules::behavior::flight_deck_behavior;
@@ -507,6 +508,8 @@ pub enum DerivedAi {
     DeployStyle(Box<DeployStyleAi>),
     /// `AssaultTransportAIUpdate`.
     AssaultTransport(Box<AssaultTransportAi>),
+    /// `RailedTransportAIUpdate`.
+    RailedTransport(Box<RailedTransportAi>),
 }
 
 /// What the `ProjectileUpdateInterface` of a resident AI module is asked to do.
@@ -687,6 +690,7 @@ impl AiUpdate {
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
             | DerivedAi::AssaultTransport(_)
+            | DerivedAi::RailedTransport(_)
             | DerivedAi::FlightDeck(_) => {}
             DerivedAi::Missile(m) => {
                 let pos = sim
@@ -997,6 +1001,14 @@ impl AiUpdate {
             };
             return deploy.xfer(xfer);
         }
+        if let DerivedAi::RailedTransport(_) = self.derived {
+            RailedTransportAi::xfer_version(xfer)?;
+            self.xfer_base(xfer, sim, owner, version)?;
+            let DerivedAi::RailedTransport(rail) = &mut self.derived else {
+                return Ok(());
+            };
+            return rail.xfer(xfer);
+        }
         if let DerivedAi::AssaultTransport(_) = self.derived {
             let derived_version = AssaultTransportAi::xfer_version(xfer)?;
             self.xfer_base(xfer, sim, owner, version)?;
@@ -1022,6 +1034,7 @@ impl AiUpdate {
             | DerivedAi::DeliverPayload(_)
             | DerivedAi::DeployStyle(_)
             | DerivedAi::AssaultTransport(_)
+            | DerivedAi::RailedTransport(_)
             | DerivedAi::FlightDeck(_) => Ok(()),
             DerivedAi::Dozer(dozer) => dozer.brain.xfer(xfer, derived_version),
             DerivedAi::Worker(worker) => worker.xfer(xfer, derived_version),
@@ -1989,6 +2002,7 @@ pub fn execute_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiComma
         DerivedAi::Jet(_) => jet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::Transport => transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::AssaultTransport(_) => assault_transport_ai_update::do_command(sim, ctx, parms),
+        DerivedAi::RailedTransport(_) => railed_transport_ai_update::do_command(sim, ctx, parms),
         DerivedAi::HackInternet(_) => hack_internet_ai_update::do_command(sim, ctx, parms),
         DerivedAi::FlightDeck(_) => flight_deck_behavior::do_command(sim, ctx, parms),
     }
@@ -2148,7 +2162,12 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
             plain_order(sim, ctx, source, state_id::ATTACK_AREA);
         }
         // The base class does nothing; dozers and workers take these over (S16).
-        C::Repair | C::ResumeConstruction | C::ExecuteRailedTransport => {}
+        C::ExecuteRailedTransport => {
+            if matches!(ai(sim, ctx).derived, DerivedAi::RailedTransport(_)) {
+                railed_transport_ai_update::execute_railed_transport(sim, ctx);
+            }
+        }
+        C::Repair | C::ResumeConstruction => {}
         C::GetRepaired if matches!(ai(sim, ctx).derived, DerivedAi::Jet(_)) => {
             jet_ai_update::enter_or_repair(sim, ctx, AiActionQuery::GetRepairedAt, obj, source)
         }
@@ -2190,6 +2209,9 @@ pub(super) fn base_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiC
         }
         C::Exit => private_exit(sim, ctx, obj, source, state_id::EXIT),
         C::ExitInstantly => private_exit(sim, ctx, obj, source, state_id::EXIT_INSTANTLY),
+        C::Evacuate if matches!(ai(sim, ctx).derived, DerivedAi::RailedTransport(_)) => {
+            railed_transport_ai_update::evacuate(sim, ctx)
+        }
         C::Evacuate | C::EvacuateInstantly => {
             if is_disabled(sim, owner, DisabledType::Subdued) {
                 return;
@@ -2898,6 +2920,7 @@ impl BehaviorModule for AiUpdate {
                 DerivedAi::DeliverPayload(_) => deliver_payload_ai_update::update,
                 DerivedAi::DeployStyle(_) => deploy_style_ai_update::update,
                 DerivedAi::AssaultTransport(_) => assault_transport_ai_update::update,
+                DerivedAi::RailedTransport(_) => railed_transport_ai_update::update,
             },
             do_pathfind,
         })

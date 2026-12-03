@@ -236,7 +236,7 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         parse_data::<crate::modules::behavior::flight_deck_behavior::FlightDeckBehaviorModuleData>,
         crate::modules::behavior::flight_deck_behavior::create_flight_deck_behavior,
     );
-    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 11] = [
+    let derived_ai: [(&str, ModuleDataParseFn, ModuleCreateFn); 12] = [
         (
             "DozerAIUpdate",
             parse_data::<dozer_ai_update::DozerAIUpdateModuleData>,
@@ -286,6 +286,11 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
             "DeployStyleAIUpdate",
             parse_data::<deploy_style_ai_update::DeployStyleAIUpdateModuleData>,
             deploy_style_ai_update::create_deploy_style_ai_update,
+        ),
+        (
+            "RailedTransportAIUpdate",
+            parse_data::<railed_transport_ai_update::RailedTransportAIUpdateModuleData>,
+            railed_transport_ai_update::create_railed_transport_ai_update,
         ),
         (
             "AssaultTransportAIUpdate",
@@ -554,6 +559,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
         false,
         supply_center_dock_update::parse_supply_center_dock_update_data,
         supply_center_dock_update::create_supply_center_dock_update,
+    );
+    reg.register_module(
+        nk,
+        "RailedTransportDockUpdate",
+        ModuleType::Behavior,
+        dock_update::DockUpdateModuleData::FACET_MASK,
+        SleepyUpdatePhase::Normal,
+        false,
+        parse_data::<railed_transport_dock_update::RailedTransportDockUpdateModuleData>,
+        railed_transport_dock_update::create_railed_transport_dock_update,
     );
     reg.register_module(
         nk,

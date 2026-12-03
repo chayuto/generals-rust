@@ -2291,7 +2291,12 @@ pub trait DockFacet {
         self.dock_state_mut()
             .advance_approach_position(sim, ctx, docker, index)
     }
-    fn is_clear_to_enter(&self, docker: ObjectId) -> Bool {
+    fn is_clear_to_enter(
+        &self,
+        _sim: &dyn SimView,
+        _ctx: ModuleContext,
+        docker: ObjectId,
+    ) -> Bool {
         self.dock_state().is_clear_to_enter(docker)
     }
     fn is_clear_to_advance(&self, docker: ObjectId, index: Int) -> Bool {
@@ -2351,6 +2356,13 @@ pub trait DockFacet {
     fn set_dock_crippled(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, crippled: Bool) {
         self.dock_state_mut().dock_crippled = crippled;
     }
+    /// `RailedTransportDockUpdateInterface::isLoadingOrUnloading`; `None` for a dock
+    /// that has no such interface.
+    fn railed_is_loading_or_unloading(&self) -> Option<Bool> {
+        None
+    }
+    /// `RailedTransportDockUpdateInterface::unloadAll`.
+    fn railed_unload_all(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
 }
 
 /// What `ActionManager` and the supply AI read of a supply dock.
