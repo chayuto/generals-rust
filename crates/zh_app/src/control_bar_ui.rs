@@ -170,6 +170,10 @@ pub struct ControlBarUi {
     tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
     /// The money text the window was last given.
     money_text: String,
+    /// `TheInGameUI`'s message list and military caption, which the bar draws with the other
+    /// text. The messages come from `UiState::messages` (`messages_seen` of them are in).
+    pub in_game_ui: zh_client_core::in_game_ui::InGameUi,
+    messages_seen: usize,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
@@ -300,6 +304,8 @@ impl ControlBarUi {
             hover: None,
             tips: Default::default(),
             money_text: String::new(),
+            in_game_ui: Default::default(),
+            messages_seen: 0,
         };
         ui.rebuild(width, height)?;
         Ok(ui)
@@ -315,6 +321,17 @@ impl ControlBarUi {
         self.text.header_templates = headers;
         let _ = self.rebuild(self.size.0, self.size.1);
         self
+    }
+
+    /// `InGameUI::message` for the labels the UI has queued since the last call (`TheGameText`
+    /// text, as `UI::message` fetches it), and `InGameUI::update`'s fading of the older ones.
+    pub fn feed_messages(&mut self, labels: &[String], frame: u32) {
+        for label in labels.iter().skip(self.messages_seen) {
+            let text = self.text.text.fetch(label);
+            self.in_game_ui.message(&text, frame);
+        }
+        self.messages_seen = labels.len();
+        self.in_game_ui.update_messages(frame);
     }
 
     /// The mouse position over the display, for tooltips (`None`: not over it).
@@ -952,6 +969,7 @@ impl ControlBarUi {
             self.draw_window(id, &mut out);
         }
         self.draw_tooltip(&mut out);
+        text_ui::draw_in_game_ui_text(&self.in_game_ui, &mut self.text, (10, 10), &mut out);
         out
     }
 

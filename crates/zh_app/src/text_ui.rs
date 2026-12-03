@@ -454,6 +454,75 @@ pub fn draw_tree_text(mgr: &WindowManager, ui: &mut TextUi, out: &mut Vec<Overla
     }
 }
 
+/// The font of a language data entry (`FontDesc`), or a default when it names none.
+fn desc_font(
+    d: &zh_assets::client_ini::game::FontDesc,
+    ui: &TextUi,
+    fallback_size: i32,
+) -> FontSpec {
+    if d.name.is_empty() || d.size <= 0 {
+        FontSpec {
+            name: "Arial".to_string(),
+            size: fallback_size,
+            bold: 0,
+        }
+    } else {
+        FontSpec {
+            name: d.name.clone(),
+            size: d.size,
+            bold: i32::from(d.bold != 0),
+        }
+        .scaled(ui)
+    }
+}
+
+trait Scaled {
+    fn scaled(self, ui: &TextUi) -> Self;
+}
+
+impl Scaled for FontSpec {
+    /// `adjustFontSize`, as the reference does for the fonts it makes from the language data.
+    fn scaled(mut self, ui: &TextUi) -> Self {
+        self.size = ui.adjust_font_size(self.size);
+        self
+    }
+}
+
+/// `InGameUI::postDraw`: the message list (oldest last, from the top left, in the message font
+/// with a black shadow of the message's alpha) and the military caption typed so far.
+pub fn draw_in_game_ui_text(
+    igu: &zh_client_core::in_game_ui::InGameUi,
+    ui: &mut TextUi,
+    message_position: (i32, i32),
+    out: &mut Vec<OverlayQuad>,
+) {
+    use zh_client_core::in_game_ui::{color_components, MAX_UI_MESSAGES};
+    let font = desc_font(&ui.language.message_font.clone(), ui, 12);
+    let (x, mut y) = message_position;
+    for i in (0..MAX_UI_MESSAGES).rev() {
+        let m = &igu.messages[i];
+        if !m.shown || m.text.is_empty() {
+            continue;
+        }
+        let (_, _, _, a) = color_components(m.color);
+        let drop = [0.0, 0.0, 0.0, f32::from(a) / 255.0];
+        let style = TextStyle::new(x, y, argb(m.color as i32), Some(drop));
+        ui.draw(&font, &m.text, TextFormat::default(), &style, out);
+        y += ui.size_of(&font, "A", 0).1;
+    }
+    if let Some(s) = &igu.military_subtitle {
+        let font = desc_font(&ui.language.military_caption_font.clone(), ui, 12);
+        let (_, _, _, a) = color_components(s.color);
+        let drop = [0.0, 0.0, 0.0, f32::from(a) / 255.0];
+        let mut pos = (s.position.x, s.position.y);
+        for line in s.lines.iter().take(s.current_line + 1) {
+            let style = TextStyle::new(pos.0, pos.1, argb(s.color as i32), Some(drop));
+            ui.draw(&font, line, TextFormat::default(), &style, out);
+            pos.1 += ui.size_of(&font, "A", 0).1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,6 +556,31 @@ mod tests {
         // Classic is capped at 2.
         ui.set_display((8000, 6000));
         assert_eq!(ui.adjust_font_size(10), 20);
+    }
+
+    #[test]
+    fn messages_draw_newest_last_with_a_shadow_of_their_alpha() {
+        let mut ui = TextUi::bare();
+        if ui.lib.get("Arial", 12, false).is_none() {
+            return;
+        }
+        let mut igu = zh_client_core::in_game_ui::InGameUi::default();
+        igu.add_message_text("first", None, 0);
+        igu.add_message_text("second", None, 1);
+        let mut out = Vec::new();
+        draw_in_game_ui_text(&igu, &mut ui, (10, 10), &mut out);
+        // Two messages, a shadow and a text quad for each letter.
+        assert_eq!(out.len(), 2 * ("first".len() + "second".len()));
+        // The oldest message is drawn first, at the top.
+        let top = out.iter().map(|q| q.rect[1]).fold(f32::MAX, f32::min);
+        assert!(top >= 10.0 && top < 20.0);
+        let lowest = out.iter().map(|q| q.rect[3]).fold(0.0, f32::max);
+        assert!(lowest > 10.0 + 14.0, "the second line is lower: {lowest}");
+        // A faded message has a faded shadow.
+        igu.messages[0].color = zh_client_core::in_game_ui::make_color(255, 255, 255, 51);
+        let mut faded = Vec::new();
+        draw_in_game_ui_text(&igu, &mut ui, (10, 10), &mut faded);
+        assert!(faded.iter().any(|q| (q.color[3] - 0.2).abs() < 0.01));
     }
 
     #[test]

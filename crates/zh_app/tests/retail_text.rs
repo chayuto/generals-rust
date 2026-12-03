@@ -76,11 +76,7 @@ fn a_menu_screens_labels_are_resolved_measured_and_drawn() {
     let text = GameText::load(&*read);
     assert!(text.len() > 1000, "the string table loaded");
     let loader = retail.loader();
-    let mut ui = TextUi::new(
-        text,
-        loader.stores.client.language.clone(),
-        (800, 600),
-    );
+    let mut ui = TextUi::new(text, loader.stores.client.language.clone(), (800, 600));
     ui.header_templates = loader.stores.client.ui.header_templates.clone();
     let mut mgr = WindowManager::new(800, 600);
     let mut names = NameKeyGenerator::new();

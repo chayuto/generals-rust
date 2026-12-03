@@ -240,6 +240,7 @@ pub fn with_frame<L: Logic, R>(
     if let Some(bar) = control_bar.as_mut() {
         let mouse = input.mouse.position();
         bar.set_hover(Some((mouse.x, mouse.y)));
+        bar.feed_messages(&ui.messages, sim.world.frame);
         let mut quads = bar.quads(width as i32, height as i32);
         let mut textures = bar.overlay_textures();
         if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
