@@ -69,7 +69,11 @@ impl Eva {
 
     /// `Eva::update`: the sound event to play now, if the announcer is free and a message is
     /// waiting. `pick(n)` chooses an index below `n` (the client random stream).
-    pub fn update(&mut self, now: &EvaFrame<'_>, pick: &mut dyn FnMut(usize) -> usize) -> Option<String> {
+    pub fn update(
+        &mut self,
+        now: &EvaFrame<'_>,
+        pick: &mut dyn FnMut(usize) -> usize,
+    ) -> Option<String> {
         if !self.enabled || now.frame < 2 {
             return None;
         }
@@ -171,7 +175,11 @@ mod tests {
         eva.set_should_play("UNITLOST");
         eva.set_should_play("BASEUNDERATTACK");
         let mut first = |_: usize| 1;
-        assert_eq!(eva.update(&frame(10, true), &mut first), None, "the speaker is busy");
+        assert_eq!(
+            eva.update(&frame(10, true), &mut first),
+            None,
+            "the speaker is busy"
+        );
         // The flags were consumed by the update, the checks wait.
         let got = eva.update(&frame(11, false), &mut first);
         assert_eq!(got.as_deref(), Some("BaseUnderAttackB"));
@@ -188,7 +196,10 @@ mod tests {
         eva.set_should_play("unitlost");
         assert!(eva.update(&frame(10, false), &mut pick).is_some());
         eva.set_should_play("unitlost");
-        assert!(eva.update(&frame(50, false), &mut pick).is_none(), "100 frames between");
+        assert!(
+            eva.update(&frame(50, false), &mut pick).is_none(),
+            "100 frames between"
+        );
         // After the time between checks it can be asked for again.
         eva.set_should_play("unitlost");
         let _ = eva.update(&frame(111, false), &mut pick);
@@ -212,7 +223,10 @@ mod tests {
         assert_eq!(eva.update(&f, &mut pick).as_deref(), Some("LowPowerA"));
         let mut f = frame(20, false);
         f.low_power = true;
-        assert!(eva.update(&f, &mut pick).is_none(), "not again before 50 frames");
+        assert!(
+            eva.update(&f, &mut pick).is_none(),
+            "not again before 50 frames"
+        );
     }
 
     #[test]

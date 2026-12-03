@@ -214,8 +214,8 @@ mod tests {
                     code |= 1;
                     delta += step >> 2;
                 }
-                predictor = (predictor + if code & 8 != 0 { -delta } else { delta })
-                    .clamp(-32768, 32767);
+                predictor =
+                    (predictor + if code & 8 != 0 { -delta } else { delta }).clamp(-32768, 32767);
                 index = (index + INDEX[code as usize]).clamp(0, 88);
                 nibbles.push(code as u8);
             }
@@ -265,7 +265,9 @@ mod tests {
 
     #[test]
     fn decodes_a_generated_stereo_wav() {
-        let pcm: Vec<i16> = (0..400).flat_map(|i| [i as i16 * 10, -(i as i16) * 10]).collect();
+        let pcm: Vec<i16> = (0..400)
+            .flat_map(|i| [i as i16 * 10, -(i as i16) * 10])
+            .collect();
         let sound = decode(wav_pcm16(44100, 2, &pcm), "wav").unwrap();
         assert_eq!((sound.channels, sound.frames()), (2, 400));
         assert!(sound.samples[2] > 0.0 && sound.samples[3] < 0.0);

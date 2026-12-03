@@ -30,8 +30,8 @@ use std::sync::Arc;
 
 use zh_assets::client_ini::audio::{AudioEventInfo, AudioSettings, MiscAudio};
 use zh_assets::client_ini::game::EvaCheckInfo;
-use zh_audio::event::{AudioHandle, AHSV_FIRST_HANDLE};
 use zh_audio::eva::{Eva, EvaFrame};
+use zh_audio::event::{AudioHandle, AHSV_FIRST_HANDLE};
 use zh_audio::library::{ArchiveSource, SoundLibrary};
 use zh_audio::manager::AudioManager;
 use zh_audio::music::{game_tracks, Playlist};
@@ -144,7 +144,10 @@ pub struct SoundReport {
     pub music: u32,
 }
 
-fn template_sound(t: &zh_logic::object::thing_template::ThingTemplate, key: &str) -> Option<String> {
+fn template_sound(
+    t: &zh_logic::object::thing_template::ThingTemplate,
+    key: &str,
+) -> Option<String> {
     let found = t
         .audio_events
         .iter()
@@ -237,7 +240,8 @@ impl AppSound {
             (None, None) => AudioEventRTS::new(name),
         };
         if let Some(p) = position {
-            ev.shrouded = sim.world.partition.shroud_status_at(viewer, &p) != CellShroudStatus::Clear;
+            ev.shrouded =
+                sim.world.partition.shroud_status_at(viewer, &p) != CellShroudStatus::Clear;
         }
         ev.player_index = player.unwrap_or(-1);
         ev.relation = Self::relation(sim, viewer, player);
@@ -255,8 +259,13 @@ impl AppSound {
 
         // The microphone follows the camera.
         let cam = c.view.camera();
-        let eye = Coord3D::new(cam.transform[0][3], cam.transform[1][3], cam.transform[2][3]);
-        self.manager.update_microphone(c.view.pos, c.view.angle, eye);
+        let eye = Coord3D::new(
+            cam.transform[0][3],
+            cam.transform[1][3],
+            cam.transform[2][3],
+        );
+        self.manager
+            .update_microphone(c.view.pos, c.view.angle, eye);
 
         // Sounds the effects asked for.
         for r in &c.requests {
@@ -363,7 +372,8 @@ impl AppSound {
             self.known.insert(rec.id, known);
         }
         for (name, id, pos, player) in created {
-            if self.play(sim, viewer, &name, Some(pos), Some(id), Some(player)) >= AHSV_FIRST_HANDLE {
+            if self.play(sim, viewer, &name, Some(pos), Some(id), Some(player)) >= AHSV_FIRST_HANDLE
+            {
                 self.report.voices_created += 1;
             }
         }
@@ -382,7 +392,9 @@ impl AppSound {
             }
             if !k.die_sound.is_empty() {
                 let owner = (k.owner >= 0).then_some(k.owner);
-                if self.play(sim, viewer, &k.die_sound, Some(k.pos), None, owner) >= AHSV_FIRST_HANDLE {
+                if self.play(sim, viewer, &k.die_sound, Some(k.pos), None, owner)
+                    >= AHSV_FIRST_HANDLE
+                {
                     self.report.death += 1;
                 }
             }
@@ -416,7 +428,8 @@ impl AppSound {
         let mut plays: Vec<(&str, ObjectId)> = Vec::new();
         if c.selected != self.last_selected.as_slice() {
             if let Some(id) = first(c.selected) {
-                if !self.last_selected.contains(&id) || c.selected.len() != self.last_selected.len() {
+                if !self.last_selected.contains(&id) || c.selected.len() != self.last_selected.len()
+                {
                     plays.push(("VoiceSelect", id));
                 }
             }
@@ -426,7 +439,9 @@ impl AppSound {
         let mut attacked = false;
         for (_, cmd) in c.commands {
             let t = cmd.msg_type;
-            if t == GameMessageType::MsgDoMoveto as i32 || t == GameMessageType::MsgDoAttackmoveto as i32 {
+            if t == GameMessageType::MsgDoMoveto as i32
+                || t == GameMessageType::MsgDoAttackmoveto as i32
+            {
                 moved = true;
             } else if t == GameMessageType::MsgDoAttackObject as i32 {
                 attacked = true;
@@ -517,7 +532,8 @@ impl AppSound {
         if c.frame % 30 != 0 {
             return;
         }
-        self.ambient.retain(|_, h| self.manager.is_currently_playing(*h));
+        self.ambient
+            .retain(|_, h| self.manager.is_currently_playing(*h));
         if self.ambient.len() >= 24 {
             return;
         }
@@ -568,15 +584,13 @@ impl AppSound {
             // Only the tracks that are installed.
             let settings = self.manager.settings.clone();
             tracks.retain(|name| {
-                self.manager
-                    .find_info(name)
-                    .is_some_and(|i| {
-                        let path = format!(
-                            "{}\\{}\\{}",
-                            settings.audio_root, settings.music_folder, i.filename
-                        );
-                        self.manager.library.exists(&path)
-                    })
+                self.manager.find_info(name).is_some_and(|i| {
+                    let path = format!(
+                        "{}\\{}\\{}",
+                        settings.audio_root, settings.music_folder, i.filename
+                    );
+                    self.manager.library.exists(&path)
+                })
             });
             let rng = self.manager.rng();
             self.playlist = Playlist::shuffled(tracks, &mut |lo, hi| {

@@ -145,7 +145,11 @@ impl AudioEventRTS {
     /// `AudioEventRTS(name, objectID)`, with the object's position for the first frames.
     pub fn for_object(name: &str, id: ObjectId, position: Coord3D) -> Self {
         let mut e = Self::new(name);
-        e.owner = if id.0 > 0 { Owner::Object(id) } else { Owner::Invalid };
+        e.owner = if id.0 > 0 {
+            Owner::Object(id)
+        } else {
+            Owner::Invalid
+        };
         e.position = position;
         e
     }
@@ -267,14 +271,15 @@ impl AudioEventRTS {
             self.playing_audio_index += 1;
             self.playing_audio_index.rem_euclid(count)
         };
+        self.filename.push_str(&info.sounds[which as usize]);
         self.filename
-            .push_str(&info.sounds[which as usize]);
-        self.filename.push_str(&Self::extension(settings, sound_type));
+            .push_str(&Self::extension(settings, sound_type));
         let mut f = std::mem::take(&mut self.filename);
         Self::localize(&mut f, settings, sound_type, language, exists);
         self.filename = f;
         // The delay is chosen with the file, so that it applies between every loop.
-        self.delay_ms = rng.get_game_audio_random_value_real(info.delay[0] as f32, info.delay[1] as f32);
+        self.delay_ms =
+            rng.get_game_audio_random_value_real(info.delay[0] as f32, info.delay[1] as f32);
     }
 
     /// `generatePlayInfo`: the pitch and volume shifts, the loop count and the attack and decay.
@@ -288,7 +293,8 @@ impl AudioEventRTS {
         let Some(info) = self.info().cloned() else {
             return;
         };
-        self.pitch_shift = rng.get_game_audio_random_value_real(info.pitch_shift[0], info.pitch_shift[1]);
+        self.pitch_shift =
+            rng.get_game_audio_random_value_real(info.pitch_shift[0], info.pitch_shift[1]);
         // Volume shifts are between 0 and 1.
         self.volume_shift = rng.get_game_audio_random_value_real(1.0 + info.volume_shift, 1.0);
         self.loop_count = info.loop_count;

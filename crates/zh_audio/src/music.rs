@@ -12,7 +12,10 @@ pub fn game_tracks(all: &[String], side: &str) -> Vec<String> {
     };
     let game: Vec<&String> = all
         .iter()
-        .filter(|n| n.to_ascii_lowercase().starts_with("game_") && !n.to_ascii_lowercase().contains("silent"))
+        .filter(|n| {
+            n.to_ascii_lowercase().starts_with("game_")
+                && !n.to_ascii_lowercase().contains("silent")
+        })
         .collect();
     let mine: Vec<String> = game
         .iter()
@@ -87,8 +90,16 @@ mod tests {
 
     fn names() -> Vec<String> {
         [
-            "Track1", "Load_USA", "Silence", "Game_Silent", "Game_CHI_01", "Game_CHI_02", "Game_GLA_01",
-            "Game_USA_01", "Game_USA_02", "Game_USA_03",
+            "Track1",
+            "Load_USA",
+            "Silence",
+            "Game_Silent",
+            "Game_CHI_01",
+            "Game_CHI_02",
+            "Game_GLA_01",
+            "Game_USA_01",
+            "Game_USA_02",
+            "Game_USA_03",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -97,8 +108,14 @@ mod tests {
 
     #[test]
     fn a_side_plays_its_own_game_tracks() {
-        assert_eq!(game_tracks(&names(), "America"), ["Game_USA_01", "Game_USA_02", "Game_USA_03"]);
-        assert_eq!(game_tracks(&names(), "China"), ["Game_CHI_01", "Game_CHI_02"]);
+        assert_eq!(
+            game_tracks(&names(), "America"),
+            ["Game_USA_01", "Game_USA_02", "Game_USA_03"]
+        );
+        assert_eq!(
+            game_tracks(&names(), "China"),
+            ["Game_CHI_01", "Game_CHI_02"]
+        );
         assert_eq!(game_tracks(&names(), "GLA"), ["Game_GLA_01"]);
         // Anything else: every game track but the silent one.
         assert_eq!(game_tracks(&names(), "Civilian").len(), 6);

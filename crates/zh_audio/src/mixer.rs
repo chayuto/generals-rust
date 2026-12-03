@@ -270,7 +270,9 @@ mod tests {
         m.play(tone(1000, 100, 0.5), pan_gains(1.0, 1.0), 1.0);
         let mut out = vec![0.0; 20];
         m.mix(&mut out);
-        assert!(out.chunks(2).all(|f| f[0] == 0.0 && (f[1] - 0.5).abs() < 1e-6));
+        assert!(out
+            .chunks(2)
+            .all(|f| f[0] == 0.0 && (f[1] - 0.5).abs() < 1e-6));
         assert_eq!(pan_gains(0.8, 0.0), (0.8, 0.8));
     }
 
@@ -285,7 +287,10 @@ mod tests {
         let id = m.play(tone(1000, 100, 0.5), (1.0, 1.0), 1.0);
         let mut out = vec![0.0; 2 * 100];
         m.mix(&mut out);
-        assert!(m.is_playing(id), "a 1000 Hz sound on a 2000 Hz output lasts twice as long");
+        assert!(
+            m.is_playing(id),
+            "a 1000 Hz sound on a 2000 Hz output lasts twice as long"
+        );
     }
 
     #[test]

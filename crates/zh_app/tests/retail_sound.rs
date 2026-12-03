@@ -22,7 +22,10 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
     let loader = retail.loader();
     let client = &loader.stores.client;
     let settings = client.audio_settings.clone();
-    assert!(!client.audio_events.is_empty(), "no audio events were parsed");
+    assert!(
+        !client.audio_events.is_empty(),
+        "no audio events were parsed"
+    );
     let mut library = SoundLibrary::new(Box::new(ArchiveSource(Arc::clone(&retail.fs))), 0);
     let mut rng = PrngState::new();
     rng.init_random_with_seed(5);
@@ -39,12 +42,19 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
         .iter()
         .filter(|(_, i)| i.type_flags & zh_audio::event::ST_VOICE != 0)
         .count();
-    assert!(marked * 10 >= voices.len() * 9, "{marked} of {} are VOICE", voices.len());
+    assert!(
+        marked * 10 >= voices.len() * 9,
+        "{marked} of {} are VOICE",
+        voices.len()
+    );
     let shots = client
         .audio_events
         .get("gattlingtankweapon")
         .expect("the gattling tank's shot");
-    assert!(shots.type_flags & zh_audio::event::ST_WORLD != 0 && shots.max_distance > shots.min_distance);
+    assert!(
+        shots.type_flags & zh_audio::event::ST_WORLD != 0
+            && shots.max_distance > shots.min_distance
+    );
 
     // Every 25th sound effect and dialog event, and the named ones the game plays at once.
     let mut names: Vec<&String> = client
@@ -56,7 +66,12 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
     names.sort();
     let mut chosen: Vec<String> = names.iter().step_by(25).map(|n| (*n).clone()).collect();
     chosen.push(client.misc_audio.gui_click_sound.to_ascii_lowercase());
-    chosen.push(client.misc_audio.radar_structure_under_attack_sound.to_ascii_lowercase());
+    chosen.push(
+        client
+            .misc_audio
+            .radar_structure_under_attack_sound
+            .to_ascii_lowercase(),
+    );
     let mut checked = 0;
     let mut silent = Vec::new();
     let mut missing = Vec::new();
@@ -83,7 +98,12 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
                 if s.peak() < 0.001 || s.frames() == 0 {
                     silent.push(ev.filename.clone());
                 }
-                assert!(s.rate >= 8000 && s.rate <= 48000, "{} at {}", ev.filename, s.rate);
+                assert!(
+                    s.rate >= 8000 && s.rate <= 48000,
+                    "{} at {}",
+                    ev.filename,
+                    s.rate
+                );
             }
         }
     }
@@ -114,13 +134,19 @@ fn a_music_track_decodes_from_mp3() {
     let s = &client.audio_settings;
     let mut library = SoundLibrary::new(Box::new(ArchiveSource(Arc::clone(&retail.fs))), 0);
     let mut tried = 0;
-    for info in client.audio_events.values().filter(|i| i.sound_type == AT_MUSIC) {
+    for info in client
+        .audio_events
+        .values()
+        .filter(|i| i.sound_type == AT_MUSIC)
+    {
         let path = format!("{}\\{}\\{}", s.audio_root, s.music_folder, info.filename);
         if !library.exists(&path) {
             continue;
         }
         tried += 1;
-        let sound = library.get(&path).unwrap_or_else(|| panic!("{path} did not decode"));
+        let sound = library
+            .get(&path)
+            .unwrap_or_else(|| panic!("{path} did not decode"));
         eprintln!(
             "{path}: {} Hz, {} channels, {:.0} s, peak {:.2}",
             sound.rate,

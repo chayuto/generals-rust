@@ -243,8 +243,10 @@ impl AudioManager {
         let (min_dist, max_dist) = (s.zoom_min_distance, s.zoom_max_distance);
         let mut zoom = 1.0 - boost;
         if boost > 0.0 {
-            let d = ((camera.x - mic.x).powi(2) + (camera.y - mic.y).powi(2) + (camera.z - mic.z).powi(2))
-                .sqrt(); // determinism-ok: client-only audio maths
+            let d = ((camera.x - mic.x).powi(2)
+                + (camera.y - mic.y).powi(2)
+                + (camera.z - mic.z).powi(2))
+            .sqrt(); // determinism-ok: client-only audio maths
             if d < min_dist {
                 zoom = 1.0;
             } else if d < max_dist {
@@ -304,7 +306,11 @@ impl AudioManager {
         self.stats.requested += 1;
         let mut ev = template.clone();
         if !self.attach_info(&mut ev) {
-            *self.stats.unknown_events.entry(ev.name.clone()).or_default() += 1;
+            *self
+                .stats
+                .unknown_events
+                .entry(ev.name.clone())
+                .or_default() += 1;
             return AHSV_ERROR;
         }
         let info = ev.info.clone().unwrap_or_default();
@@ -380,7 +386,8 @@ impl AudioManager {
     /// The distance of the listener to a position.
     fn distance(&self, p: &Coord3D) -> f32 {
         let l = &self.listener.position;
-        ((l.x - p.x).powi(2) + (l.y - p.y).powi(2) + (l.z - p.z).powi(2)).sqrt() // determinism-ok: client-only audio maths
+        ((l.x - p.x).powi(2) + (l.y - p.y).powi(2) + (l.z - p.z).powi(2)).sqrt()
+        // determinism-ok: client-only audio maths
     }
 
     /// `SoundManager::canPlayNow`.
@@ -444,7 +451,10 @@ impl AudioManager {
         };
         self.playing.iter().any(|p| {
             p.event.object_id() == Some(id)
-                && p.event.info.as_ref().is_some_and(|i| i.type_flags & ST_VOICE != 0)
+                && p.event
+                    .info
+                    .as_ref()
+                    .is_some_and(|i| i.type_flags & ST_VOICE != 0)
                 && matches!(p.kind, Kind::Sample2D | Kind::Sample3D)
         })
     }
@@ -543,7 +553,9 @@ impl AudioManager {
 
     /// Whether any event of this name is playing or waiting.
     pub fn is_event_playing(&self, name: &str) -> bool {
-        self.pending.iter().any(|r| r.name.eq_ignore_ascii_case(name))
+        self.pending
+            .iter()
+            .any(|r| r.name.eq_ignore_ascii_case(name))
             || self
                 .playing
                 .iter()
@@ -577,11 +589,10 @@ impl AudioManager {
     /// Whether a music track plays.
     pub fn is_music_playing(&self) -> bool {
         self.playing.iter().any(|p| p.kind == Kind::Music)
-            || self.pending.iter().any(|r| {
-                r.info
-                    .as_ref()
-                    .is_some_and(|i| i.sound_type == AT_MUSIC)
-            })
+            || self
+                .pending
+                .iter()
+                .any(|r| r.info.as_ref().is_some_and(|i| i.sound_type == AT_MUSIC))
     }
 
     /// `getEffectiveVolume`: the event's volume and shift, the category's volume, and for a 3D
@@ -737,11 +748,7 @@ impl AudioManager {
                 self.settings.sample_count_2d
             }
             .max(0) as usize;
-            let used = self
-                .playing
-                .iter()
-                .filter(|p| p.kind == kind)
-                .count();
+            let used = self.playing.iter().filter(|p| p.kind == kind).count();
             if used >= cap && !self.kill_lowest_priority(&ev) {
                 self.stats.culled_channels += 1;
                 return;
@@ -759,13 +766,21 @@ impl AudioManager {
             return;
         };
         let gains = self.gains_of(&ev);
-        let pitch = if ev.pitch_shift > 0.0 { ev.pitch_shift } else { 1.0 };
+        let pitch = if ev.pitch_shift > 0.0 {
+            ev.pitch_shift
+        } else {
+            1.0
+        };
         let voice = match self.mixer.lock() {
             Ok(mut m) => m.play(first, gains, pitch),
             Err(_) => return,
         };
         self.stats.played += 1;
-        *self.stats.played_by_event.entry(ev.name.clone()).or_default() += 1;
+        *self
+            .stats
+            .played_by_event
+            .entry(ev.name.clone())
+            .or_default() += 1;
         *self
             .stats
             .played_by_kind
@@ -842,7 +857,12 @@ impl AudioManager {
                         }
                         let lib = &self.library;
                         let exists = |p: &str| lib.exists(p);
-                        ev.generate_filename(&self.settings, &self.language, &mut self.rng, &exists);
+                        ev.generate_filename(
+                            &self.settings,
+                            &self.language,
+                            &mut self.rng,
+                            &exists,
+                        );
                         self.last_index
                             .insert(ev.name.to_ascii_lowercase(), ev.playing_audio_index);
                         if ev.delay_ms > MSEC_PER_LOGIC_FRAME {
@@ -965,7 +985,10 @@ mod tests {
     fn an_unknown_event_is_an_error_and_no_sound_is_nothing() {
         let mut m = manager(vec![info("A", ST_UI, 0)], 100);
         assert_eq!(m.add_audio_event(&AudioEventRTS::new("Nope")), AHSV_ERROR);
-        assert_eq!(m.add_audio_event(&AudioEventRTS::new("NoSound")), AHSV_NO_SOUND);
+        assert_eq!(
+            m.add_audio_event(&AudioEventRTS::new("NoSound")),
+            AHSV_NO_SOUND
+        );
         assert_eq!(m.add_audio_event(&AudioEventRTS::new("")), AHSV_NO_SOUND);
         assert_eq!(m.stats.unknown_events["Nope"], 1);
     }
@@ -1018,7 +1041,10 @@ mod tests {
         m.add_audio_event(&AudioEventRTS::new("Low"));
         m.update(33.0, &no_objects);
         assert_eq!(m.playing_count(), 2);
-        assert_eq!(m.add_audio_event(&AudioEventRTS::new("Same")), AHSV_NO_SOUND);
+        assert_eq!(
+            m.add_audio_event(&AudioEventRTS::new("Same")),
+            AHSV_NO_SOUND
+        );
         assert_eq!(m.stats.culled_channels, 1);
         let h = m.add_audio_event(&AudioEventRTS::new("High"));
         m.update(33.0, &no_objects);
@@ -1119,14 +1145,23 @@ mod tests {
             e
         };
         assert!(m.add_audio_event(&with("Mine", Relation::Own)) >= AHSV_FIRST_HANDLE);
-        assert_eq!(m.add_audio_event(&with("Mine", Relation::Enemy)), AHSV_NOT_FOR_LOCAL);
+        assert_eq!(
+            m.add_audio_event(&with("Mine", Relation::Enemy)),
+            AHSV_NOT_FOR_LOCAL
+        );
         // A player based UI sound with no player is the local player's.
         assert!(m.add_audio_event(&with("Mine", Relation::NoPlayer)) >= AHSV_FIRST_HANDLE);
-        assert_eq!(m.add_audio_event(&with("Allies", Relation::Enemy)), AHSV_NOT_FOR_LOCAL);
+        assert_eq!(
+            m.add_audio_event(&with("Allies", Relation::Enemy)),
+            AHSV_NOT_FOR_LOCAL
+        );
         m.update(33.0, &no_objects);
         m.stop_all();
         assert!(m.add_audio_event(&with("Allies", Relation::Ally)) >= AHSV_FIRST_HANDLE);
-        assert_eq!(m.add_audio_event(&with("Foes", Relation::Ally)), AHSV_NOT_FOR_LOCAL);
+        assert_eq!(
+            m.add_audio_event(&with("Foes", Relation::Ally)),
+            AHSV_NOT_FOR_LOCAL
+        );
         m.update(33.0, &no_objects);
         m.stop_all();
         assert!(m.add_audio_event(&with("Foes", Relation::Enemy)) >= AHSV_FIRST_HANDLE);
@@ -1139,11 +1174,17 @@ mod tests {
         voice.sounds = vec!["v".into()];
         let mut m = manager(vec![voice], 1000);
         m.set_listener(Coord3D::new(0.0, 0.0, 0.0), (0.0, 1.0));
-        let obj = |name: &str, id: i32| AudioEventRTS::for_object(name, ObjectId(id), Coord3D::new(100.0, 0.0, 0.0));
+        let obj = |name: &str, id: i32| {
+            AudioEventRTS::for_object(name, ObjectId(id), Coord3D::new(100.0, 0.0, 0.0))
+        };
         let at_east = |_: ObjectId| Some(Coord3D::new(400.0, 0.0, 0.0));
         assert!(m.add_audio_event(&obj("V", 7)) >= AHSV_FIRST_HANDLE);
         m.update(33.0, &at_east);
-        assert_eq!(m.add_audio_event(&obj("V", 7)), AHSV_NO_SOUND, "that object is speaking");
+        assert_eq!(
+            m.add_audio_event(&obj("V", 7)),
+            AHSV_NO_SOUND,
+            "that object is speaking"
+        );
         assert_eq!(m.stats.culled_voice, 1);
         assert!(m.add_audio_event(&obj("V", 8)) >= AHSV_FIRST_HANDLE);
         m.update(33.0, &at_east);
@@ -1160,7 +1201,8 @@ mod tests {
     fn the_microphone_sits_between_the_ground_and_the_camera() {
         let mut m = manager(vec![info("A", ST_UI, 0)], 10);
         m.settings.microphone_desired_height_above_terrain = 100.0;
-        m.settings.microphone_max_percentage_between_ground_and_camera = 0.5;
+        m.settings
+            .microphone_max_percentage_between_ground_and_camera = 0.5;
         m.settings.zoom_sound_volume_percentage_amount = 0.5;
         m.settings.zoom_min_distance = 100.0;
         m.settings.zoom_max_distance = 500.0;
@@ -1190,9 +1232,18 @@ mod tests {
         ev.attack_sounds = vec!["up".into()];
         ev.decay_sounds = vec!["down".into()];
         let mut files = MemorySource::default();
-        files.0.insert("data\\audio\\sounds\\up.wav".into(), wav_pcm16(1000, 1, &[8000; 10]));
-        files.0.insert("data\\audio\\sounds\\ad.wav".into(), wav_pcm16(1000, 1, &[16000; 10]));
-        files.0.insert("data\\audio\\sounds\\down.wav".into(), wav_pcm16(1000, 1, &[24000; 10]));
+        files.0.insert(
+            "data\\audio\\sounds\\up.wav".into(),
+            wav_pcm16(1000, 1, &[8000; 10]),
+        );
+        files.0.insert(
+            "data\\audio\\sounds\\ad.wav".into(),
+            wav_pcm16(1000, 1, &[16000; 10]),
+        );
+        files.0.insert(
+            "data\\audio\\sounds\\down.wav".into(),
+            wav_pcm16(1000, 1, &[24000; 10]),
+        );
         let map = BTreeMap::from([("ad".to_owned(), ev)]);
         let mut m = AudioManager::new(
             settings(),
