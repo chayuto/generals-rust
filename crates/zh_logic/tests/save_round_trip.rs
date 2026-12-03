@@ -610,7 +610,7 @@ fn detail_of_a_difference() {
                     snapshots(&mut loaded.session),
                 );
                 let diff = snapshot_diff(&now.0, &now.1);
-                if !diff.is_empty() {
+                if !diff.is_empty() && std::env::var("ROUND_TRIP_NOSTATE").is_err() {
                     eprintln!("saved state differs at {played}: {diff:?}");
                     // The line that wrote the bytes where the first object's first
                     // differing module differs.

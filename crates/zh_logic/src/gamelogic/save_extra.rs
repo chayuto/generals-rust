@@ -28,7 +28,7 @@ use crate::sim::{SimApi, SimContext, SimView};
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 6;
+const VERSION: XferVersion = 7;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -313,6 +313,23 @@ pub fn save_extra(
     for v in &mut state {
         x.xfer_unsigned_int(v)?;
     }
+
+    // Each object's angle, which its matrix gives only to the last bit.
+    let slots: Vec<_> = sim.world.objects.world_iter().collect();
+    let mut count = slots.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for slot in slots {
+        let Some(mut id) = sim.world.objects.id_of(slot) else {
+            return Err(XferError::InvalidData);
+        };
+        x.xfer_object_id(&mut id)?;
+        let mut angle = sim
+            .world
+            .objects
+            .get(slot)
+            .map_or(0.0, |o| o.thing.get_orientation());
+        x.xfer_real(&mut angle)?;
+    }
     Ok(())
 }
 
@@ -519,6 +536,21 @@ pub fn load_extra(
         }
         if !scripts.engine.restore_script_state(&state) {
             return Err(XferError::InvalidData);
+        }
+    }
+    if version >= 7 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        for _ in 0..count {
+            let mut id = ObjectId::INVALID;
+            x.xfer_object_id(&mut id)?;
+            let mut angle = 0.0;
+            x.xfer_real(&mut angle)?;
+            if let Some(slot) = sim.world.objects.slot_by_id(id) {
+                if let Some(object) = sim.world.objects.get_mut(slot) {
+                    object.thing.restore_cached_angle(angle);
+                }
+            }
         }
     }
     Ok(())
