@@ -2836,3 +2836,30 @@ fn check_queued_teams_skips_the_first_team_after_a_promotion() {
     with_cx(&mut f, |cx| check_queued_teams(cx, 1));
     assert_eq!(teams(&f), (vec![], vec![second, first]), "and found on the next");
 }
+
+/// `AIPlayer::checkReadyTeams` (`AIPlayer.cpp:2846-2867` of `vendor/GeneralsX`) ends a ready
+/// entry with `deleteInstance(team)`, and `TeamInQueue::~TeamInQueue` (`AIPlayer.cpp:3524-3536`)
+/// activates the entry's team ("If we have a team, activate it"). For a reinforcement the team
+/// is the one that was reinforced: while it still waited in the ready queue, the unit joining
+/// it started it, and its `onCreate` script (which sent a GLA team into its tunnel network)
+/// ran in that frame. The port started the team only when its 60 seconds were up.
+#[test]
+fn a_reinforcement_joining_activates_the_team_it_reinforces() {
+    let mut f = setup_world(true);
+    let team = create_team(&mut f, "TeamAlpha", false);
+    let unit = spawn(&mut f, "UnitA", team, Coord3D::new(70.0, 70.0, 0.0));
+    let unit_id = f.sim.world.objects.id_of(unit).unwrap();
+    let mut queued = make_tiq(&f.teams, team);
+    queued.reinforcement = true;
+    queued.reinforcement_id = unit_id;
+    queued.frame_started = 20;
+    f.sim.world.ai_players.get_mut(&1).unwrap().team_ready_queue.push(queued);
+    assert!(!f.teams.team(team).unwrap().active);
+    f.sim.world.frame = 21;
+    with_cx(&mut f, |cx| check_ready_teams(cx, 1));
+    assert!(f.sim.world.ai_players.get(&1).unwrap().team_ready_queue.is_empty());
+    assert!(
+        f.teams.team(team).unwrap().active,
+        "the destructor of the entry activates the reinforced team"
+    );
+}

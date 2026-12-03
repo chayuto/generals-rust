@@ -610,7 +610,10 @@ fn idle_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
     ai_update::friend_set_goal_object(sim, ctx, None);
     if ai(sim, ctx).crate_created != ObjectId::INVALID {
         set_state(sim, ctx, g::GET_CRATE);
-        return sleep;
+        // The reference reads `m_nextEnemyScanTime` again: the crate state can end by
+        // entering this state anew, which draws the time again.
+        let next = gm(sim, ctx).idle_next_enemy_scan;
+        return StateReturnType::Sleep(next.wrapping_sub(now));
     }
     if look_for_inner_target(sim, ctx) {
         let Some(target) = nemesis(sim, ctx) else {
