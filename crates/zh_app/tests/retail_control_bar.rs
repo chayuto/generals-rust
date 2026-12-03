@@ -1525,6 +1525,46 @@ fn a_superweapon_structure_lists_its_countdown() {
 }
 
 #[test]
+fn a_cash_the_logic_showed_floats_over_the_world_and_fades() {
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    tick(&mut app, 30);
+    let p = app.local_player;
+    let (id, pos) = {
+        let sim = &app.logic.session.state.sim;
+        let id = objects_of(sim, p)[0];
+        let rec = sim
+            .world
+            .objects
+            .slot_by_id(id)
+            .and_then(|s| sim.world.objects.get(s))
+            .unwrap();
+        (id, *rec.thing.get_position())
+    };
+    app.logic
+        .session
+        .state
+        .sim
+        .world
+        .floating_money_texts
+        .push((id, pos, 50));
+    tick(&mut app, 3);
+    let bar = app.control_bar.as_mut().unwrap();
+    assert_eq!(bar.in_game_ui.floating_text.len(), 1);
+    let text = bar.in_game_ui.floating_text[0].text.clone();
+    assert!(text.contains("50"), "{text}");
+    // Drawn over the world: it has quads while the world position is on the screen.
+    let mut quads = Vec::new();
+    bar.floating_text_quads(&app.view, &mut quads);
+    assert!(!quads.is_empty(), "the floating text is drawn");
+    // It lives its timeout and then fades away.
+    tick(&mut app, 300);
+    let bar = app.control_bar.as_ref().unwrap();
+    assert!(bar.in_game_ui.floating_text.is_empty(), "it faded");
+}
+
+#[test]
 fn the_promotions_window_and_shortcut_bar_draw_over_the_frame() {
     let Some(renderer) = zh_render::Renderer::new() else {
         eprintln!("skipped: no GPU adapter");

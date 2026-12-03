@@ -119,6 +119,8 @@ pub(crate) struct GeneralUi {
     /// The EVA messages (`SUPERWEAPONREADY_OWN_NUKE` and the rest) the countdowns asked for
     /// since the sound last took them.
     pub eva_events: Vec<String>,
+    /// How many of the world's floating money texts the interface has taken.
+    pub floating_seen: usize,
 }
 
 impl GeneralUi {
@@ -636,12 +638,42 @@ impl ControlBarUi {
             }
         }
         self.update_superweapons(sim, client_frame);
+        self.update_floating_text(sim);
         self.update_upgrade_cameos(sim, ui);
         self.update_panels(sim);
         if self.purchase_science_shown() {
             self.update_purchase_science(sim, ui);
         }
         self.update_shortcut_bar(sim, ui, client_frame, sciences);
+    }
+
+    /// `InGameUI::addFloatingText` for each cash the logic showed since the last frame
+    /// (`AutoDepositUpdate`, the supply center dock): `GUI:AddCash` in the owner's colour with
+    /// an alpha of 230, and `updateFloatingText` once per logic frame.
+    fn update_floating_text(&mut self, sim: &SimContext) {
+        let w = &sim.world;
+        let list = &w.floating_money_texts;
+        if list.len() < self.gen.floating_seen {
+            // Another game: what floated is gone.
+            self.gen.floating_seen = 0;
+            self.in_game_ui.clear_floating_text();
+        }
+        for (id, pos, amount) in &list[self.gen.floating_seen..] {
+            let Some(rec) = w.objects.slot_by_id(*id).and_then(|s| w.objects.get(s)) else {
+                continue;
+            };
+            let Some(owner) = sim.player_of_team(rec.team_id) else {
+                continue;
+            };
+            let text = self
+                .text
+                .text
+                .format_one("GUI:AddCash", "+$%d", &amount.to_string());
+            let color = (owner.color as u32 & 0x00FF_FFFF) | (230 << 24);
+            self.in_game_ui.add_floating_text(&text, *pos, color, w.frame, true);
+        }
+        self.gen.floating_seen = list.len();
+        self.in_game_ui.update_floating_text(w.frame);
     }
 
     /// The superweapon countdowns (`InGameUI::addSuperweapon` from the special power module's

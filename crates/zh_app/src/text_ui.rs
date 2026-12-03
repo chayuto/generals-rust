@@ -929,3 +929,30 @@ mod tests {
         assert_ne!(shape(&out), shape(&plain));
     }
 }
+
+/// `InGameUI::drawFloatingText`: each text at its world position on the screen, drifting up one
+/// pixel for every frame it has lived (`FloatingTextMoveUpSpeed`'s default), centred on the
+/// position, with a drop shadow of its own alpha.
+pub fn draw_floating_text(
+    igu: &zh_client_core::in_game_ui::InGameUi,
+    ui: &mut TextUi,
+    view: &crate::view::TacticalView,
+    out: &mut Vec<OverlayQuad>,
+) {
+    use zh_client_core::in_game_ui::color_components;
+    if igu.floating_text.is_empty() {
+        return;
+    }
+    let font = desc_font(&ui.language.drawable_caption_font.clone(), ui, 12);
+    for f in &igu.floating_text {
+        let Some((x, y)) = view.world_to_screen(f.pos) else {
+            continue;
+        };
+        let (_, _, _, a) = color_components(f.color);
+        let drop = [0.0, 0.0, 0.0, f32::from(a) / 255.0];
+        let (width, _) = ui.size_of(&font, &f.text, 0);
+        let y = y - f.frame_count as i32;
+        let style = TextStyle::new(x - width / 2, y, argb(f.color as i32), Some(drop));
+        ui.draw(&font, &f.text, TextFormat::default(), &style, out);
+    }
+}

@@ -1178,6 +1178,15 @@ impl ControlBarUi {
         }
     }
 
+    /// The floating cash texts over the world (`InGameUI::drawFloatingText`).
+    pub fn floating_text_quads(
+        &mut self,
+        view: &crate::view::TacticalView,
+        out: &mut Vec<OverlayQuad>,
+    ) {
+        text_ui::draw_floating_text(&self.in_game_ui, &mut self.text, view, out);
+    }
+
     /// The textures the quads of the last [`quads`](Self::quads) used.
     pub fn overlay_textures(&self) -> Vec<OverlayTexture<'_>> {
         let (atlas, version) = self.text.lib.atlas();
