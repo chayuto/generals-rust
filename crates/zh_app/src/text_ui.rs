@@ -19,8 +19,8 @@ use zh_assets::client_ini::game::GlobalLanguage;
 use zh_assets::client_ini::ui::HeaderTemplate;
 use zh_client_core::gadget::GuiHost;
 use zh_client_core::window::{
-    FontSpec, GadgetData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_PUSH_BUTTON,
-    GWS_RADIO_BUTTON, GWS_STATIC_TEXT, WIN_STATE_HILITED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
+    FontSpec, GadgetData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_ENTRY_FIELD,
+    GWS_PUSH_BUTTON, GWS_RADIO_BUTTON, GWS_SCROLL_LISTBOX, GWS_STATIC_TEXT, WIN_STATE_HILITED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
 };
 use zh_render::{FontId, FontLibrary, OverlayQuad, TextFormat, TextStyle};
 
@@ -32,6 +32,8 @@ pub const WIN_STATUS_HOTKEY_TEXT: u32 = 0x0010_0000;
 pub const WIN_STATUS_SHORTCUT_BUTTON: u32 = 0x0400_0000;
 /// `WIN_COLOR_UNDEFINED`.
 const COLOR_UNDEFINED: i32 = 0x00ff_ffff;
+/// `WIN_STATUS_ONE_LINE`: a list or entry that does not wrap or scroll sideways in lines.
+const WIN_STATUS_ONE_LINE: u32 = 0x0000_4000;
 
 /// The reference's display is 800 by 600 when it works out font scales.
 const DEFAULT_DISPLAY: (f32, f32) = (800.0, 600.0);
@@ -145,6 +147,8 @@ pub struct TextUi {
     display: (i32, i32),
     /// The font `winFontHeight` was last asked about: the font a list's rows measure in.
     last_font: Option<FontSpec>,
+    /// `drawTextEntryText`'s `drawCnt`: the caret shows on alternate runs of eight draws.
+    caret_count: u8,
 }
 
 impl TextUi {
@@ -156,6 +160,7 @@ impl TextUi {
             header_templates: BTreeMap::new(),
             display,
             last_font: None,
+            caret_count: 0,
         }
     }
 
@@ -384,6 +389,14 @@ pub fn draw_window_text_or(
     if w.has_status(WIN_STATUS_HIDDEN) {
         return;
     }
+    if w.style & GWS_SCROLL_LISTBOX != 0 {
+        draw_list_rows(mgr, id, ui, out);
+        return;
+    }
+    if w.style & GWS_ENTRY_FIELD != 0 {
+        draw_entry_text(mgr, id, ui, out);
+        return;
+    }
     let text = window_text(mgr, id);
     if text.is_empty() {
         return;
@@ -435,6 +448,132 @@ pub fn draw_window_text_or(
     style.x = x;
     style.y = y;
     ui.draw(&spec, &text, fmt, &style, out);
+}
+
+/// `drawListBoxText`: the text cells of the rows in view. A row is `height + 1` tall, the list is
+/// scrolled by `displayPos`, a cell's text starts `TEXT_X_OFFSET` (5) into its column and is
+/// clipped to the column and to the list, in the cell's own colour with a black drop shadow. The
+/// selection highlight is not text and is not drawn here.
+fn draw_list_rows(mgr: &WindowManager, id: WinId, ui: &mut TextUi, out: &mut Vec<OverlayQuad>) {
+    use zh_client_core::gadget_list::LISTBOX_TEXT;
+    let w = mgr.window(id);
+    let Some(list) = mgr.list_data(id) else {
+        return;
+    };
+    let (x, y) = mgr.win_get_screen_position(id);
+    let (mut width, height) = w.size;
+    let slider_shown = list
+        .slider
+        .is_some_and(|s| !mgr.window(s).has_status(WIN_STATUS_HIDDEN));
+    if let (true, Some(s)) = (slider_shown, list.slider) {
+        width -= mgr.window(s).size.0;
+    }
+    let spec = w.font.clone().unwrap_or_else(|| ui.default_font());
+    let one_line = w.status & WIN_STATUS_ONE_LINE != 0;
+    let (clip_lo_y, clip_hi_y) = (y - 3, y + height - 1);
+    let drop = Some([0.0, 0.0, 0.0, 1.0]);
+    let mut draw_y = y - list.display_pos;
+    for (i, row) in list.rows.iter().enumerate() {
+        if i > 0 && list.rows[i - 1].list_height > list.display_pos + list.display_height {
+            break;
+        }
+        if i as i32 == list.end_pos {
+            break;
+        }
+        if row.list_height < list.display_pos {
+            draw_y += row.height + 1;
+            continue;
+        }
+        let line = row.height + 1;
+        let mut column_x = x;
+        for (j, cell) in row.cells.iter().flatten().enumerate() {
+            let column_width = list.column_width.get(j).copied().unwrap_or(width);
+            let right = if list.columns == 1 && !slider_shown {
+                column_x + width - 3
+            } else {
+                column_x + column_width
+            };
+            if cell.cell_type == LISTBOX_TEXT && !cell.text.is_empty() {
+                let fmt = TextFormat {
+                    word_wrap: if one_line { 0 } else { cell.wrap },
+                    ..Default::default()
+                };
+                let mut style = TextStyle::new(column_x + 5, draw_y, argb(cell.color as i32), drop);
+                style.clip = Some([
+                    column_x,
+                    draw_y.max(clip_lo_y),
+                    right,
+                    (draw_y + row.height).min(clip_hi_y),
+                ]);
+                ui.draw(&spec, &cell.text, fmt, &style, out);
+            }
+            column_x += column_width;
+        }
+        draw_y += line;
+        let _ = line;
+    }
+}
+
+/// `W3DGadgetTextEntryDraw` and `drawTextEntryText`: the text 5 pixels into the field (centred
+/// vertically for a one line field), a secret field as asterisks, scrolled left by half the field
+/// when the text is wider than it, and a two pixel caret after the text while the field or its
+/// parent has the focus, blinking.
+fn draw_entry_text(mgr: &WindowManager, id: WinId, ui: &mut TextUi, out: &mut Vec<OverlayQuad>) {
+    let w = mgr.window(id);
+    let secret = matches!(&w.gadget, GadgetData::TextEntry(e) if e.secret_text);
+    let typed = mgr.text_entry_get_text(id);
+    let text = if secret {
+        "*".repeat(typed.chars().count())
+    } else {
+        typed
+    };
+    let (ox, oy) = mgr.win_get_screen_position(id);
+    let (sw, sh) = w.size;
+    let spec = w.font.clone().unwrap_or_else(|| ui.default_font());
+    let (color, drop) = text_colors(w, true);
+    let Some(color) = color else {
+        return;
+    };
+    let start_offset = 5;
+    let width = sw - 2 * start_offset;
+    let font_height = GuiHost::font_height(ui, &spec);
+    let x = ox + start_offset;
+    let y = if w.status & WIN_STATUS_ONE_LINE != 0 {
+        oy + sh / 2 - font_height / 2
+    } else {
+        oy + start_offset
+    };
+    let text_width = if text.is_empty() {
+        0
+    } else {
+        ui.size_of(&spec, &text, 0).0
+    };
+    let (draw_x, cursor) = if text_width < width {
+        (x, x + text_width)
+    } else {
+        // Scrolled by whole half widths so the end stays in view.
+        let div = text_width / (width / 2).max(1) - 1;
+        (x - div * (width / 2), text_width - div * (width / 2) + x)
+    };
+    if !text.is_empty() {
+        let mut style = TextStyle::new(draw_x, y, color, drop);
+        style.clip = Some([x, oy, x + width, oy + sh]);
+        ui.draw(&spec, &text, TextFormat::default(), &style, out);
+    }
+    let focused = mgr.win_get_focus() == Some(id)
+        || w.parent.is_some_and(|p| mgr.win_get_focus() == Some(p));
+    if focused {
+        ui.caret_count = ui.caret_count.wrapping_add(1);
+        if (ui.caret_count >> 3) & 1 == 1 {
+            out.push(OverlayQuad::fill(
+                cursor as f32,
+                (oy + 3) as f32,
+                2.0,
+                (sh - 6) as f32,
+                color,
+            ));
+        }
+    }
 }
 
 /// The text of a whole tree of windows, back to front (a screen whose windows are all gadgets
@@ -600,5 +739,136 @@ mod tests {
             assert_eq!(GuiHost::text_height(&mut ui, "a b c d", 0), h);
             assert_eq!(GuiHost::text_height(&mut ui, "a\nb", 0), 2 * h);
         }
+    }
+
+    /// A manager with a root, a list box of the given text rows and a text entry, over a text
+    /// engine. `None` without the system font.
+    fn gadgets_with_text(
+        rows: &[&str],
+        entry: &str,
+        secret: bool,
+    ) -> Option<(WindowManager, TextUi, WinId, WinId)> {
+        use zh_client_core::gadget::Callback;
+        use zh_client_core::window::{GWS_MOUSE_TRACK, WIN_STATUS_IMAGE};
+        let mut ui = TextUi::bare();
+        ui.lib.get("Arial", 12, false)?;
+        let mut mgr = WindowManager::new(800, 600);
+        let root = mgr.win_create(None, WIN_STATUS_ENABLED, 0, 0, 400, 300);
+        mgr.window_mut(root).system = Callback::Named("Screen".into());
+        let mut gadget = |style: u32, status: u32, rect: (i32, i32, i32, i32), data: GadgetData| {
+            let w = mgr.win_create(
+                Some(root),
+                status | WIN_STATUS_ENABLED,
+                rect.0,
+                rect.1,
+                rect.2,
+                rect.3,
+            );
+            mgr.window_mut(w).style = style;
+            mgr.window_mut(w).gadget = data;
+            mgr.init_gadget(w, 7);
+            w
+        };
+        let list = gadget(
+            GWS_SCROLL_LISTBOX | GWS_MOUSE_TRACK,
+            WIN_STATUS_IMAGE,
+            (10, 10, 120, 100),
+            GadgetData::ListBox(zh_assets::wnd::ListboxData {
+                list_length: 20,
+                auto_scroll: false,
+                scroll_if_at_end: false,
+                auto_purge: false,
+                scroll_bar: true,
+                multi_select: false,
+                columns: 1,
+                column_width_percentage: Vec::new(),
+                force_select: false,
+            }),
+        );
+        let field = gadget(
+            GWS_ENTRY_FIELD,
+            0,
+            (10, 150, 120, 22),
+            GadgetData::TextEntry(zh_assets::wnd::EntryData {
+                max_text_len: 20,
+                secret_text: secret,
+                numerical_only: false,
+                alpha_numerical_only: false,
+                ascii_only: false,
+            }),
+        );
+        for (n, t) in rows.iter().enumerate() {
+            mgr.list_box_add_entry_text(&mut ui, list, t, 0xffff_0000, -1, 0, true);
+            let _ = n;
+        }
+        mgr.text_entry_set_text(&mut ui, field, entry);
+        for id in [list, field] {
+            let c = [0xffff_ffffu32 as i32, 0xff00_0000u32 as i32];
+            let w = mgr.window_mut(id);
+            w.enabled_text.color = c[0];
+            w.enabled_text.border_color = c[1];
+        }
+        Some((mgr, ui, list, field))
+    }
+
+    #[test]
+    fn list_box_rows_draw_their_text_in_their_colour_row_below_row() {
+        let Some((mgr, mut ui, list, _)) = gadgets_with_text(&["alpha", "beta"], "", false) else {
+            return;
+        };
+        let mut out = Vec::new();
+        draw_window_text(&mgr, list, &mut ui, &mut out);
+        // A shadow and a text quad for each letter of both rows.
+        assert_eq!(out.len(), 2 * ("alpha".len() + "beta".len()));
+        // The cell colour (opaque red) is the text colour of the row's letters, the shadow black.
+        assert!(out.iter().any(|q| q.color == [1.0, 0.0, 0.0, 1.0]));
+        assert!(out.iter().any(|q| q.color == [0.0, 0.0, 0.0, 1.0]));
+        // Rows run downwards from the top of the list, starting 5 pixels into the column.
+        let tops: Vec<f32> = out.iter().map(|q| q.rect[1]).collect();
+        let first = tops[..10].iter().cloned().fold(f32::MAX, f32::min);
+        let second = tops[10..].iter().cloned().fold(f32::MAX, f32::min);
+        assert!(first >= 9.0 && first < 25.0, "first row at {first}");
+        assert!(second > first + 8.0, "second row below the first: {second} vs {first}");
+        let left = out.iter().map(|q| q.rect[0]).fold(f32::MAX, f32::min);
+        assert!(left >= 14.0, "text starts inside the column: {left}");
+        // Nothing for a hidden list.
+        let mut mgr = mgr;
+        mgr.window_mut(list).status |= WIN_STATUS_HIDDEN;
+        let mut none = Vec::new();
+        draw_window_text(&mgr, list, &mut ui, &mut none);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_text_entry_draws_its_text_a_secret_one_as_asterisks_and_the_caret_blinks_when_focused() {
+        let Some((mut mgr, mut ui, _, field)) = gadgets_with_text(&[], "abc", false) else {
+            return;
+        };
+        let mut plain = Vec::new();
+        draw_window_text(&mgr, field, &mut ui, &mut plain);
+        assert_eq!(plain.len(), 2 * 3, "a shadow and a text quad a letter");
+        assert!(plain.iter().all(|q| q.rect[0] >= 14.0), "5 pixels in");
+        // Focused: the caret is an extra two pixel wide quad on alternate runs of eight draws.
+        mgr.win_set_focus(Some(field), &mut |_, _, _| true);
+        let mut carets = 0;
+        for _ in 0..16 {
+            let mut out = Vec::new();
+            draw_window_text(&mgr, field, &mut ui, &mut out);
+            if out.len() == plain.len() + 1 {
+                let c = out.last().unwrap();
+                assert!((c.rect[2] - c.rect[0] - 2.0).abs() < 1e-4);
+                carets += 1;
+            }
+        }
+        assert_eq!(carets, 8, "shown on half of the draws");
+        let Some((mgr, mut ui, _, secret)) = gadgets_with_text(&[], "abc", true) else {
+            return;
+        };
+        let mut out = Vec::new();
+        draw_window_text(&mgr, secret, &mut ui, &mut out);
+        assert_eq!(out.len(), 2 * 3);
+        // The asterisks are not the letters: their shapes are different quads.
+        let shape = |v: &[OverlayQuad]| v.iter().map(|q| (q.rect[2] - q.rect[0]) as i32).collect::<Vec<_>>();
+        assert_ne!(shape(&out), shape(&plain));
     }
 }
