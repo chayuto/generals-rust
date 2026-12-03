@@ -160,12 +160,21 @@ impl<D: Drive> Handler<'_, D> {
             let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(rw as u32, rh as u32));
         }
         let (w, h) = surface.size();
+        let _t = zh_client_core::prof::scope("DRAW total");
         if let Err(e) = self.app.frame(w, h, |scene, extras| {
+            let _t = zh_client_core::prof::scope("gpu_render");
             surface.render(scene, extras)
         }) {
             self.error = Some(e);
             event_loop.exit();
             return;
+        }
+        drop(_t);
+        if zh_client_core::prof::enabled() {
+            static DRAWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 100 == 99 {
+                eprintln!("profile: {}", zh_client_core::prof::take_report());
+            }
         }
         window.request_redraw();
     }

@@ -653,10 +653,13 @@ impl<L: Logic> App<L> {
         // pacer is asked only in a local game.
         let due = !self.logic.networked() && self.pacer.can_update_logic(true);
         let fps = if dt > 0.0 { 1.0 / dt } else { 30.0 };
-        if self
-            .logic
-            .drive(self.time_ms, fps, &mut self.outbox, due)?
-        {
+        let stepped = {
+            let _t = zh_client_core::prof::scope("logic");
+            self.logic
+                .drive(self.time_ms, fps, &mut self.outbox, due)?
+        };
+        if stepped {
+            let _t = zh_client_core::prof::scope("client_update");
             self.client_step();
             report.logic_stepped = true;
         }
@@ -670,15 +673,20 @@ impl<L: Logic> App<L> {
         if let (Some(radar), Some(sim), true) =
             (self.radar.as_mut(), self.logic.sim(), report.logic_stepped)
         {
+            let _t = zh_client_core::prof::scope("radar_observe");
             radar.observe(sim, sim.world.frame);
         }
         // `ControlBar::update`: the bar follows the selection and the logic's new state.
         let multiplayer = self.logic.networked();
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
             bar.multiplayer = multiplayer;
+            let _t = zh_client_core::prof::scope("bar_update");
             bar.update(sim, &mut self.ui, self.client_frames);
         }
-        self.sound_step(dt, report.logic_stepped);
+        {
+            let _t = zh_client_core::prof::scope("sound");
+            self.sound_step(dt, report.logic_stepped);
+        }
         self.client_frames += 1;
         Ok(report)
     }
@@ -748,14 +756,19 @@ impl<L: Logic> App<L> {
         let Some(sim) = self.logic.sim() else {
             return;
         };
-        match self.models.as_mut() {
-            Some(models) => self.client.update(sim, models, frame),
-            None => self.client.update(sim, &mut NoModels, frame),
+        {
+            let _t = zh_client_core::prof::scope("  drawables");
+            match self.models.as_mut() {
+                Some(models) => self.client.update(sim, models, frame),
+                None => self.client.update(sim, &mut NoModels, frame),
+            }
         }
         if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
+            let _t = zh_client_core::prof::scope("  effects");
             effects.update(sim, &self.client, &mut models.assets, frame);
         }
         if let Some(player) = self.shroud_player {
+            let _t = zh_client_core::prof::scope("  shroud_track");
             self.tracker.observe(sim, player, frame);
         }
         // What was selected and has died is no longer selected.

@@ -9,6 +9,7 @@
 //! exists (CI's Linux runner), [`Renderer::new`] returns `None` and callers skip.
 
 pub mod atlas;
+pub mod deflate;
 mod exec;
 pub mod font;
 pub mod overlay;

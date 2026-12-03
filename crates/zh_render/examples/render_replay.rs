@@ -313,6 +313,7 @@ fn main() -> Result<(), String> {
             tracker: &tracker,
             effects: Some(&effects),
             toggles,
+            cull: None,
         },
         Some(&mut assets),
     );

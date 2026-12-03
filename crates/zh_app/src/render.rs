@@ -242,9 +242,11 @@ pub fn with_frame_over<L: Logic, R>(
             tracker,
             effects: effects.as_ref(),
             toggles: *toggles,
+            cull: Some(view_projection(&camera, 10.0)),
         },
         models.as_mut().map(|m| &mut m.assets),
     );
+    let t_tex = zh_client_core::prof::scope("textures_ensure");
     for obj in &layers.objects {
         for g in obj.meshes.iter().flat_map(|m| &m.groups) {
             if let Some(name) = &g.texture {
@@ -255,7 +257,9 @@ pub fn with_frame_over<L: Logic, R>(
     for b in &layers.batches {
         scene.ensure_texture(&b.texture.to_ascii_lowercase(), 0);
     }
+    drop(t_tex);
     let boxes = box_instances(&layers);
+    let t_ui = zh_client_core::prof::scope("overlay_ui");
     let mut overlay = selection_overlay(sim, ui, view);
     // The control bar under the selection feedback's rectangles, over the frame.
     let bar_textures;
@@ -299,6 +303,7 @@ pub fn with_frame_over<L: Logic, R>(
             image,
         });
     }
+    drop(t_ui);
     let frame = zh_render::Scene {
         mesh: &scene.mesh,
         atlas: &scene.atlas,
@@ -326,6 +331,7 @@ pub fn draw<L: Logic>(
     height: u32,
 ) -> Result<Vec<u8>, String> {
     with_frame(app, width, height, |scene, extras| {
+        let _t = zh_client_core::prof::scope("gpu_render+readback");
         renderer.render_with(scene, extras)
     })
 }

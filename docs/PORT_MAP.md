@@ -469,6 +469,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose_trail.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/prof.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/radar.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/radar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/roads.rs` | `implemented` |
@@ -611,6 +612,7 @@
 | `zh_net` | `crates/zh_net/src/session.rs` | `implemented` |
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/deflate.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/font.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/frame.rs` | `implemented` |

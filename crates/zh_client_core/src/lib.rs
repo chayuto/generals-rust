@@ -57,6 +57,7 @@ pub mod particle_sys;
 #[cfg(test)]
 mod particle_sys_tests;
 pub mod pose;
+pub mod prof;
 pub mod pose_trail;
 pub mod radar;
 #[cfg(test)]
