@@ -32,6 +32,9 @@ pub struct Retail {
     pub fs: Arc<BigFileSystem>,
     pub game_dir: String,
     pub user_dir: String,
+    /// Whether the game plays sound, and how (`--mute`, `--volume`, `--audio-report`); sound is
+    /// off until a caller asks.
+    pub audio: crate::sound::AudioConfig,
 }
 
 /// `(game directory, user data directory)` when the game is installed there.
@@ -54,6 +57,7 @@ struct ClientData {
     water: WaterRules,
     images: zh_assets::client_ini::image::ImageCollection,
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
+    audio: crate::sound::AudioData,
 }
 
 impl ClientData {
@@ -80,6 +84,13 @@ impl ClientData {
             },
             images: loader.stores.client.images.clone(),
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
+            audio: crate::sound::AudioData {
+                settings: loader.stores.client.audio_settings.clone(),
+                misc: loader.stores.client.misc_audio.clone(),
+                events: loader.stores.client.audio_events.clone(),
+                track_names: loader.stores.client.track_names.clone(),
+                eva: loader.stores.client.eva_events.clone(),
+            },
         }
     }
 }
@@ -94,6 +105,7 @@ impl Retail {
             fs,
             game_dir,
             user_dir,
+            audio: crate::sound::AudioConfig::default(),
         })
     }
 
@@ -174,6 +186,27 @@ impl Retail {
         )
         .ok()
         .map(|bar| bar.with_art(art, data.schemes.clone()));
+        // Sound, when it is asked for: the device (or a null output) and the manager.
+        if self.audio.enabled {
+            let output = if self.audio.null_output {
+                Ok(zh_audio::AudioOutput::null(44100))
+            } else {
+                zh_audio::AudioOutput::open()
+            };
+            match output {
+                Ok(output) => {
+                    eprintln!("zh-app: sound on {}", output.device);
+                    app.sound = Some(crate::sound::AppSound::new(
+                        data.audio,
+                        Arc::clone(&self.fs),
+                        output,
+                        &self.audio,
+                        1,
+                    ));
+                }
+                Err(e) => eprintln!("zh-app: no sound: {e}"),
+            }
+        }
         Ok(app)
     }
 

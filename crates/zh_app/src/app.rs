@@ -16,9 +16,11 @@
 //! separate ([`crate::render`]) and runs once per client frame at most.
 //!
 //! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
-//! audio, the shell, the pause and speed controls, the time-frozen and
+//! the shell, the pause and speed controls, the time-frozen and
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
+//!
+//! Sound ([`crate::sound`]) follows each client frame when `App::sound` is set.
 
 use zh_client_core::frame_scene::LayerToggles;
 use zh_client_core::live_client::LiveClient;
@@ -175,6 +177,12 @@ pub struct App<L: Logic> {
     radar_messages: Vec<zh_logic::gamelogic::message_stream::GameMessage>,
     /// Every command the translators sent to the logic, for a test to look at.
     pub sent: Vec<(UnsignedInt, ReplayCommand)>,
+    /// The game's sound (`--mute` leaves it off).
+    pub sound: Option<crate::sound::AppSound>,
+    /// How much of `sent` the sound has seen.
+    sound_commands_seen: usize,
+    /// Clicks the control bar took since the sound last looked.
+    sound_clicks: u32,
 }
 
 impl<L: Logic> App<L> {
@@ -209,6 +217,9 @@ impl<L: Logic> App<L> {
             bar_events: Vec::new(),
             radar_messages: Vec::new(),
             sent: Vec::new(),
+            sound: None,
+            sound_commands_seen: 0,
+            sound_clicks: 0,
         }
     }
 
@@ -325,6 +336,10 @@ impl<L: Logic> App<L> {
         // translator), and the commands they make go to the logic with the rest.
         let bar_messages = {
             let events = std::mem::take(&mut self.bar_events);
+            self.sound_clicks += events
+                .iter()
+                .filter(|e| matches!(e.0, BarMouse::LeftDown))
+                .count() as u32;
             let mut messages = Vec::new();
             if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
                 for (kind, x, y) in events {
@@ -380,8 +395,40 @@ impl<L: Logic> App<L> {
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
             bar.update(sim, &mut self.ui, self.client_frames);
         }
+        self.sound_step(dt, report.logic_stepped);
         self.client_frames += 1;
         Ok(report)
+    }
+
+    /// The sound's frame: what the effects asked for, the selection and orders, the radar's
+    /// reactions, and the microphone.
+    fn sound_step(&mut self, dt: f32, logic_stepped: bool) {
+        let (Some(sound), Some(sim)) = (self.sound.as_mut(), self.logic.sim()) else {
+            return;
+        };
+        let requests = self
+            .effects
+            .as_mut()
+            .map(|e| std::mem::take(&mut e.sounds))
+            .unwrap_or_default();
+        let reactions: &[_] = self.radar.as_ref().map_or(&[], |r| r.reactions.as_slice());
+        let commands = &self.sent[self.sound_commands_seen.min(self.sent.len())..];
+        sound.step(crate::sound::SoundInput {
+            sim,
+            dt,
+            logic_stepped,
+            frame: self.logic.frame(),
+            view: &self.view,
+            viewer: self.shroud_player.unwrap_or(self.local_player),
+            requests,
+            selected: &self.ui.selected,
+            commands,
+            // The radar's reactions are of the last logic frame only.
+            reactions: if logic_stepped { reactions } else { &[] },
+            insufficient_funds: self.ui.eva_insufficient_funds,
+            clicks: std::mem::take(&mut self.sound_clicks),
+        });
+        self.sound_commands_seen = self.sent.len();
     }
 
     /// `GameClient::step`: the drawables and the effects follow the logic frame that just ran.

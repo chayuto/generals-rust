@@ -710,7 +710,7 @@ impl AudioManager {
     }
 
     /// `playAudioEvent`: the voice for a request.
-    fn play_audio_event(&mut self, mut ev: AudioEventRTS) {
+    fn play_audio_event(&mut self, ev: AudioEventRTS) {
         let Some(info) = ev.info.clone() else { return };
         let sound_type = info.sound_type;
         let positional = sound_type == AT_SOUND_EFFECT && ev.is_positional();

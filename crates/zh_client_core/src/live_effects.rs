@@ -28,7 +28,11 @@
 //! The client random stream is the manager's own ([`ParticleSystemManager::rng`]); nothing here
 //! writes to the simulation, which is read through a shared reference.
 //!
-//! Not done: sounds, tracers, light pulses, view shakes and scorches (the [`FxHost`] calls are
+//! Sounds are not played here: the `SoundFXNugget` calls of [`FxHost`] and the weapon's
+//! `FireSound` are queued as [`SoundRequest`]s in [`LiveEffects::sounds`] for the app's audio
+//! (`zh_audio`) to play. `AudioManager::addAudioEvent` is the C++ call.
+//!
+//! Not done: tracers, light pulses, view shakes and scorches (the [`FxHost`] calls are
 //! dropped), the weapon FX bone (shots play at the drawable's origin), the `FxListAtBonePos` and
 //! ray effect nuggets, welding sparks, and following a bone's animation after a state's systems
 //! are made.
@@ -115,6 +119,18 @@ impl EventQueue {
     }
 }
 
+/// A sound the effects ask for (`TheAudio->addAudioEvent`): the event name and where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundRequest {
+    pub name: String,
+    pub position: Option<Coord3D>,
+    /// The object the sound follows (a weapon's fire sound follows the shooter).
+    pub object: Option<ObjectId>,
+    pub player_index: Option<Int>,
+    /// `FireSoundLoopTime` in frames: the sound loops while the weapon keeps firing.
+    pub loop_frames: UnsignedInt,
+}
+
 /// What the run did, for logs and tests.
 #[derive(Debug, Clone, Default)]
 pub struct EffectStats {
@@ -148,6 +164,8 @@ pub struct LiveEffects {
     /// The player whose view it is: the effects of what is fogged or shrouded to them are skipped.
     pub local_player: Option<Int>,
     pub stats: EffectStats,
+    /// The sounds asked for since the app last took them (`std::mem::take`).
+    pub sounds: Vec<SoundRequest>,
     /// Where the last weapon or triggered effect was played (for a camera to look at).
     pub last_fx: Option<Coord3D>,
 }
@@ -185,11 +203,22 @@ impl ParticleHost for SimHost<'_> {
     }
 }
 
-/// The calls of the nuggets that are not particles: dropped (see the module comment).
-struct DroppedFx<'a>(&'a SimContext);
+/// The calls of the nuggets that are not particles: sounds are queued, the rest dropped (see the
+/// module comment).
+struct DroppedFx<'a>(&'a SimContext, &'a mut Vec<SoundRequest>);
 
 impl FxHost for DroppedFx<'_> {
-    fn play_sound(&mut self, _: &str, _: Option<&Coord3D>, _: Option<Int>) {}
+    fn play_sound(&mut self, name: &str, position: Option<&Coord3D>, player_index: Option<Int>) {
+        if !name.is_empty() {
+            self.1.push(SoundRequest {
+                name: name.to_owned(),
+                position: position.copied(),
+                object: None,
+                player_index,
+                loop_frames: 0,
+            });
+        }
+    }
     fn create_tracer(&mut self, _: &TracerRequest) {}
     fn create_light_pulse(
         &mut self,
@@ -255,6 +284,7 @@ impl LiveEffects {
             tracked: BTreeMap::new(),
             local_player: None,
             stats: EffectStats::default(),
+            sounds: Vec::new(),
             last_fx: None,
         }
     }
@@ -285,6 +315,16 @@ impl LiveEffects {
             let Some(t) = sim.rules.weapon_store.find_weapon_template(&weapon) else {
                 continue;
             };
+            // `FiringTracker::shotFired`: the weapon's fire sound follows the shooter.
+            if !is_detonation && !t.fire_sound.is_empty() {
+                self.sounds.push(SoundRequest {
+                    name: t.fire_sound.clone(),
+                    position: Some(*rec.thing.get_position()),
+                    object: Some(source),
+                    player_index: sim.player_of_team(rec.team_id).map(|p| p.index),
+                    loop_frames: t.fire_sound_loop_time,
+                });
+            }
             let vet = rec.experience_tracker.get_veterancy_level() as usize;
             let name = if is_detonation {
                 &t.projectile_detonation_fx[vet]
@@ -303,7 +343,7 @@ impl LiveEffects {
                 continue;
             }
             let mtx = *rec.thing.get_transform_matrix();
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx(sim, &mut self.sounds);
             for n in &list.nuggets {
                 do_fx_pos(
                     n,
@@ -335,7 +375,7 @@ impl LiveEffects {
             if !position_clear(sim, player, pos) {
                 continue;
             }
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx(sim, &mut self.sounds);
             for n in &list.nuggets {
                 do_fx_pos(
                     n,
@@ -390,7 +430,7 @@ impl LiveEffects {
             }
             let primary = fx_object(sim, victim_rec);
             let secondary = source_rec.map(|r| fx_object(sim, r));
-            let mut env = DroppedFx(sim);
+            let mut env = DroppedFx(sim, &mut self.sounds);
             for n in &list.nuggets {
                 do_fx_obj(
                     n,

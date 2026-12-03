@@ -3,6 +3,9 @@
 //!   zh-app --replay R [--frames A:B] [--every N] [--out DIR] [--offscreen] [--size WxH]
 //!   zh-app --skirmish MAP [--human T] [--ai T] [--seed S] [--frames A:B] [--every N] [--out DIR] [--offscreen]
 //!   zh-app --replay R --window            (opens a window: the owner runs this)
+//!   zh-app --replay R --audio-report [--frames A:B]   (no window: mixes the sound to nothing and counts it)
+//!
+//! A window plays sound unless `--mute`; `--volume F` (0 to 1) is the master volume.
 //!
 //! `--offscreen` writes every Nth logic frame of `A:B` as `frame_<n>.png` in `DIR` and never opens
 //! a window. The pictures show retail content: write them outside the repository.
@@ -16,7 +19,8 @@ use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
 use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app (--replay NAME | --skirmish MAP) [--frames A:B] [--every N] \
-[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] (--offscreen | --window)";
+[--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] [--mute] [--volume F] \
+(--offscreen | --window | --audio-report)";
 
 #[derive(Default)]
 struct Args {
@@ -33,6 +37,12 @@ struct Args {
     window: bool,
     /// `--player N`: show what player N sees (the shroud and fog of war).
     player: Option<i32>,
+    /// `--mute`: no sound.
+    mute: bool,
+    /// `--volume F`: the master volume.
+    volume: f32,
+    /// `--audio-report`: run without a window, mix the sound to a null output and count it.
+    audio_report: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -42,6 +52,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         human: 1,
         ai: 2,
         seed: 1,
+        volume: 0.8,
         ..Args::default()
     };
     let mut args = args.peekable();
@@ -90,6 +101,14 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                         .map_err(|_| "--player N is a number")?,
                 )
             }
+            "--mute" => a.mute = true,
+            "--volume" => {
+                a.volume = value("--volume")?
+                    .parse::<f32>()
+                    .map_err(|_| "--volume F is a number")?
+                    .clamp(0.0, 1.0)
+            }
+            "--audio-report" => a.audio_report = true,
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
             "--help" | "-h" => return Err(String::new()),
@@ -98,6 +117,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     if a.replay.is_some() == a.skirmish.is_some() {
         return Err("name one of --replay and --skirmish".into());
+    }
+    if a.audio_report {
+        if a.offscreen || a.window || a.mute {
+            return Err("--audio-report goes without --offscreen, --window and --mute".into());
+        }
+        return Ok(a);
     }
     if a.offscreen == a.window {
         return Err("name one of --offscreen and --window".into());
@@ -142,7 +167,12 @@ fn run() -> Result<(), String> {
         Err(m) if m.is_empty() => return Err(USAGE.into()),
         Err(m) => return Err(format!("{m}\n{USAGE}")),
     };
-    let retail = Retail::open()?;
+    let mut retail = Retail::open()?;
+    retail.audio = zh_app::sound::AudioConfig {
+        enabled: !args.mute && (args.window || args.audio_report),
+        null_output: args.audio_report,
+        master: args.volume,
+    };
     let (w, h) = (args.size.0 as i32, args.size.1 as i32);
     if let Some(name) = &args.replay {
         let bytes = retail.replay_bytes(name)?;
@@ -168,7 +198,62 @@ fn run() -> Result<(), String> {
     drive(&mut app, &args, None)
 }
 
+/// Plays the game to the frames asked for with the sound going to a null output, and prints what
+/// the sound did. A skirmish has no one to click: once an object with a select voice is there it
+/// is selected, and 30 frames later a move order is noted, standing in for the clicks.
+fn run_audio_report(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<u32>) -> Result<(), String> {
+    let (_, last) = args.frames.unwrap_or((0, limit.unwrap_or(900)));
+    let scripted = app.logic.session.replay().is_none();
+    let mut selected_at: Option<u32> = None;
+    let mut moved = false;
+    while app.logic.frame() <= last {
+        let frame = app.logic.frame();
+        if scripted && selected_at.is_none() && frame >= 90 {
+            if let Some((id, owner)) = zh_app::sound::first_voiced_object(&app.logic.session.state.sim) {
+                app.local_player = owner;
+                app.set_viewer(Some(owner));
+                app.ui.selected = vec![id];
+                selected_at = Some(frame);
+            }
+        }
+        if scripted && !moved && selected_at.is_some_and(|f| frame >= f + 30) {
+            let cmd = zh_common::io::recorder::ReplayCommand::new(
+                zh_logic::gamelogic::message_stream::GameMessageType::MsgDoMoveto as i32,
+                app.local_player,
+            );
+            app.sent.push((frame, cmd));
+            moved = true;
+        }
+        app.tick(1.0 / 30.0)?;
+    }
+    let sound = app.sound.as_ref().ok_or("no sound was made")?;
+    println!("{}", sound.summary());
+    if let Some(e) = &app.effects {
+        println!(
+            "  effects: weapon fire {} detonation {} triggered {} damage {}; frame {}",
+            e.stats.weapon_fire,
+            e.stats.detonation,
+            e.stats.triggered,
+            e.stats.damage,
+            app.logic.frame()
+        );
+    }
+    let mut top: Vec<_> = sound.manager.stats.played_by_event.iter().collect();
+    top.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    for (name, n) in top.into_iter().take(12) {
+        println!("  {n:5} {name}");
+    }
+    println!("  eva: {:?}", sound.eva.played);
+    for f in sound.manager.library.failures.iter().take(5) {
+        println!("  failed: {f}");
+    }
+    Ok(())
+}
+
 fn drive(app: &mut App<SessionLogic<'_>>, args: &Args, limit: Option<u32>) -> Result<(), String> {
+    if args.audio_report {
+        return run_audio_report(app, args, limit);
+    }
     if args.window {
         return window::run(app, limit);
     }
