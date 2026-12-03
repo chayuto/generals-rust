@@ -366,7 +366,7 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/gamelogic/save_game.rs`
 
-- state: comment: The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, some module blocks in `GameLogic` differ, and a reference engine would not
+- client: comment: The file this writes lacks the `UNWRITTEN_BLOCKS` (they have no port), some module blocks in `GameLogic` differ, and it ends with the port's own block
 
 ### `crates/zh_logic/src/gamelogic/save_logic.rs`
 

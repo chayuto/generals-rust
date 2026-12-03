@@ -3,9 +3,9 @@
 //! `crates/zh_logic/tests/golden_save_game.rs`). The file framing and the blocks of
 //! `GameState`, `CampaignManager` and `GameStateMap` are in `zh_common::xfer`.
 //!
-//! The file this writes is not yet complete: `UNWRITTEN_BLOCKS` have no port, some
-//! module blocks in `GameLogic` differ, and a reference engine would not load it.
-//! Loading is `load_game`.
+//! The file this writes lacks the `UNWRITTEN_BLOCKS` (they have no port), some
+//! module blocks in `GameLogic` differ, and it ends with the port's own block
+//! (`save_extra`), so a reference engine would refuse it. Loading is `load_game`.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +14,7 @@ use zh_common::xfer::game_state::{CampaignState, SaveDate, SaveGameInfo, SaveWri
 use zh_common::xfer::game_state_map::{GameStateMapSave, MapDirs};
 use zh_common::xfer::{Snapshot, Xfer, XferError};
 
+use crate::gamelogic::save_extra::{save_extra, EXTRA_BLOCK};
 use crate::gamelogic::save_logic::save_logic;
 use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::gamelogic::session::GameSession;
@@ -301,6 +302,8 @@ pub fn save_game(
         .map_err(within("CHUNK_SidesList"))?;
     file.block("CHUNK_Partition", |x| sim.world.partition.xfer(x))
         .map_err(within("CHUNK_Partition"))?;
+    file.block(EXTRA_BLOCK, |x| save_extra(sim, x))
+        .map_err(within(EXTRA_BLOCK))?;
     file.finish().map_err(within("SG_EOF"))
 }
 

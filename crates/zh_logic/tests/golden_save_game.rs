@@ -26,6 +26,7 @@ use zh_common::xfer::game_state_map::MapDirs;
 use zh_common::xfer::{Snapshot, Xfer, XferSave};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
+use zh_logic::gamelogic::save_extra::EXTRA_BLOCK;
 use zh_logic::gamelogic::save_game::{save_game, SaveInputs, UNWRITTEN_BLOCKS};
 use zh_logic::gamelogic::save_object::{save_object, ObjectSaveEnv, SavedObject};
 use zh_logic::gamelogic::session::GameSession;
@@ -472,7 +473,9 @@ fn retail_saves_match_the_reference_block_by_block() {
                 let stem = name.trim_end_matches(".rep");
                 std::fs::write(format!("{dir}/{stem}.f{frame:04}.sav"), file).expect("dump");
             }
-            let written = read_blocks(file).expect("framing");
+            // The port's own last block has no counterpart in the reference's file.
+            let mut written = read_blocks(file).expect("framing");
+            assert_eq!(written.pop().map(|b| b.0), Some(EXTRA_BLOCK.to_owned()));
             let tokens: Vec<_> = written.iter().map(|b| b.0.as_str()).collect();
             let expected: Vec<_> = blocks
                 .iter()

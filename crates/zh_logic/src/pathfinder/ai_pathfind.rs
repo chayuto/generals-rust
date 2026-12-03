@@ -917,6 +917,23 @@ impl Pathfinder {
         self.queue_tail = 0;
     }
 
+    /// The path request ring: the ids, the head and the tail. No block of the
+    /// reference's save holds it; the port's own extra block does.
+    pub fn queue_state(&self) -> (Vec<ObjectId>, Int, Int) {
+        (self.queued_requests.to_vec(), self.queue_head, self.queue_tail)
+    }
+
+    /// Puts the ring back as [`Self::queue_state`] gave it.
+    pub fn set_queue_state(&mut self, ids: &[ObjectId], head: Int, tail: Int) -> bool {
+        if ids.len() != self.queued_requests.len() {
+            return false;
+        }
+        self.queued_requests.copy_from_slice(ids);
+        self.queue_head = head;
+        self.queue_tail = tail;
+        true
+    }
+
     pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut extent = [0u8; 16];
         let values = [

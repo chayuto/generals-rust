@@ -33,7 +33,15 @@ use zh_client_core::model_draw::{AnimInfo, RenderEnv, RenderKind};
 use zh_client_core::shroud::ShroudTracker;
 use zh_common::io::recorder::ReplayCommand;
 use zh_common::types::{Int, UnsignedInt};
+use zh_common::types::DrawableId;
+use zh_common::xfer::game_state::{CampaignState, SaveDate};
+use zh_common::xfer::game_state_map::MapDirs;
+use zh_logic::gamelogic::load_game::load_game;
+use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::{Checkpoint, GameSession};
+
+/// `GAME_SKIRMISH`.
+const GAME_SKIRMISH: i32 = 0;
 use zh_logic::sim::SimContext;
 
 use crate::host::{AppHost, UiState};
@@ -80,7 +88,23 @@ pub trait Logic {
     fn take_notices(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// The saved game of the world as it stands, and the text of the setup that started it
+    /// (kept beside the file). A replay has nothing to save.
+    fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
+        Err("this game cannot be saved".to_owned())
+    }
+    /// Starts the game again (the one of `setup`, or this one) and loads the saved game into
+    /// it: `GameState::loadGame`.
+    fn load_game(&mut self, _bytes: &[u8], _setup: Option<&str>) -> Result<(), String> {
+        Err("this game cannot load a saved game".to_owned())
+    }
 }
+
+/// What starts a skirmish again for a load: the game, the map's path and the map's bytes.
+pub type Restart<'r> = Box<
+    dyn Fn(&crate::skirmish::SkirmishSetup) -> Result<(GameSession<'r>, String, Vec<u8>), String>
+        + 'r,
+>;
 
 /// A real game: a [`GameSession`], recording the CRC checkpoints it takes.
 pub struct SessionLogic<'r> {
@@ -88,6 +112,14 @@ pub struct SessionLogic<'r> {
     pub checkpoints: Vec<Checkpoint>,
     /// The network side of a LAN game; `None` in a local game or a replay.
     pub net: Option<crate::net_game::NetGate>,
+    /// The skirmish being played, for a save to keep and a load to start again.
+    pub setup: Option<crate::skirmish::SkirmishSetup>,
+    /// The map's path and bytes, which a save holds.
+    pub map: Option<(String, Vec<u8>)>,
+    /// The user data directory (`Save` and `Maps` are under it).
+    pub user_dir: String,
+    /// Starts a skirmish of a setup afresh (a skirmish game only).
+    pub restart: Option<Restart<'r>>,
 }
 
 impl<'r> SessionLogic<'r> {
@@ -96,6 +128,10 @@ impl<'r> SessionLogic<'r> {
             session,
             checkpoints: Vec::new(),
             net: None,
+            setup: None,
+            map: None,
+            user_dir: String::new(),
+            restart: None,
         }
     }
 }
@@ -147,6 +183,57 @@ impl Logic for SessionLogic<'_> {
     }
     fn take_notices(&mut self) -> Vec<String> {
         self.net.as_mut().map_or_else(Vec::new, |n| n.take_notices())
+    }
+    fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
+        if self.session.replay().is_some() {
+            return Err("a replay cannot be saved".to_owned());
+        }
+        let (path, map) = self.map.clone().ok_or("this game has no map to save")?;
+        let drawable_ids = std::collections::BTreeMap::new();
+        let inputs = SaveInputs {
+            date: SaveDate::default(),
+            description: Vec::new(),
+            campaign: CampaignState::default(),
+            map_path: &path,
+            map: &map,
+            dirs: MapDirs {
+                save: &format!("{}/Save/", self.user_dir),
+                maps: "Maps",
+                user_maps: &format!("{}/Maps", self.user_dir),
+            },
+            game_mode: GAME_SKIRMISH,
+            drawable_id_counter: DrawableId(1),
+            drawable_ids: &drawable_ids,
+            wide_chars_32: true,
+        };
+        let bytes = self
+            .session
+            .save(&inputs)
+            .map_err(|e| format!("the game did not save: {e:?}"))?;
+        Ok((bytes, self.setup.as_ref().map(|s| s.to_text())))
+    }
+    fn load_game(&mut self, bytes: &[u8], setup: Option<&str>) -> Result<(), String> {
+        let restart = self.restart.as_ref().ok_or("this game cannot load a saved game")?;
+        let setup = match setup {
+            Some(text) => crate::skirmish::SkirmishSetup::from_text(text)?,
+            None => self.setup.clone().ok_or("no setup to start the game again")?,
+        };
+        let (mut fresh, path, map) = restart(&setup)?;
+        {
+            let (sim, parts) = fresh.save_parts();
+            load_game(sim, parts, bytes, &map, true)
+                .map_err(|e| format!("the saved game did not load: {e:?}"))?;
+        }
+        // The client's sink belongs to the app, not to the game.
+        std::mem::swap(
+            &mut fresh.state.sim.client,
+            &mut self.session.state.sim.client,
+        );
+        self.session = fresh;
+        self.checkpoints.clear();
+        self.setup = Some(setup);
+        self.map = Some((path, map));
+        Ok(())
     }
 }
 
@@ -246,6 +333,10 @@ pub struct App<L: Logic> {
     sound_commands_seen: usize,
     /// Clicks the control bar took since the sound last looked.
     sound_clicks: u32,
+    /// Where saved games are kept (`<user data>/Save`); `None` for a game that has none.
+    pub save_dir: Option<std::path::PathBuf>,
+    /// What the last save or load said, for the interface to show.
+    pub save_message: Option<String>,
 }
 
 impl<L: Logic> App<L> {
@@ -285,6 +376,8 @@ impl<L: Logic> App<L> {
             sound: None,
             sound_commands_seen: 0,
             sound_clicks: 0,
+            save_dir: None,
+            save_message: None,
         }
     }
 
@@ -381,6 +474,18 @@ impl<L: Logic> App<L> {
                 self.ui.place_start = None;
                 return;
             }
+        }
+        // The quick save and quick load keys (the reference has none).
+        match event {
+            InputEvent::KeyDown(crate::saves::KEY_QUICK_SAVE) => {
+                self.save_message = Some(crate::saves::message(self.quick_save()));
+                return;
+            }
+            InputEvent::KeyDown(crate::saves::KEY_QUICK_LOAD) => {
+                self.save_message = Some(crate::saves::message(self.quick_load()));
+                return;
+            }
+            _ => {}
         }
         self.input.push(event, self.time_ms);
     }

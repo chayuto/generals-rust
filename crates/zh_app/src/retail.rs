@@ -28,6 +28,7 @@ use crate::skirmish::SkirmishSetup;
 use crate::view::{TacticalView, ViewSettings};
 
 /// The installed game: its archives, mounted.
+#[derive(Clone)]
 pub struct Retail {
     pub fs: Arc<BigFileSystem>,
     pub game_dir: String,
@@ -170,6 +171,7 @@ impl Retail {
         let target = camera_target(&session.state.sim);
         let view = TacticalView::new(data.view, width, height, target);
         let mut app = App::new(SessionLogic::new(session), view);
+        app.save_dir = Some(Path::new(&self.user_dir).join("Save"));
         if draw {
             let read = self.file_reader();
             let reader = Arc::clone(&read);
@@ -283,9 +285,33 @@ impl Retail {
             .ok_or_else(|| format!("the map {} is not installed", setup.map))?;
         parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
         let map_bytes = parms.map.bytes.clone();
+        let map_path = parms.map.path.clone();
         let session = GameSession::start(loader, parms, None)
             .map_err(|e| format!("the game did not start: {e:?}"))?;
-        self.finish(session, &map_bytes, data, width, height, draw)
+        let mut app = self.finish(session, &map_bytes, data, width, height, draw)?;
+        app.logic.setup = Some(setup.clone());
+        app.logic.map = Some((map_path, map_bytes));
+        app.logic.user_dir = self.user_dir.clone();
+        let retail = self.clone();
+        app.logic.restart = Some(Box::new(move |setup| retail.start_session(setup)));
+        Ok(app)
+    }
+
+    /// A new session of a skirmish with no client around it, with its map's path and bytes:
+    /// what a load starts the saved game into.
+    pub fn start_session(
+        &self,
+        setup: &SkirmishSetup,
+    ) -> Result<(GameSession<'static>, String, Vec<u8>), String> {
+        let loader = self.loader();
+        let options = setup.to_options()?;
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or_else(|| format!("the map {} is not installed", setup.map))?;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let (path, bytes) = (parms.map.path.clone(), parms.map.bytes.clone());
+        let session = GameSession::start(loader, parms, None)
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        Ok((session, path, bytes))
     }
 }
 

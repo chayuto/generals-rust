@@ -55,6 +55,84 @@ pub struct SkirmishSetup {
 }
 
 impl SkirmishSetup {
+    /// The setup as lines of `key=value`, kept beside a saved game so that loading it can
+    /// start the same game first.
+    pub fn to_text(&self) -> String {
+        let slot = |s: &SlotSetup| format!("{},{},{},{}", s.player_template, s.color, s.start_pos, s.team);
+        let mut out = format!(
+            "map={}\nseed={}\ncash={}\nhuman={}\n",
+            self.map,
+            self.seed,
+            self.starting_cash,
+            slot(&self.human)
+        );
+        for (s, level) in &self.ais {
+            let level = match level {
+                AiLevel::Easy => "easy",
+                AiLevel::Medium => "medium",
+                AiLevel::Hard => "hard",
+            };
+            out += &format!("ai={},{level}\n", slot(s));
+        }
+        out
+    }
+
+    /// Reads [`Self::to_text`].
+    pub fn from_text(text: &str) -> Result<Self, String> {
+        fn slot(v: &str) -> Result<SlotSetup, String> {
+            let n: Vec<i32> = v
+                .split(',')
+                .take(4)
+                .map(|p| p.trim().parse().map_err(|_| format!("bad slot {v}")))
+                .collect::<Result<_, _>>()?;
+            match n[..] {
+                [player_template, color, start_pos, team] => Ok(SlotSetup {
+                    player_template,
+                    color,
+                    start_pos,
+                    team,
+                }),
+                _ => Err(format!("bad slot {v}")),
+            }
+        }
+        let mut setup = SkirmishSetup {
+            map: String::new(),
+            seed: 0,
+            starting_cash: 0,
+            human: SlotSetup {
+                player_template: 0,
+                color: 0,
+                start_pos: 0,
+                team: -1,
+            },
+            ais: Vec::new(),
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match key {
+                "map" => setup.map = value.to_owned(),
+                "seed" => setup.seed = value.parse().map_err(|_| "bad seed")?,
+                "cash" => setup.starting_cash = value.parse().map_err(|_| "bad cash")?,
+                "human" => setup.human = slot(value)?,
+                "ai" => {
+                    let level = match value.rsplit(',').next() {
+                        Some("easy") => AiLevel::Easy,
+                        Some("hard") => AiLevel::Hard,
+                        _ => AiLevel::Medium,
+                    };
+                    setup.ais.push((slot(value)?, level));
+                }
+                _ => {}
+            }
+        }
+        if setup.map.is_empty() {
+            return Err("the setup names no map".into());
+        }
+        Ok(setup)
+    }
+
     /// The `GameInfo` of the setup: the human in slot 0 (the local slot), the AIs after it.
     pub fn to_options(&self) -> Result<GameOptions, String> {
         if self.ais.len() + 1 > MAX_SLOTS {
@@ -122,6 +200,19 @@ mod tests {
         );
         assert_eq!(o.slots[3].state, slot_state::CLOSED);
         assert_eq!((o.seed, o.starting_cash), (7, 10_000));
+    }
+
+    #[test]
+    fn a_setup_reads_back_from_its_text() {
+        let setup = SkirmishSetup {
+            map: "Tournament Desert".into(),
+            seed: 7,
+            starting_cash: 10_000,
+            human: slot(2, 0),
+            ais: vec![(slot(3, 1), AiLevel::Hard), (slot(4, 2), AiLevel::Easy)],
+        };
+        assert_eq!(SkirmishSetup::from_text(&setup.to_text()), Ok(setup));
+        assert!(SkirmishSetup::from_text("seed=1").is_err());
     }
 
     #[test]

@@ -36,7 +36,7 @@ use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::gamelogic::game_crc::{game_crc, CrcStrings};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
-use zh_logic::gamelogic::load_game::{load_blocks, load_game, LoadError};
+use zh_logic::gamelogic::load_game::{load_blocks, load_game, LoadError, CLIENT_STATE};
 use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::player::player::Player;
@@ -350,20 +350,23 @@ fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'
         let pathfinder = sim.world.pathfinder.as_ref().expect("pathfinder");
         assert_eq!(pathfinder.cumulative_cells_allocated, 0, "{name}");
     }
-    // A retail transfer build loads the objects too.
+    // The objects load in either build (versions 10 and 11); the port's own last
+    // block follows the partition.
     let mut expected = LOADED.to_vec();
-    if cfg!(feature = "retail-xfer-save") {
-        expected.insert(6, "CHUNK_GameLogic");
+    expected.insert(6, "CHUNK_GameLogic");
+    let mut got: Vec<&str> = loaded.loaded.iter().map(String::as_str).collect();
+    if std::env::var("LOAD_GAME_REF").is_err() {
+        assert_eq!(got.pop(), Some("CHUNK_ZhExtra"), "{name}");
     }
-    assert_eq!(loaded.loaded, expected, "{name}");
-    let missing: Vec<&str> = loaded.not_loaded.iter().map(|n| n.block.as_str()).collect();
-    assert_eq!(missing[0], "CHUNK_GameLogic", "{name}");
-    assert!(!loaded.team_members.is_empty(), "{name}");
-    assert_eq!(
-        loaded.logic.is_some(),
-        cfg!(feature = "retail-xfer-save"),
-        "{name}"
+    assert_eq!(got, expected, "{name}");
+    // Only the client's blocks of the reference's own files are left.
+    assert!(
+        loaded.not_loaded.iter().all(|n| n.reason == CLIENT_STATE),
+        "{name}: {:?}",
+        loaded.not_loaded
     );
+    assert!(!loaded.team_members.is_empty(), "{name}");
+    assert!(loaded.logic.is_some(), "{name}");
     if let Some(logic) = &loaded.logic {
         eprintln!(
             "{name}: {} objects, {} module blocks",
@@ -470,13 +473,10 @@ fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'
     }
     assert!(report.is_empty(), "{}", report.join("\n"));
 
-    // The whole file must be refused while a part has no loader.
+    // The whole file loads, as far as its modules do.
     let (sim, parts) = target.session.save_parts();
-    let refused = load_game(sim, parts, file, &map, true);
-    assert!(
-        matches!(refused, Err(LoadError::Incomplete { .. })),
-        "{name}: {refused:?}"
-    );
+    let whole = load_game(sim, parts, file, &map, true);
+    assert!(whole.is_ok(), "{name}: {whole:?}");
     let (sim, parts) = target.session.save_parts();
     let other = load_blocks(sim, parts, file, &map[1..], true);
     assert!(matches!(other, Err(LoadError::OtherMap)), "{name}");
@@ -811,7 +811,9 @@ fn play_beside(name: &str, original: &mut GameSession<'_>, loaded: &mut GameSess
 const MATCHED: [(&str, &str, u32); 7] = [
     ("defcon6.rep 9000", "objects", 1),
     ("defcon6.rep 9000", "seed", 1),
-    ("defcon6.rep 9000", "ai", 1),
+    // The port's own block now puts back the AI groups the reference loses, which this
+    // comparison (made as the reference loads) counts as a difference at once.
+    ("defcon6.rep 9000", "ai", 0),
     ("defcon6.rep 9000", "partition", 6),
     ("defcon6.rep 9000", "players", 33),
     ("defcon6.rep", "objects", 445),

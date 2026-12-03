@@ -78,6 +78,10 @@ impl BehaviorModule for InactiveBody {
 
     fn load_post_process(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
 
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+
     fn as_body(&self) -> Option<&dyn BodyFacet> {
         Some(self)
     }

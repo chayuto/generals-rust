@@ -33,6 +33,7 @@ pub mod program;
 pub mod radar_ui;
 pub mod render;
 pub mod retail;
+pub mod saves;
 pub mod selection_ui;
 pub mod shell;
 pub mod shell_menus;
