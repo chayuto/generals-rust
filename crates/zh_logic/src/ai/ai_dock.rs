@@ -94,6 +94,15 @@ impl DockMachine {
         &mut self.moves[(id & 7) as usize]
     }
 
+    /// What the reference's save leaves out: `AIDockProcessDockState::m_nextDockActionFrame`
+    /// (its comment says a save in the middle of docking loses it), the frame a state was
+    /// entered and the drone. The port's extra block holds them.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        xfer.xfer_unsigned_int(&mut self.enter_frame)?;
+        xfer.xfer_unsigned_int(&mut self.next_action_frame)?;
+        xfer.xfer_object_id(&mut self.drone_id)
+    }
+
     /// `AIDockMachine::xfer` with `StateMachine::xfer`.
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
         let mut version: XferVersion = 1;

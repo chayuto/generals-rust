@@ -281,7 +281,7 @@ fn load_tail(
     }
     file_set.xfer(&mut x.clone())?;
     object.weapon_set.xfer(x)?;
-    let kept = object
+    let kept: Vec<usize> = object
         .weapon_set
         .weapons
         .iter()
@@ -290,6 +290,13 @@ fn load_tail(
         .filter(|(_, (now, file))| now.is_some() && file.is_none())
         .map(|(slot, _)| slot)
         .collect();
+    // The reference's loader leaves such a weapon in place, which makes a loaded
+    // dozer differ from the one that was saved. A saved game must play on as it
+    // was, so the slot the file has empty is emptied (a retail file's weapons are
+    // then not the reference's, which is the reference's defect).
+    for &at in &kept {
+        object.weapon_set.weapons[at] = None;
+    }
     // The power bits follow from the modules; saving again checks them.
     let mut powers = BitFlags::<SPECIALPOWER_COUNT>::new();
     powers.xfer_named(x, &SPECIAL_POWER_NAMES)?;
@@ -538,8 +545,9 @@ fn restore_tunnel_contents(sim: &mut SimContext) -> Result<(), XferError> {
     Ok(())
 }
 
-/// `GameLogic::xfer` in `XFER_LOAD`, into a world without objects. Version 10 only:
-/// what a retail transfer build writes.
+/// `GameLogic::xfer` in `XFER_LOAD`, into a world without objects. Version 10 is
+/// what a retail transfer build writes (objects in list order), version 11 what any
+/// other build writes (the last object first, so the list needs no turning).
 pub fn load_logic(
     sim: &mut SimContext,
     teams: &TeamFactory,
@@ -548,9 +556,9 @@ pub fn load_logic(
     wide_chars_32: bool,
 ) -> Result<LoadedLogic, XferError> {
     require(sim.world.objects.world_iter().next().is_none())?;
-    let mut version: XferVersion = 10;
-    x.xfer_version(&mut version, 10)?;
-    require(version == 10)?;
+    let mut version: XferVersion = 11;
+    x.xfer_version(&mut version, 11)?;
+    require(version == 10 || version == 11)?;
     x.xfer_unsigned_int(&mut sim.world.frame)?;
 
     let mut toc_version: XferVersion = 1;
@@ -589,7 +597,9 @@ pub fn load_logic(
         )?;
     }
     // Each object went to the head of the list; version 10 turns it around.
-    sim.world.objects.reverse_world_list();
+    if version <= 10 {
+        sim.world.objects.reverse_world_list();
+    }
     load_tail_of_logic(sim, campaign, x)?;
 
     // `Object::loadPostProcess`.
@@ -621,9 +631,36 @@ pub fn load_logic(
 /// and queued paths. It changes what the modules save, so it follows
 /// [`verify_objects`].
 pub fn post_process_ai(sim: &mut SimContext) {
+    post_process_ai_as(sim, false);
+}
+
+/// [`post_process_ai`] for a file with the port's own extra block, which holds what
+/// the reference's loader loses: the goal cells are reserved as they were.
+pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
+    let call = if exact {
+        AiCall::LoadPostProcessExact
+    } else {
+        AiCall::LoadPostProcess
+    };
     let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
+    for &slot in &slots {
+        sim.call_ai(slot, &call);
+    }
+    // A chinook's AI mirrors whether its contain module has riders waiting to board
+    // or leave; the reference asks the module each time, so no block holds it.
     for slot in slots {
-        sim.call_ai(slot, &AiCall::LoadPostProcess);
+        let Some(contain) = sim.world.objects.get(slot).and_then(|o| o.contain_slot) else {
+            continue;
+        };
+        let mut waiting = None;
+        let _ = sim.dispatch_module(contain, |module, _, _| {
+            if let Some(contain) = module.as_contain_mut() {
+                waiting = Some(contain.has_objects_wanting_to_enter_or_exit() != FALSE);
+            }
+        });
+        if let Some(waiting) = waiting {
+            crate::modules::update::chinook_ai_update::note_passengers_waiting(sim, slot, waiting);
+        }
     }
 }
 

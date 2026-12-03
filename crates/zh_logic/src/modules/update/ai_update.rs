@@ -348,6 +348,10 @@ pub enum AiCall {
     ObjectCreated,
     /// `loadPostProcess`.
     LoadPostProcess,
+    /// `loadPostProcess` of a game the port saved: a moving unit's goal cell is
+    /// reserved again as it was (the reference's centre of the cell lands one cell
+    /// off for a unit that does not stand in the middle of a cell).
+    LoadPostProcessExact,
     /// `markAsDead`.
     MarkAsDead,
     /// `transferAttack`, from one victim to another.
@@ -2650,7 +2654,7 @@ fn on_object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
 }
 
 /// `loadPostProcess`, the part that does not need the loaded locomotors.
-fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     let owner = ctx.owner_slot;
     // The states transferred inside the module are post processed before it.
     crate::ai::ai_guard::load_post_process(sim, ctx);
@@ -2673,14 +2677,34 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
         if cell.x >= 0 && cell.y >= 0 {
             // The reference never sets `z` here (it passes stack contents); only
             // the cell of the point is used.
-            let goal = Coord3D {
+            let mut goal = Coord3D {
                 x: cell.x as Real * PATHFIND_CELL_SIZE_F + PATHFIND_CELL_SIZE_F * 0.5,
                 y: cell.y as Real * PATHFIND_CELL_SIZE_F + PATHFIND_CELL_SIZE_F * 0.5,
                 z: 0.0,
             };
+            if exact {
+                let centred = sim
+                    .ai_path_view(owner)
+                    .map(|view| crate::pathfinder::ai_pathfind::radius_and_center(Some(&view.agent)).1);
+                if centred == Some(false) {
+                    goal.x = cell.x as Real * PATHFIND_CELL_SIZE_F;
+                    goal.y = cell.y as Real * PATHFIND_CELL_SIZE_F;
+                }
+            }
             ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
             let layer = layer_of(sim, owner);
             update_goal(sim, ctx, &goal, layer);
+        }
+    }
+    // A game the port saved puts a moving unit back on its cell of the map too: the
+    // reference leaves the map without it, and the unit is then missing from the
+    // pathfinder's occupancy until it moves into another cell.
+    if exact && ai(sim, ctx).is_moving() != FALSE {
+        let cell = ai(sim, ctx).pathfind_cur_cell;
+        if cell.x >= 0 && cell.y >= 0 && sim.pathfinder().is_some() {
+            ai(sim, ctx).pathfind_cur_cell = ICoord2D { x: -1, y: -1 };
+            sim.pathfinder_update_pos(owner);
+            ai(sim, ctx).pathfind_cur_cell = cell;
         }
     }
     let state = ai(sim, ctx);
@@ -2715,7 +2739,8 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
     match call {
         AiCall::Command(parms) => execute_command(sim, ctx, parms),
         AiCall::ObjectCreated => on_object_created(sim, ctx),
-        AiCall::LoadPostProcess => load_post_process(sim, ctx),
+        AiCall::LoadPostProcess => load_post_process(sim, ctx, false),
+        AiCall::LoadPostProcessExact => load_post_process(sim, ctx, true),
         AiCall::TransferAttack(from, to) => transfer_attack(sim, ctx, *from, *to),
         AiCall::MarkAsDead => {
             ai(sim, ctx).is_ai_dead = TRUE;
@@ -2786,6 +2811,22 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
 // -----------------------------------------------------------------------------
 // Module plumbing
 // -----------------------------------------------------------------------------
+
+impl AiUpdate {
+    /// What the reference's saves leave out of this module and a game goes on to use:
+    /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)?;
+        let mut dock = Bool::from(self.machine.moves.dock.is_some());
+        xfer.xfer_bool(&mut dock)?;
+        match (dock != FALSE, self.machine.moves.dock.as_mut()) {
+            (true, Some(machine)) => machine.xfer_hidden(xfer),
+            (false, None) => Ok(()),
+            _ => Err(XferError::InvalidData),
+        }
+    }
+}
 
 impl BehaviorModule for AiUpdate {
     fn module_name_key(&self) -> NameKeyType {
