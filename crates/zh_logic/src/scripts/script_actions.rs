@@ -88,6 +88,14 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::OBJECT_CREATE_RADAR_EVENT,
     at::NAMED_CUSTOM_COLOR,
     at::INGAME_POPUP_MESSAGE,
+    at::NAMED_FLASH,
+    at::SOUND_PLAY_NAMED,
+    at::RADAR_CREATE_EVENT,
+    at::TEAM_CREATE_RADAR_EVENT,
+    at::RADAR_ENABLE,
+    at::DISPLAY_COUNTDOWN_TIMER,
+    at::DISPLAY_COUNTER,
+    at::COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
 ];
 
 /// Every action type carried out by the engine or this module.
@@ -287,6 +295,12 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::PLAYER_SET_RANKLEVELLIMIT,
     at::PLAYER_ADD_RANKLEVEL,
     at::TEAM_AVAILABLE_FOR_RECRUITMENT,
+    at::TEAM_SET_UNMANNED_STATUS,
+    at::NAMED_START_SPECIAL_POWER_COUNTDOWN,
+    at::NAMED_SET_STEALTH_ENABLED,
+    at::TECHTREE_MODIFY_BUILDABILITY_OBJECT,
+    at::NAMED_EXIT_BUILDING,
+    at::NAMED_FACE_WAYPOINT,
     // `script_action_create.rs`.
     at::CREATE_OBJECT,
     at::CREATE_NAMED_ON_TEAM_AT_WAYPOINT,
@@ -360,6 +374,14 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::CAMERA_STOP_TETHER_NAMED,
     at::CAMERA_MOD_FREEZE_ANGLE,
     at::ENABLE_SPECIAL_POWER_DISPLAY,
+    at::NAMED_FLASH,
+    at::SOUND_PLAY_NAMED,
+    at::RADAR_CREATE_EVENT,
+    at::TEAM_CREATE_RADAR_EVENT,
+    at::RADAR_ENABLE,
+    at::DISPLAY_COUNTDOWN_TIMER,
+    at::DISPLAY_COUNTER,
+    at::COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
     at::ENABLE_SCORING,
     at::DISABLE_SCORING,
     at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
@@ -957,6 +979,27 @@ impl ScriptEngine {
                     ));
                 }
             }
+            at::NAMED_START_SPECIAL_POWER_COUNTDOWN => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::SpecialPowerPause(
+                        unit,
+                        &second.string_val,
+                        false,
+                    ));
+                }
+            }
+            at::NAMED_SET_STEALTH_ENABLED => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::StealthEnabled(unit, second.int_val != 0));
+                }
+            }
+            at::TECHTREE_MODIFY_BUILDABILITY_OBJECT => {
+                return world.change_state(ScriptStateChange::BuildableOverride(
+                    &first,
+                    second.int_val,
+                ));
+            }
             at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN => {
                 if let Some(unit) = self.unit_named(&first) {
                     return world.change_state(ScriptStateChange::SpecialPowerPause(
@@ -978,6 +1021,13 @@ impl ScriptEngine {
             at::PLAYER_SET_RANKLEVEL => {
                 if let Some(p) = self.player_from_name(world, &first) {
                     return world.change_state(ScriptStateChange::RankLevel(p, second.int_val));
+                }
+            }
+            at::TEAM_SET_UNMANNED_STATUS => {
+                if let Some(team) = self.team_named(world, &first) {
+                    for unit in world.team_members(team) {
+                        world.change_state(ScriptStateChange::Unmanned(unit));
+                    }
                 }
             }
             at::PLAYER_ADD_RANKLEVEL => {

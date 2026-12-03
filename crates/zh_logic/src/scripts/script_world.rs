@@ -784,6 +784,30 @@ impl LiveWorld<'_> {
                 });
             }
             C::RankLevel(player, level) => self.set_rank_level(player, level),
+            C::StealthEnabled(id, enabled) => {
+                use crate::object::object_script_status_bits::OBJECT_STATUS_SCRIPT_UNSTEALTHED;
+                if let Some(slot) = self.slot(id) {
+                    crate::gamelogic::game_logic::set_object_script_status(
+                        self.sim,
+                        slot,
+                        OBJECT_STATUS_SCRIPT_UNSTEALTHED,
+                        !enabled,
+                    );
+                }
+            }
+            C::BuildableOverride(name, status) => {
+                use crate::object::thing_template::BuildableStatus;
+                let template = self
+                    .sim
+                    .rules
+                    .thing_factory
+                    .find_template(name)
+                    .map(|t| t.name_string.clone());
+                if let (Some(template), Some(status)) = (template, BuildableStatus::from_i32(status))
+                {
+                    self.sim.world.buildable_overrides.insert(template, status);
+                }
+            }
             C::AddRankLevel(player, delta) => {
                 let Some(current) = self.sim.world.players.player(player).map(|p| p.rank_level)
                 else {

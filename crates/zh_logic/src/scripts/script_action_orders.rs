@@ -204,6 +204,16 @@ impl ScriptEngine {
                     }
                 }
             }
+            at::NAMED_EXIT_BUILDING => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitExit(unit));
+                }
+            }
+            at::NAMED_FACE_WAYPOINT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    world.move_order(MoveOrder::UnitFaceWaypoint(unit, &second));
+                }
+            }
             at::EXIT_SPECIFIC_BUILDING => {
                 if let Some(building) = self.unit_named(&first) {
                     world.move_order(MoveOrder::ExitBuilding(building));

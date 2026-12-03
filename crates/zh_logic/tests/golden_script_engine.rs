@@ -619,6 +619,8 @@ impl ScriptWorld for World {
                 | MoveOrder::UnitGarrison(..)
                 | MoveOrder::ExitBuilding(_)
                 | MoveOrder::PlayerIdle(_)
+                | MoveOrder::UnitExit(_)
+                | MoveOrder::UnitFaceWaypoint(..)
         ) {
             self.calls.push(format!("{order:?}"));
         }
@@ -1249,6 +1251,12 @@ fn script_engine_matches_the_reference() {
         at::PLAYER_SET_RANKLEVELLIMIT,
         at::PLAYER_ADD_RANKLEVEL,
         at::TEAM_AVAILABLE_FOR_RECRUITMENT,
+        at::TEAM_SET_UNMANNED_STATUS,
+        at::NAMED_START_SPECIAL_POWER_COUNTDOWN,
+        at::NAMED_SET_STEALTH_ENABLED,
+        at::TECHTREE_MODIFY_BUILDABILITY_OBJECT,
+        at::NAMED_EXIT_BUILDING,
+        at::NAMED_FACE_WAYPOINT,
         // No vector of their own: held by the generated games
         // (`docs/golden_vectors/generated/TRIAGE.txt`), which reach them.
         at::TEAM_GARRISON_NEAREST_BUILDING,
@@ -1512,7 +1520,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 259);
+    assert_eq!(PORTED_ACTIONS.len(), 273);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -1801,6 +1809,19 @@ fn the_campaign_state_changes_and_orders_reach_the_world() {
         ),
         (at::PLAYER_SET_RANKLEVEL, vec![text("PlyrB"), number(3)], "RankLevel(2, 3)"),
         (at::PLAYER_SET_RANKLEVELLIMIT, vec![number(4)], "RankLevelLimit(4)"),
+        (at::NAMED_EXIT_BUILDING, vec![text("A")], "UnitExit(ObjectId(1))"),
+        (at::NAMED_FACE_WAYPOINT, vec![text("A"), text("W")], "UnitFaceWaypoint(ObjectId(1), \"W\")"),
+        (
+            at::NAMED_START_SPECIAL_POWER_COUNTDOWN,
+            vec![text("A"), text("SuperweaponX")],
+            "SpecialPowerPause(ObjectId(1), \"SuperweaponX\", false)",
+        ),
+        (at::NAMED_SET_STEALTH_ENABLED, vec![text("A"), number(0)], "StealthEnabled(ObjectId(1), false)"),
+        (
+            at::TECHTREE_MODIFY_BUILDABILITY_OBJECT,
+            vec![text("Tank"), number(2)],
+            "BuildableOverride(\"Tank\", 2)",
+        ),
         (at::PLAYER_ADD_RANKLEVEL, vec![text("PlyrB"), number(-1)], "AddRankLevel(2, -1)"),
         (at::TEAM_AVAILABLE_FOR_RECRUITMENT, vec![text("T"), number(0)], "TeamRecruitable(7, false)"),
     ];
@@ -1814,6 +1835,13 @@ fn the_campaign_state_changes_and_orders_reach_the_world() {
         assert_eq!(world.calls, [want], "action {kind}");
         assert_eq!(world.unported, 0, "action {kind}");
     }
+    // A team's members are each made unmanned.
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    engine.new_map(&mut world, vec![None]);
+    engine.execute_action(&mut world, &mut action(at::TEAM_SET_UNMANNED_STATUS, vec![text("T")]));
+    assert!(!world.calls.is_empty());
+    assert!(world.calls.iter().all(|c| c.starts_with("Unmanned(")), "{:?}", world.calls);
     // A name that matches nothing changes nothing.
     let mut world = small_world();
     let mut engine = ScriptEngine::new();

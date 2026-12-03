@@ -103,6 +103,10 @@ pub enum MoveOrder<'a> {
     ExitBuilding(ObjectId),
     /// `Player::setUnitsShouldIdleOrResume( true )`.
     PlayerIdle(ScriptPlayer),
+    /// `doUnitExitBuilding`.
+    UnitExit(ObjectId),
+    /// `doNamedFaceWaypoint`.
+    UnitFaceWaypoint(ObjectId, &'a str),
 }
 
 impl LiveWorld<'_> {
@@ -272,6 +276,22 @@ impl LiveWorld<'_> {
                     parms.waypoint = Some(way);
                     send_order(self.sim, slot, parms);
                 }
+            }
+            MoveOrder::UnitExit(unit) => {
+                let parms = AiCommandParms::new(AiCommandType::Exit, source);
+                self.order_unit(unit, parms, false);
+            }
+            MoveOrder::UnitFaceWaypoint(unit, name) => {
+                let Some(to) = self.waypoint_location(name) else {
+                    return;
+                };
+                if self.object(unit).is_none_or(|o| o.ai_slot.is_none()) {
+                    return;
+                }
+                self.clear_waypoint_queue(unit);
+                let mut parms = AiCommandParms::new(AiCommandType::FacePosition, source);
+                parms.pos = to;
+                self.order_unit(unit, parms, true);
             }
             MoveOrder::TeamFaceWaypoint(team, name) => {
                 let Some(to) = self.waypoint_location(name) else {

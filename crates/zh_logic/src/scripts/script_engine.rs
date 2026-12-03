@@ -122,6 +122,10 @@ pub enum ScriptStateChange<'a> {
     AddRankLevel(ScriptPlayer, Int),
     /// `Team::setRecruitable`.
     TeamRecruitable(ScriptTeamId, bool),
+    /// `Object::setScriptStatus( OBJECT_STATUS_SCRIPT_UNSTEALTHED, !enabled )`.
+    StealthEnabled(ObjectId, bool),
+    /// `GameLogic::setBuildableStatusOverride`, by the template's name and a `BuildableStatus`.
+    BuildableOverride(&'a str, Int),
     /// `GameLogic::setRankLevelLimit`.
     RankLevelLimit(Int),
 }
