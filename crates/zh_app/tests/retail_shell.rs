@@ -174,6 +174,14 @@ fn the_menus_lead_to_a_skirmish_with_the_chosen_slots_and_back() {
     p.input(InputEvent::KeyDown(KEY_ESC));
     frames(&mut p, 40);
     click(&mut p, "ButtonExit");
+    // The quit menu asks first; No keeps the game, Yes ends it.
+    assert!(p.shell.message_box_open());
+    assert!(p.game.is_some());
+    click(&mut p, "ButtonNo");
+    assert!(!p.shell.message_box_open());
+    assert!(p.game.is_some());
+    click(&mut p, "ButtonExit");
+    click(&mut p, "ButtonYes");
     assert!(p.game.is_none());
     frames(&mut p, 10);
     assert_eq!(p.shell.top().unwrap().kind, Kind::Score);

@@ -33,6 +33,7 @@ pub mod replay_menu;
 pub mod save_menus;
 pub mod net_game;
 pub mod menu_text;
+pub mod message_box;
 pub mod options;
 pub mod movie_sound;
 pub mod movie_ui;

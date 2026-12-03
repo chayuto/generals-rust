@@ -433,6 +433,12 @@ impl Shell {
                 Cmd::OpenOverlay(which) => self.open_overlay(which),
                 Cmd::CloseOverlay(which) => self.close_overlay(which),
                 Cmd::Event(e) => self.events.push(e),
+                Cmd::MessageBox(spec) => self.open_message_box(*spec),
+                Cmd::Action(action) => {
+                    let (mut h, mgr) = self.host();
+                    crate::message_box::run_action(&mut h, mgr, action);
+                }
+                Cmd::CloseBox(root) => self.close_message_box(root),
             }
         }
     }
@@ -459,6 +465,7 @@ impl Shell {
             Overlay::Quit => "Menus/QuitMenu.wnd",
             Overlay::Disconnect => "Menus/DisconnectScreen.wnd",
             Overlay::SaveLoad => "Menus/PopupSaveLoad.wnd",
+            Overlay::MessageBox => return,
         };
         let Some(screen) = self.make_screen(file) else {
             return;
@@ -480,6 +487,44 @@ impl Shell {
                 .set_group(&mut self.mgr, group, true, &mut |n| names.name_to_key(n).0);
         }
         self.process();
+    }
+
+    /// `gogoMessageBox`: the box's layout is made, arranged for the buttons asked, and made
+    /// modal. It goes when a button is pressed.
+    pub fn open_message_box(&mut self, spec: crate::message_box::MessageBoxSpec) {
+        let Some(screen) = self.make_screen(spec.file()) else {
+            return;
+        };
+        let Some(&root) = self.mgr.layout(screen.layout).windows.first() else {
+            return;
+        };
+        crate::message_box::arrange(&mut self.mgr, root, &spec);
+        self.overlays.push((Overlay::MessageBox, screen.clone()));
+        self.data.boxes.open.push((root, spec));
+        self.mgr.win_set_modal(root);
+        self.mgr.layout_hide(screen.layout, false);
+        self.mgr.layout_bring_forward(screen.layout);
+        self.process();
+    }
+
+    /// The box whose first window is `root` goes.
+    fn close_message_box(&mut self, root: WinId) {
+        self.data.boxes.open.retain(|(r, _)| *r != root);
+        let Some(at) = self
+            .overlays
+            .iter()
+            .position(|(o, s)| *o == Overlay::MessageBox && self.mgr.layout(s.layout).windows.first() == Some(&root))
+        else {
+            return;
+        };
+        let (_, screen) = self.overlays.remove(at);
+        self.mgr.win_unset_modal(root);
+        self.destroy_screen(&screen);
+    }
+
+    /// Whether a message box is up.
+    pub fn message_box_open(&self) -> bool {
+        !self.data.boxes.open.is_empty()
     }
 
     /// Shows the disconnect manager's state on the disconnect screen, when it is up.
@@ -527,7 +572,13 @@ impl Shell {
             return;
         }
         let stack: Vec<String> = self.stack_files();
-        let overlays: Vec<Overlay> = self.overlays.iter().map(|(o, _)| *o).collect();
+        let overlays: Vec<Overlay> = self
+            .overlays
+            .iter()
+            .map(|(o, _)| *o)
+            .filter(|o| *o != Overlay::MessageBox)
+            .collect();
+        self.data.boxes.open.clear();
         self.stack.clear();
         self.overlays.clear();
         self.mgr = WindowManager::new(width, height);
@@ -601,6 +652,10 @@ impl Shell {
     /// Escape: the back button of the top overlay, else of the top screen.
     fn escape(&mut self) -> bool {
         let back = if let Some((which, _)) = self.overlays.last() {
+            // A message box is answered with its buttons.
+            if *which == Overlay::MessageBox {
+                return true;
+            }
             Some(match which {
                 Overlay::Quit => "ButtonReturn",
                 _ => "ButtonBack",

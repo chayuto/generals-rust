@@ -6,9 +6,12 @@
 //! installed is red, as the reference draws it; the load of such a replay is refused
 //! (`showReplayMapNotFound`). The header is read as `readReplayHeader` does, without playback.
 //!
-//! Not done: the delete and copy buttons (they ask in a message box, which the port does not
-//! have, and are disabled), the tooltip with the replay's length and players, and the grey of a
-//! replay recorded by another version.
+//! The delete and copy buttons ask in a message box ([`crate::message_box`]); so do a load with
+//! nothing chosen, of a replay whose map is not installed and of one that was deleted meanwhile.
+//! Copy puts the file on the desktop (`copyReplay`).
+//!
+//! Not done: the tooltip with the replay's length and players, and the grey of a replay
+//! recorded by another version (with the question that follows loading one).
 
 use std::path::PathBuf;
 
@@ -18,6 +21,7 @@ use zh_client_core::gadget::{
 use zh_client_core::window::{LayoutId, WinId, WindowManager};
 use zh_common::io::recorder::{read_replay_header, ReplayHeader};
 
+use crate::message_box::{BoxAction, MessageBoxSpec};
 use crate::shell_menus::{short, Cmd, Host, ShellEvent};
 
 pub const NAME: &str = "ReplayMenu.wnd";
@@ -147,6 +151,10 @@ fn list(h: &mut Host, mgr: &WindowManager) -> Option<WinId> {
 }
 
 /// `PopulateReplayFileListbox`.
+pub(crate) fn repopulate(h: &mut Host, mgr: &mut WindowManager) {
+    populate(h, mgr);
+}
+
 fn populate(h: &mut Host, mgr: &mut WindowManager) {
     let entries = read_entries(h);
     let Some(list) = list(h, mgr) else {
@@ -174,33 +182,85 @@ pub fn init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
         files: Vec::new(),
     };
     populate(h, mgr);
-    // Copy and delete ask in message boxes, which the port does not have.
-    for what in ["ButtonCopyReplay", "ButtonDeleteReplay"] {
-        if let Some(w) = h.find(mgr, &format!("{NAME}:{what}")) {
-            mgr.win_enable(w, false);
-        }
-    }
     mgr.layout_hide(layout, false);
     mgr.layout_bring_forward(layout);
 }
 
-/// `reallyLoadReplay`: the selected replay plays, if its map is installed.
-fn load(h: &mut Host, mgr: &mut WindowManager, row: Option<i32>) {
-    let Some(list) = list(h, mgr) else {
-        return;
-    };
+/// A label of the string table, or the text the reference substitutes (`FETCH_OR_SUBSTITUTE`).
+fn fetch_or(h: &Host, label: &str, fallback: &str) -> String {
+    h.data
+        .text
+        .fetch(label)
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
+/// The chosen replay (`GetReplayFilenameFromListbox`); a box asks for a choice when there is none.
+fn chosen(h: &mut Host, mgr: &WindowManager, row: Option<i32>) -> Option<ReplayEntry> {
+    let list = list(h, mgr)?;
     let row = row.or_else(|| mgr.list_box_get_selected(list).first().copied());
-    let Some(entry) = row
+    let entry = row
         .filter(|r| *r >= 0)
         .and_then(|r| h.menus.replay.files.get(r as usize))
-        .cloned()
-    else {
+        .cloned();
+    if entry.is_none() {
+        crate::message_box::ok_box(h, "GUI:NoFileSelected", "GUI:PleaseSelectAFile");
+    }
+    entry
+}
+
+/// `loadReplay` and `reallyLoadReplay`: the selected replay plays, if its file is still there and
+/// its map is installed.
+fn load(h: &mut Host, mgr: &mut WindowManager, row: Option<i32>) {
+    let Some(entry) = chosen(h, mgr, row) else {
         return;
     };
+    if !entry.path.exists() {
+        // `handleReplayLoadFailure`.
+        let title = fetch_or(h, "GUI:ReplayLoadFailedTitle", "REPLAY CANNOT BE LOADED");
+        let body = fetch_or(
+            h,
+            "GUI:ReplayLoadFailed",
+            "The replay file could not be opened or is invalid.",
+        );
+        h.cmds.push(Cmd::MessageBox(Box::new(MessageBoxSpec::ok(
+            &title, &body, None,
+        ))));
+        populate(h, mgr);
+        return;
+    }
     if !entry.map_installed {
+        // `showReplayMapNotFound`.
+        let title = fetch_or(h, "GUI:ReplayMapNotFoundTitle", "MAP NOT FOUND");
+        let body = fetch_or(
+            h,
+            "GUI:ReplayMapNotFound",
+            "This replay cannot be loaded because the map was not found on this device.",
+        );
+        h.cmds.push(Cmd::MessageBox(Box::new(MessageBoxSpec::ok(
+            &title, &body, None,
+        ))));
         return;
     }
     h.cmds.push(Cmd::Event(ShellEvent::PlayReplay(entry.path)));
+}
+
+/// The delete and copy buttons: the question, and the action it confirms.
+fn ask(h: &mut Host, mgr: &WindowManager, title: &str, body: &str, copy: bool) {
+    let Some(entry) = chosen(h, mgr, None) else {
+        return;
+    };
+    let action = if copy {
+        BoxAction::CopyReplay(entry.path)
+    } else {
+        BoxAction::DeleteReplay(entry.path)
+    };
+    let (title, body) = (h.data.text.text(title), h.data.text.text(body));
+    h.cmds.push(Cmd::MessageBox(Box::new(MessageBoxSpec::yes_no(
+        &title,
+        &body,
+        Some(action),
+        None,
+    ))));
 }
 
 /// `ReplayMenuSystem`.
@@ -224,6 +284,10 @@ pub fn system(h: &mut Host, mgr: &mut WindowManager, _win: WinId, msg: &mut Msg)
             match short(mgr, from).as_str() {
                 "ButtonBack" => h.cmds.push(Cmd::Pop),
                 "ButtonLoadReplay" => load(h, mgr, None),
+                "ButtonDeleteReplay" => {
+                    ask(h, mgr, "GUI:DeleteFile", "GUI:AreYouSureDelete", false)
+                }
+                "ButtonCopyReplay" => ask(h, mgr, "GUI:CopyReplay", "GUI:AreYouSureCopy", true),
                 _ => {}
             }
             Handled::Handled
