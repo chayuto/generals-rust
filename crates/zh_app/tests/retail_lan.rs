@@ -267,9 +267,10 @@ fn two_instances_host_and_join_start_and_run_in_lockstep_and_one_leaves() {
         order_a_move(&mut *ps[who], id, at);
         step_pair(&mut ps, 30);
     }
-    // Both run on until 500 frames.
+    // Both run on until 500 frames (`ZH_LAN_FRAMES=N` for a longer game).
+    let target: u32 = std::env::var("ZH_LAN_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
     assert!(
-        until(&mut ps, 3000, |ps| ps.iter().all(|p| frame(p) >= 500)),
+        until(&mut ps, target as usize * 8, |ps| ps.iter().all(|p| frame(p) >= target)),
         "frames: {} {}",
         frame(&*ps[0]),
         frame(&*ps[1])

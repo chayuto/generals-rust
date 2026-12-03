@@ -49,6 +49,9 @@ use zh_render::{Image, OverlayQuad, OverlayTexture, TextFormat, TextStyle, TEXT_
 
 use crate::text_ui::{self, GameText, TextUi};
 
+/// `WIN_STATUS_SEE_THRU` (the WND file's `SEE_THRU`): bit 16 of `WindowStatusNames`.
+const WIN_STATUS_SEE_THRU: u32 = 1 << 16;
+
 use crate::bar_host::{BarHost, ButtonArt};
 use crate::host::UiState;
 use crate::render::FileReader;
@@ -536,7 +539,27 @@ impl ControlBarUi {
     /// Whether a window that takes input is at the pixel (`GameWindowManager::getWindowUnderCursor`):
     /// the mouse over it is the interface's, not the world's.
     pub fn takes_mouse_at(&self, x: i32, y: i32) -> bool {
-        self.mgr.get_window_under_cursor(x, y, false).is_some()
+        let Some(id) = self.mgr.get_window_under_cursor(x, y, false) else {
+            return false;
+        };
+        // A `SEE_THRU` window with no input callback of its own (the generals' powers shortcut
+        // column, which runs the height of the right edge of the screen, and the experience
+        // window) is not a click target where no button of it is: the click goes to the map.
+        let w = self.mgr.window(id);
+        let see_thru = w.status & WIN_STATUS_SEE_THRU != 0
+            && w.callbacks.input.as_deref().map_or(true, |n| n.eq_ignore_ascii_case("[None]"));
+        !see_thru
+    }
+
+    /// The name, position and size of the window of the bar that takes the mouse at the pixel
+    /// (for diagnosing a window that covers the map).
+    pub fn window_name_at(&self, x: i32, y: i32) -> Option<(String, (i32, i32), (i32, i32))> {
+        let id = self.mgr.get_window_under_cursor(x, y, false)?;
+        Some((
+            self.mgr.window(id).name.clone(),
+            self.mgr.win_get_screen_position(id),
+            self.mgr.window(id).size,
+        ))
     }
 
     /// Whether a mouse event at the pixel is the bar's: a window that takes input is there, or a

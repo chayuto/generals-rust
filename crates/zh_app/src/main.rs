@@ -33,6 +33,10 @@ struct Args {
     size: (u32, u32),
     human: i32,
     ai: i32,
+    /// `--opponents N`: how many AI opponents (the map must have the start positions).
+    opponents: i32,
+    /// `--ai-level easy|medium|hard`.
+    ai_level: Option<String>,
     seed: i32,
     offscreen: bool,
     window: bool,
@@ -66,6 +70,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         size: (1280, 720),
         human: 1,
         ai: 2,
+        opponents: 1,
         seed: 1,
         volume: 0.8,
         ..Args::default()
@@ -104,6 +109,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     .map_err(|_| "--human T is a number")?
             }
             "--ai" => a.ai = value("--ai")?.parse().map_err(|_| "--ai T is a number")?,
+            "--opponents" => {
+                a.opponents = value("--opponents")?
+                    .parse()
+                    .map_err(|_| "--opponents N is a number")?
+            }
+            "--ai-level" => a.ai_level = Some(value("--ai-level")?),
             "--seed" => {
                 a.seed = value("--seed")?
                     .parse()
@@ -173,18 +184,32 @@ fn run_offscreen<L: Logic>(
     let every = args.every.max(1);
     let (w, h) = args.size;
     let mut written = 0;
+    let started = std::time::Instant::now();
+    let mut drawing = std::time::Duration::ZERO;
     while app.logic.frame() <= last {
         let ran = app.tick(1.0 / 30.0)?.logic_stepped;
         let frame = app.logic.frame();
         if ran && frame >= first && (frame - first) % every == 0 {
+            let t = std::time::Instant::now();
             let pixels = render::draw(app, &renderer, w, h)?;
+            drawing += t.elapsed();
             let file = zh_render::png::encode_rgba(w, h, &pixels);
             let path = out.join(format!("frame_{frame:08}.png"));
             std::fs::write(&path, file).map_err(|e| e.to_string())?;
             written += 1;
         }
     }
-    eprintln!("zh-app: {written} frames written to {}", out.display());
+    let total = started.elapsed().as_secs_f64();
+    let logic_time = (total - drawing.as_secs_f64()).max(1e-9);
+    eprintln!(
+        "zh-app: {written} frames written to {}; {} logic frames in {:.1}s of logic ({:.1} fps), {:.1}s of drawing{}",
+        out.display(),
+        app.logic.frame(),
+        logic_time,
+        app.logic.frame() as f64 / logic_time,
+        drawing.as_secs_f64(),
+        if written > 0 { format!(" ({:.1} fps drawn)", written as f64 / drawing.as_secs_f64().max(1e-9)) } else { String::new() }
+    );
     Ok(())
 }
 
@@ -266,7 +291,17 @@ fn run() -> Result<(), String> {
         seed: args.seed,
         starting_cash: 10_000,
         human: slot(args.human, 0),
-        ais: vec![(slot(args.ai, 1), AiLevel::Medium)],
+        ais: (0..args.opponents.max(1))
+            .map(|i| {
+                // The opponents take the factions in turn from `--ai`.
+                let level = match args.ai_level.as_deref() {
+                    Some("easy") => AiLevel::Easy,
+                    Some("hard") => AiLevel::Hard,
+                    _ => AiLevel::Medium,
+                };
+                (slot(args.ai + i, 1 + i), level)
+            })
+            .collect(),
     };
     let mut app = retail.start_skirmish(&setup, w, h, true)?;
     drive(&mut app, &args, None)
