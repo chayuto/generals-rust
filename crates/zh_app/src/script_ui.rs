@@ -12,6 +12,11 @@
 //! "toward" a place is the angle that has the camera's up on the screen point toward it
 //! (`atan2(dy, dx) - pi/2`, as `W3DView::cameraModLookToward`).
 //!
+//! A tether (`CAMERA_TETHER_NAMED`, `doCameraTetherNamed`) keeps the view on the unit each frame
+//! until `CAMERA_STOP_TETHER_NAMED`; the `play` slack of the reference's `LOCK_TETHER` is not
+//! modelled. A popup message (`INGAME_POPUP_MESSAGE`) is kept in [`ScriptClient::popups`] for the
+//! shell to show.
+//!
 //! Not done: the camera following a unit (`CAMERA_FOLLOW_NAMED`), the shakers and the motion
 //! blur, the time and angle freezes, and the path of `MOVE_CAMERA_ALONG_WAYPOINT_PATH` (the view
 //! goes to the path's first waypoint). Each ignored action is still taken as handled, so it is not
@@ -35,6 +40,17 @@ struct Move {
     height: Option<(f32, f32)>,
 }
 
+/// `InGameUI::popupMessage`: a text label and the window's place and width, in the units the map's
+/// script gave; `pause` holds the game until it is closed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Popup {
+    pub message: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub pause: bool,
+}
+
 /// The client's state of the scripts.
 #[derive(Debug, Default)]
 pub struct ScriptClient {
@@ -43,6 +59,10 @@ pub struct ScriptClient {
     /// `TheInGameUI->isInputEnabled()` is false: the player's mouse and keys do nothing.
     pub input_locked: bool,
     mv: Option<Move>,
+    /// The unit the view is tethered to, by name.
+    pub tether: Option<String>,
+    /// The popup messages the scripts asked for, in order.
+    pub popups: Vec<Popup>,
     /// The actions that moved the view or locked the input, by type, for a test to look at.
     pub applied: Vec<i32>,
 }
@@ -90,6 +110,9 @@ impl ScriptClient {
             if let ScriptUiCommand::Action(kind, parms) = command {
                 self.apply(*kind, parms, view, waypoint, object);
             }
+        }
+        if let Some(pos) = self.tether.as_deref().and_then(object) {
+            view.look_at(pos);
         }
     }
 
@@ -149,6 +172,23 @@ impl ScriptClient {
         let default_pitch = view.default_pitch;
         let mut handled = true;
         match kind {
+            at::CAMERA_TETHER_NAMED => {
+                let name = text(p, 0);
+                if object(name).is_some() {
+                    self.tether = Some(name.to_owned());
+                }
+            }
+            at::CAMERA_STOP_TETHER_NAMED => self.tether = None,
+            at::INGAME_POPUP_MESSAGE => {
+                let int = |i: usize| p.get(i).map_or(0, |p| p.int_val);
+                self.popups.push(Popup {
+                    message: text(p, 0).to_owned(),
+                    x: int(1),
+                    y: int(2),
+                    width: int(3),
+                    pause: int(4) != 0,
+                });
+            }
             at::DISABLE_INPUT => self.input_locked = true,
             at::ENABLE_INPUT => self.input_locked = false,
             at::MOVE_CAMERA_TO | at::MOVE_CAMERA_ALONG_WAYPOINT_PATH => {
@@ -369,5 +409,47 @@ mod tests {
         assert_eq!((v.pos.x, v.pos.y), (100.0, 50.0));
         assert!((v.height_above_ground - v.default_height * 0.5).abs() < 0.01 || v.height_above_ground == v.min_height);
         assert!((v.pitch - v.default_pitch).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_tether_keeps_the_view_on_the_unit_and_a_popup_is_kept() {
+        let mut v = view();
+        let mut c = ScriptClient::default();
+        let at_unit = |name: &str| (name == "Hero").then(|| Coord3D::new(30.0, 40.0, 0.0));
+        let mut popup = parm("MSG:Hello", 0.0);
+        popup.int_val = 0;
+        let ui = vec![
+            ScriptUiCommand::Action(at::CAMERA_TETHER_NAMED, vec![parm("Hero", 0.0)]),
+            ScriptUiCommand::Action(
+                at::INGAME_POPUP_MESSAGE,
+                vec![popup, int_parm(10), int_parm(20), int_parm(300), int_parm(1)],
+            ),
+        ];
+        c.pump(&ui, &mut v, &at_waypoint, &at_unit);
+        assert_eq!((v.pos.x, v.pos.y), (30.0, 40.0));
+        assert_eq!(
+            c.popups,
+            vec![Popup { message: "MSG:Hello".into(), x: 10, y: 20, width: 300, pause: true }]
+        );
+        // The unit moves and the view goes with it, until the tether ends.
+        let moved = |_: &str| Some(Coord3D::new(60.0, 70.0, 0.0));
+        c.pump(&ui, &mut v, &at_waypoint, &moved);
+        assert_eq!((v.pos.x, v.pos.y), (60.0, 70.0));
+        let all: Vec<_> = ui
+            .iter()
+            .cloned()
+            .chain([ScriptUiCommand::Action(at::CAMERA_STOP_TETHER_NAMED, vec![])])
+            .collect();
+        c.pump(&all, &mut v, &at_waypoint, &moved);
+        assert!(c.tether.is_none());
+        let elsewhere = |_: &str| Some(Coord3D::new(1.0, 2.0, 0.0));
+        c.pump(&all, &mut v, &at_waypoint, &elsewhere);
+        assert_eq!((v.pos.x, v.pos.y), (60.0, 70.0));
+    }
+
+    fn int_parm(value: i32) -> Parameter {
+        let mut p = parm("", 0.0);
+        p.int_val = value;
+        p
     }
 }

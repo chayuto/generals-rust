@@ -469,10 +469,38 @@ fn build_structure_now(cx: &mut BuildContext<'_>, player: PlayerIndex, at: usize
     cx.sim
         .clear_status(building, ObjectStatusType::Reconstructing);
     cx.sim.update_upgrade_modules(building);
-    if !info.script.is_empty() {
+    run_building_script(cx, &info.script, id);
+    check_for_supply_center(cx, player, at, building);
+}
+
+/// `ScriptEngine::runObjectScript` of a build list entry's script, with the building as the
+/// calling object; it runs when the context carries the script engine.
+fn run_building_script(cx: &mut BuildContext<'_>, script: &str, id: ObjectId) {
+    if script.is_empty() {
+        return;
+    }
+    if let (Some(scripts), Some(teams)) = (cx.scripts.as_deref_mut(), cx.teams.as_deref_mut()) {
+        let default_stores;
+        let stores = match cx.stores {
+            Some(s) => s,
+            None => {
+                default_stores = StartupStores::default();
+                &default_stores
+            }
+        };
+        scripts.with_world(
+            cx.sim,
+            ScriptGame {
+                teams,
+                stores,
+                waypoints: cx.waypoints,
+                named_objects: cx.named,
+            },
+            |engine, world| engine.run_object_script(world, script, Some(id)),
+        );
+    } else {
         cx.unported("ScriptEngine::runObjectScript");
     }
-    check_for_supply_center(cx, player, at, building);
 }
 
 /// `checkForSupplyCenter`.
@@ -580,30 +608,7 @@ pub fn on_structure_produced(cx: &mut BuildContext<'_>, player: PlayerIndex, bui
         cx.sim
             .clear_status(building, ObjectStatusType::Reconstructing);
         cx.sim.update_upgrade_modules(building);
-        if !script.is_empty() {
-            if let (Some(scripts), Some(teams)) =
-                (cx.scripts.as_deref_mut(), cx.teams.as_deref_mut())
-            {
-                let default_stores;
-                let stores = match cx.stores {
-                    Some(s) => s,
-                    None => {
-                        default_stores = StartupStores::default();
-                        &default_stores
-                    }
-                };
-                scripts.with_world(
-                    cx.sim,
-                    ScriptGame {
-                        teams,
-                        stores,
-                        waypoints: cx.waypoints,
-                        named_objects: cx.named,
-                    },
-                    |engine, world| engine.run_object_script(world, &script, Some(id)),
-                );
-            }
-        }
+        run_building_script(cx, &script, id);
         check_for_supply_center(cx, player, at, building);
         return;
     }
