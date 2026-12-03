@@ -1161,7 +1161,17 @@ fn the_money_shows_as_text_and_a_hovered_button_has_a_tooltip() {
         y: y + h / 2,
     });
     tick(&mut app, 2);
+    // The tooltip waits its delay: the first frame over the button only starts the wait, and
+    // the next one (the retail buttons' `TOOLTIPDELAY` is -1) shows it.
+    let waiting = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    tick(&mut app, 2);
     let hovered = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let shown = waiting
+        .chunks(4)
+        .zip(hovered.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(shown > 800, "the tooltip came {shown} pixels after the first frame");
     let changed = plain
         .chunks(4)
         .zip(hovered.chunks(4))
