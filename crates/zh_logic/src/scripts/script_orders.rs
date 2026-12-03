@@ -15,6 +15,8 @@ use crate::ai::ai_player_ops::check_bridges;
 use crate::player::action_manager::can_player_garrison;
 use crate::sim::PRIVATE_STATUS_OFF_MAP;
 use crate::spatial::DistanceCalculationType;
+use crate::ai::ai_group::center as group_center;
+use crate::rules::DisabledType;
 use crate::player::team::estimate_team_position;
 use super::super::script_engine::skirmish_enemy_of;
 use crate::rules::kind_of::KindOfType;
@@ -91,6 +93,9 @@ pub enum MoveOrder<'a> {
     /// `doTeamGarrisonNearestBuilding`: the infantry fill the buildings near the
     /// first member, nearest first.
     TeamGarrisonNearest(ScriptTeamId),
+    /// `doTeamCaptureNearestUnownedFactionUnit`: the team enters the nearest
+    /// unmanned object that is not an ally's.
+    TeamCaptureNearestUnowned(ScriptTeamId),
     /// `doTeamWanderInPlace`.
     TeamWanderInPlace(ScriptTeamId),
     /// `doTeamPanic`: like a wander along the path of the label.
@@ -473,6 +478,7 @@ impl LiveWorld<'_> {
                 let group = self.team_group(team);
                 group_order_on_object(self.sim, group, AiCommandType::Enter, target, source);
             }
+            MoveOrder::TeamCaptureNearestUnowned(team) => self.capture_nearest_unowned(team),
             MoveOrder::UnitExitAll(unit) => {
                 let parms = AiCommandParms::new(AiCommandType::Evacuate, source);
                 self.order_unit(unit, parms, true);
@@ -715,6 +721,39 @@ impl LiveWorld<'_> {
                 next += 1;
             }
         }
+    }
+
+    /// `ScriptActions::doTeamCaptureNearestUnownedFactionUnit`: the closest
+    /// object (from the group's centre, flat) that is unmanned, on the map and
+    /// passes `PartitionFilterPlayerAffiliation(player, ALLOW_ENEMIES |
+    /// ALLOW_NEUTRAL, true)`, which lets the player's own objects through too.
+    fn capture_nearest_unowned(&mut self, team: ScriptTeamId) {
+        // One group, as `createGroup` and `getTeamAsAIGroup` make: its id is spent once.
+        let group = self.team_group(team);
+        let (_, center) = group_center(self.sim, group);
+        let me = self.sim.player_index(team_id(team));
+        let found = self.sim.closest_object_to_position(
+            &center,
+            REALLY_FAR,
+            DistanceCalculationType::FromCenter2d,
+            &mut |other| {
+                let Some(o) = self.sim.object(other) else {
+                    return false;
+                };
+                let affiliated = match self.sim.player_to_team_relationship(me, o.team_id) {
+                    Relationship::Enemies | Relationship::Neutral => true,
+                    Relationship::Allies => self.sim.player_index(o.team_id) == me,
+                };
+                affiliated
+                    && o.is_disabled_by_type(DisabledType::Unmanned) != FALSE
+                    && o.private_status & PRIVATE_STATUS_OFF_MAP == 0
+            },
+        );
+        let Some(target) = found.and_then(|slot| self.sim.object(slot).map(|o| o.id)) else {
+            return;
+        };
+        let source = CommandSourceType::FromScript;
+        group_order_on_object(self.sim, group, AiCommandType::Enter, target, source);
     }
 
     fn load_transports(&mut self, team: ScriptTeamId) {

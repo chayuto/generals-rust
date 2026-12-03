@@ -139,13 +139,13 @@ def order_hit(frame, location, internal_dict):
         if want and str(o) != want:
             return False
         ORDER.append("%s object %d nextMood %d queue %d" % (name, o, frame.EvaluateExpression("(int)this->m_nextMoodCheckTime").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_queueForPathFrame").GetValueAsSigned())
-                     + " goalType %d waiting %d path %d loco %d state %d" % tuple(frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+                     + " goalType %d waiting %d path %d loco %d state %d complete %d moving %d" % tuple(frame.EvaluateExpression(e).GetValueAsSigned() for e in (
                          "(int)this->m_locomotorGoalType", "(int)this->m_waitingForPath", "(this->m_path != 0)", "(this->m_curLocomotor != 0)",
-                         "(int)this->m_stateMachine->getCurrentStateID()")))
+                         "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving")))
         return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
-        expr = "(int)((Object*)this)->getID()" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
+        expr = "(int)((Object*)this)->m_id" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
@@ -274,7 +274,7 @@ def order_hit(frame, location, internal_dict):
                                              else "(int)this->getMachineOwner()->getID()")
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
-                                     for i in range(1, 5))
+                                     for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
     ORDER.append(text)
     return False
 
