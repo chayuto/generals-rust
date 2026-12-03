@@ -552,7 +552,9 @@ fn detail_of_a_difference() {
                         sim.dispatch_module(ms, |module, _sim, _| {
                             let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
                             Some(format!(
-                                "state {:?} sleep {} goal {:?} {:?} {:?} nextmood {} set {:?} cur {:?} goal {:?} {:?} loco {:?}",
+                                "victim {:?} guard {:?} state {:?} sleep {} goal {:?} {:?} {:?} nextmood {} set {:?} cur {:?} goal {:?} {:?} loco {:?}",
+                                ai.current_victim_id,
+                                ai.machine.guard.machine.as_ref().map(|m| (m.current, m.nemesis, m.target_to_guard)),
                                 ai.machine.current,
                                 ai.machine.sleep_till,
                                 ai.machine.goal_object_id,

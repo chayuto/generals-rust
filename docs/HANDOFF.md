@@ -875,7 +875,12 @@ objects and AI checksums, and plays on.
 such block and loads as before). It holds: the three random streams, the pathfinder's cell count and request
 ring, the AI groups (`AI::xfer` writes a version only), each object's last partition cell and model condition
 flags, the update heap's array order, debris that already died (`InactiveBody::m_dieCalled`), each AI module's
-path timestamp, blocked state, point-on-path cache and dock machine members. When the block is present the
+path timestamp, blocked state, point-on-path cache and dock machine members, bump speed limit, moving flag,
+filed position, the guard machine's unsaved members and the guard states' attack state, the pathfinder's
+cells, zones and layers (`pathfinder/ai_pathfind/state.rs`), the ground samples buildings have lowered, the
+partition's cell lists and filing state, the generic team script copies, and each script's next evaluation frame
+and condition data (`Script::xfer` writes version 1 in a retail-compatible build, which drops
+`m_frameToEvaluateAt`: a loaded game then ran scripts the saved one was still waiting on). When the block is present the
 loader also reserves a moving unit's goal cell exactly (`AiCall::LoadPostProcessExact`; the reference's cell
 centre lands one cell over for units that stand off the middle of a cell), clears the weapons a new dozer is made
 with that the file has empty, and refills the chinook's mirror of "riders waiting".
