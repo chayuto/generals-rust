@@ -185,10 +185,9 @@ impl SlotList {
         self.rows.iter().filter(|r| r.kind.is_playing()).count() as i32
     }
 
-    /// `startPressed`'s checks, and the setup the game starts from. A start spot the player left
-    /// random is given out here: the lowest spot no slot has, to each random slot in order (the
-    /// reference does it at the game's start with its own random pick, `populateRandomStartPosition`;
-    /// the logic is not asked to).
+    /// `startPressed`'s checks, and the setup the game starts from. A template, colour or start
+    /// spot left random stays `-1`: the logic gives them out at the game's start, with the game's
+    /// seed (`populateRandomSideAndColor`, `populateRandomStartPosition`).
     pub fn to_setup(
         &self,
         map: &str,
@@ -202,45 +201,13 @@ impl SlotList {
         if self.num_players() > max {
             return Err(StartError::TooManyPlayers(max));
         }
-        let mut taken: Vec<i32> = self
-            .rows
-            .iter()
-            .filter(|r| r.kind.is_playing() && r.start_pos >= 0)
-            .map(|r| r.start_pos)
-            .collect();
-        let mut free_spot = |taken: &mut Vec<i32>| {
-            let spot = (0..max).find(|s| !taken.contains(s)).unwrap_or(0);
-            taken.push(spot);
-            spot
-        };
-        let mut colors: Vec<i32> = self
-            .rows
-            .iter()
-            .filter(|r| r.kind.is_playing() && r.color >= 0)
-            .map(|r| r.color)
-            .collect();
-        let mut free_color = |colors: &mut Vec<i32>| {
-            let c = (0..self.num_colors.max(1))
-                .find(|c| !colors.contains(c))
-                .unwrap_or(0);
-            colors.push(c);
-            c
-        };
         let mut human = None;
         let mut ais = Vec::new();
         for r in self.rows.iter().filter(|r| r.kind.is_playing()) {
             let slot = SlotSetup {
                 player_template: r.template,
-                color: if r.color >= 0 {
-                    r.color
-                } else {
-                    free_color(&mut colors)
-                },
-                start_pos: if r.start_pos >= 0 {
-                    r.start_pos
-                } else {
-                    free_spot(&mut taken)
-                },
+                color: r.color,
+                start_pos: r.start_pos,
                 team: r.team,
             };
             match r.kind {
@@ -319,15 +286,15 @@ mod tests {
     }
 
     #[test]
-    fn closed_and_open_slots_do_not_play_and_random_spots_are_given_out_free() {
+    fn closed_and_open_slots_do_not_play_and_random_choices_stay_random() {
         let mut l = SlotList::new(8, 0);
         l.set_kind(2, SlotKind::Closed);
         l.set_start_pos(0, 1);
         let s = l.to_setup("m", Some(2), 1, 0).unwrap();
         assert_eq!(s.ais.len(), 1);
-        // The human has spot 1, so the AI's random spot is the other one, and colours differ.
         assert_eq!(s.human.start_pos, 1);
-        assert_eq!(s.ais[0].0.start_pos, 0);
+        assert_eq!(s.ais[0].0.start_pos, -1);
+        assert_eq!(s.ais[0].0.player_template, -1);
         assert_ne!(s.human.color, s.ais[0].0.color);
     }
 }

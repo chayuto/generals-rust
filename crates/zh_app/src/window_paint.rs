@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 use zh_assets::client_ini::image::ImageCollection;
 use zh_assets::wnd;
 use zh_client_core::window::{
-    DrawData, GameWindow, WinId, WindowManager, WIN_STATE_HILITED, WIN_STATE_SELECTED,
-    WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
+    DrawData, GameWindow, WinId, WindowManager, GWS_CHECK_BOX, GWS_ENTRY_FIELD, GWS_HORZ_SLIDER,
+    GWS_PROGRESS_BAR, GWS_PUSH_BUTTON, GWS_RADIO_BUTTON, GWS_STATIC_TEXT, GWS_VERT_SLIDER,
+    WIN_STATE_HILITED, WIN_STATE_SELECTED, WIN_STATUS_ENABLED, WIN_STATUS_HIDDEN,
 };
 use zh_render::texture::{dds_image, tga_image};
 use zh_render::{Image, OverlayQuad, OverlayTexture};
@@ -140,7 +141,23 @@ impl Painter {
                     drew = true;
                 }
             }
-            if !drew && data.color != wnd::WIN_COLOR_UNDEFINED && (data.color as u32) >> 24 != 0 {
+            // The gadgets draw their images and their text; the fill colour is the layout's
+            // placeholder and shows only on plain windows.
+            let gadget = w.style
+                & (GWS_PUSH_BUTTON
+                    | GWS_STATIC_TEXT
+                    | GWS_CHECK_BOX
+                    | GWS_RADIO_BUTTON
+                    | GWS_HORZ_SLIDER
+                    | GWS_VERT_SLIDER
+                    | GWS_ENTRY_FIELD
+                    | GWS_PROGRESS_BAR)
+                != 0;
+            if !drew
+                && !gadget
+                && data.color != wnd::WIN_COLOR_UNDEFINED
+                && (data.color as u32) >> 24 != 0
+            {
                 out.push(OverlayQuad::fill(
                     x as f32,
                     y as f32,

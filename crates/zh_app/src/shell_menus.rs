@@ -25,7 +25,8 @@
 //! - Options: the video, network and advanced display options; the values the audio will use
 //!   are saved only.
 //! - Quit menu: save and load, the confirmation boxes, surrender.
-//! - Score screen: the cameo images, the chat list, the war school advice and the replay button.
+//! - Score screen: the winner markers, the chat list, the war school advice and the replay
+//!   button.
 
 use std::collections::BTreeMap;
 
@@ -341,15 +342,30 @@ pub struct MainMenu {
     pub is_shutting_down: bool,
     /// The panel shown (the reference's transitions slide the others out).
     pub shown: Option<DropDown>,
+    /// The panel is to be made the only one shown when the transitions are done.
+    pub settle: bool,
     pub layout: Option<LayoutId>,
 }
 
 /// Hides every panel but `which`: what the reference's reverse transitions end in.
 fn show_drop_down(h: &mut Host, mgr: &mut WindowManager, which: DropDown) {
+    apply_drop_down(h, mgr, which);
+    h.menus.main.shown = Some(which);
+    h.menus.main.settle = true;
+}
+
+fn show_descendants(mgr: &mut WindowManager, w: WinId) {
+    let children = mgr.window(w).children.clone();
+    for c in children {
+        mgr.win_hide(c, false);
+        show_descendants(mgr, c);
+    }
+}
+
+fn apply_drop_down(h: &mut Host, mgr: &mut WindowManager, which: DropDown) {
     for d in DropDown::ALL {
         h.hide(mgr, d.window(), d != which);
     }
-    h.menus.main.shown = Some(which);
 }
 
 /// `MainMenuInit`.
@@ -433,6 +449,19 @@ pub fn main_update(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
     }
     if h.menus.main.dont_allow_transitions && h.transitions.is_finished() {
         h.menus.main.dont_allow_transitions = false;
+    }
+    // Where the transitions of the reference end: the chosen panel shown, the others hidden. The
+    // flash styles of the groups hide a panel they run backwards over, and the styles that are not
+    // ported move nothing, so the end state is made here once the transitions are done.
+    if h.menus.main.settle && h.transitions.is_finished() {
+        h.menus.main.settle = false;
+        if let Some(d) = h.menus.main.shown {
+            apply_drop_down(h, mgr, d);
+            // The button flash style that shows each button of a panel is not ported either.
+            if let Some(panel) = h.find(mgr, d.window()) {
+                show_descendants(mgr, panel);
+            }
+        }
     }
     if h.menus.main.is_shutting_down && h.transitions.is_finished() {
         main_shutdown_complete(h, mgr, layout);
@@ -1180,6 +1209,11 @@ pub fn score_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
             };
             h.set_text_of(mgr, &name, &text);
         }
+    }
+    // The winner markers (`GameWindowWinner0..7`) are shown for the winning side only; the
+    // winner is not worked out here.
+    for i in 0..8 {
+        h.hide(mgr, &format!("{SCORE}:GameWindowWinner{i}"), true);
     }
     h.hide(mgr, &format!("{SCORE}:ButtonContinue"), true);
     h.hide(mgr, &format!("{SCORE}:ButtonSaveReplay"), true);

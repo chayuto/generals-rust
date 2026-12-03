@@ -657,6 +657,48 @@ impl Shell {
         true
     }
 
+    /// Chooses row `row` of the combo box `name`, as a click on its list would (its owner hears
+    /// `GCM_SELECTED`).
+    pub fn select_combo(&mut self, name: &str, row: i32) -> bool {
+        let Some(w) = self.find_window(name) else {
+            return false;
+        };
+        {
+            let (mut h, mgr) = self.host();
+            mgr.send_system_msg(
+                &mut h,
+                Some(w),
+                &mut Msg::new(zh_client_core::gadget::GCM_SET_SELECTION, row as isize, 0),
+            );
+        }
+        self.process();
+        true
+    }
+
+    /// Chooses row `row` of the list box `name`.
+    pub fn select_list_row(&mut self, name: &str, row: i32) -> bool {
+        let Some(w) = self.find_window(name) else {
+            return false;
+        };
+        {
+            let (mut h, mgr) = self.host();
+            mgr.list_box_set_selected(&mut h, w, row);
+        }
+        self.process();
+        true
+    }
+
+    /// The text of a list box row (column 0).
+    pub fn list_text(&self, name: &str, row: i32) -> Option<String> {
+        let w = self.find_window(name)?;
+        Some(self.mgr.list_box_get_text(w, row, 0).0)
+    }
+
+    /// How many rows a list box has.
+    pub fn list_rows(&self, name: &str) -> Option<i32> {
+        Some(self.mgr.list_box_num_entries(self.find_window(name)?))
+    }
+
     // ---- drawing -----------------------------------------------------------------------
 
     /// The shell's windows as quads, back to front, and their textures.
