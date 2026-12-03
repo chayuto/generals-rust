@@ -355,8 +355,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 ### `crates/zh_logic/src/gamelogic/game_logic.rs`
 
-- state: call: AIUpdateInterface::setIsRecruitable
-- state: call: Locomotor::setCloseEnoughDist
 - state: call: ScriptEngine::runScript
 - unknown: call: bridge model not supplied
 - unknown: call: mobile starting unit without AI
@@ -774,7 +772,6 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 - state: call: Player::initFromDict
 - state: call: Player::onPowerBrownOutChange
 - state: call: ScriptEngine::runScript
-- state: call: Team::updateState enemy sighting
 - state: call: TerrainLogic::createCraterInTerrain
 - state: call: aiGuardPosition
 - state: call: completed waypoint of another AI module
