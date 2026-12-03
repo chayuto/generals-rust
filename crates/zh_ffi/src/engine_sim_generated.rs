@@ -897,6 +897,9 @@ impl SimApi for EngineSim<'_> {
     fn record_firestorm_created(&mut self, team_id: TeamId) {
         not_wired("record_firestorm_created")
     }
+    fn record_vehicle_sniped(&mut self) {
+        not_wired("record_vehicle_sniped")
+    }
     fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot) {
         not_wired("sticky_bomb_init")
     }

@@ -809,10 +809,23 @@ impl BodyFacet for ActiveBody {
                     kill_bike_pilot(sim, ctx.owner_slot, dmg);
                 } else if is_vehicle {
                     self.sync_sidecar_to_sim(sim, ctx);
+                    // Unmanned, so units can easily check the ability to take control.
                     sim.set_disabled(ctx.owner_slot, DisabledType::Unmanned);
-                    if let Some(_ai) = ai_slot {
-                        // AI idle dispatched when AIUpdateModule ports in WP-5.2+.
+                    sim.deselect_object(
+                        ctx.owner_slot,
+                        crate::combat::damage::PLAYERMASK_ALL,
+                        TRUE,
+                    );
+                    if ai_slot.is_some() {
+                        sim.ai_idle(ctx.owner_slot, crate::modules::CommandSourceType::FromAi);
                     }
+                    // The neutral team renders it gray.
+                    let neutral = sim.player_default_team(sim.neutral_team_id());
+                    sim.set_object_team(ctx.owner_slot, neutral);
+                }
+                if is_vehicle {
+                    // Whichever team sniped it: this flags a vehicle that may be captured.
+                    sim.record_vehicle_sniped();
                 }
                 already_handled = true;
                 allow_modifier = false;

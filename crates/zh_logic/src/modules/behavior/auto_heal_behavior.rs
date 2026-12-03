@@ -273,6 +273,9 @@ impl AutoHealFacet for AutoHealBehavior {
     fn stop_healing(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         AutoHealBehavior::stop_healing(self, sim, ctx);
     }
+    fn undo_upgrade(&mut self) {
+        AutoHealBehavior::undo_upgrade(self);
+    }
 }
 
 impl DamageFacet for AutoHealBehavior {

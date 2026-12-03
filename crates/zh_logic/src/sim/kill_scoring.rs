@@ -126,6 +126,46 @@ impl SimContext {
         }
     }
 
+    /// The `DISABLED_UNMANNED` part of `Object::setDisabledUntil`: a car bomb whose
+    /// driver is sniped blows up, credited to the sniper; any other vehicle loses its
+    /// veterancy and the healing bonus it earned.
+    pub(super) fn unmanned_vehicle_fate(&mut self, owner: ObjectSlot) {
+        let flags = self.world.objects.get(owner).map(|o| o.weapon_set_flags.clone());
+        let car_bomb = flags.is_some_and(|flags| {
+            self.object_template(owner)
+                .and_then(|t| t.find_weapon_template_set(&flags))
+                .is_some_and(|set| set.test_weapon_set_flag(WeaponSetType::Carbomb) != FALSE)
+        });
+        if car_bomb {
+            if let Some(sniper) = self
+                .object_last_damage(owner)
+                .and_then(|(source, _)| self.world.objects.slot_by_id(source))
+            {
+                self.score_the_kill(sniper, owner);
+            }
+            crate::modules::contain::open_contain::kill_object(
+                self,
+                owner,
+                DamageType::Unresistable,
+                crate::rules::DeathType::Normal,
+            );
+        } else {
+            self.set_experience_and_level(owner, 0);
+            for ms in self.behavior_slots(owner) {
+                let mut handled = false;
+                let _ = self.dispatch_module(ms, |m, _, _| {
+                    if let Some(f) = m.as_auto_heal_mut() {
+                        f.undo_upgrade();
+                        handled = true;
+                    }
+                });
+                if handled {
+                    break;
+                }
+            }
+        }
+    }
+
     /// `Player::addSkillPoints`; `true` when a rank was gained.
     pub fn add_player_skill_points(&mut self, index: Int, delta: Int) -> bool {
         let Some(player) = self.world.players.player(index) else {
