@@ -198,6 +198,11 @@ pub trait CommandHost {
     }
     /// `recordDoubleClickAttackMoveOrderGiven` and `triggerDoubleClickAttackMoveGuardHint`.
     fn note_double_click_guard(&mut self) {}
+    /// `MSG_META_TOGGLE_PLAYER_OBSERVER`: toggles the observed player and says whether there is
+    /// a look-at player to toggle (`TheControlBar->getObserverLookAtPlayer()`).
+    fn toggle_player_observer(&mut self) -> bool {
+        false
+    }
     /// `TheGameClient->findDrawableByID(id)` and the position of the drawable.
     fn command_object_position(&self, _target: ObjectId) -> Coord3D {
         Coord3D::default()
@@ -914,6 +919,11 @@ impl ClientTranslator for CommandTranslator {
         let ti = t as Int;
         let in_range = |base: T| (base as Int..base as Int + 10).contains(&ti);
         match t {
+            T::MsgMetaTogglePlayerObserver => {
+                if ctx.host.toggle_player_observer() {
+                    return DestroyMessage;
+                }
+            }
             T::MsgMetaBeginForcemove => ctx.host.ui_set_force_move_mode(true),
             T::MsgMetaEndForcemove => ctx.host.ui_set_force_move_mode(false),
             T::MsgMetaBeginWaypoints => ctx.host.ui_set_waypoint_mode(true),

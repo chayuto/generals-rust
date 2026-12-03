@@ -861,6 +861,8 @@ impl ControlBarUi {
             uv: [lo.x, lo.y, hi.x, hi.y],
             color,
             texture: Some(tex),
+            // `IMAGE_STATUS_ROTATED_90_CLOCKWISE`.
+            rotated: img.status & 1 != 0,
         })
     }
 
@@ -1034,6 +1036,7 @@ impl ControlBarUi {
                         uv: [lo.x, lo.y, hi.x, hi.y],
                         color: [1.0; 4],
                         texture: Some(tex),
+                        rotated: false,
                     });
                     drew = true;
                 }

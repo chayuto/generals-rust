@@ -95,6 +95,10 @@ pub struct UiState {
     /// The next production id `requestUniqueUnitID` hands out for a factory whose queue the
     /// logic has not yet seen a click for.
     pub next_unit_id: std::collections::BTreeMap<ObjectId, Int>,
+    /// `getObserverLookAtPlayer() != nullptr`, set by the app before the messages go through.
+    pub observer_look: bool,
+    /// `MSG_META_TOGGLE_PLAYER_OBSERVER` was pressed; the app toggles the observed player.
+    pub observer_toggle: bool,
 }
 
 /// A structure being placed.
@@ -304,6 +308,15 @@ impl ViewHost for AppHost<'_> {
     }
     fn in_single_player_or_skirmish(&self) -> bool {
         !self.in_replay
+    }
+}
+
+impl AppHost<'_> {
+    fn toggle_observer_request(&mut self) -> bool {
+        if self.ui.observer_look {
+            self.ui.observer_toggle = true;
+        }
+        self.ui.observer_look
     }
 }
 
@@ -527,6 +540,10 @@ impl PlaceHost for AppHost<'_> {
 }
 
 impl CommandHost for AppHost<'_> {
+    fn toggle_player_observer(&mut self) -> bool {
+        self.toggle_observer_request()
+    }
+
     fn ui_is_waypoint_mode(&self) -> bool {
         self.ui.waypoint_mode
     }
@@ -705,8 +722,12 @@ impl ClientHost for AppHost<'_> {
             _ => {}
         }
     }
+    /// `ThePlayerList->getLocalPlayer()->isPlayerActive()`: false for an observer, whose keys
+    /// (`USABLE_IN_OBSERVER`) then work.
     fn local_player_active(&self) -> bool {
-        true
+        self.sim.map_or(true, |s| {
+            crate::observer_ui::player_is_active(s, s.world.players.local_player())
+        })
     }
 }
 

@@ -666,6 +666,10 @@ impl<L: Logic> App<L> {
         bar_messages.append(&mut self.radar_messages);
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
+        self.ui.observer_look = self
+            .control_bar
+            .as_ref()
+            .is_some_and(|b| b.observer.look_at.is_some());
         let commands = {
             let mut host = AppHost {
                 sim: self.logic.sim(),
@@ -678,6 +682,11 @@ impl<L: Logic> App<L> {
             };
             self.input.propagate(&mut host, self.local_player)
         };
+        if std::mem::take(&mut self.ui.observer_toggle) {
+            if let Some(bar) = self.control_bar.as_mut() {
+                bar.toggle_observed();
+            }
+        }
         let mut report = TickReport {
             commands: commands.len(),
             ..TickReport::default()
@@ -806,6 +815,12 @@ impl<L: Logic> App<L> {
         }
         if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
             effects.update(sim, &self.client, &mut models.assets, frame);
+            // A flood wave reached the end of its path: `TheRadar->refreshTerrain`.
+            if std::mem::take(&mut effects.radar_refresh) {
+                if let Some(radar) = self.radar.as_mut() {
+                    radar.refresh_terrain(sim, self.scene.as_ref());
+                }
+            }
         }
         if let Some(player) = self.shroud_player {
             self.tracker.observe(sim, player, frame);

@@ -282,12 +282,16 @@ fn the_observer_lists_the_players_and_a_click_sees_through_one_players_eyes() {
     assert_eq!(app.shroud_player, Some(b));
     assert_eq!(status(&app, b, pb), CellShroudStatus::Clear);
     assert_ne!(status(&app, b, pa), CellShroudStatus::Clear);
-    // The toggle key goes to the observer's view and back.
-    app.control_bar.as_mut().unwrap().toggle_observed();
-    tick(&mut app, 1);
+    // The toggle key (`MSG_META_TOGGLE_PLAYER_OBSERVER`, M in the command map) goes to the
+    // observer's view and back.
+    const KEY_M: u8 = 43;
+    app.input(InputEvent::KeyDown(KEY_M));
+    app.input(InputEvent::KeyUp(KEY_M));
+    tick(&mut app, 2);
     assert_eq!(app.shroud_player, Some(observer));
-    app.control_bar.as_mut().unwrap().toggle_observed();
-    tick(&mut app, 1);
+    app.input(InputEvent::KeyDown(KEY_M));
+    app.input(InputEvent::KeyUp(KEY_M));
+    tick(&mut app, 2);
     assert_eq!(app.shroud_player, Some(b));
 }
 

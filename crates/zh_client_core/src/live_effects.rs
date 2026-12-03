@@ -71,6 +71,40 @@ pub enum ClientEvent {
         victim_pos: Coord3D,
         is_detonation: bool,
     },
+    /// `on_wave_guide`.
+    WaveGuide { guide: ObjectId, event: WaveEvent },
+}
+
+/// A [`zh_logic::sim::WaveGuideEvent`] kept past the call.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WaveEvent {
+    LoopingSound(String),
+    RandomSplashSound(String),
+    Sprays(Vec<Coord3D>),
+    ShapeHeights {
+        points: Vec<Coord3D>,
+        preferred_height: Real,
+    },
+    WaterVelocity {
+        x: Real,
+        y: Real,
+        preferred_height: Real,
+    },
+    ShoreSplash {
+        right: bool,
+        position: Coord3D,
+    },
+    WaveHit {
+        position: Coord3D,
+    },
+    BridgeFlooded {
+        position: Coord3D,
+        particle: Option<String>,
+        particle_angle: Real,
+    },
+    Finished {
+        transform: zh_common::math::Matrix3D,
+    },
 }
 
 /// The events of the frames since the last [`drain`](Self::drain), shared with the sink given to
@@ -81,6 +115,51 @@ pub struct EventQueue(Arc<Mutex<Vec<ClientEvent>>>); // determinism-ok: client-s
 struct EventSink(EventQueue);
 
 impl ClientSink for EventSink {
+    fn on_wave_guide(&mut self, guide: ObjectId, event: &zh_logic::sim::WaveGuideEvent<'_>) {
+        use zh_logic::sim::WaveGuideEvent as W;
+        let event = match event {
+            W::LoopingSound { sound } => WaveEvent::LoopingSound((*sound).to_owned()),
+            W::RandomSplashSound { sound } => WaveEvent::RandomSplashSound((*sound).to_owned()),
+            W::Sprays { points } => WaveEvent::Sprays(points.to_vec()),
+            W::ShapeHeights {
+                points,
+                preferred_height,
+            } => WaveEvent::ShapeHeights {
+                points: points.to_vec(),
+                preferred_height: *preferred_height,
+            },
+            W::WaterVelocity {
+                x,
+                y,
+                preferred_height,
+                ..
+            } => WaveEvent::WaterVelocity {
+                x: *x,
+                y: *y,
+                preferred_height: *preferred_height,
+            },
+            W::ShoreSplash { right, position } => WaveEvent::ShoreSplash {
+                right: *right != FALSE,
+                position: *position,
+            },
+            W::WaveHit { position } => WaveEvent::WaveHit { position: *position },
+            W::BridgeFlooded {
+                position,
+                particle,
+                particle_angle,
+                ..
+            } => WaveEvent::BridgeFlooded {
+                position: *position,
+                particle: particle.map(str::to_owned),
+                particle_angle: *particle_angle,
+            },
+            W::Finished { transform } => WaveEvent::Finished {
+                transform: *transform,
+            },
+        };
+        self.push(ClientEvent::WaveGuide { guide, event });
+    }
+
     fn on_weapon_fire(
         &mut self,
         source: ObjectId,
@@ -95,6 +174,14 @@ impl ClientSink for EventSink {
                 victim_pos: *victim_pos,
                 is_detonation: is_detonation != FALSE,
             });
+        }
+    }
+}
+
+impl EventSink {
+    fn push(&self, event: ClientEvent) {
+        if let Ok(mut q) = (self.0).0.lock() {
+            q.push(event);
         }
     }
 }
@@ -176,6 +263,13 @@ pub struct LiveEffects {
     pub sounds: Vec<SoundRequest>,
     /// Where the last weapon or triggered effect was played (for a camera to look at).
     pub last_fx: Option<Coord3D>,
+    /// The water a flood wave has pushed over the ground (`WaveGuideUpdate`).
+    pub flood: crate::flood_water::FloodWater,
+    /// The wave front's spray systems of each wave guide: `WaveSpray01`, `02` and `03` per point.
+    wave_sprays: BTreeMap<ObjectId, Vec<[Option<u32>; 3]>>,
+    /// A wave reached the end of its path: the radar's terrain is to be read again
+    /// (`TheRadar->refreshTerrain`). The app takes it with `std::mem::take`.
+    pub radar_refresh: bool,
 }
 
 /// The ground and the shroud as the particle systems ask for them.
@@ -309,6 +403,121 @@ impl LiveEffects {
             scorches: Scorches::default(),
             sounds: Vec::new(),
             last_fx: None,
+            flood: crate::flood_water::FloodWater::default(),
+            wave_sprays: BTreeMap::new(),
+            radar_refresh: false,
+        }
+    }
+
+    /// One system of `name` made now, at `position` (world, or the guide's local space when
+    /// attached to it).
+    fn wave_system(
+        &mut self,
+        name: &str,
+        position: &Coord3D,
+        attach: Option<ObjectId>,
+    ) -> Option<u32> {
+        let id = self.particles.create_particle_system(name, true)?;
+        if let Some(s) = self.particles.system_mut(id) {
+            s.set_position(position);
+            if let Some(g) = attach {
+                s.attach_to_object(g.0 as u32);
+            }
+        }
+        Some(id)
+    }
+
+    /// What `WaveGuideUpdate` shows and plays (see [`WaveEvent`]).
+    fn wave_event(&mut self, sim: &SimContext, frame: UnsignedInt, guide: ObjectId, event: WaveEvent) {
+        let at = record(sim, guide).map(|r| *r.thing.get_position());
+        match event {
+            WaveEvent::LoopingSound(name) | WaveEvent::RandomSplashSound(name) => {
+                if !name.is_empty() {
+                    self.sounds.push(SoundRequest {
+                        name,
+                        position: at,
+                        object: Some(guide),
+                        player_index: None,
+                        loop_frames: 0,
+                    });
+                }
+            }
+            WaveEvent::Sprays(points) => {
+                let mut all = Vec::with_capacity(points.len());
+                for (i, p) in points.iter().enumerate() {
+                    let a = self.wave_system("WaveSpray01", p, Some(guide));
+                    let b = self.wave_system("WaveSpray02", p, Some(guide));
+                    let c = if i % 5 == 0 {
+                        self.wave_system("WaveSpray03", p, Some(guide))
+                    } else {
+                        None
+                    };
+                    all.push([a, b, c]);
+                }
+                self.wave_sprays.insert(guide, all);
+            }
+            WaveEvent::ShapeHeights {
+                points,
+                preferred_height,
+            } => {
+                // `doShapeEffects`: the sprays stay just above the ground while it is under the
+                // water's height.
+                let Some(systems) = self.wave_sprays.get(&guide) else {
+                    return;
+                };
+                for (p, ids) in points.iter().zip(systems) {
+                    if p.z < preferred_height {
+                        for id in ids.iter().flatten() {
+                            if let Some(s) = self.particles.system_mut(*id) {
+                                let mut pos = s.position();
+                                pos.z = p.z;
+                                s.set_position(&pos);
+                            }
+                        }
+                    }
+                }
+            }
+            WaveEvent::WaterVelocity {
+                x,
+                y,
+                preferred_height,
+            } => self.flood.add(x, y, preferred_height, frame),
+            WaveEvent::ShoreSplash { right, position } => {
+                let name = if right {
+                    "WaveSplashRight01"
+                } else {
+                    "WaveSplashLeft01"
+                };
+                self.wave_system(name, &position, None);
+            }
+            WaveEvent::WaveHit { position } => {
+                self.wave_system("WaveHit01", &position, Some(guide));
+            }
+            WaveEvent::BridgeFlooded {
+                position,
+                particle,
+                particle_angle,
+            } => {
+                if let Some(name) = particle {
+                    if let Some(id) = self.particles.create_particle_system(&name, true) {
+                        if let Some(s) = self.particles.system_mut(id) {
+                            s.rotate_local_transform_z(particle_angle);
+                            s.set_position(&position);
+                        }
+                    }
+                }
+            }
+            WaveEvent::Finished { transform } => {
+                if let Some(id) = self.particles.create_particle_system("WaveSplash01", true) {
+                    if let Some(s) = self.particles.system_mut(id) {
+                        s.set_local_transform(&transform);
+                    }
+                }
+                for id in self.wave_sprays.remove(&guide).into_iter().flatten().flatten().flatten() {
+                    self.particles.destroy_system(id);
+                }
+                self.radar_refresh = true;
+            }
         }
     }
 
@@ -332,7 +541,13 @@ impl LiveEffects {
                 weapon,
                 victim_pos,
                 is_detonation,
-            } = event;
+            } = event
+            else {
+                if let ClientEvent::WaveGuide { guide, event } = event {
+                    self.wave_event(sim, frame, guide, event);
+                }
+                continue;
+            };
             let Some(rec) = record(sim, source) else {
                 continue;
             };
@@ -470,6 +685,7 @@ impl LiveEffects {
         self.damage_cursor = damage.len();
 
         self.update_model_systems(sim, client, assets);
+        self.flood.expire(frame);
 
         let host = SimHost { sim, player };
         self.particles.update(&host);
