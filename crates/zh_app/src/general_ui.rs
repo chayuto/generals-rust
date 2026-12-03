@@ -607,6 +607,17 @@ impl ControlBarUi {
         if Some(window) == w.idle_worker {
             return Some(self.select_next_idle_worker(sim, ui));
         }
+        // The beacon's buttons (`ControlBarSystem`): clear the text, or delete the beacon.
+        if Some(window) == w.beacon_clear && self.multiplayer {
+            self.clear_beacon_text();
+            return Some(Vec::new());
+        }
+        if Some(window) == w.beacon_delete && self.multiplayer {
+            return Some(vec![GameMessage::new(
+                GameMessageType::MsgRemoveBeacon,
+                sim.world.players.local_player(),
+            )]);
+        }
         if Some(window) == w.beacon_button {
             // `ControlBarSystem`: a beacon is placed in a multiplayer game by the next click.
             if self.multiplayer {
@@ -1506,4 +1517,70 @@ pub fn superweapon_ready_message(sim: &SimContext, power: &str, id: ObjectId) ->
         "ENEMY"
     };
     Some(format!("SUPERWEAPONREADY_{who}_{kind}"))
+}
+
+impl ControlBarUi {
+    /// The beacon's text entry shows and has the keyboard.
+    pub fn beacon_entry_focused(&self) -> bool {
+        self.beacon_editing
+            && self.windows.beacon_edit.is_some_and(|e| {
+                self.mgr.win_get_focus() == Some(e) && !self.mgr.is_hidden(e)
+            })
+    }
+
+    /// `ButtonClearBeaconText`: the entry is emptied.
+    pub fn clear_beacon_text(&mut self) {
+        if let Some(entry) = self.windows.beacon_edit {
+            self.mgr
+                .text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, "");
+        }
+    }
+
+    /// The text in the beacon's entry.
+    pub fn beacon_text(&self) -> String {
+        self.windows
+            .beacon_edit
+            .map(|e| self.mgr.text_entry_get_text(e))
+            .unwrap_or_default()
+    }
+
+    /// A key pressed while the beacon's entry has the keyboard: a printable one is typed,
+    /// backspace takes a character off, enter finishes the edit (`GEM_EDIT_DONE` of
+    /// `ControlBarSystem`: `MSG_SET_BEACON_TEXT` with the text and a terminating null).
+    pub fn beacon_key(
+        &mut self,
+        key: u8,
+        shift: bool,
+        one_selected: bool,
+        player: Int,
+    ) -> Vec<GameMessage> {
+        use zh_client_core::input::{Keyboard, KEY_BACKSPACE, KEY_ENTER};
+        let Some(entry) = self.windows.beacon_edit else {
+            return Vec::new();
+        };
+        let mut text = self.mgr.text_entry_get_text(entry);
+        if key == KEY_ENTER {
+            if !one_selected {
+                return Vec::new();
+            }
+            let mut m = GameMessage::new(GameMessageType::MsgSetBeaconText, player);
+            for c in text.encode_utf16() {
+                m.append_wide_char_argument(c);
+            }
+            m.append_wide_char_argument(0);
+            return vec![m];
+        }
+        if key == KEY_BACKSPACE {
+            text.pop();
+        } else if let Some(c) = char::from_u32(
+            u32::from(Keyboard::new().get_printable_key(key, i32::from(shift))),
+        )
+        .filter(|c| !c.is_control())
+        {
+            text.push(c);
+        }
+        self.mgr
+            .text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, &text);
+        Vec::new()
+    }
 }

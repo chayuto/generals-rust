@@ -486,6 +486,18 @@ impl<L: Logic> App<L> {
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // The text of a beacon is typed into the control bar's entry, not given to the keys.
+        if let InputEvent::KeyDown(key) = event {
+            if self.control_bar.as_ref().is_some_and(|b| b.beacon_entry_focused()) {
+                let shift = self.input.keyboard.is_shift();
+                let one = self.ui.selected.len() == 1;
+                if let Some(bar) = self.control_bar.as_mut() {
+                    let messages = bar.beacon_key(key, shift, one, self.local_player);
+                    self.radar_messages.extend(messages);
+                }
+                return;
+            }
+        }
         // A full screen movie takes the input; Escape or a click ends it.
         if let Some(m) = self.movies.as_mut() {
             if m.input(&event) {

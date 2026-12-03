@@ -536,3 +536,36 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+
+#[test]
+fn the_beacon_text_is_typed_into_its_entry_and_sent_when_done() {
+    use zh_logic::gamelogic::message_stream::GameMessageType;
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Some(mut app) = observer_game(&retail, false) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    tick(&mut app, 5);
+    let player = app.local_player;
+    let bar = app.control_bar.as_mut().unwrap();
+    bar.clear_beacon_text();
+    assert_eq!(bar.beacon_text(), "");
+    // `KEY_H` and `KEY_I` are 38 and 39 in the keyboard's table; backspace takes one off.
+    for key in [38u8, 39, 39] {
+        assert!(bar.beacon_key(key, false, true, player).is_empty());
+    }
+    assert_eq!(bar.beacon_text(), "hii");
+    bar.beacon_key(zh_client_core::input::KEY_BACKSPACE, false, true, player);
+    assert_eq!(bar.beacon_text(), "hi");
+    // Enter sends the text, with a null after it, for one selected beacon only.
+    assert!(bar
+        .beacon_key(zh_client_core::input::KEY_ENTER, false, false, player)
+        .is_empty());
+    let sent = bar.beacon_key(zh_client_core::input::KEY_ENTER, false, true, player);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].message_type(), GameMessageType::MsgSetBeaconText);
+    assert_eq!(sent[0].get_argument_count(), 3, "h, i and the null");
+}
