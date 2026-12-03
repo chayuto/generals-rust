@@ -11,8 +11,8 @@ use zh_common::types::{Bool, Int, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame as run_full_frame, NoFrameSeams};
-use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
+use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::pathfinder::Pathfinder;
@@ -175,7 +175,11 @@ fn new_sim(branch: bool) -> SimContext {
         format!("{golden}\n{OBJECTS}").as_bytes(),
         IniLoadType::Overwrite,
     );
-    assert!(loader.report.failures.is_empty(), "{:?}", loader.report.failures);
+    assert!(
+        loader.report.failures.is_empty(),
+        "{:?}",
+        loader.report.failures
+    );
     let mut sim = SimContext::new();
     sim.rules = loader.rules;
     sim.world = SimWorld::new();
@@ -189,7 +193,11 @@ fn new_sim(branch: bool) -> SimContext {
     w.local_player_index = 1;
     for i in 0..2 {
         for j in 0..2 {
-            let rel = if i == j { Relationship::Allies } else { Relationship::Neutral };
+            let rel = if i == j {
+                Relationship::Allies
+            } else {
+                Relationship::Neutral
+            };
             w.set_player_relation(i, j, rel);
         }
     }
@@ -198,8 +206,18 @@ fn new_sim(branch: bool) -> SimContext {
     w.rng.init_random_with_seed(7);
     let mut terrain = TerrainLogic::new();
     let labels = [String::new(), String::new(), String::new()];
-    terrain.push_waypoint_for_test(1, "WaveGuide1", Coord3D::new(100.0, 300.0, 0.0), labels.clone());
-    terrain.push_waypoint_for_test(2, "WaveEnd", Coord3D::new(500.0, 300.0, 0.0), labels.clone());
+    terrain.push_waypoint_for_test(
+        1,
+        "WaveGuide1",
+        Coord3D::new(100.0, 300.0, 0.0),
+        labels.clone(),
+    );
+    terrain.push_waypoint_for_test(
+        2,
+        "WaveEnd",
+        Coord3D::new(500.0, 300.0, 0.0),
+        labels.clone(),
+    );
     terrain.add_waypoint_link_for_test(1, 2);
     if branch {
         terrain.push_waypoint_for_test(3, "Side", Coord3D::new(100.0, 400.0, 0.0), labels);
@@ -308,8 +326,18 @@ fn a_bridge_the_wave_reaches_is_replaced_and_deleted_from_the_terrain() {
         .expect("bridge")
         .to_vec();
     assert!(tower_ids.iter().any(|id| sim.find_object(*id).is_some()));
-    let layer = sim.bridge_list().and_then(|l| l.iter().next()).expect("bridge").layer;
-    assert!(!sim.world.pathfinder.as_ref().expect("pathfinder").layer(layer).is_destroyed());
+    let layer = sim
+        .bridge_list()
+        .and_then(|l| l.iter().next())
+        .expect("bridge")
+        .layer;
+    assert!(!sim
+        .world
+        .pathfinder
+        .as_ref()
+        .expect("pathfinder")
+        .layer(layer)
+        .is_destroyed());
     let wave = make(&mut sim, "WG_Wave", 350.0, 300.0);
     sim.update_partition();
     enable(&mut sim, wave);
@@ -317,13 +345,22 @@ fn a_bridge_the_wave_reaches_is_replaced_and_deleted_from_the_terrain() {
     run_frame(&mut sim);
     run_frame(&mut sim);
 
-    assert!(sim.bridge_list().is_some_and(|l| l.is_empty()), "the bridge left the terrain");
+    assert!(
+        sim.bridge_list().is_some_and(|l| l.is_empty()),
+        "the bridge left the terrain"
+    );
     assert!(!alive(&sim, bridge));
     assert!(
         tower_ids.iter().all(|id| sim.find_object(*id).is_none()),
         "the towers went with it"
     );
-    assert!(sim.world.pathfinder.as_ref().expect("pathfinder").layer(layer).is_destroyed());
+    assert!(sim
+        .world
+        .pathfinder
+        .as_ref()
+        .expect("pathfinder")
+        .layer(layer)
+        .is_destroyed());
     assert_eq!(count_of(&sim, "WaterWaveBridge"), 1);
 }
 

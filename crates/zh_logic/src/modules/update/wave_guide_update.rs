@@ -17,7 +17,9 @@
 use std::any::Any;
 
 use zh_common::math::{reference_div_f32, Coord2D, Coord3D, Matrix3D};
-use zh_common::types::{Bool, Int, NameKeyType, ObjectId, Real, UnsignedInt, UpdateSleepTime, FALSE, TRUE};
+use zh_common::types::{
+    Bool, Int, NameKeyType, ObjectId, Real, UnsignedInt, UpdateSleepTime, FALSE, TRUE,
+};
 use zh_common::xfer::{Xfer, XferError};
 
 use crate::arena::{ModuleContext, ObjectSlot};
@@ -169,7 +171,8 @@ impl WaveGuideUpdate {
     }
 
     fn count(&self) -> usize {
-        self.shape_point_count.clamp(0, MAX_WAVEGUIDE_SHAPE_POINTS as Int) as usize
+        self.shape_point_count
+            .clamp(0, MAX_WAVEGUIDE_SHAPE_POINTS as Int) as usize
     }
 
     /// `startMoving`: false when the path cannot be followed.
@@ -608,7 +611,10 @@ mod tests {
     use zh_common::xfer::{XferLoad, XferSave};
 
     fn used() -> WaveGuideUpdate {
-        let mut data = <WaveGuideUpdateModuleData as crate::modules::module_data::DataOnly>::new(NameKeyType(0), NameKeyType(0));
+        let mut data = <WaveGuideUpdateModuleData as crate::modules::module_data::DataOnly>::new(
+            NameKeyType(0),
+            NameKeyType(0),
+        );
         data.y_size = 100.0;
         data.linear_wave_spacing = 10.0;
         data.wave_bend_magnitude = 200.0;
@@ -637,7 +643,10 @@ mod tests {
 
     #[test]
     fn the_shape_stops_at_sixty_four_points() {
-        let mut data = <WaveGuideUpdateModuleData as crate::modules::module_data::DataOnly>::new(NameKeyType(0), NameKeyType(0));
+        let mut data = <WaveGuideUpdateModuleData as crate::modules::module_data::DataOnly>::new(
+            NameKeyType(0),
+            NameKeyType(0),
+        );
         data.y_size = 1000.0;
         data.linear_wave_spacing = 1.0;
         let mut guide = WaveGuideUpdate::new(data);
@@ -660,7 +669,10 @@ mod tests {
         assert_eq!(back.need_disable, FALSE);
         assert_eq!(back.initialized, TRUE);
         assert_eq!(back.shape_points, guide.shape_points);
-        assert_eq!(back.transformed_shape_points[3], Coord3D::new(4.0, 5.0, 6.0));
+        assert_eq!(
+            back.transformed_shape_points[3],
+            Coord3D::new(4.0, 5.0, 6.0)
+        );
         assert_eq!(back.shape_point_count, 10);
         assert_eq!(back.splash_sound_frame, 12);
         assert_eq!(back.final_destination, Coord3D::new(1.0, 2.0, 3.0));
@@ -675,7 +687,8 @@ mod tests {
             xfer_points(xfer, &mut self.shape_points).unwrap();
             xfer_points(xfer, &mut self.transformed_shape_points).unwrap();
             xfer.xfer_int(&mut self.shape_point_count).unwrap();
-            xfer.xfer_unsigned_int(&mut self.splash_sound_frame).unwrap();
+            xfer.xfer_unsigned_int(&mut self.splash_sound_frame)
+                .unwrap();
             xfer.xfer_coord3d(&mut self.final_destination).unwrap();
         }
     }
