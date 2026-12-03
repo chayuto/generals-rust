@@ -269,6 +269,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
     // `golden_script_team_transfer.rs`.
     at::TEAM_TRANSFER_TO_PLAYER,
+    at::MOVIE_PLAY_FULLSCREEN,
+    at::MOVIE_PLAY_RADAR,
     // The client's camera, input lock and visuals (`ScriptUiCommand::Action`) and the actions
     // that set a field (`PlayerStateChange`).
     at::MOVE_CAMERA_TO,
@@ -836,6 +838,12 @@ impl ScriptEngine {
             }
             at::CHOOSE_VICTIM_ALWAYS_USES_NORMAL => {
                 self.choose_victim_always_uses_normal = parm(&a.parms, 0).int_val != 0;
+            }
+            // No movie is played, so it has ended at once: a script that waits for the video
+            // (`HAS_FINISHED_VIDEO`) goes on. The client is told in case it shows a still.
+            at::MOVIE_PLAY_FULLSCREEN | at::MOVIE_PLAY_RADAR => {
+                self.notify_of_completed_video(&first);
+                world.ui(ScriptUiCommand::Action(a.action_type, a.parms.clone()));
             }
             at::ENABLE_SCORING | at::DISABLE_SCORING => {
                 let on = a.action_type == at::ENABLE_SCORING;
