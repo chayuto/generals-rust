@@ -365,12 +365,14 @@
 | Crate | Source File | Status |
 |---|---|---|
 | `zh_app` | `crates/zh_app/src/app.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/control_bar_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/keys.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/render.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window.rs` | `implemented` |
@@ -407,6 +409,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/control_bar_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/derived_draw.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/drawable.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/frame_scene.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/fx_nuggets_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/gadget.rs` | `implemented` |
@@ -568,6 +571,8 @@
 | `zh_net` | `crates/zh_net/src/transport.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/atlas.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/frame.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/overlay.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/particles.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/present.rs` | `implemented` |

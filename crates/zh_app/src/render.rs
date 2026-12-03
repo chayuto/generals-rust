@@ -165,6 +165,7 @@ pub fn with_frame<L: Logic, R>(
         shroud_player,
         toggles,
         ui,
+        control_bar,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
@@ -196,7 +197,17 @@ pub fn with_frame<L: Logic, R>(
         scene.ensure_texture(&b.texture.to_ascii_lowercase(), 0);
     }
     let boxes = box_instances(&layers);
-    let overlay = selection_overlay(sim, ui, view);
+    let mut overlay = selection_overlay(sim, ui, view);
+    // The control bar under the selection feedback's rectangles, over the frame.
+    let bar_textures;
+    if let Some(bar) = control_bar.as_mut() {
+        let mut quads = bar.quads(width as i32, height as i32);
+        quads.append(&mut overlay);
+        overlay = quads;
+        bar_textures = bar.overlay_textures();
+    } else {
+        bar_textures = Vec::new();
+    }
     let frame = zh_render::Scene {
         mesh: &scene.mesh,
         atlas: &scene.atlas,
@@ -210,6 +221,7 @@ pub fn with_frame<L: Logic, R>(
     };
     let extras = Extras {
         overlay: &overlay,
+        overlay_textures: &bar_textures,
         ..frame_extras(&layers)
     };
     Ok(f(&frame, &extras))

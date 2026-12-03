@@ -16,6 +16,7 @@
 //! is used freely here.
 
 pub mod app;
+pub mod control_bar_ui;
 pub mod host;
 pub mod input_chain;
 pub mod keys;

@@ -113,7 +113,7 @@ pub(crate) struct OverlayPipeline {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The uploaded texture of each id (`WHITE` is the pixel of plain quads).
-    views: RefCell<BTreeMap<u64, wgpu::TextureView>>,
+    views: RefCell<BTreeMap<u64, wgpu::TextureView>>, // determinism-ok: GPU texture cache, presentation only
 }
 
 /// The id the pipeline keeps its white pixel under: callers use any other.

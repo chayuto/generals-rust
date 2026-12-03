@@ -147,6 +147,8 @@ pub struct App<L: Logic> {
     pub models: Option<Models>,
     /// The map's terrain, for drawing.
     pub scene: Option<crate::render::MapScene>,
+    /// The control bar's windows, drawn over the frame.
+    pub control_bar: Option<crate::control_bar_ui::ControlBarUi>,
     /// The player whose shroud and fog the frame shows (`None` shows everything). A skirmish
     /// shows the human's, a replay viewer chooses with `--player`.
     pub shroud_player: Option<Int>,
@@ -187,6 +189,7 @@ impl<L: Logic> App<L> {
             effects: None,
             models: None,
             scene: None,
+            control_bar: None,
             shroud_player: None,
             tracker: ShroudTracker::default(),
             toggles: LayerToggles::default(),
@@ -210,6 +213,23 @@ impl<L: Logic> App<L> {
 
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
+        // A click or the wheel over a window of the control bar is the interface's, not the
+        // world's (`GameWindowManager::winProcessMouseEvent` before the translators).
+        if let Some(bar) = &self.control_bar {
+            let at = match event {
+                InputEvent::LeftDown { x, y }
+                | InputEvent::LeftUp { x, y }
+                | InputEvent::RightDown { x, y }
+                | InputEvent::RightUp { x, y }
+                | InputEvent::MiddleDown { x, y }
+                | InputEvent::MiddleUp { x, y }
+                | InputEvent::Wheel { x, y, .. } => Some((x, y)),
+                _ => None,
+            };
+            if at.is_some_and(|(x, y)| bar.takes_mouse_at(x, y)) {
+                return;
+            }
+        }
         self.input.push(event, self.time_ms);
     }
 

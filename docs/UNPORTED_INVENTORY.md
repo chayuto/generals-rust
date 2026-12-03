@@ -71,6 +71,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - not-needed: comment: The simulation, for the client to read; `None` for a stand-in.
 
+### `crates/zh_app/src/control_bar_ui.rs`
+
+- client: comment: A push button never does: its image draw function draws nothing without an image, and the images of the command buttons come from the control bar's co
+- client: comment: The windows that the reference's `ControlBar::init` shows or hides and the buttons `populateCommand` fills (the control bar's context, `zh_client_core
+
 ### `crates/zh_app/src/host.rs`
 
 - client: comment: The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is not ported to the client side yet): any enemy, with at least o
@@ -79,17 +84,13 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 
 - client: comment: Left out: the window translator (10) and `GUICommandTranslator` (40), which need the window manager and the control bar.
 
-### `crates/zh_app/src/render.rs`
-
-- client: comment: Left out of this first slice (the example has them): the roads, the water areas, the decal and volume shadows, the shroud and fog of war, and the sele
-
 ### `crates/zh_app/src/view.rs`
 
 - client: comment: Not ported here: the scripted camera (waypoint paths, shake, letterbox, `useRealZoomCam`), the camera area constraints and the clip above the terrain.
 
 ### `crates/zh_app/src/window.rs`
 
-- client: comment: Left out: the cursor image, fullscreen and the window's options, a pause when the window loses focus, text input, and drawing straight into the surfac
+- client: comment: Left out: the cursor image, fullscreen and the window's options, a pause when the window loses focus, and text input.
 
 ### `crates/zh_assets/src/model.rs`
 
@@ -112,6 +113,11 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 ### `crates/zh_client_core/src/derived_draw.rs`
 
 - not-needed: comment: The state the draw modules derived from `W3DModelDraw` compute each frame, with the rendering left out: tread scrolling (`W3DTankDraw`, also what `W3D
+
+### `crates/zh_client_core/src/frame_scene.rs`
+
+- client: comment: Stand-in: a template with a volume shadow (`W3DVolumetricShadow`, not ported) gets a multiplicative blob the size of its footprint, under the same dec
+- client: comment: The layers: the terrain (not here, it is the mesh), the roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
 
 ### `crates/zh_client_core/src/fx_nuggets.rs`
 

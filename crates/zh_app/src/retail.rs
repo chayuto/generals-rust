@@ -52,6 +52,7 @@ struct ClientData {
         std::collections::BTreeMap<String, zh_assets::client_ini::particle::ParticleSystemTemplate>,
     fx_lists: std::collections::BTreeMap<String, zh_assets::client_ini::fx_list::FxList>,
     water: WaterRules,
+    images: zh_assets::client_ini::image::ImageCollection,
 }
 
 impl ClientData {
@@ -76,6 +77,7 @@ impl ClientData {
                 sets: loader.stores.client.water_sets.clone(),
                 transparency: loader.stores.client.water_transparency.clone(),
             },
+            images: loader.stores.client.images.clone(),
         }
     }
 }
@@ -140,7 +142,7 @@ impl Retail {
             });
             app.scene = Some(MapScene::build(
                 map_bytes,
-                read,
+                Arc::clone(&read),
                 &app.logic.session.state.sim.rules,
                 &data.water,
             )?);
@@ -150,6 +152,15 @@ impl Retail {
                 LiveEffects::new(&data.templates, &data.fx_lists, data.particles, events);
             effects.local_player = None;
             app.effects = Some(effects);
+            // The control bar's windows over the frame (the layout is optional: a game without
+            // it still draws).
+            app.control_bar = crate::control_bar_ui::ControlBarUi::new(
+                Arc::clone(&read),
+                data.images.clone(),
+                width,
+                height,
+            )
+            .ok();
             // A skirmish shows what the human sees; a replay shows everything unless asked.
             if app.logic.session.replay().is_none() {
                 let me = app.local_player;
