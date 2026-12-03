@@ -930,3 +930,177 @@ fn a_location_special_power_button_orders_the_next_world_click() {
     assert!(app.ui.gui_command.is_none(), "the mode ended");
     tick(&mut app, 30);
 }
+
+// ---- the radar ----
+
+/// A skirmish starts without radar (`Player::addRadar` is called by a radar module of a
+/// building); the tests give the player one, as the building would.
+fn give_radar(app: &mut TestApp) {
+    let p = app.local_player;
+    app.logic
+        .session
+        .state
+        .sim
+        .world
+        .players
+        .player_mut(p)
+        .unwrap()
+        .radar_count = 1;
+}
+
+#[test]
+fn a_click_on_the_radar_moves_the_camera_and_a_right_click_orders_the_selection() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 60);
+    let window = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .radar_rect()
+        .expect("the radar window shows");
+    assert!(app.radar.is_some(), "the radar was made with the map");
+    give_radar(&mut app);
+    let sim = &app.logic.session.state.sim;
+    assert!(
+        zh_app::radar_ui::RadarUi::player_has_radar(sim),
+        "the command centre gives the player a radar"
+    );
+    // A pixel on the picture of the map: the middle of the window.
+    let (px, py) = (window.0 + window.2 / 2 + 20, window.1 + window.3 / 2 - 10);
+    let want = {
+        app.radar
+            .as_ref()
+            .unwrap()
+            .pixel_to_world(sim, app.scene.as_ref(), window, (px, py))
+            .expect("the pixel is on the map")
+    };
+    let before = app.view.pos;
+    app.input(InputEvent::LeftDown { x: px, y: py });
+    app.input(InputEvent::LeftUp { x: px, y: py });
+    tick(&mut app, 2);
+    let after = app.view.pos;
+    assert!(
+        dist2d(after, want) < 30.0 && dist2d(after, before) > 30.0,
+        "the camera went from {before:?} to {after:?}, the radar point is {want:?}"
+    );
+    assert!(app.ui.selected.is_empty(), "the click did not select anything");
+
+    // A right click with the dozer selected is a move order to that point.
+    let player = app.local_player;
+    let sim = &app.logic.session.state.sim;
+    let builder = objects_of(sim, player)
+        .into_iter()
+        .find(|&id| is_kind(sim, id, KindOfType::Dozer))
+        .expect("a dozer or worker");
+    assert!(select(&mut app, builder));
+    let (qx, qy) = (window.0 + window.2 / 2 - 30, window.1 + window.3 / 2 + 15);
+    let want = {
+        let sim = &app.logic.session.state.sim;
+        app.radar
+            .as_ref()
+            .unwrap()
+            .pixel_to_world(sim, app.scene.as_ref(), window, (qx, qy))
+            .unwrap()
+    };
+    let before = app.sent.len();
+    app.input(InputEvent::RightDown { x: qx, y: qy });
+    app.input(InputEvent::RightUp { x: qx, y: qy });
+    tick(&mut app, 3);
+    let order = app.sent[before..]
+        .iter()
+        .find(|(_, c)| c.msg_type == GameMessageType::MsgDoMoveto as i32)
+        .expect("the right click on the radar became a move order");
+    let at = order.1.arg(0).as_location();
+    assert!((at[0] - want.x).abs() < 1.0 && (at[1] - want.y).abs() < 1.0);
+    assert_eq!(app.ui.selected, vec![builder]);
+}
+
+#[test]
+fn the_radar_draws_the_map_and_its_view_box_moves_with_the_camera() {
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    tick(&mut app, 60);
+    give_radar(&mut app);
+    tick(&mut app, 2);
+    let window = app.control_bar.as_ref().unwrap().radar_rect().unwrap();
+    let first = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let colours_in = |img: &[u8]| {
+        let mut set = std::collections::BTreeSet::new();
+        for y in window.1..window.1 + window.3 {
+            for x in window.0..window.0 + window.2 {
+                let i = ((y * 1280 + x) * 4) as usize;
+                set.insert([img[i] >> 3, img[i + 1] >> 3, img[i + 2] >> 3]);
+            }
+        }
+        set
+    };
+    let n = colours_in(&first).len();
+    assert!(n > 12, "the radar window shows a map: {n} colours");
+    // The camera moves; the yellow box and so the pixels of the window change.
+    let at = app.view.pos;
+    app.view
+        .look_at(Coord3D::new(at.x + 300.0, at.y + 200.0, at.z));
+    tick(&mut app, 2);
+    let second = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let mut differing = 0;
+    for y in window.1..window.1 + window.3 {
+        for x in window.0..window.0 + window.2 {
+            let i = ((y * 1280 + x) * 4) as usize;
+            if first[i..i + 4] != second[i..i + 4] {
+                differing += 1;
+            }
+        }
+    }
+    assert!(differing > 10, "{differing} pixels of the radar changed");
+    if let Ok(path) = std::env::var("ZH_BAR_PNG") {
+        std::fs::write(path, png(1280, 720, &second)).unwrap();
+    }
+}
+
+#[test]
+fn the_selected_units_portrait_draws_in_the_portrait_window() {
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    tick(&mut app, 60);
+    let none = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let player = app.local_player;
+    let sim = &app.logic.session.state.sim;
+    let builder = objects_of(sim, player)
+        .into_iter()
+        .find(|&id| is_kind(sim, id, KindOfType::Dozer))
+        .expect("a dozer or worker");
+    assert!(select(&mut app, builder));
+    tick(&mut app, 3);
+    let portrait = app.control_bar.as_ref().unwrap().portrait.clone();
+    assert!(portrait.is_some(), "the selected unit has a portrait image");
+    let selected = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    let (x, y, w, h) = app.control_bar.as_ref().unwrap().portrait_rect().unwrap();
+    let mut differing = 0;
+    let mut colours = std::collections::BTreeSet::new();
+    for py in y.max(0)..(y + h).min(720) {
+        for px in x.max(0)..(x + w).min(1280) {
+            let i = ((py * 1280 + px) * 4) as usize;
+            if none[i..i + 4] != selected[i..i + 4] {
+                differing += 1;
+            }
+            colours.insert([selected[i] >> 4, selected[i + 1] >> 4, selected[i + 2] >> 4]);
+        }
+    }
+    eprintln!(
+        "portrait {portrait:?}: {differing} of {} pixels changed, {} colours",
+        w * h,
+        colours.len()
+    );
+    assert!(differing > (w * h / 3) as usize);
+    assert!(colours.len() > 6);
+}

@@ -33,6 +33,12 @@ pub struct MapScene {
     pub atlas: Image,
     /// The roads and water of the map.
     pub layers: MapLayers,
+    /// The mean colour of each source tile (`TileData::getRGBDataForWidth(1)`), by tile index, and
+    /// the tile of each cell with the map's size and border, for the radar's terrain colours
+    /// (`WorldHeightMap::getTerrainColorAt`).
+    pub tile_means: Vec<[u8; 3]>,
+    pub cell_tiles: Vec<i16>,
+    pub cell_dims: (i32, i32, i32),
     read: FileReader,
     textures: BTreeMap<TextureKey, Image>,
     /// Textures that could not be read, so they are not asked for again.
@@ -98,7 +104,36 @@ impl MapScene {
             .collect();
         let atlas = build_atlas(&mesh.atlas, &widths, &images);
         let layers = MapLayers::build(&visual, &raw, &mesh, rules, water);
+        let side = (zh_client_core::terrain_mesh::TILE_PIXEL_EXTENT / zh_render::ATLAS_SCALE) as u32;
+        let tile_means: Vec<[u8; 3]> = (0..mesh.atlas.tile_loc.len())
+            .map(|t| {
+                if !mesh.atlas.tile_present[t] {
+                    return [0; 3];
+                }
+                let (px, py) = mesh.atlas.tile_loc[t];
+                let (x0, y0) = (
+                    (px / zh_render::ATLAS_SCALE) as u32,
+                    (py / zh_render::ATLAS_SCALE) as u32,
+                );
+                let mut sum = [0u32; 3];
+                for y in y0..(y0 + side).min(atlas.height) {
+                    for x in x0..(x0 + side).min(atlas.width) {
+                        let i = ((y * atlas.width + x) * 4) as usize;
+                        for c in 0..3 {
+                            sum[c] += u32::from(atlas.rgba[i + c]);
+                        }
+                    }
+                }
+                let n = (side * side).max(1);
+                [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
+            })
+            .collect();
+        let hm = visual.height_map.as_ref();
+        let cell_dims = hm.map_or((0, 0, 0), |h| (h.width, h.height, h.border_size));
         Ok(Self {
+            tile_means,
+            cell_tiles: bt.tile_ndxes.clone(),
+            cell_dims,
             mesh,
             atlas,
             layers,
@@ -166,6 +201,7 @@ pub fn with_frame<L: Logic, R>(
         toggles,
         ui,
         control_bar,
+        radar,
         ..
     } = app;
     let sim = logic.sim().ok_or("this game has no simulation to draw")?;
@@ -202,9 +238,17 @@ pub fn with_frame<L: Logic, R>(
     let bar_textures;
     if let Some(bar) = control_bar.as_mut() {
         let mut quads = bar.quads(width as i32, height as i32);
+        let mut textures = bar.overlay_textures();
+        if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
+            radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);
+            textures.push(zh_render::OverlayTexture {
+                id: crate::radar_ui::RADAR_TEXTURE_ID,
+                image: &radar.terrain,
+            });
+        }
         quads.append(&mut overlay);
         overlay = quads;
-        bar_textures = bar.overlay_textures();
+        bar_textures = textures;
     } else {
         bar_textures = Vec::new();
     }

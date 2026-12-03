@@ -150,6 +150,8 @@ pub struct App<L: Logic> {
     pub scene: Option<crate::render::MapScene>,
     /// The control bar's windows, drawn over the frame.
     pub control_bar: Option<crate::control_bar_ui::ControlBarUi>,
+    /// The radar window's content (made when the map and the bar exist).
+    pub radar: Option<crate::radar_ui::RadarUi>,
     /// The player whose shroud and fog the frame shows (`None` shows everything). A skirmish
     /// shows the human's, a replay viewer chooses with `--player`.
     pub shroud_player: Option<Int>,
@@ -169,6 +171,8 @@ pub struct App<L: Logic> {
     outbox: Vec<ReplayCommand>,
     /// Left button events over the control bar, for the next client frame.
     bar_events: Vec<(BarMouse, Int, Int)>,
+    /// Orders given by a click on the radar, for the next client frame.
+    radar_messages: Vec<zh_logic::gamelogic::message_stream::GameMessage>,
     /// Every command the translators sent to the logic, for a test to look at.
     pub sent: Vec<(UnsignedInt, ReplayCommand)>,
 }
@@ -193,6 +197,7 @@ impl<L: Logic> App<L> {
             models: None,
             scene: None,
             control_bar: None,
+            radar: None,
             shroud_player: None,
             tracker: ShroudTracker::default(),
             toggles: LayerToggles::default(),
@@ -202,6 +207,7 @@ impl<L: Logic> App<L> {
             local_player,
             outbox: Vec::new(),
             bar_events: Vec::new(),
+            radar_messages: Vec::new(),
             sent: Vec::new(),
         }
     }
@@ -220,6 +226,47 @@ impl<L: Logic> App<L> {
         // A click or the wheel over a window of the control bar is the interface's, not the
         // world's (`GameWindowManager::winProcessMouseEvent` before the translators). The left
         // button goes to the bar's windows at the next client frame.
+        // The radar window: a left click moves the camera, a right click orders the selection to
+        // that spot (`RadarWindowInput`).
+        if let (Some(bar), Some(radar), Some(sim)) =
+            (&self.control_bar, &self.radar, self.logic.sim())
+        {
+            let scene = self.scene.as_ref();
+            let at = match event {
+                InputEvent::LeftDown { x, y }
+                | InputEvent::RightDown { x, y }
+                | InputEvent::LeftUp { x, y }
+                | InputEvent::RightUp { x, y } => Some((x, y)),
+                _ => None,
+            };
+            if let (Some((x, y)), Some(window)) = (at, bar.radar_rect()) {
+                let inside = x >= window.0
+                    && y >= window.1
+                    && x < window.0 + window.2
+                    && y < window.1 + window.3;
+                if inside && crate::radar_ui::RadarUi::player_has_radar(sim) {
+                    match event {
+                        InputEvent::LeftDown { .. } => {
+                            if let Some(p) = radar.pixel_to_world(sim, scene, window, (x, y)) {
+                                self.view.look_at(p);
+                            }
+                        }
+                        InputEvent::RightDown { .. } if !self.ui.selected.is_empty() => {
+                            if let Some(p) = radar.pixel_to_world(sim, scene, window, (x, y)) {
+                                let mut m = zh_logic::gamelogic::message_stream::GameMessage::new(
+                                    zh_logic::gamelogic::message_stream::GameMessageType::MsgDoMoveto,
+                                    0,
+                                );
+                                m.append_location_argument(p);
+                                self.radar_messages.push(m);
+                            }
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+            }
+        }
         if let Some(bar) = &self.control_bar {
             let at = match event {
                 InputEvent::LeftDown { x, y }
@@ -286,6 +333,8 @@ impl<L: Logic> App<L> {
             }
             messages
         };
+        let mut bar_messages = bar_messages;
+        bar_messages.append(&mut self.radar_messages);
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
         let commands = {
@@ -317,6 +366,15 @@ impl<L: Logic> App<L> {
             self.logic.step(commands)?;
             self.client_step();
             report.logic_stepped = true;
+        }
+        // The radar is made once the map and the simulation are there, and follows the logic.
+        if let (None, Some(sim), Some(_)) = (&self.radar, self.logic.sim(), &self.control_bar) {
+            self.radar = Some(crate::radar_ui::RadarUi::new(sim, self.scene.as_ref()));
+        }
+        if let (Some(radar), Some(sim), true) =
+            (self.radar.as_mut(), self.logic.sim(), report.logic_stepped)
+        {
+            radar.observe(sim, sim.world.frame);
         }
         // `ControlBar::update`: the bar follows the selection and the logic's new state.
         if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {

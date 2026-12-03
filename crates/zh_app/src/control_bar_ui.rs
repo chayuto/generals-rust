@@ -102,6 +102,10 @@ struct BarWindows {
     attack_button: Option<WinId>,
     money: Option<WinId>,
     power: Option<WinId>,
+    /// `ControlBar.wnd:LeftHUD`, the radar's window.
+    radar: Option<WinId>,
+    /// `ControlBar.wnd:CameoWindow`, the unit portrait.
+    cameo: Option<WinId>,
 }
 
 /// What the bar shows of the local player besides its buttons.
@@ -138,6 +142,9 @@ pub struct ControlBarUi {
     looks: BTreeMap<WinId, ButtonLook>,
     last_selected: Vec<ObjectId>,
     pub readout: PlayerReadout,
+    /// The first selected object's `SelectPortrait` image and veterancy level
+    /// (`ControlBar::setPortraitByObject`).
+    pub portrait: Option<(String, i32)>,
     /// The local player's side, which picks the scheme (`setControlBarSchemeByPlayer`).
     side: String,
 }
@@ -254,6 +261,7 @@ impl ControlBarUi {
             looks: BTreeMap::new(),
             last_selected: Vec::new(),
             readout: PlayerReadout::default(),
+            portrait: None,
             side: String::new(),
         };
         ui.rebuild(width, height)?;
@@ -354,6 +362,8 @@ impl ControlBarUi {
                 "WinUAttack" => &mut found.attack_button,
                 "MoneyDisplay" => &mut found.money,
                 "PowerWindow" => &mut found.power,
+                "LeftHUD" => &mut found.radar,
+                "CameoWindow" => &mut found.cameo,
                 _ => continue,
             };
             *slot = Some(id);
@@ -365,6 +375,25 @@ impl ControlBarUi {
     /// The window manager, for the translators of the window input.
     pub fn windows(&self) -> &WindowManager {
         &self.mgr
+    }
+
+    /// The portrait window's rectangle `(x, y, width, height)`.
+    pub fn portrait_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        let id = self.windows.cameo?;
+        let (x, y) = self.mgr.win_get_screen_position(id);
+        let w = self.mgr.window(id);
+        Some((x, y, w.size.0, w.size.1))
+    }
+
+    /// The radar window's rectangle `(x, y, width, height)` when it shows.
+    pub fn radar_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        let id = self.windows.radar?;
+        let w = self.mgr.window(id);
+        if w.has_status(WIN_STATUS_HIDDEN) {
+            return None;
+        }
+        let (x, y) = self.mgr.win_get_screen_position(id);
+        Some((x, y, w.size.0, w.size.1))
     }
 
     /// The top-level windows' count (a layout loaded and made).
@@ -406,6 +435,17 @@ impl ControlBarUi {
             self.bar.update(&mut host, client_frame);
         }
         self.apply(sim);
+        self.portrait = ui.selected.first().and_then(|&id| {
+            let rec = sim.world.objects.slot_by_id(id).and_then(|s| sim.world.objects.get(s))?;
+            let t = rec.thing.get_template(&sim.rules.thing_factory);
+            let name = &t.selected_portrait_image_name;
+            (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| {
+                (
+                    name.clone(),
+                    rec.experience_tracker.get_veterancy_level() as i32,
+                )
+            })
+        });
         let local = sim.world.players.local_player();
         if let Some(p) = sim.world.players.player(local) {
             self.side = p.side.clone();
@@ -690,6 +730,33 @@ impl ControlBarUi {
         let (width, height) = w.size;
         if let Some(look) = self.looks.get(&id).cloned() {
             self.draw_button(&look, (x, y, width, height), out);
+            return;
+        }
+        if Some(id) == self.windows.cameo {
+            if let Some((name, level)) = self.portrait.clone() {
+                let r = [x as f32, y as f32, (x + width) as f32, (y + height) as f32];
+                match self.image_quad(&name, r, [1.0; 4]) {
+                    Some(q) => out.push(q),
+                    None => out.push(OverlayQuad::fill(
+                        x as f32,
+                        y as f32,
+                        width as f32,
+                        height as f32,
+                        [0.1, 0.12, 0.16, 0.9],
+                    )),
+                }
+                let chevron = match level {
+                    1 => Some("SSChevron1L"),
+                    2 => Some("SSChevron2L"),
+                    3 => Some("SSChevron3L"),
+                    _ => None,
+                };
+                if let Some(c) = chevron {
+                    let (fw, fh) = (width as f32 * 0.2, height as f32 * 0.3);
+                    let r = [x as f32 + 2.0, y as f32 + 2.0, x as f32 + 2.0 + fw, y as f32 + 2.0 + fh];
+                    out.extend(self.image_quad(c, r, [1.0; 4]));
+                }
+            }
             return;
         }
         if Some(id) == self.windows.money {
