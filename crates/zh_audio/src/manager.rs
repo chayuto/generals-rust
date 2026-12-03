@@ -29,7 +29,7 @@ use crate::library::SoundLibrary;
 use crate::mixer::{pan_gains, Mixer, VoiceId};
 
 /// The mixer shared with the output's callback.
-pub type SharedMixer = Arc<Mutex<Mixer>>;
+pub type SharedMixer = Arc<Mutex<Mixer>>; // determinism-ok: the output stream's thread mixes while the app adds voices; audio is presentation and never read by the simulation
 
 /// `AudioAffect`: the volume groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

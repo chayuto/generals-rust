@@ -376,6 +376,7 @@
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/skirmish.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/sound.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/view.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/window.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/chunk.rs` | `implemented` |
@@ -403,6 +404,14 @@
 | `zh_assets` | `crates/zh_assets/src/wak.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wnd.rs` | `implemented` |
 | `zh_assets` | `crates/zh_assets/src/wwmath.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/decode.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/eva.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/event.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/library.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/manager.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/mixer.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/music.rs` | `implemented` |
+| `zh_audio` | `crates/zh_audio/src/output.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat_tests.rs` | `implemented` |
