@@ -1494,6 +1494,9 @@ impl SimApi for EngineSim<'_> {
     fn change_bridge_state(&mut self, layer: PathfindLayerEnum, repaired: Bool) {
         not_wired("change_bridge_state")
     }
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        not_wired("delete_bridge")
+    }
     fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         not_wired("set_body_indestructible")
     }
@@ -1691,6 +1694,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         not_wired("ai_hack_internet")
+    }
+    fn ai_follow_waypoint_path( &mut self, owner: ObjectSlot, waypoint: UnsignedInt, cmd_source: CommandSourceType, ) {
+        not_wired("ai_follow_waypoint_path")
+    }
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
+        not_wired("ai_set_path_extra_distance")
     }
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
         not_wired("ai_set_attitude")

@@ -168,6 +168,16 @@ pub fn register_update_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenerat
     );
     reg.register_module(
         nk,
+        "WaveGuideUpdate",
+        ModuleType::Behavior,
+        FacetMask(0x001),
+        SleepyUpdatePhase::Normal,
+        false,
+        crate::modules::module_data::parse_data::<wave_guide_update::WaveGuideUpdateModuleData>,
+        wave_guide_update::create_wave_guide_update,
+    );
+    reg.register_module(
+        nk,
         "EnemyNearUpdate",
         ModuleType::Behavior,
         FacetMask(0x001),

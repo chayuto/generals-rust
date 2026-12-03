@@ -28,7 +28,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Which `getRelationship` is asked by the stealth filter (targeting and the command button hunt, disguise included) and the booby trap is held by `golden_relation_filters.rs`. `canGarrison` and `canPlayerGarrison` ask the player about the target's own team (`golden_garrison_relations.rs`; no game code calls them yet). `TransportContain::onCapture` reads the old player's entry for the new player's default team and then its player entries, as the reference does (read, no vector). The other calls found in the packets ask at the same level here. Left: the other places that read `m_playerRelations` directly (`SimWorld::player_relation`), which do not see `Player::setTeamRelationship`, and the calls in reference files that have no packet (not checked). Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Ported (`golden_player_update.rs`, `golden_player_holdings.rs`): `Player::update` (the end of a power sabotage, the academy statistics poll, the local player's retaliation mode message, the income bucket) and `onPowerBrownOutChange` (radar and `POWERED` objects). Left: the academy records of a unit entering a tunnel network, a garrisoned building, a guard order, salvage, a sniped vehicle, a mine laid and the selection and control group messages (found by searching the port for their callers), and the dozer command set's supply center cost; the statistics are neither saved nor in a CRC, only the advice after a game reads them. Not exercised by its vectors: an academy record of a mine or a sniped vehicle, a game without a replay | `AcademyStats::record*`, `findDozerCommandSet` | the advice screen only |
-| 12 | Other module data only behaviours | `WanderAIUpdate`, `WaveGuideUpdate`, `AnimationSteeringUpdate`. `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | particular maps and models |
+| 12 | Other module data only behaviours | `WanderAIUpdate`, `AnimationSteeringUpdate` (`WaveGuideUpdate` is ported, `wave_guide_sim.rs`). `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | particular maps and models |
 | 13 | Smaller script stubs | `setReceivingDifficultyBonus` (40), `aiGuardPosition` (8), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only), `createCraterInTerrain` | campaign maps |
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
@@ -60,13 +60,15 @@ Actions with no port: 147 types, 11261 uses. Most uses are camera, sound and int
 `cargo test -p zh_app --test retail_module_usage -- --nocapture` loads the retail
 `ThingTemplate`s and lists each behavior module with no create function, with the
 number of templates that list it. Result: 2115 templates, 183 distinct behavior
-modules, one without a port: `WaveGuideUpdate` (2 templates, `WaveGuideGLA01`; only the
-GLA dam mission, where `DamDie` frees them). Porting it needs three seams that do not
-exist: `aiFollowWaypointPath` and `setPathExtraDistance` on another object's AI, and
-`TerrainLogic::deleteBridge` for the flooded bridge. Its particle systems, sounds, water
-velocity and shore effects are client only and need no port. Every other module a retail
-template lists is ported; what remains in the `state` list is script seams, saved-game
-parts and descriptions, ranked above.
+modules, none without a port. `WaveGuideUpdate` (the flood wave of the GLA dam mission) is
+the last one: it ports with `aiFollowWaypointPath` and `setPathExtraDistance` on another
+object's AI (`SimApi::ai_follow_waypoint_path`, `ai_set_path_extra_distance`) and
+`TerrainLogic::deleteBridge` (`SimApi::delete_bridge`: the bridge leaves the list, its
+pathfind layer closes and its object is destroyed, which takes the towers). Its particles,
+sounds, water velocity and shore effects are said to `ClientSink::on_wave_guide` and not
+drawn; the saved particle system ids of the wave front are 0. Unit tests:
+`crates/zh_logic/tests/wave_guide_sim.rs`. What remains in the `state` list is script
+seams, saved-game parts and descriptions, ranked above.
 
 Team create actions at game start (`TeamExecutesActionsOnCreate`, `MD_GLA05`) are
 ported: the singleton teams of `PlayerList::newGame` queue their script and the start
@@ -656,10 +658,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 ### `crates/zh_logic/src/modules/update/topple_update.rs`
 
 - client: comment: Client-only calls of the reference are not modelled: `SwayClientUpdate::stopSway` and `Drawable::setShadowsEnabled`.
-
-### `crates/zh_logic/src/modules/update/wave_guide_update.rs`
-
-- state: comment: The behaviour is not ported.
 
 ### `crates/zh_logic/src/object/model_draw.rs`
 

@@ -445,8 +445,45 @@ pub struct AttackAbility {
     pub weapon_against_target: CanAttackResult,
 }
 
+/// What `WaveGuideUpdate` shows and plays (`WaveGuideUpdate.cpp`): particle systems,
+/// sounds, the water grid and the radar are client state, so they are said here and
+/// none of it reaches the simulation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WaveGuideEvent<'a> {
+    /// `startMoving`: the looping sound of the wave, with the guide as its object.
+    LoopingSound { sound: &'a str },
+    /// The random splash sound (`m_randomSplashSound`) on the guide.
+    RandomSplashSound { sound: &'a str },
+    /// `initWaveGuide`: the `WaveSpray01` and `WaveSpray02` systems at every point of
+    /// the wave shape (object space), `WaveSpray03` at every fifth, attached to the guide.
+    Sprays { points: &'a [Coord3D] },
+    /// `doShapeEffects`: the spray systems follow the ground under the wave while it
+    /// is under the preferred height (world space points).
+    ShapeHeights { points: &'a [Coord3D], preferred_height: Real },
+    /// `doWaterMotion`: `TheTerrainVisual->addWaterVelocity`.
+    WaterVelocity { x: Real, y: Real, velocity: Real, preferred_height: Real },
+    /// `doShoreEffects`: `WaveSplashRight01` or `WaveSplashLeft01` where the wave meets
+    /// a shore.
+    ShoreSplash { right: Bool, position: Coord3D },
+    /// `doDamage`: `WaveHit01` on the guide for something the wave reached.
+    WaveHit { position: Coord3D },
+    /// `doDamage`: a bridge was flooded; `particle` is `m_bridgeParticle`, to stand at
+    /// `position` along `particle_angle` (the bridge's angle plus the fudge).
+    BridgeFlooded {
+        position: Coord3D,
+        angle: Real,
+        particle: Option<&'a str>,
+        particle_angle: Real,
+    },
+    /// The wave reached the end of its path: `WaveSplash01` at the guide's transform,
+    /// then `TheRadar->refreshTerrain`.
+    Finished { transform: zh_common::math::Matrix3D },
+}
+
 /// Write-only client/audio notification sink (`GameClient` boundary in `SimContext`).
 pub trait ClientSink: Send {
+    /// A step of `WaveGuideUpdate`.
+    fn on_wave_guide(&mut self, _guide: ObjectId, _event: &WaveGuideEvent<'_>) {}
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -2266,6 +2303,10 @@ pub trait SimApi: SimView {
     fn update_bridge_damage_states(&mut self);
     /// `Pathfinder::changeBridgeState`.
     fn change_bridge_state(&mut self, layer: PathfindLayerEnum, repaired: Bool);
+    /// `TerrainLogic::deleteBridge` of the bridge whose object is `bridge_object`: it
+    /// leaves the list, its pathfind layer is closed and its object is destroyed (the
+    /// towers go with it).
+    fn delete_bridge(&mut self, bridge_object: ObjectId);
     /// `getBodyModule()->setIndestructible`.
     fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool);
     /// Runs `f` on the owner's `BridgeScaffoldBehaviorInterface`, if it has one.
@@ -2453,6 +2494,16 @@ pub trait SimApi: SimView {
         cmd_source: CommandSourceType,
     );
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
+    /// `aiFollowWaypointPath(waypoint, cmd_source)` on the owner's AI; `waypoint` is the
+    /// id of a waypoint of the terrain.
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    );
+    /// `AIUpdateInterface::setPathExtraDistance`.
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real);
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType);
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot);
     /// Stores the common target of the team of `owner`, if it has one at all.
@@ -11512,6 +11563,10 @@ impl SimApi for SimContext {
         self.change_bridge_layer(layer, repaired != FALSE);
     }
 
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        self.delete_bridge_of(bridge_object);
+    }
+
     fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
             let _ = self.dispatch_module(body, |m, sim, ctx| {
@@ -12435,6 +12490,33 @@ impl SimApi for SimContext {
                 }
             });
         }
+    }
+
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    ) {
+        let Some(name) = self
+            .terrain
+            .terrain_logic()
+            .and_then(|t| t.waypoint_by_id(waypoint))
+            .map(|w| w.name.clone())
+        else {
+            return;
+        };
+        let _ = self.resident_order(
+            owner,
+            "aiFollowWaypointPath",
+            AiCommandType::FollowWaypointPath,
+            cmd_source,
+            |_, p| p.waypoint = Some((waypoint, name)),
+        );
+    }
+
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
+        let _ = self.call_ai(owner, &AiCall::SetPathExtraDistance(distance));
     }
 
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
@@ -15829,6 +15911,10 @@ impl SimApi for MockSimApi {
         self.ctx.restore_bridge_record(pos, id, towers);
     }
 
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        self.ctx.delete_bridge(bridge_object);
+    }
+
     fn reserve_parking_space(
         &mut self,
         airfield: ObjectSlot,
@@ -16109,6 +16195,19 @@ impl SimApi for MockSimApi {
 
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         self.ctx.ai_hack_internet(owner, cmd_source);
+    }
+
+    fn ai_follow_waypoint_path(
+        &mut self,
+        owner: ObjectSlot,
+        waypoint: UnsignedInt,
+        cmd_source: CommandSourceType,
+    ) {
+        self.ctx.ai_follow_waypoint_path(owner, waypoint, cmd_source);
+    }
+
+    fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
+        self.ctx.ai_set_path_extra_distance(owner, distance);
     }
 
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
