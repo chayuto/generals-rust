@@ -154,9 +154,19 @@ fn the_menus_lead_into_a_campaign_and_on_to_the_next_mission() {
     assert!(p.game.is_some() && p.campaign_game);
     assert_eq!(p.shell.data.campaign.current_mission().unwrap().name, "mission01");
 
-    // The mission's scripts run some thousands of frames.
+    // The mission's scripts run some thousands of frames, and their opening cinematic moves the
+    // camera and locks the input.
+    let start_pos = p.game.as_ref().unwrap().view.pos;
     game_frames(&mut p, 2500);
     let game = p.game.as_ref().unwrap();
+    eprintln!(
+        "camera actions applied: {:?}, locked {}, moved from {:?} to {:?}",
+        game.script_client.applied.len(),
+        game.script_client.input_locked,
+        (start_pos.x, start_pos.y),
+        (game.view.pos.x, game.view.pos.y)
+    );
+    assert!(!game.script_client.applied.is_empty(), "the scripts moved the camera");
     assert!(game.logic.sim().unwrap().world.frame >= 2000);
 
     // The scripts' victory ends the mission: the score screen offers the next one.

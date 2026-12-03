@@ -13,7 +13,7 @@ use crate::sim::relations::OverrideChange;
 use zh_common::types::Int;
 
 use super::script_engine::{
-    parm, MapChange, NamedReveal, ScriptEngine, ScriptUiCommand, ScriptWorld, SequentialScript,
+    parm, MapChange, PlayerStateChange, NamedReveal, ScriptEngine, ScriptUiCommand, ScriptWorld, SequentialScript,
 };
 use super::script_types::action_type as at;
 use super::scripts::ScriptAction;
@@ -269,6 +269,67 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
     // `golden_script_team_transfer.rs`.
     at::TEAM_TRANSFER_TO_PLAYER,
+    // The client's camera, input lock and visuals (`ScriptUiCommand::Action`) and the actions
+    // that set a field (`PlayerStateChange`).
+    at::MOVE_CAMERA_TO,
+    at::SETUP_CAMERA,
+    at::ZOOM_CAMERA,
+    at::PITCH_CAMERA,
+    at::CAMERA_MOD_LOOK_TOWARD,
+    at::CAMERA_MOD_FINAL_LOOK_TOWARD,
+    at::MOVE_CAMERA_ALONG_WAYPOINT_PATH,
+    at::ROTATE_CAMERA,
+    at::CAMERA_LOOK_TOWARD_OBJECT,
+    at::CAMERA_LOOK_TOWARD_WAYPOINT,
+    at::RESET_CAMERA,
+    at::CAMERA_MOD_SET_FINAL_ZOOM,
+    at::CAMERA_MOD_SET_FINAL_PITCH,
+    at::CAMERA_FOLLOW_NAMED,
+    at::CAMERA_STOP_FOLLOW,
+    at::DISABLE_INPUT,
+    at::ENABLE_INPUT,
+    at::SCREEN_SHAKE,
+    at::CAMERA_ADD_SHAKER_AT,
+    at::CAMERA_BW_MODE_BEGIN,
+    at::CAMERA_BW_MODE_END,
+    at::CAMERA_MOTION_BLUR_JUMP,
+    at::DRAW_SKYBOX_BEGIN,
+    at::DRAW_SKYBOX_END,
+    at::OVERSIZE_TERRAIN,
+    at::RESIZE_VIEW_GUARDBAND,
+    at::SET_FPS_LIMIT,
+    at::OPTIONS_SET_OCCLUSION_MODE,
+    at::OPTIONS_SET_DRAWICON_UI_MODE,
+    at::OPTIONS_SET_PARTICLE_CAP_MODE,
+    at::EVA_SET_ENABLED_DISABLED,
+    at::SOUND_SET_VOLUME,
+    at::MUSIC_SET_VOLUME,
+    at::SPEECH_SET_VOLUME,
+    at::SOUND_DISABLE_TYPE,
+    at::SOUND_ENABLE_TYPE,
+    at::SOUND_ENABLE_ALL,
+    at::SOUND_REMOVE_ALL_DISABLED,
+    at::SOUND_REMOVE_TYPE,
+    at::AUDIO_RESTORE_VOLUME_ALL_TYPE,
+    at::DISABLE_OBJECT_SOUND,
+    at::ENABLE_OBJECT_SOUND,
+    at::COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE,
+    at::DISABLE_COUNTDOWN_TIMER_DISPLAY,
+    at::NAMED_HIDE_SPECIAL_POWER_DISPLAY,
+    at::NAMED_SHOW_SPECIAL_POWER_DISPLAY,
+    at::DISABLE_SPECIAL_POWER_DISPLAY,
+    at::DISABLE_BORDER_SHROUD,
+    at::ENABLE_BORDER_SHROUD,
+    at::MAP_SWITCH_BORDER,
+    at::NAMED_FLASH_WHITE,
+    at::TEAM_FLASH,
+    at::OBJECT_CREATE_RADAR_EVENT,
+    at::NAMED_CUSTOM_COLOR,
+    at::ENABLE_SCORING,
+    at::DISABLE_SCORING,
+    at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN,
+    at::PLAYER_AFFECT_RECEIVING_EXPERIENCE,
+    at::RADAR_FORCE_ENABLE,
 ];
 
 impl ScriptEngine {
@@ -775,6 +836,26 @@ impl ScriptEngine {
             }
             at::CHOOSE_VICTIM_ALWAYS_USES_NORMAL => {
                 self.choose_victim_always_uses_normal = parm(&a.parms, 0).int_val != 0;
+            }
+            at::ENABLE_SCORING | at::DISABLE_SCORING => {
+                let on = a.action_type == at::ENABLE_SCORING;
+                return world.set_player_state(PlayerStateChange::Scoring(on));
+            }
+            at::PLAYER_EXCLUDE_FROM_SCORE_SCREEN => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    return world.set_player_state(PlayerStateChange::ListInScoreScreen(p, false));
+                }
+            }
+            at::PLAYER_AFFECT_RECEIVING_EXPERIENCE => {
+                if let Some(p) = self.player_from_name(world, &first) {
+                    let modifier = second.real_val;
+                    return world.set_player_state(PlayerStateChange::SkillPointsModifier(
+                        p, modifier,
+                    ));
+                }
+            }
+            at::RADAR_FORCE_ENABLE => {
+                return world.set_player_state(PlayerStateChange::RadarForceOnLocal);
             }
             at::FREEZE_TIME => self.freeze_by_script = true,
             at::UNFREEZE_TIME => self.freeze_by_script = false,

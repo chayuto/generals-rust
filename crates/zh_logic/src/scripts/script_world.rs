@@ -1364,6 +1364,30 @@ impl ScriptWorld for LiveWorld<'_> {
         Some(self.sim.ai_is_idle(slot) != FALSE)
     }
 
+    fn set_player_state(&mut self, change: super::script_engine::PlayerStateChange) -> bool {
+        use super::script_engine::PlayerStateChange as C;
+        match change {
+            C::Scoring(on) => self.sim.world.scoring_enabled = Bool::from(on),
+            C::ListInScoreScreen(player, on) => {
+                let Some(p) = self.sim.world.players.player_mut(player) else {
+                    return true;
+                };
+                p.list_in_score_screen = on;
+            }
+            C::SkillPointsModifier(player, modifier) => {
+                let Some(p) = self.sim.world.players.player_mut(player) else {
+                    return true;
+                };
+                p.skill_points_modifier = modifier;
+            }
+            C::RadarForceOnLocal => {
+                let local = self.sim.world.players.local_player();
+                self.sim.world.radar.force_on(local, zh_common::types::TRUE);
+            }
+        }
+        true
+    }
+
     fn object_ai_idle(&mut self, id: ObjectId) {
         if let Some(slot) = self.slot(id) {
             self.sim

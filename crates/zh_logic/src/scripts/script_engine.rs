@@ -79,6 +79,20 @@ pub struct PowerReading {
     pub supply_ratio: Real,
 }
 
+/// A change of player or game state that only sets a field (the actions of scoring, the score
+/// screen's list, the experience modifier and the radar).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlayerStateChange {
+    /// `GameLogic::enableScoring`.
+    Scoring(bool),
+    /// `Player::setListInScoreScreen`.
+    ListInScoreScreen(ScriptPlayer, bool),
+    /// `Player::setSkillPointsModifier`.
+    SkillPointsModifier(ScriptPlayer, Real),
+    /// `TheRadar->forceOn( localPlayer, true )`.
+    RadarForceOnLocal,
+}
+
 /// Calls into the client and the game flow.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScriptUiCommand {
@@ -423,6 +437,11 @@ pub trait ScriptWorld {
     fn object_ai_is_idle(&self, id: ObjectId) -> Option<bool>;
     /// `aiIdle(CMD_FROM_SCRIPT)`.
     fn object_ai_idle(&mut self, id: ObjectId);
+    /// The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has
+    /// nothing to change (`true`), `false` would count the action as unported.
+    fn set_player_state(&mut self, _change: PlayerStateChange) -> bool {
+        true
+    }
     /// `aiGuardPosition` of the object's own position, normal guard mode.
     fn object_ai_guard_here(&mut self, id: ObjectId, choose_normal_locomotor: bool);
     fn set_object_name(&mut self, id: ObjectId, name: &str);
