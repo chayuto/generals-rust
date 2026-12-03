@@ -419,7 +419,7 @@ fn snapshot_diff(
                 let at = x.1.iter().zip(&y.1).position(|(p, q)| p != q);
                 let around = |v: &[u8]| {
                     let from = at.unwrap_or(0).saturating_sub(4);
-                    v[from..(from + 16).min(v.len())].to_vec()
+                    v[from..(from + 40).min(v.len())].to_vec()
                 };
                 let text: String = parts[0]
                     .1
@@ -459,6 +459,18 @@ fn detail_of_a_difference() {
     let case = CASES.iter().find(|c| c.name == name).expect("case");
     let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
     let dirs = (game_dir.as_str(), user_dir.as_str());
+    if let (true, Some(file)) = (std::env::var("ROUND_TRIP_MSGS").is_ok(), case.replay) {
+        let mut loader = GameDataLoader::new();
+        loader.load_startup(&fs);
+        let rules = ReplayGameRules::new(&loader);
+        let bytes = std::fs::read(std::path::Path::new(&user_dir).join("Replays").join(file)).expect("replay");
+        let mut reader = ReplayReader::open(&bytes, &rules).expect("replay");
+        for (frame, cmd) in reader.read_all() {
+            if frame + 3 >= n && frame <= n + 3 {
+                eprintln!("command at {frame}: type {} player {} args {}", cmd.msg_type, cmd.player_index, cmd.args.len());
+            }
+        }
+    }
     with_started(&fs, case, dirs, |saved| {
         while saved.session.frame() < n {
             saved.session.step().expect("step");
@@ -477,6 +489,36 @@ fn detail_of_a_difference() {
             );
             for line in pathfinder_diff(&pa, &pb) {
                 eprintln!("pathfinder: {line}");
+            }
+            let flags = |g: &mut GameSession<'_>| {
+                let e = &g.save_parts().1.scripts.engine;
+                format!("{} {:?}", e.num_flags, e.flags.iter().take(e.num_flags as usize).collect::<Vec<_>>())
+            };
+            let (fa, fb) = (flags(&mut saved.session), flags(&mut loaded.session));
+            eprintln!("flags equal {}: saved {}", fa == fb, &fa[..fa.len().min(700)]);
+            if fa != fb {
+                eprintln!("flags loaded {}", &fb[..fb.len().min(700)]);
+            }
+            let teams = |g: &mut GameSession<'_>| {
+                let (_, parts) = g.save_parts();
+                let team = parts.teams.team(zh_common::types::TeamId(6));
+                format!("{:?}", team.map(|t| (t.should_attempt_generic_script, t.prototype, t.members.len())))
+            };
+            eprintln!("team6 saved: {}", teams(&mut saved.session));
+            eprintln!("team6 loaded: {}", teams(&mut loaded.session));
+            let gen = |g: &mut GameSession<'_>| format!("{:?}", g.save_parts().1.scripts.generic_state().into_iter().filter(|(_, c)| c.iter().any(Option::is_some)).collect::<Vec<_>>());
+            eprintln!("generic saved: {}", gen(&mut saved.session));
+            eprintln!("generic loaded: {}", gen(&mut loaded.session));
+            let squads = |g: &mut GameSession<'_>| format!("{:?}", g.save_parts().0.world.player_squads);
+            let (sa, sb) = (squads(&mut saved.session), squads(&mut loaded.session));
+            if sa != sb {
+                eprintln!("squads: saved {}", &sa[..sa.len().min(900)]);
+                eprintln!("squads: loaded {}", &sb[..sb.len().min(900)]);
+            }
+            let part = |g: &mut GameSession<'_>| g.save_parts().0.world.partition.state_lines();
+            let (qa, qb) = (part(&mut saved.session), part(&mut loaded.session));
+            for line in pathfinder_diff(&qa, &qb) {
+                eprintln!("partition: {line}");
             }
             eprintln!("saved 178: {}", schedules(&mut saved.session, 178));
             eprintln!("loaded 178: {}", schedules(&mut loaded.session, 178));
@@ -510,7 +552,13 @@ fn detail_of_a_difference() {
                         sim.dispatch_module(ms, |module, _sim, _| {
                             let ai = module.as_any_mut()?.downcast_mut::<AiUpdate>()?;
                             Some(format!(
-                                "set {:?} cur {:?} goal {:?} {:?} loco {:?}",
+                                "state {:?} sleep {} goal {:?} {:?} {:?} nextmood {} set {:?} cur {:?} goal {:?} {:?} loco {:?}",
+                                ai.machine.current,
+                                ai.machine.sleep_till,
+                                ai.machine.goal_object_id,
+                                ai.machine.goal_position,
+                                ai.machine.temporary,
+                                ai.next_mood_check_time,
                                 ai.cur_locomotor_set,
                                 ai.cur_locomotor,
                                 ai.locomotor_goal_type,
@@ -528,7 +576,12 @@ fn detail_of_a_difference() {
                         .ok()
                         .flatten()
                     };
-                    if played == 0 {
+                    if played < 3 {
+                        let live = |all: String| -> String {
+                            all.split('[').filter(|p| !p.contains("1073741823")).collect::<Vec<_>>().join(" [")
+                        };
+                        eprintln!("+{played} saved schedules: {}", live(schedules(&mut saved.session, id)));
+                        eprintln!("+{played} loaded schedules: {}", live(schedules(&mut loaded.session, id)));
                         eprintln!("saved ai: {:?}", loco(&mut saved.session));
                         eprintln!("loaded ai: {:?}", loco(&mut loaded.session));
                     }
@@ -546,10 +599,9 @@ fn detail_of_a_difference() {
                         snapshots(&mut saved.session),
                         snapshots(&mut loaded.session),
                     );
-                    for line in snapshot_diff(&now.0, &now.1) {
-                        eprintln!("at that frame: {line}");
+                    for line in snapshot_diff(&now.0, &now.1).iter().take(3) {
+                        eprintln!("at that frame: {}", line.find("\"tail\"]").map_or("", |i| &line[i + 7..]));
                     }
-                    return;
                 }
                 let now = (
                     snapshots(&mut saved.session),
@@ -593,7 +645,13 @@ fn detail_of_a_difference() {
                     return;
                 }
                 before = now;
+                if std::env::var("ZH_GEN_TRACE").is_ok() {
+                    eprintln!("STEP saved");
+                }
                 saved.session.step().expect("step");
+                if std::env::var("ZH_GEN_TRACE").is_ok() {
+                    eprintln!("STEP loaded");
+                }
                 loaded.session.step().expect("step");
             }
             eprintln!("no difference in {PLAYED} frames");
