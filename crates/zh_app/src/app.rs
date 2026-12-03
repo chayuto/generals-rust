@@ -240,6 +240,18 @@ impl<L: Logic> App<L> {
                 return;
             }
         }
+        // Escape drops a pending target mode or placement. The reference has no such key (Escape
+        // opens its quit menu, which this app does not have yet); the right click is the
+        // reference's way, and this is the app's convenience on top.
+        if let InputEvent::KeyDown(zh_client_core::input::KEY_ESC) = event {
+            if self.ui.gui_command.is_some() || self.ui.pending_build.is_some() {
+                self.ui.gui_command = None;
+                self.ui.attack_move = false;
+                self.ui.pending_build = None;
+                self.ui.place_start = None;
+                return;
+            }
+        }
         self.input.push(event, self.time_ms);
     }
 

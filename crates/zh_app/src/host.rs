@@ -11,7 +11,14 @@
 
 use std::collections::BTreeSet;
 
-use zh_client_core::command_xlat::{ActionType, CanAttackResult, CommandHost, SelectionRule};
+use zh_client_core::command_xlat::{
+    ActionType, CanAttackResult, CommandEvaluateType, CommandHost, IssuedOrder, SelectionRule,
+};
+use zh_client_core::gui_command_xlat::{combat_drop_order, fire_weapon_order, special_power_order};
+use zh_client_core::select_xlat::GuiCommandView;
+use zh_logic::rules::command_button::{
+    CommandButton, GuiCommandType, COMMAND_OPTION_NEED_OBJECT_TARGET,
+};
 use zh_client_core::look_at::{ViewHost, ViewLocation};
 use zh_client_core::place_xlat::{PendingBuild, PlaceHost};
 use zh_logic::modules::module::CanMakeType;
@@ -203,6 +210,12 @@ impl AppHost<'_> {
         Some((x, y, radius.max(8)))
     }
 
+    /// The `CommandButton` waiting for a target (`InGameUI::getGUICommand`).
+    fn gui_button(&self) -> Option<&CommandButton> {
+        let id = self.ui.gui_command?;
+        self.sim?.rules.command_store.button(id)
+    }
+
     /// The ground height under a point, or 0 with no map.
     fn ground(&self, x: Real, y: Real) -> Real {
         self.sim
@@ -328,10 +341,17 @@ impl SelectionHost for AppHost<'_> {
         self.ui.selected.len() as Int
     }
     fn ui_gui_command(&self) -> Option<zh_client_core::select_xlat::GuiCommandView> {
-        None
+        let b = self.gui_button()?;
+        Some(zh_client_core::select_xlat::GuiCommandView {
+            command: b.command,
+            options: b.options,
+        })
     }
     fn ui_clear_gui_command(&mut self) {
         self.ui.gui_command = None;
+    }
+    fn ui_clear_attack_move_to_mode(&mut self) {
+        self.ui.attack_move = false;
     }
     fn ui_pending_place_source_object_id(&self) -> ObjectId {
         self.ui.pending_build.map_or(ObjectId::INVALID, |p| p.source)
@@ -524,12 +544,105 @@ impl CommandHost for AppHost<'_> {
     }
     fn can_selected_do_action(
         &self,
-        _action: ActionType,
-        _target: Option<ObjectId>,
-        _rule: SelectionRule,
+        action: ActionType,
+        target: Option<ObjectId>,
+        rule: SelectionRule,
         _special: bool,
     ) -> bool {
-        false
+        // Only the rally point is answered: `InGameUI::canSelectedObjectsDoAction` with
+        // `ACTIONTYPE_SET_RALLY_POINT` wants no object under the cursor and a locally controlled
+        // `KINDOF_AUTO_RALLYPOINT` object.
+        if action != ActionType::SetRallyPoint || target.is_some() || self.ui.selected.is_empty()
+        {
+            return false;
+        }
+        let can = |id: &ObjectId| {
+            self.view_of(*id).is_some_and(|d| {
+                d.is_kind_of(KindOfType::AutoRallyPoint)
+                    && d.object.is_some_and(|o| o.locally_controlled)
+            })
+        };
+        match rule {
+            SelectionRule::Any => self.ui.selected.iter().any(can),
+            SelectionRule::All => self.ui.selected.iter().all(can),
+        }
+    }
+    fn gui_weapon(&self) -> (Int, Int) {
+        self.gui_button()
+            .map_or((0, 0x7fff_ffff), |b| (b.weapon_slot as Int, b.max_shots_to_fire))
+    }
+    fn gui_special_power(&self) -> Option<Int> {
+        self.gui_button()?.special_power_id.map(|p| p as Int)
+    }
+    /// `InGameUI::canSelectedObjectsDoSpecialPower` and the weapon and combat drop checks of
+    /// `handleGuiCommand`, in the form this client can answer: a special power needs a selected
+    /// object with the power's module, an object target needs an object that fits the button's
+    /// relationship options.
+    fn gui_command_valid(
+        &mut self,
+        command: GuiCommandView,
+        target: Option<ObjectId>,
+        _pos: Coord3D,
+    ) -> bool {
+        let Some(sim) = self.sim else {
+            return false;
+        };
+        let needs_object = command.options & COMMAND_OPTION_NEED_OBJECT_TARGET != 0;
+        match command.command {
+            GuiCommandType::SpecialPower => {
+                let Some(power) = self.gui_button().and_then(|b| b.special_power_id) else {
+                    return false;
+                };
+                if needs_object && target.is_none() {
+                    return false;
+                }
+                self.ui.selected.iter().any(|&id| {
+                    sim.world
+                        .objects
+                        .slot_by_id(id)
+                        .is_some_and(|s| sim.find_special_power_module(s, power).is_some())
+                })
+            }
+            GuiCommandType::FireWeapon => !needs_object || target.is_some(),
+            GuiCommandType::CombatDrop => true,
+            _ => false,
+        }
+    }
+    fn issue_gui_command(
+        &mut self,
+        command: GuiCommandView,
+        ty: CommandEvaluateType,
+        target: Option<DrawableId>,
+        pos: Coord3D,
+    ) -> IssuedOrder {
+        let Some(b) = self.gui_button() else {
+            return IssuedOrder::default();
+        };
+        let target = target.map(|d| ObjectId(d.0));
+        match command.command {
+            GuiCommandType::SpecialPower => match b.special_power_id {
+                Some(p) => special_power_order(
+                    p as Int,
+                    b.options,
+                    ty,
+                    target,
+                    pos,
+                    ObjectId::INVALID,
+                ),
+                None => IssuedOrder::default(),
+            },
+            GuiCommandType::FireWeapon => fire_weapon_order(
+                b.weapon_slot as Int,
+                b.max_shots_to_fire,
+                b.special_power_id.map(|p| p as Int),
+                b.options,
+                ty,
+                target,
+                pos,
+            ),
+            GuiCommandType::CombatDrop => combat_drop_order(b.options, ty, target, pos),
+            _ => IssuedOrder::default(),
+        }
     }
     fn can_selected_attack(&self, target: Option<ObjectId>, _force: bool) -> CanAttackResult {
         // The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is

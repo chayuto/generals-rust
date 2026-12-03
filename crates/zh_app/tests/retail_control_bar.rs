@@ -583,3 +583,270 @@ fn the_selected_factorys_buttons_draw_over_the_frame() {
         std::fs::write(path, png(1280, 720, &selected)).unwrap();
     }
 }
+
+// ---- the buttons that need a target, and the rally point ----
+
+use zh_logic::object::thing_template::BuildableStatus;
+
+/// The side prefix of the human's templates (`America`, `China`, `GLA`).
+fn side_prefix(app: &TestApp) -> &'static str {
+    let sim = &app.logic.session.state.sim;
+    let any = objects_of(sim, app.local_player)[0];
+    let name = template_of(sim, any).1;
+    ["America", "China", "GLA", "Air", "Lazr", "Infa", "Boss", "Chem", "Demo", "Nuke", "Slth", "Supw", "Tank"]
+        .into_iter()
+        .find(|p| name.starts_with(p))
+        .unwrap_or("America")
+}
+
+/// The first template (by name) of the human's side for which `pred` holds.
+fn find_template(
+    app: &TestApp,
+    pred: impl Fn(&zh_logic::object::thing_template::ThingTemplate, &SimContext) -> bool,
+) -> Option<ThingTemplateId> {
+    let sim = &app.logic.session.state.sim;
+    let prefix = side_prefix(app);
+    let mut names: Vec<_> = sim
+        .rules
+        .thing_factory
+        .templates_in_first_order()
+        .filter(|t| t.get_name().starts_with(prefix) && pred(t, sim))
+        .map(|t| t.get_name().to_owned())
+        .collect();
+    names.sort();
+    let first = names.first()?;
+    sim.rules.thing_factory.find_template_id(first)
+}
+
+fn has_command(
+    sim: &SimContext,
+    t: &zh_logic::object::thing_template::ThingTemplate,
+    c: GuiCommandType,
+) -> bool {
+    sim.rules
+        .command_store
+        .find_command_set(t.friend_get_command_set_string())
+        .is_some_and(|set| {
+            set.buttons.iter().flatten().any(|&b| {
+                sim.rules
+                    .command_store
+                    .button(b)
+                    .is_some_and(|b| b.command == c)
+            })
+        })
+}
+
+/// Puts an object of `tmpl` next to the human's first object and returns its id.
+fn spawn_for_human(app: &mut TestApp, tmpl: ThingTemplateId, dx: f32, dy: f32) -> ObjectId {
+    let player = app.local_player;
+    let at = {
+        let sim = &app.logic.session.state.sim;
+        position(sim, objects_of(sim, player)[0])
+    };
+    let team = app
+        .logic
+        .session
+        .state
+        .sim
+        .world
+        .players
+        .player(player)
+        .unwrap()
+        .default_team
+        .unwrap();
+    let sim = &mut app.logic.session.state.sim;
+    let slot = sim.spawn_object(tmpl, team, Coord3D::new(at.x + dx, at.y + dy, at.z), 0.0);
+    sim.world.objects.get(slot).unwrap().id
+}
+
+fn slot_cmd(app: &TestApp, command: GuiCommandType) -> Option<usize> {
+    let ui = app.control_bar.as_ref()?;
+    let sim = &app.logic.session.state.sim;
+    (0..18).find(|&i| {
+        let Some((shown, enabled)) = ui.command_button_state(i) else {
+            return false;
+        };
+        let Some(bid) = ui.bar.slots[i].command else {
+            return false;
+        };
+        shown
+            && enabled
+            && sim
+                .rules
+                .command_store
+                .button(bid)
+                .is_some_and(|b| b.command == command)
+    })
+}
+
+fn ground_pixel(app: &TestApp) -> (i32, i32) {
+    (app.view.width / 2 + 380, app.view.height / 3)
+}
+
+fn terrain_at(app: &TestApp, x: i32, y: i32) -> Coord3D {
+    let sim = &app.logic.session.state.sim;
+    let mut ui = app.ui.clone();
+    let mut view = app.view.clone();
+    let host = AppHost {
+        sim: Some(sim),
+        ui: &mut ui,
+        view: &mut view,
+        time_ms: 0,
+        edge_scroll: false,
+        base_over_update_fps_ratio: 1.0,
+        in_replay: false,
+    };
+    zh_client_core::select_xlat::SelectionHost::view_screen_to_terrain(
+        &host,
+        zh_common::math::ICoord2D { x, y },
+    )
+    .expect("the pixel shows the ground")
+}
+
+fn right_click(app: &mut TestApp, x: i32, y: i32) {
+    app.input(InputEvent::RightDown { x, y });
+    app.input(InputEvent::RightUp { x, y });
+    tick(app, 3);
+}
+
+fn dist2d(a: Coord3D, b: Coord3D) -> f32 {
+    ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
+}
+
+#[test]
+fn attack_move_and_guard_buttons_take_the_next_world_click() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let Some(tmpl) = find_template(&app, |t, sim| {
+        t.is_kind_of(KindOfType::Vehicle) != 0
+            && t.is_kind_of(KindOfType::Dozer) == 0
+            && t.is_kind_of(KindOfType::Aircraft) == 0
+            && t.get_buildable(None) == BuildableStatus::Yes
+            && has_command(sim, t, GuiCommandType::AttackMove)
+            && has_command(sim, t, GuiCommandType::Guard)
+    }) else {
+        eprintln!("skipped: no template with attack move and guard");
+        return;
+    };
+    let unit = spawn_for_human(&mut app, tmpl, 60.0, 0.0);
+    tick(&mut app, 5);
+    assert!(select(&mut app, unit), "the unit is selected");
+    tick(&mut app, 3);
+
+    // ---- attack move: the button sets the mode, the next ground click is the order.
+    let slot = slot_cmd(&app, GuiCommandType::AttackMove).expect("an attack move button");
+    click_slot(&mut app, slot);
+    assert!(app.ui.gui_command.is_some(), "the button waits for a target");
+    let (gx, gy) = ground_pixel(&app);
+    let spot = terrain_at(&app, gx, gy);
+    let before = app.sent.len();
+    click(&mut app, gx, gy);
+    let order = app.sent[before..]
+        .iter()
+        .find(|(_, c)| c.msg_type == GameMessageType::MsgDoAttackmoveto as i32)
+        .expect("the click became an attack move order");
+    let at = order.1.arg(0).as_location();
+    assert!(
+        (at[0] - spot.x).abs() < 1.0 && (at[1] - spot.y).abs() < 1.0,
+        "{at:?} vs {spot:?}"
+    );
+    assert!(app.ui.gui_command.is_none(), "the mode ended");
+    assert_eq!(app.ui.selected, vec![unit], "the unit is still selected");
+    let start_pos = position(&app.logic.session.state.sim, unit);
+    tick(&mut app, 60);
+    let now = position(&app.logic.session.state.sim, unit);
+    assert!(
+        dist2d(start_pos, now) > 5.0,
+        "the logic moved the unit toward the spot"
+    );
+
+    // ---- guard: the same, with a guard message.
+    if let Some(slot) = slot_cmd(&app, GuiCommandType::Guard) {
+        click_slot(&mut app, slot);
+        assert!(app.ui.gui_command.is_some());
+        let before = app.sent.len();
+        click(&mut app, gx - 80, gy);
+        assert!(
+            app.sent[before..].iter().any(|(_, c)| {
+                c.msg_type == GameMessageType::MsgDoGuardPosition as i32
+                    || c.msg_type == GameMessageType::MsgDoGuardObject as i32
+            }),
+            "the click became a guard order"
+        );
+        assert!(app.ui.gui_command.is_none());
+    }
+
+    // ---- right click cancels the mode, and the unit stays selected.
+    let slot = slot_cmd(&app, GuiCommandType::AttackMove).expect("an attack move button");
+    click_slot(&mut app, slot);
+    assert!(app.ui.gui_command.is_some());
+    right_click(&mut app, gx, gy);
+    assert!(
+        app.ui.gui_command.is_none(),
+        "a right click cancelled the mode"
+    );
+    assert_eq!(app.ui.selected, vec![unit]);
+    // Escape cancels it too.
+    click_slot(&mut app, slot);
+    assert!(app.ui.gui_command.is_some());
+    app.input(InputEvent::KeyDown(zh_client_core::input::KEY_ESC));
+    tick(&mut app, 1);
+    app.input(InputEvent::KeyUp(zh_client_core::input::KEY_ESC));
+    tick(&mut app, 1);
+    assert!(app.ui.gui_command.is_none(), "Escape cancelled the mode");
+}
+
+#[test]
+fn a_right_click_on_the_ground_sets_a_factory_rally_point() {
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 30);
+    let Some(tmpl) = find_template(&app, |t, sim| {
+        t.is_kind_of(KindOfType::AutoRallyPoint) != 0
+            && t.is_kind_of(KindOfType::Structure) != 0
+            && t.get_buildable(None) == BuildableStatus::Yes
+            && has_command(sim, t, GuiCommandType::UnitBuild)
+    }) else {
+        eprintln!("skipped: no factory template");
+        return;
+    };
+    let factory = spawn_for_human(&mut app, tmpl, 90.0, 0.0);
+    tick(&mut app, 5);
+    assert!(select(&mut app, factory), "the factory is selected");
+    tick(&mut app, 3);
+    let (gx, gy) = ground_pixel(&app);
+    let spot = terrain_at(&app, gx, gy);
+    let before = app.sent.len();
+    right_click(&mut app, gx, gy);
+    eprintln!(
+        "sent {:?}; selected {:?}; factory {:?}",
+        app.sent[before..].iter().map(|(_, c)| c.msg_type).collect::<Vec<_>>(),
+        app.ui.selected,
+        factory
+    );
+    let order = app.sent[before..]
+        .iter()
+        .find(|(_, c)| c.msg_type == GameMessageType::MsgSetRallyPoint as i32)
+        .expect("the right click became a rally point order");
+    assert_eq!(order.1.arg(0).as_object_id() as i32, factory.0 as i32);
+    let at = order.1.arg(1).as_location();
+    assert!((at[0] - spot.x).abs() < 1.0 && (at[1] - spot.y).abs() < 1.0);
+    tick(&mut app, 3);
+    // The logic took it where a man could walk there.
+    let sim = &app.logic.session.state.sim;
+    let rec = sim
+        .world
+        .objects
+        .slot_by_id(factory)
+        .and_then(|s| sim.world.objects.get(s))
+        .unwrap();
+    let exit = rec.exit_slot.or(rec.contain_slot);
+    let got = exit
+        .and_then(|m| sim.world.modules.payload(m))
+        .and_then(|p| p.as_exit())
+        .and_then(|e| e.get_rally_point().copied());
+    eprintln!("rally point in the logic: {got:?}");
+    if let Some(p) = got {
+        assert!((p.x - spot.x).abs() < 1.0 && (p.y - spot.y).abs() < 1.0);
+    }
+    assert_eq!(app.ui.selected, vec![factory]);
+}
