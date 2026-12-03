@@ -225,7 +225,7 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   players had grown from 3 objects to 259, 31 and 55 and had destroyed the idle human.
 - A human skirmish through the app's input path: select a dozer, build a power plant, barracks,
   supply center and war factory from the bar, train rangers and tanks, box-select the army,
-  press attack-move and click the enemy base, quick save (F5 key of the app) and quick load back to the exact
+  press attack-move and click the enemy base, quick save (F9) and quick load (F10) back to the exact
   frame, and play on.
 - The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
   movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
@@ -239,10 +239,9 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
 
 **Frame rates** (`zh-app --skirmish "Tournament Lake" --opponents 3 --ai-level hard --human 2
 --ai 3 --offscreen --frames A:B --every N`, which now prints logic and drawing times)
-- Logic, headless, 4 players with 3 hard AIs: about 4,900 fps in the first 32,000 frames of an
-  idle opening on a 2-player map, 230 fps averaged over 30,000 frames of the 4-player game
-  (the late frames cost more: 255 to 420 fps around frame 12,000 with the camera work, and
-  well above the 30 fps the game needs).
+- Logic, headless, 4 players with 3 hard AIs: 30,000 frames in 131 s, about 230 fps on average;
+  a 12,000-frame run measured 255 to 420 fps depending on the load on the machine. That is well
+  above the 30 fps the game needs, even as the AIs' armies grow.
 - Client, offscreen, 1280x720: 24 fps drawn near the start, about 14 fps drawn in the middle of
   the 4-player game. The time is the same at 640x360, so it is the CPU cost of building the
   frame (the scene and its upload), not fill rate. This is under the 30 fps target in a busy mid-game and is the
