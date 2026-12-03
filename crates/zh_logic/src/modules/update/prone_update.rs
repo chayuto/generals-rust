@@ -4,7 +4,7 @@
 //! Packet: `packets/phase5/PKT-356_ProneUpdate.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
 //!
-//! `go_prone` is the target of `AIUpdateInterface::privateGoProne`, which is not ported.
+//! `go_prone` is the target of `AIUpdateInterface::privateGoProne`, reached from `SimApi::ai_go_prone`.
 
 use crate::arena::ObjectSlot;
 use crate::arena::{FacetMask, ModuleContext};

@@ -189,6 +189,7 @@ pub fn do_command_button_at(
         b.weapon_slot,
         b.max_shots_to_fire,
     );
+    let object = b.object.clone();
     let mut parms = AiCommandParms::new(AiCommandType::Idle, source);
     match (command, aim) {
         (GuiCommandType::SpecialPower, _) => {
@@ -267,8 +268,19 @@ pub fn do_command_button_at(
             parms.pos = at;
             parms.int_value = shots;
         }
-        (GuiCommandType::DozerConstruct, ButtonAim::Position(_)) => {
-            return Some("BuildAssistant::buildObjectNow");
+        (GuiCommandType::DozerConstruct, ButtonAim::Position(at)) => {
+            // `BuildAssistant::buildObjectNow( this, thing, pos, 0, controlling player )`.
+            let what = sim.rules.thing_factory.find_template_id(&object)?;
+            let mut unported = std::collections::BTreeMap::new();
+            crate::player::build_assistant::build_object_with_dozer(
+                sim,
+                &mut unported,
+                slot,
+                what,
+                &at,
+                0.0,
+            );
+            return unported.keys().next().copied();
         }
         _ => return None,
     }

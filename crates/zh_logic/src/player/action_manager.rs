@@ -240,10 +240,15 @@ pub fn can_transfer_supplies(sim: &mut dyn SimApi, obj: ObjectSlot, dest: Object
         && shroud_for_human(sim, obj, dest) != Some(ObjectShroud::Shrouded)
 }
 
-/// `canDockAt`. Nothing in the port is a `RailedTransportDockUpdate`, so only
-/// supplies dock, and a supply role implies a dock interface.
+/// `canDockAt`: supplies dock, and so do vehicles and infantry at a
+/// `RailedTransportDockUpdate`. A supply role or that module implies a dock
+/// interface.
 pub fn can_dock_at(sim: &mut dyn SimApi, obj: ObjectSlot, dest: ObjectSlot) -> bool {
-    can_transfer_supplies(sim, obj, dest)
+    if can_transfer_supplies(sim, obj, dest) {
+        return true;
+    }
+    sim.object_has_template_module(dest, "RailedTransportDockUpdate") != FALSE
+        && (kind(sim, obj, KindOfType::Vehicle) || kind(sim, obj, KindOfType::Infantry))
 }
 
 /// `canGetRepairedAt`.

@@ -1180,15 +1180,20 @@ fn set_float_enabled(sim: &mut SimContext, owner: ObjectSlot, enabled: Bool) {
     }
 }
 
-fn flatten_terrain_for_object(sim: &mut SimContext, owner: ObjectSlot) {
-    let Some(shape) = sim.world.objects.get(owner).map(|o| TerrainShape {
+/// The footprint of an object that terrain edits use.
+pub(crate) fn terrain_shape_of(sim: &SimContext, owner: ObjectSlot) -> Option<TerrainShape> {
+    sim.world.objects.get(owner).map(|o| TerrainShape {
         position: *o.thing.get_position(),
         angle: o.thing.get_orientation(),
         geom_type: o.geometry.get_geom_type(),
         is_small: o.geometry.get_is_small(),
         major_radius: o.geometry.get_major_radius(),
         minor_radius: o.geometry.get_minor_radius(),
-    }) else {
+    })
+}
+
+fn flatten_terrain_for_object(sim: &mut SimContext, owner: ObjectSlot) {
+    let Some(shape) = terrain_shape_of(sim, owner) else {
         return;
     };
     if let Some(terrain) = sim.terrain.terrain_logic_mut() {

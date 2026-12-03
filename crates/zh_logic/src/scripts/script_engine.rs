@@ -128,6 +128,8 @@ pub enum ScriptStateChange<'a> {
     BuildableOverride(&'a str, Int),
     /// `GameLogic::setRankLevelLimit`.
     RankLevelLimit(Int),
+    /// `doNamedSetBoobytrapped` for one victim: the template of the charge and the victim.
+    BoobyTrap(&'a str, ObjectId),
 }
 
 /// Calls into the client and the game flow.
@@ -328,6 +330,10 @@ pub trait ScriptWorld {
     ) -> Vec<Int>;
     fn player_attacked_by(&self, player: ScriptPlayer, attacker: ScriptPlayer) -> bool;
 
+    /// `Player::transferAssetsFromThat`: every unit of `from` but its beacons goes to the
+    /// default team of `to`, with all of its money. (The reference also cancels the upgrades
+    /// `from` has in production that `to` has already; that is not ported.)
+    fn transfer_player_assets(&mut self, _to: ScriptPlayer, _from: ScriptPlayer) {}
     /// `Money::withdraw`.
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt);
     /// `Money::deposit`.
@@ -521,6 +527,10 @@ pub trait ScriptWorld {
     fn do_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn undo_shroud_reveal(&mut self, at: Coord3D, radius: Real, player: ScriptPlayer);
     fn audio_length_ms(&self, event: &str) -> Real;
+    /// Whether the client has said how long the event is; asking starts the question.
+    fn audio_length_known(&self, _event: &str) -> bool {
+        true
+    }
     /// `AudioManager::hasMusicTrackCompleted`.
     fn music_track_completed(&self, track: &str, times: Int) -> bool;
     /// The rest of `updateTeamAttackPrioritySet`: names the set on the team's
@@ -611,7 +621,8 @@ pub trait ScriptWorld {
     // Not ported.
 
     /// `ScriptConditions::evaluateTeamIsContained`.
-    fn team_is_contained(&mut self, team: &Parameter, all: bool) -> bool;
+    fn team_is_contained(&mut self, found: Option<ScriptTeamId>, team: &Parameter, all: bool)
+        -> bool;
     /// A condition this port does not evaluate. The result is the host's.
     fn unported_condition(&mut self, condition: &Condition) -> bool;
     /// An action this port does not carry out.
@@ -2178,6 +2189,9 @@ impl ScriptEngine {
         let i = match list.iter().position(|(n, _)| n == name) {
             Some(i) => i,
             None => {
+                if !world.audio_length_known(name) {
+                    return false;
+                }
                 let frames =
                     (world.audio_length_ms(name) / MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
                 list.insert(0, (name.to_string(), frames.wrapping_add(world.frame())));
@@ -2435,7 +2449,9 @@ impl ScriptEngine {
             }
             at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL | at::TEAM_WAIT_FOR_NOT_CONTAINED_PARTIAL => {
                 let all = action_type == at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL;
-                Some(world.team_is_contained(&parm(&parms, 0), all))
+                let team_parm = parm(&parms, 0);
+                let found = self.team_named(world, &team_parm.string_val);
+                Some(world.team_is_contained(found, &team_parm, all))
             }
             _ => None,
         };

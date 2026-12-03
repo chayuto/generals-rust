@@ -281,6 +281,7 @@ impl TeamInQueue {
                     destroyed_teams,
                     team_scripts: None,
                     save_sources: None,
+                    team_seconds: rules.ai_data.team_seconds as Int,
                 };
                 let mut env = PlayerEnv {
                     templates: &stores.player_templates,
@@ -1061,6 +1062,7 @@ pub fn build_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,
@@ -1178,6 +1180,7 @@ pub fn recruit_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,
@@ -1246,6 +1249,7 @@ pub fn recruit_specific_ai_team_with_env(
             destroyed_teams,
             team_scripts: None,
             save_sources: None,
+            team_seconds: rules.ai_data.team_seconds as Int,
         };
         let mut env = PlayerEnv {
             templates: &stores.player_templates,
@@ -1755,6 +1759,15 @@ pub fn check_ready_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
                     .is_some_and(|o| o.ai_slot.is_some())
                 {
                     cx.sim.ai_join_team(slot);
+                }
+            }
+            // `deleteInstance(team)` runs `TeamInQueue::~TeamInQueue`
+            // (`AIPlayer.cpp:3524-3536`, "If we have a team, activate it"), which
+            // activates the reinforced team when it was still waiting in the ready
+            // queue (its `onCreate` script then runs in the same frame).
+            if let Some(tf) = cx.teams.as_deref_mut() {
+                if let Some(t) = tf.team_mut(item.team_id) {
+                    t.set_active();
                 }
             }
         } else {

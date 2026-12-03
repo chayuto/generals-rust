@@ -542,7 +542,7 @@ impl LiveWorld<'_> {
                 .is_some_and(|p| u32::from(entered) == 1u32.wrapping_shl(p as u32))
     }
 
-    fn position_of_unit(&self, unit: ObjectId) -> Option<Coord3D> {
+    pub(super) fn position_of_unit(&self, unit: ObjectId) -> Option<Coord3D> {
         self.object(unit).map(|o| *o.thing.get_position())
     }
 

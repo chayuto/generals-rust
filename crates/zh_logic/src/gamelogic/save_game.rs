@@ -122,6 +122,7 @@ pub(super) fn with_player_world<R>(
         unported: &mut unported,
         destroyed_teams: &mut destroyed_teams,
         team_scripts: None,
+        team_seconds: rules.ai_data.team_seconds as Int,
         save_sources: Some(SaveSources {
             things: &rules.thing_factory,
             teams,

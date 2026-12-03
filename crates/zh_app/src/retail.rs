@@ -371,6 +371,7 @@ impl Retail {
         }
         parms.seed = 0;
         parms.difficulty = difficulty as i32;
+        parms.single_player = true;
         parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
         let map_bytes = parms.map.bytes.clone();
         let session = GameSession::start(loader, parms, None)

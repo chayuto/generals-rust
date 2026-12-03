@@ -421,7 +421,7 @@ fn update_state(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
                 _ => return StateReturnType::Failure,
             }
             let me = ctx.owner_id;
-            if goal_dock(sim, ctx, |d, _, _| d.is_clear_to_enter(me) != FALSE) == Some(true) {
+            if goal_dock(sim, ctx, |d, sim, dc| d.is_clear_to_enter(&*sim, dc, me) != FALSE) == Some(true) {
                 return StateReturnType::Success;
             }
             let entered = slot_of_state(sim, ctx).map_or(0, |m| m.enter_frame);
