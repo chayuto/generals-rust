@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use zh_client_core::control_bar::{
-    Buildable, CbButton, CbObject, CbProduction, CbProductionQueue, ControlBarHost, ButtonId,
+    Buildable, ButtonId, CbButton, CbObject, CbProduction, CbProductionQueue, ControlBarHost,
     ThingId, UpgradeId, SCIENCE_INVALID,
 };
 use zh_client_core::control_bar_cmd::CommandUiHost;
@@ -133,7 +133,13 @@ impl BarHost<'_> {
     }
 
     /// The production queue of an object: its entries (head first) and the module's next id.
-    fn production(&self, rec: &ObjectRecord) -> Option<(Vec<zh_logic::modules::update::production_update::ProductionEntry>, Int)> {
+    fn production(
+        &self,
+        rec: &ObjectRecord,
+    ) -> Option<(
+        Vec<zh_logic::modules::update::production_update::ProductionEntry>,
+        Int,
+    )> {
         let (ms, _) = rec
             .behaviors
             .iter()
@@ -215,7 +221,10 @@ impl BarHost<'_> {
         })
     }
 
-    fn thing_by_id(&self, thing: ThingId) -> Option<&zh_logic::object::thing_template::ThingTemplate> {
+    fn thing_by_id(
+        &self,
+        thing: ThingId,
+    ) -> Option<&zh_logic::object::thing_template::ThingTemplate> {
         self.sim
             .rules
             .thing_factory
@@ -345,7 +354,13 @@ impl CommandUiHost for BarHost<'_> {
         // `ProductionUpdate::requestUniqueUnitID` hands out the module's counter and counts up;
         // the module here is the logic's, so the client keeps its own next id above it.
         let (_, unique) = self.record(obj).and_then(|r| self.production(r))?;
-        let next = self.ui.next_unit_id.get(&obj).copied().unwrap_or(0).max(unique);
+        let next = self
+            .ui
+            .next_unit_id
+            .get(&obj)
+            .copied()
+            .unwrap_or(0)
+            .max(unique);
         self.ui.next_unit_id.insert(obj, next + 1);
         Some(next)
     }
@@ -393,7 +408,10 @@ CommandButton Command_AttackMove
 End
 ";
         let art = ButtonArt::parse(text);
-        assert_eq!(art.image("Command_ConstructAmericaPowerPlant"), Some("SAPowerPlant"));
+        assert_eq!(
+            art.image("Command_ConstructAmericaPowerPlant"),
+            Some("SAPowerPlant")
+        );
         assert_eq!(art.image("Command_Stop"), None);
         assert_eq!(art.image("Command_AttackMove"), Some("SSAttackMove"));
         assert_eq!(art.len(), 2);

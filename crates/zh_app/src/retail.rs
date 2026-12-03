@@ -53,6 +53,7 @@ struct ClientData {
     fx_lists: std::collections::BTreeMap<String, zh_assets::client_ini::fx_list::FxList>,
     water: WaterRules,
     images: zh_assets::client_ini::image::ImageCollection,
+    schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
 }
 
 impl ClientData {
@@ -78,6 +79,7 @@ impl ClientData {
                 transparency: loader.stores.client.water_transparency.clone(),
             },
             images: loader.stores.client.images.clone(),
+            schemes: loader.stores.client.ui.control_bar_schemes.clone(),
         }
     }
 }
@@ -152,21 +154,26 @@ impl Retail {
                 LiveEffects::new(&data.templates, &data.fx_lists, data.particles, events);
             effects.local_player = None;
             app.effects = Some(effects);
-            // The control bar's windows over the frame (the layout is optional: a game without
-            // it still draws).
-            app.control_bar = crate::control_bar_ui::ControlBarUi::new(
-                Arc::clone(&read),
-                data.images.clone(),
-                width,
-                height,
-            )
-            .ok();
             // A skirmish shows what the human sees; a replay shows everything unless asked.
             if app.logic.session.replay().is_none() {
                 let me = app.local_player;
                 app.set_viewer(Some(me));
             }
         }
+        // The control bar's windows over the frame (the layout is optional: a game without
+        // it still draws).
+        let mut art = crate::bar_host::ButtonArt::default();
+        if let Some(bytes) = self.file_reader()("Data\\INI\\CommandButton.ini") {
+            art.extend(crate::bar_host::ButtonArt::parse(&String::from_utf8_lossy(&bytes)));
+        }
+        app.control_bar = crate::control_bar_ui::ControlBarUi::new(
+            self.file_reader(),
+            data.images.clone(),
+            width,
+            height,
+        )
+        .ok()
+        .map(|bar| bar.with_art(art, data.schemes.clone()));
         Ok(app)
     }
 

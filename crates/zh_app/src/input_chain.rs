@@ -193,19 +193,24 @@ impl InputChain {
         let survivors = self
             .stream
             .propagate_messages(&self.keyboard, &self.mouse, host);
-        survivors
-            .iter()
-            .filter(|m| is_message_type_within_network_range(m.message_type() as i32))
-            .map(|m| {
-                // `GameMessage`s the translators make carry player 0; the command list stamps
-                // the local player (`GameMessage::GameMessage`).
-                let net = game_message_to_net(m);
-                ReplayCommand {
-                    msg_type: net.game_message_type,
-                    player_index: player,
-                    args: net.args,
-                }
-            })
-            .collect()
+        network_commands(&survivors, player)
     }
+}
+
+/// The messages of the network range, as the commands of `player` that the logic runs.
+pub fn network_commands(messages: &[GameMessage], player: Int) -> Vec<ReplayCommand> {
+    messages
+        .iter()
+        .filter(|m| is_message_type_within_network_range(m.message_type() as i32))
+        .map(|m| {
+            // `GameMessage`s the translators make carry player 0; the command list stamps
+            // the local player (`GameMessage::GameMessage`).
+            let net = game_message_to_net(m);
+            ReplayCommand {
+                msg_type: net.game_message_type,
+                player_index: player,
+                args: net.args,
+            }
+        })
+        .collect()
 }

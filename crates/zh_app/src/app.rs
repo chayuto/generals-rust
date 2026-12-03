@@ -16,7 +16,7 @@
 //! separate ([`crate::render`]) and runs once per client frame at most.
 //!
 //! Not in the loop yet: the network (`zh_net` carries the same commands in a multiplayer game),
-//! audio, the shell and the control bar, the pause and speed controls, the time-frozen and
+//! audio, the shell, the pause and speed controls, the time-frozen and
 //! halted-game rules of a script, and interpolating the objects between logic frames by the
 //! pacer's frame phase (it is computed and exposed as [`App::logic_frame_phase`]).
 
@@ -32,7 +32,8 @@ use zh_logic::gamelogic::session::{Checkpoint, GameSession};
 use zh_logic::sim::SimContext;
 
 use crate::host::{AppHost, UiState};
-use crate::input_chain::{InputChain, InputEvent};
+use crate::control_bar_ui::BarMouse;
+use crate::input_chain::{network_commands, InputChain, InputEvent};
 use crate::pacer::FramePacer;
 use crate::view::TacticalView;
 
@@ -166,6 +167,8 @@ pub struct App<L: Logic> {
     pub local_player: Int,
     /// Commands for the logic's next frame.
     outbox: Vec<ReplayCommand>,
+    /// Left button events over the control bar, for the next client frame.
+    bar_events: Vec<(BarMouse, Int, Int)>,
     /// Every command the translators sent to the logic, for a test to look at.
     pub sent: Vec<(UnsignedInt, ReplayCommand)>,
 }
@@ -198,6 +201,7 @@ impl<L: Logic> App<L> {
             edge_scroll: false,
             local_player,
             outbox: Vec::new(),
+            bar_events: Vec::new(),
             sent: Vec::new(),
         }
     }
@@ -214,7 +218,8 @@ impl<L: Logic> App<L> {
     /// Queues a device event (a window's, or a script's) for the next client frame.
     pub fn input(&mut self, event: InputEvent) {
         // A click or the wheel over a window of the control bar is the interface's, not the
-        // world's (`GameWindowManager::winProcessMouseEvent` before the translators).
+        // world's (`GameWindowManager::winProcessMouseEvent` before the translators). The left
+        // button goes to the bar's windows at the next client frame.
         if let Some(bar) = &self.control_bar {
             let at = match event {
                 InputEvent::LeftDown { x, y }
@@ -226,7 +231,12 @@ impl<L: Logic> App<L> {
                 | InputEvent::Wheel { x, y, .. } => Some((x, y)),
                 _ => None,
             };
-            if at.is_some_and(|(x, y)| bar.takes_mouse_at(x, y)) {
+            if let Some((x, y)) = at.filter(|&(x, y)| bar.wants_mouse(x, y)) {
+                match event {
+                    InputEvent::LeftDown { .. } => self.bar_events.push((BarMouse::LeftDown, x, y)),
+                    InputEvent::LeftUp { .. } => self.bar_events.push((BarMouse::LeftUp, x, y)),
+                    _ => {}
+                }
                 return;
             }
         }
@@ -252,6 +262,18 @@ impl<L: Logic> App<L> {
             .wrapping_add((dt * 1000.0).round() as UnsignedInt);
         // GameClient::update: raw messages from the devices.
         self.input.poll(self.time_ms, self.client_frames);
+        // The control bar's windows take the clicks over them (`GameClient::update`'s window
+        // translator), and the commands they make go to the logic with the rest.
+        let bar_messages = {
+            let events = std::mem::take(&mut self.bar_events);
+            let mut messages = Vec::new();
+            if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+                for (kind, x, y) in events {
+                    messages.extend(bar.mouse_event(sim, &mut self.ui, kind, x, y));
+                }
+            }
+            messages
+        };
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
         let commands = {
@@ -271,6 +293,9 @@ impl<L: Logic> App<L> {
             ..TickReport::default()
         };
         let frame = self.logic.frame();
+        let mut commands = commands;
+        commands.extend(network_commands(&bar_messages, self.local_player));
+        report.commands = commands.len();
         self.sent
             .extend(commands.iter().cloned().map(|c| (frame, c)));
         self.outbox.extend(commands);
@@ -280,6 +305,10 @@ impl<L: Logic> App<L> {
             self.logic.step(commands)?;
             self.client_step();
             report.logic_stepped = true;
+        }
+        // `ControlBar::update`: the bar follows the selection and the logic's new state.
+        if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            bar.update(sim, &mut self.ui, self.client_frames);
         }
         self.client_frames += 1;
         Ok(report)
