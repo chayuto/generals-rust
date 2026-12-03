@@ -31,7 +31,7 @@ use support::{replay_parms, retail_dirs};
 
 /// Fields that hold a value of the rules data, the map or the game options. Each is
 /// checked against its source in a started game.
-const MIRRORS: &str = "superweapon_restriction local_player_index neutral_team_id \
+const MIRRORS: &str = "superweapon_restriction global_difficulty local_player_index neutral_team_id \
     pathfinder partition map_extent_hi players ai_players player_default_teams \
     team_players team_is_neutral team_attitudes";
 
@@ -139,6 +139,9 @@ fn a_started_game_fills_every_mirrored_field() {
         .find(|&i| i != local_slot && (2..=5).contains(&options.slots[i].state))
         .expect("a second player");
     options.slots[other].state = BRUTAL_SLOT;
+    // A single player game's difficulty (`ScriptEngine::setGlobalDifficulty`); 2 is hard.
+    const HARD: i32 = 2;
+    parms.difficulty = HARD;
 
     let start = start_new_game(loader, parms).expect("start");
     let sim = &start.sim;
@@ -163,6 +166,10 @@ fn a_started_game_fills_every_mirrored_field() {
     check("superweapon_restriction");
     assert_ne!(new.superweapon_restriction, 1);
     assert_eq!(world.superweapon_restriction, 1);
+
+    check("global_difficulty");
+    assert_ne!(new.global_difficulty, HARD);
+    assert_eq!(world.global_difficulty, HARD);
 
     check("local_player_index");
     assert_ne!(slot_player(local_slot), new.local_player_index);
