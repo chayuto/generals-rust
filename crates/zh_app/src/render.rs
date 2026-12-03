@@ -189,6 +189,23 @@ pub fn with_frame<L: Logic, R>(
     height: u32,
     f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
 ) -> Result<R, String> {
+    with_frame_over(app, width, height, None, f)
+}
+
+/// The shell's quads and their textures, drawn over the whole frame (the in-game quit menu).
+pub type OverFrame<'a> = (
+    &'a [zh_render::OverlayQuad],
+    Vec<zh_render::OverlayTexture<'a>>,
+);
+
+/// [`with_frame`] with a 2D layer of the shell over the control bar and the selection feedback.
+pub fn with_frame_over<L: Logic, R>(
+    app: &mut App<L>,
+    width: u32,
+    height: u32,
+    over: Option<OverFrame<'_>>,
+    f: impl FnOnce(&zh_render::Scene, &Extras) -> R,
+) -> Result<R, String> {
     // Objects are drawn between the last two logic frames by the frame's phase of the step
     // (`zh_client_core::pose_trail`).
     app.client.interpolation = Some(app.logic_frame_phase());
@@ -259,6 +276,11 @@ pub fn with_frame<L: Logic, R>(
         bar_textures = textures;
     } else {
         bar_textures = Vec::new();
+    }
+    let mut bar_textures = bar_textures;
+    if let Some((quads, textures)) = over {
+        overlay.extend_from_slice(quads);
+        bar_textures.extend(textures);
     }
     let frame = zh_render::Scene {
         mesh: &scene.mesh,
