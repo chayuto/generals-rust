@@ -2921,6 +2921,8 @@ pub struct SimWorld {
     pub buildable_overrides: BTreeMap<String, crate::object::thing_template::BuildableStatus>,
     /// `GameLogic::getSuperweaponRestriction`.
     pub superweapon_restriction: UnsignedShort,
+    /// `ScriptEngine::getGlobalDifficulty`, a `GameDifficulty`: easy 0, normal 1, hard 2.
+    pub global_difficulty: Int,
     /// `GameLogic::isScoringEnabled`.
     pub scoring_enabled: Bool,
     /// `ScriptEngine::notifyOfCompletedUpgrade`: player index, upgrade, source object.
@@ -3055,6 +3057,7 @@ impl SimWorld {
             skill_points_awarded: BTreeMap::new(),
             buildable_overrides: BTreeMap::new(),
             superweapon_restriction: 0,
+            global_difficulty: 1,
             scoring_enabled: TRUE,
             completed_upgrades: Vec::new(),
             object_count_changed_frame: 0,
@@ -6874,7 +6877,7 @@ impl SimView for SimContext {
 
     fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
         // A player without a computer player plays at the script engine's
-        // global difficulty, which is not wired: `DIFFICULTY_NORMAL`.
+        // global difficulty.
         self.world
             .objects
             .get(owner)
@@ -6883,7 +6886,7 @@ impl SimView for SimContext {
                     .ai_players
                     .get(&self.player_index_for_team(o.team_id))
             })
-            .map_or(1, |ai| ai.difficulty)
+            .map_or(self.world.global_difficulty, |ai| ai.difficulty)
     }
 
     fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {

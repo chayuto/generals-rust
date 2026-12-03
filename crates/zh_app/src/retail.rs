@@ -14,7 +14,7 @@ use zh_client_core::particle_sys::ParticleSettings;
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
-use zh_common::io::recorder::ReplayReader;
+use zh_common::io::recorder::{GameOptions, ReplayReader};
 use zh_common::math::Coord3D;
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
@@ -224,6 +224,38 @@ impl Retail {
         let options = setup.to_options()?;
         let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
             .ok_or_else(|| format!("the map {} is not installed", setup.map))?;
+        parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
+        let map_bytes = parms.map.bytes.clone();
+        let session = GameSession::start(loader, parms, None)
+            .map_err(|e| format!("the game did not start: {e:?}"))?;
+        self.finish(session, &map_bytes, data, width, height, draw)
+    }
+}
+
+impl Retail {
+    /// A campaign mission: the map plays as its own scripts set it up (`TheGameInfo` is null in a
+    /// single player game, so the sides list names the human, `playerIsHuman`, and the scripts
+    /// run), at the campaign's `difficulty`. `map` is the mission's `Map`, a path such as
+    /// `Maps\\USA01\\USA01.map`.
+    pub fn start_mission(
+        &self,
+        map: &str,
+        difficulty: crate::campaign::Difficulty,
+        width: i32,
+        height: i32,
+        draw: bool,
+    ) -> Result<App<SessionLogic<'static>>, String> {
+        let loader = self.loader();
+        let data = ClientData::from(&loader);
+        let options = GameOptions {
+            map: map.as_bytes().to_vec(),
+            ..GameOptions::default()
+        };
+        let mut parms = start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir)
+            .ok_or_else(|| format!("the map {map} is not installed"))?;
+        parms.game = None;
+        parms.seed = 0;
+        parms.difficulty = difficulty as i32;
         parms.model_bones = Some(load_model_bones(&self.fs, &loader, &self.game_dir));
         let map_bytes = parms.map.bytes.clone();
         let session = GameSession::start(loader, parms, None)

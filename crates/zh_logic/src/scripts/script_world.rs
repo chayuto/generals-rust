@@ -2239,7 +2239,7 @@ impl PlayerWorld for FramePlayers<'_> {
         false
     }
     fn global_difficulty(&self) -> Int {
-        1
+        self.world.global_difficulty
     }
     fn force_skirmish_ai(&self) -> bool {
         false
