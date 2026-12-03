@@ -381,6 +381,7 @@
 | `zh_app` | `crates/zh_app/src/movie_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/net_game.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/net_game/tests.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/observer_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/options.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/pacer.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/program.rs` | `implemented` |

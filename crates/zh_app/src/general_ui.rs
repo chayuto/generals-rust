@@ -1361,6 +1361,47 @@ impl ControlBarUi {
         }
     }
 
+    /// The tooltips of the shown promotion and shortcut buttons: the labels of the command button
+    /// each window holds (`populateBuildTooltipLayout`).
+    pub(crate) fn refresh_window_tips(&mut self, sim: &SimContext) {
+        use zh_client_core::window::WIN_STATUS_HIDDEN;
+        self.win_tips.clear();
+        let held: Vec<(WinId, ButtonId)> = self.gen.win_buttons.iter().map(|(w, b)| (*w, *b)).collect();
+        for (win, bid) in held {
+            // Shown: the window and every window above it.
+            let mut at = Some(win);
+            let mut shown = true;
+            while let Some(id) = at {
+                let w = self.mgr.window(id);
+                if w.has_status(WIN_STATUS_HIDDEN) {
+                    shown = false;
+                    break;
+                }
+                at = w.parent;
+            }
+            if !shown {
+                continue;
+            }
+            let Some(button) = sim.rules.command_store.button(bid as _) else {
+                continue;
+            };
+            let Some((name, description)) = self.art.labels(&button.name) else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            self.win_tips.insert(
+                win,
+                crate::control_bar_ui::Tip {
+                    name_label: name.to_owned(),
+                    description_label: description.to_owned(),
+                    cost: None,
+                },
+            );
+        }
+    }
+
     /// `updateSpecialPowerShortcut`'s show and hide with the slide: a column that can show comes
     /// in from the right, one that cannot goes back out and is hidden when it is gone.
     fn slide_shortcut(&mut self, parent: WinId, can_show: bool) {

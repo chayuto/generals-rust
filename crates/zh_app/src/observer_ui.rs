@@ -10,7 +10,7 @@
 //! shroud and fog, and the selection is dropped (`changePlayerCommon`). The cancel button of the
 //! info window goes back to the list and to the observer's own view.
 //!
-//! Tests: `tests/retail_observer.rs`. Not done: the string for a game with one human only
+//! Tests: `tests/retail_interface.rs`. Not done: the list of a game with one human only
 //! (`TheRecorder->isMultiplayer()` false lists the first human), the money and rank readout, and
 //! the observer's own `GeneralsExp` display.
 

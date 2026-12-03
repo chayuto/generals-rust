@@ -219,3 +219,56 @@ fn the_options_menu_edits_and_saves_the_options_file() {
     assert_eq!(p.requested_size, Some(zh_app::options::RESOLUTIONS[1]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_shell_window_shows_its_tooltip_after_the_mouse_rests_on_it() {
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let mut p = Program::new(&retail, 800, 600).unwrap();
+    frames(&mut p, 10);
+    click(&mut p, "ButtonSinglePlayer");
+    click(&mut p, "ButtonSkirmish");
+    frames(&mut p, 60);
+    // The windows with a tooltip the string table knows: rest the mouse on each in turn, and one
+    // that is not covered shows it.
+    let candidates: Vec<_> = {
+        let mgr = &p.shell.mgr;
+        let mut stack: Vec<_> = mgr.top_level().to_vec();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            let w = mgr.window(id);
+            stack.extend(w.children.iter().copied());
+            if !w.has_status(zh_client_core::window::WIN_STATUS_HIDDEN)
+                && !w.tooltip_label.is_empty()
+                && w.size.0 > 4
+                && p.shell
+                    .text
+                    .as_ref()
+                    .is_some_and(|t| t.text.get(&w.tooltip_label).is_some())
+            {
+                found.push(id);
+            }
+        }
+        found
+    };
+    if candidates.is_empty() {
+        eprintln!("skipped: no shown window has a known tooltip");
+        return;
+    }
+    let mut shown = None;
+    for id in candidates {
+        let (x, y) = p.shell.centre_of(id);
+        p.input(InputEvent::MouseMove { x, y });
+        frames(&mut p, 90);
+        shown = p.shell.tooltip_shown();
+        if shown.is_some() {
+            break;
+        }
+    }
+    assert!(
+        shown.is_some_and(|t| !t.is_empty()),
+        "a tooltip shows after the delay"
+    );
+}

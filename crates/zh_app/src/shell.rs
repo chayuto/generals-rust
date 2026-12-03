@@ -92,6 +92,10 @@ pub struct Shell {
     painter: Painter,
     /// The fonts and the string table the windows' text is drawn with (`None`: no text).
     pub text: Option<crate::text_ui::TextUi>,
+    /// The mouse, the window whose tooltip waits or shows and when the mouse came to it.
+    hover: Option<(i32, i32)>,
+    tip_win: Option<WinId>,
+    tip_since: u32,
 }
 
 impl Shell {
@@ -126,6 +130,9 @@ impl Shell {
             events: Vec::new(),
             time_ms: 0,
             size,
+            hover: None,
+            tip_win: None,
+            tip_since: 0,
         }
     }
 
@@ -505,6 +512,12 @@ impl Shell {
         self.transitions.update(&mut self.mgr, dt * 30.0);
         self.run_updates();
         self.process();
+        // The window the mouse rests on, and since when (for its tooltip's delay).
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
     }
 
     /// Resizes the display: the layouts are made again for the new size, and initialised, as
@@ -544,6 +557,7 @@ impl Shell {
 
     /// A mouse event at `(x, y)`; true when a window used it.
     pub fn mouse(&mut self, kind: ShellMouse, x: i32, y: i32) -> bool {
+        self.hover = Some((x, y));
         let msg = match kind {
             ShellMouse::Move => GWM_MOUSE_POS,
             ShellMouse::LeftDown => GWM_LEFT_DOWN,
@@ -767,7 +781,110 @@ impl Shell {
 
     /// The shell's windows as quads, back to front, and their textures.
     pub fn quads(&mut self) -> Vec<OverlayQuad> {
-        self.painter.quads_with_text(&self.mgr, self.text.as_mut())
+        let mut out = self.painter.quads_with_text(&self.mgr, self.text.as_mut());
+        self.tooltip_quads(&mut out);
+        out
+    }
+
+    /// The label of the tooltip the mouse is over: the first window from the one under the
+    /// cursor up that has tooltip text (`GameWindowManager::findWindowUnderMouse`).
+    fn tooltip_target(&self) -> Option<WinId> {
+        let (x, y) = self.hover?;
+        let mut at = self.mgr.get_window_under_cursor(x, y, true);
+        while let Some(id) = at {
+            let w = self.mgr.window(id);
+            if !w.tooltip_label.is_empty() {
+                return Some(id);
+            }
+            at = w.parent;
+        }
+        None
+    }
+
+    /// `GameWindowManager::winProcessMouseEvent` sets `TheMouse->setCursorTooltip` to the text the
+    /// window's `TOOLTIPTEXT` names, after its `TOOLTIPDELAY`; `Mouse::drawTooltip` draws it in a
+    /// box 20 pixels right of the cursor (left of it near the edge), the text in the tooltip font.
+    fn tooltip_quads(&mut self, out: &mut Vec<OverlayQuad>) {
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
+        let (Some(id), Some((mx, my))) = (target, self.hover) else {
+            return;
+        };
+        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        if self.time_ms.wrapping_sub(self.tip_since) < delay {
+            return;
+        }
+        let label = self.mgr.window(id).tooltip_label.clone();
+        let (width, height) = self.size;
+        let Some(ui) = self.text.as_mut() else { return };
+        let Some(text) = ui.text.get(&label).map(str::to_owned) else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        let spec = {
+            let d = &ui.language.tooltip_font;
+            if d.name.is_empty() || d.size <= 0 {
+                ui.default_font()
+            } else {
+                zh_client_core::window::FontSpec {
+                    name: d.name.clone(),
+                    size: ui.adjust_font_size(d.size),
+                    bold: d.bold as i32,
+                }
+            }
+        };
+        // `m_tooltipWidth`: a fraction of the display, at least 120 pixels.
+        let wrap = ((width as f32 * 0.15) as i32).max(120).min(width);
+        let (w, h) = ui.size_of(&spec, &text, wrap);
+        let (mut x, mut y) = (mx + 20, my);
+        if x + w + 4 > width {
+            x -= 20 + w;
+        }
+        if y + h + 4 > height {
+            y -= h;
+        }
+        out.push(OverlayQuad::fill(
+            x as f32,
+            y as f32,
+            (w + 2) as f32,
+            (h + 2) as f32,
+            [0.0, 0.0, 0.0, 0.5],
+        ));
+        out.extend(OverlayQuad::open(
+            x as f32,
+            y as f32,
+            (w + 2) as f32,
+            (h + 2) as f32,
+            1.0,
+            [0.08, 0.08, 0.08, 1.0],
+        ));
+        let style = zh_render::TextStyle::new(x + 2, y + 1, [0.86, 0.86, 0.86, 1.0], Some([0.08, 0.08, 0.08, 0.5]));
+        let fmt = zh_render::TextFormat {
+            word_wrap: wrap,
+            ..Default::default()
+        };
+        ui.draw(&spec, &text, fmt, &style, out);
+    }
+
+    /// The tooltip text the mouse shows now (for a test): `None` before its delay is up.
+    pub fn tooltip_shown(&mut self) -> Option<String> {
+        let target = self.tooltip_target();
+        if target != self.tip_win {
+            self.tip_win = target;
+            self.tip_since = self.time_ms;
+        }
+        let id = target?;
+        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        if self.time_ms.wrapping_sub(self.tip_since) < delay {
+            return None;
+        }
+        let label = self.mgr.window(id).tooltip_label.clone();
+        self.text.as_ref()?.text.get(&label).map(str::to_owned)
     }
 
     pub fn overlay_textures(&self) -> Vec<OverlayTexture<'_>> {

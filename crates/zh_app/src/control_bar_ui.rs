@@ -204,16 +204,19 @@ pub struct ControlBarUi {
     pub observer: crate::observer_ui::Observer,
     /// `TheFramePacer->getBaseOverUpdateFpsRatio()`, for the window animations.
     pub frame_ratio: f32,
+    /// The tooltips of the promotion and shortcut buttons that show (`ControlBar::showBuildTooltipLayout`
+    /// for a window whose command button the window holds).
+    pub(crate) win_tips: BTreeMap<WinId, Tip>,
     pub(crate) observer_windows: crate::observer_ui::ObserverWindows,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
 /// string table and the cost of the thing it builds.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Tip {
-    name_label: String,
-    description_label: String,
-    cost: Option<u32>,
+pub(crate) struct Tip {
+    pub(crate) name_label: String,
+    pub(crate) description_label: String,
+    pub(crate) cost: Option<u32>,
 }
 
 /// The image a window of a state draws, from its three draw sets
@@ -344,6 +347,7 @@ impl ControlBarUi {
             multiplayer: false,
             observer: Default::default(),
             frame_ratio: 1.0,
+            win_tips: BTreeMap::new(),
             observer_windows: Default::default(),
             pending_look_at: None,
         };
@@ -646,6 +650,7 @@ impl ControlBarUi {
         }
         self.update_general(sim, ui, client_frame);
         self.update_observer(sim);
+        self.refresh_window_tips(sim);
     }
 
     pub(crate) fn show(&mut self, window: Option<WinId>, shown: bool) {
@@ -1138,6 +1143,21 @@ impl ControlBarUi {
                     }
                 }
                 tip = Some((t.fetch(name), None, description, win));
+                break;
+            }
+        }
+        if tip.is_none() {
+            for (win, info) in &self.win_tips {
+                if !inside(&self.mgr, *win) {
+                    continue;
+                }
+                let description = if info.description_label.is_empty() {
+                    String::new()
+                } else {
+                    t.fetch(&info.description_label)
+                };
+                let name = t.fetch(&info.name_label).replace('&', "");
+                tip = Some((name, None, description, *win));
                 break;
             }
         }
