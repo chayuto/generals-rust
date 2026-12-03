@@ -32,6 +32,7 @@ pub mod options;
 pub mod pacer;
 pub mod program;
 pub mod radar_ui;
+pub mod script_ui;
 pub mod render;
 pub mod retail;
 pub mod selection_ui;

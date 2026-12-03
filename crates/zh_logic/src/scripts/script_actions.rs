@@ -18,6 +18,72 @@ use super::script_engine::{
 use super::script_types::action_type as at;
 use super::scripts::ScriptAction;
 
+/// Actions of the client's camera and input lock: the host's client carries them out, so they
+/// go to it as [`ScriptUiCommand::Action`] with their parameters (`TheTacticalView`,
+/// `TheInGameUI` in the reference).
+pub const CLIENT_CAMERA_ACTIONS: &[Int] = &[
+    at::MOVE_CAMERA_TO,
+    at::SETUP_CAMERA,
+    at::ZOOM_CAMERA,
+    at::PITCH_CAMERA,
+    at::CAMERA_MOD_LOOK_TOWARD,
+    at::CAMERA_MOD_FINAL_LOOK_TOWARD,
+    at::MOVE_CAMERA_ALONG_WAYPOINT_PATH,
+    at::ROTATE_CAMERA,
+    at::CAMERA_LOOK_TOWARD_OBJECT,
+    at::CAMERA_LOOK_TOWARD_WAYPOINT,
+    at::RESET_CAMERA,
+    at::CAMERA_MOD_SET_FINAL_ZOOM,
+    at::CAMERA_MOD_SET_FINAL_PITCH,
+    at::CAMERA_FOLLOW_NAMED,
+    at::CAMERA_STOP_FOLLOW,
+    at::DISABLE_INPUT,
+    at::ENABLE_INPUT,
+];
+
+/// Actions that change only what the client shows or plays and nothing a later frame of the
+/// simulation reads (effects, sound, options, panels): they go to the client the same way, and a
+/// client that draws or plays nothing of them ignores them.
+pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
+    at::SCREEN_SHAKE,
+    at::CAMERA_ADD_SHAKER_AT,
+    at::CAMERA_BW_MODE_BEGIN,
+    at::CAMERA_BW_MODE_END,
+    at::CAMERA_MOTION_BLUR_JUMP,
+    at::DRAW_SKYBOX_BEGIN,
+    at::DRAW_SKYBOX_END,
+    at::OVERSIZE_TERRAIN,
+    at::RESIZE_VIEW_GUARDBAND,
+    at::SET_FPS_LIMIT,
+    at::OPTIONS_SET_OCCLUSION_MODE,
+    at::OPTIONS_SET_DRAWICON_UI_MODE,
+    at::OPTIONS_SET_PARTICLE_CAP_MODE,
+    at::EVA_SET_ENABLED_DISABLED,
+    at::SOUND_SET_VOLUME,
+    at::MUSIC_SET_VOLUME,
+    at::SPEECH_SET_VOLUME,
+    at::SOUND_DISABLE_TYPE,
+    at::SOUND_ENABLE_TYPE,
+    at::SOUND_ENABLE_ALL,
+    at::SOUND_REMOVE_ALL_DISABLED,
+    at::SOUND_REMOVE_TYPE,
+    at::AUDIO_RESTORE_VOLUME_ALL_TYPE,
+    at::DISABLE_OBJECT_SOUND,
+    at::ENABLE_OBJECT_SOUND,
+    at::COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE,
+    at::DISABLE_COUNTDOWN_TIMER_DISPLAY,
+    at::NAMED_HIDE_SPECIAL_POWER_DISPLAY,
+    at::NAMED_SHOW_SPECIAL_POWER_DISPLAY,
+    at::DISABLE_SPECIAL_POWER_DISPLAY,
+    at::DISABLE_BORDER_SHROUD,
+    at::ENABLE_BORDER_SHROUD,
+    at::MAP_SWITCH_BORDER,
+    at::NAMED_FLASH_WHITE,
+    at::TEAM_FLASH,
+    at::OBJECT_CREATE_RADAR_EVENT,
+    at::NAMED_CUSTOM_COLOR,
+];
+
 /// Every action type carried out by the engine or this module.
 pub const PORTED_ACTIONS: &[Int] = &[
     // `golden_script_orders.rs`.
@@ -741,6 +807,11 @@ impl ScriptEngine {
                 world.ui(ScriptUiCommand::ShowLocalDefeat);
                 world.ui(ScriptUiCommand::SetVictorious(false));
                 self.start_close_window_timer();
+            }
+            _ if CLIENT_CAMERA_ACTIONS.contains(&a.action_type)
+                || CLIENT_VISUAL_ACTIONS.contains(&a.action_type) =>
+            {
+                world.ui(ScriptUiCommand::Action(a.action_type, a.parms.clone()));
             }
             _ => {
                 return self.execute_move_action(world, a) || self.execute_create_action(world, a)

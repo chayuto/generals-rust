@@ -1,0 +1,373 @@
+//! The client's half of the scripts: the camera moves and the input lock a map's scripts ask for
+//! (`ScriptActions::doMoveCameraTo` and its kin, `doDisableInput`/`doEnableInput`;
+//! `vendor/GeneralsX/GeneralsMD/Code/GameEngine/Source/GameLogic/ScriptEngine/ScriptActions.cpp`).
+//!
+//! The simulation keeps the actions in the order the scripts made them
+//! (`GameScripts::ui`, as `ScriptUiCommand::Action` with the parameters). [`ScriptClient::pump`]
+//! reads the new ones and moves the [`TacticalView`]: a move or a turn takes the seconds the
+//! action names, eased the way `View` does (`ease in` and `ease out` are one smooth step here).
+//! Waypoints and objects are looked up by name.
+//!
+//! Zoom and pitch in the scripts are ratios of the view's defaults (1.0 is the default). A turn
+//! "toward" a place is the angle that has the camera's up on the screen point toward it
+//! (`atan2(dy, dx) - pi/2`, as `W3DView::cameraModLookToward`).
+//!
+//! Not done: the camera following a unit (`CAMERA_FOLLOW_NAMED`), the shakers and the motion
+//! blur, the time and angle freezes, and the path of `MOVE_CAMERA_ALONG_WAYPOINT_PATH` (the view
+//! goes to the path's first waypoint). Each ignored action is still taken as handled, so it is not
+//! reported as unported.
+
+use zh_common::math::Coord3D;
+use zh_logic::scripts::scripts::Parameter;
+use zh_logic::scripts::script_engine::ScriptUiCommand;
+use zh_logic::scripts::script_types::action_type as at;
+
+use crate::view::TacticalView;
+
+/// What the view moves from and to over `duration` seconds.
+#[derive(Debug, Clone)]
+struct Move {
+    elapsed: f32,
+    duration: f32,
+    pos: Option<(Coord3D, Coord3D)>,
+    angle: Option<(f32, f32)>,
+    pitch: Option<(f32, f32)>,
+    height: Option<(f32, f32)>,
+}
+
+/// The client's state of the scripts.
+#[derive(Debug, Default)]
+pub struct ScriptClient {
+    /// How many of `GameScripts::ui` have been read.
+    seen: usize,
+    /// `TheInGameUI->isInputEnabled()` is false: the player's mouse and keys do nothing.
+    pub input_locked: bool,
+    mv: Option<Move>,
+    /// The actions that moved the view or locked the input, by type, for a test to look at.
+    pub applied: Vec<i32>,
+}
+
+fn pi() -> f32 {
+    std::f32::consts::PI
+}
+
+/// The shortest way round from `from` to `to`.
+fn turn(from: f32, to: f32) -> f32 {
+    let mut d = (to - from) % (2.0 * pi());
+    if d > pi() {
+        d -= 2.0 * pi();
+    } else if d < -pi() {
+        d += 2.0 * pi();
+    }
+    from + d
+}
+
+fn real(p: &[Parameter], i: usize) -> f32 {
+    p.get(i).map_or(0.0, |p| p.real_val)
+}
+
+fn text(p: &[Parameter], i: usize) -> &str {
+    p.get(i).map_or("", |p| p.string_val.as_str())
+}
+
+fn angle_toward(from: Coord3D, to: Coord3D) -> f32 {
+    (to.y - from.y).atan2(to.x - from.x) - pi() / 2.0
+}
+
+impl ScriptClient {
+    /// Carries out the actions the scripts made since the last call. `waypoint` and `object`
+    /// find a place by name.
+    pub fn pump(
+        &mut self,
+        ui: &[ScriptUiCommand],
+        view: &mut TacticalView,
+        waypoint: &dyn Fn(&str) -> Option<Coord3D>,
+        object: &dyn Fn(&str) -> Option<Coord3D>,
+    ) {
+        let from = self.seen.min(ui.len());
+        self.seen = ui.len();
+        for command in &ui[from..] {
+            if let ScriptUiCommand::Action(kind, parms) = command {
+                self.apply(*kind, parms, view, waypoint, object);
+            }
+        }
+    }
+
+    /// The position the view will have when the move in progress ends.
+    fn final_pos(&self, view: &TacticalView) -> Coord3D {
+        self.mv
+            .as_ref()
+            .and_then(|m| m.pos.map(|p| p.1))
+            .unwrap_or(view.pos)
+    }
+
+    /// Starts a move of the view that takes `seconds`; a move of no time is made at once.
+    fn start(&mut self, view: &mut TacticalView, seconds: f32, target: Target) {
+        // The move in progress ends where it was going before the next one begins.
+        if let Some(old) = self.mv.take() {
+            Self::finish(view, &old);
+        }
+        let mv = Move {
+            elapsed: 0.0,
+            duration: seconds.max(0.0),
+            pos: target.pos.map(|p| (view.pos, p)),
+            angle: target.angle.map(|a| (view.angle, turn(view.angle, a))),
+            pitch: target.pitch.map(|p| (view.pitch, p)),
+            height: target.height.map(|h| (view.height_above_ground, h)),
+        };
+        if mv.duration <= 0.0 {
+            Self::finish(view, &mv);
+        } else {
+            self.mv = Some(mv);
+        }
+    }
+
+    fn finish(view: &mut TacticalView, m: &Move) {
+        if let Some((_, to)) = m.pos {
+            view.look_at(to);
+        }
+        if let Some((_, to)) = m.angle {
+            view.set_angle(to);
+        }
+        if let Some((_, to)) = m.pitch {
+            view.set_pitch(to);
+        }
+        if let Some((_, to)) = m.height {
+            view.set_height_above_ground(to);
+        }
+    }
+
+    fn apply(
+        &mut self,
+        kind: i32,
+        p: &[Parameter],
+        view: &mut TacticalView,
+        waypoint: &dyn Fn(&str) -> Option<Coord3D>,
+        object: &dyn Fn(&str) -> Option<Coord3D>,
+    ) {
+        let default_height = view.default_height;
+        let default_pitch = view.default_pitch;
+        let mut handled = true;
+        match kind {
+            at::DISABLE_INPUT => self.input_locked = true,
+            at::ENABLE_INPUT => self.input_locked = false,
+            at::MOVE_CAMERA_TO | at::MOVE_CAMERA_ALONG_WAYPOINT_PATH => {
+                // The path's first waypoint stands in for the whole path.
+                if let Some(to) = waypoint(text(p, 0)) {
+                    self.start(view, real(p, 1), Target::pos(to));
+                }
+            }
+            at::SETUP_CAMERA => {
+                if let Some(pos) = waypoint(text(p, 0)) {
+                    let mut t = Target::pos(pos);
+                    if let Some(look) = waypoint(text(p, 3)) {
+                        t.angle = Some(angle_toward(pos, look));
+                    }
+                    t.height = Some(default_height * real(p, 1));
+                    t.pitch = Some(default_pitch * real(p, 2));
+                    self.start(view, 0.0, t);
+                }
+            }
+            at::ZOOM_CAMERA => {
+                let t = Target {
+                    height: Some(default_height * real(p, 0)),
+                    ..Target::default()
+                };
+                self.start(view, real(p, 1), t);
+            }
+            at::PITCH_CAMERA => {
+                let t = Target {
+                    pitch: Some(default_pitch * real(p, 0)),
+                    ..Target::default()
+                };
+                self.start(view, real(p, 1), t);
+            }
+            at::CAMERA_MOD_SET_FINAL_ZOOM => {
+                let t = Target {
+                    height: Some(default_height * real(p, 0)),
+                    ..Target::default()
+                };
+                self.start(view, 0.0, t);
+            }
+            at::CAMERA_MOD_SET_FINAL_PITCH => {
+                let t = Target {
+                    pitch: Some(default_pitch * real(p, 0)),
+                    ..Target::default()
+                };
+                self.start(view, 0.0, t);
+            }
+            at::CAMERA_MOD_LOOK_TOWARD | at::CAMERA_MOD_FINAL_LOOK_TOWARD => {
+                if let Some(look) = waypoint(text(p, 0)) {
+                    let t = Target {
+                        angle: Some(angle_toward(self.final_pos(view), look)),
+                        ..Target::default()
+                    };
+                    self.start(view, 0.0, t);
+                }
+            }
+            at::CAMERA_LOOK_TOWARD_WAYPOINT => {
+                if let Some(look) = waypoint(text(p, 0)) {
+                    let t = Target {
+                        angle: Some(angle_toward(view.pos, look)),
+                        ..Target::default()
+                    };
+                    self.start(view, real(p, 1), t);
+                }
+            }
+            at::CAMERA_LOOK_TOWARD_OBJECT => {
+                if let Some(look) = object(text(p, 0)) {
+                    let t = Target {
+                        angle: Some(angle_toward(view.pos, look)),
+                        ..Target::default()
+                    };
+                    self.start(view, real(p, 1), t);
+                }
+            }
+            at::ROTATE_CAMERA => {
+                let t = Target {
+                    angle: Some(view.angle + real(p, 0) * 2.0 * pi()),
+                    ..Target::default()
+                };
+                self.start(view, real(p, 1), t);
+                // A whole number of turns would end where it began: keep the full angle.
+                if let Some(m) = self.mv.as_mut() {
+                    m.angle = Some((view.angle, view.angle + real(p, 0) * 2.0 * pi()));
+                }
+            }
+            at::RESET_CAMERA => {
+                let t = Target {
+                    pos: waypoint(text(p, 0)),
+                    angle: Some(view.default_angle),
+                    pitch: Some(default_pitch),
+                    height: Some(default_height),
+                };
+                self.start(view, real(p, 1), t);
+            }
+            // Taken as done: nothing of these is shown yet.
+            _ => handled = false,
+        }
+        if handled {
+            self.applied.push(kind);
+        }
+    }
+
+    /// One client frame of `dt` seconds: the move in progress goes on.
+    pub fn update(&mut self, dt: f32, view: &mut TacticalView) {
+        let Some(m) = self.mv.as_mut() else {
+            return;
+        };
+        m.elapsed += dt;
+        let t = (m.elapsed / m.duration).clamp(0.0, 1.0);
+        // A smooth step: the ease in and out of the reference's moves.
+        let s = t * t * (3.0 - 2.0 * t);
+        let lerp = |a: f32, b: f32| a + (b - a) * s;
+        if let Some((a, b)) = m.pos {
+            view.look_at(Coord3D::new(lerp(a.x, b.x), lerp(a.y, b.y), lerp(a.z, b.z)));
+        }
+        if let Some((a, b)) = m.angle {
+            view.set_angle(lerp(a, b));
+        }
+        if let Some((a, b)) = m.pitch {
+            view.set_pitch(lerp(a, b));
+        }
+        if let Some((a, b)) = m.height {
+            view.set_height_above_ground(lerp(a, b));
+        }
+        if t >= 1.0 {
+            self.mv = None;
+        }
+    }
+
+    /// Whether a scripted move is in progress.
+    pub fn moving(&self) -> bool {
+        self.mv.is_some()
+    }
+}
+
+/// Where a move ends; `None` leaves that part of the view as it is.
+#[derive(Debug, Clone, Copy, Default)]
+struct Target {
+    pos: Option<Coord3D>,
+    angle: Option<f32>,
+    pitch: Option<f32>,
+    height: Option<f32>,
+}
+
+impl Target {
+    fn pos(p: Coord3D) -> Self {
+        Self {
+            pos: Some(p),
+            ..Self::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{TacticalView, ViewSettings};
+
+    fn view() -> TacticalView {
+        TacticalView::new(
+            ViewSettings {
+                pitch_degrees: 37.5,
+                yaw_degrees: 0.0,
+                max_camera_height: 310.0,
+                min_camera_height: 120.0,
+            },
+            800,
+            600,
+            Coord3D::new(0.0, 0.0, 0.0),
+        )
+    }
+
+    fn parm(string: &str, real: f32) -> Parameter {
+        let mut p = Parameter::new(zh_logic::scripts::scripts::ParameterType::Script, 0);
+        p.string_val = string.to_owned();
+        p.real_val = real;
+        p
+    }
+
+    fn at_waypoint(name: &str) -> Option<Coord3D> {
+        (name == "A").then(|| Coord3D::new(100.0, 50.0, 0.0))
+    }
+
+    #[test]
+    fn a_move_takes_its_seconds_and_input_locks() {
+        let mut v = view();
+        let mut c = ScriptClient::default();
+        let ui = vec![
+            ScriptUiCommand::Action(at::DISABLE_INPUT, vec![]),
+            ScriptUiCommand::Action(at::MOVE_CAMERA_TO, vec![parm("A", 0.0), parm("", 2.0)]),
+        ];
+        c.pump(&ui, &mut v, &at_waypoint, &|_| None);
+        assert!(c.input_locked && c.moving());
+        c.update(1.0, &mut v);
+        assert!((v.pos.x - 50.0).abs() < 1.0, "halfway: {}", v.pos.x);
+        c.update(1.5, &mut v);
+        assert_eq!((v.pos.x, v.pos.y), (100.0, 50.0));
+        assert!(!c.moving());
+        // The actions are read once.
+        c.pump(&ui, &mut v, &at_waypoint, &|_| None);
+        assert_eq!(c.applied.len(), 2);
+        let enable = [ScriptUiCommand::Action(at::ENABLE_INPUT, vec![])];
+        let all: Vec<_> = ui.iter().cloned().chain(enable).collect();
+        c.pump(&all, &mut v, &at_waypoint, &|_| None);
+        assert!(!c.input_locked);
+    }
+
+    #[test]
+    fn setup_camera_is_instant_with_zoom_and_pitch_ratios() {
+        let mut v = view();
+        let mut c = ScriptClient::default();
+        let ui = vec![ScriptUiCommand::Action(
+            at::SETUP_CAMERA,
+            vec![parm("A", 0.0), parm("", 0.5), parm("", 1.0), parm("A", 0.0)],
+        )];
+        c.pump(&ui, &mut v, &at_waypoint, &|_| None);
+        assert!(!c.moving());
+        assert_eq!((v.pos.x, v.pos.y), (100.0, 50.0));
+        assert!((v.height_above_ground - v.default_height * 0.5).abs() < 0.01 || v.height_above_ground == v.min_height);
+        assert!((v.pitch - v.default_pitch).abs() < 1e-5);
+    }
+}

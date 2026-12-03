@@ -80,7 +80,7 @@ pub struct PowerReading {
 }
 
 /// Calls into the client and the game flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ScriptUiCommand {
     /// `ScriptActions::closeWindows` and `GameLogic::closeWindows`.
     CloseWindows,
@@ -94,6 +94,9 @@ pub enum ScriptUiCommand {
     LetterBox(bool),
     /// An action that changes only what the client shows or plays, by type.
     Client(Int),
+    /// An action the client carries out with its own state (the camera, the input lock), by type
+    /// and parameters; waypoints and objects are still names.
+    Action(Int, Vec<super::scripts::Parameter>),
 }
 
 /// What a hunt or attack action of `ScriptActions` asks of the world.
