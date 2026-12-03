@@ -10,6 +10,7 @@
 
 pub mod atlas;
 mod exec;
+pub mod font;
 pub mod overlay;
 pub mod frame;
 pub mod particles;
@@ -21,6 +22,7 @@ mod view;
 
 pub use atlas::{build_atlas, procedural_class_image, Image, ATLAS_SCALE};
 pub use exec::block_on;
+pub use font::{FontId, FontLibrary, TextFormat, TextStyle, TEXT_ATLAS_ID};
 pub use frame::{box_instances, frame_extras};
 pub use overlay::{OverlayQuad, OverlayTexture};
 pub use present::{Presenter, SurfaceRenderer};

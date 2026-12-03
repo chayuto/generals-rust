@@ -243,6 +243,7 @@ pub fn with_frame<L: Logic, R>(
             radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);
             textures.push(zh_render::OverlayTexture {
                 id: crate::radar_ui::RADAR_TEXTURE_ID,
+                version: 0,
                 image: &radar.terrain,
             });
         }
