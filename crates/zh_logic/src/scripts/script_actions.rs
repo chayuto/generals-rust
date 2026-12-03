@@ -314,6 +314,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::TEAM_MERGE_INTO_TEAM,
     at::PLAYER_TRANSFER_OWNERSHIP_PLAYER,
     at::NAMED_TRANSFER_OWNERSHIP_PLAYER,
+    at::DEBUG_MESSAGE_BOX,
+    at::DEBUG_STRING,
     // `golden_script_team_transfer.rs`.
     at::TEAM_TRANSFER_TO_PLAYER,
     // The client's camera, input lock and visuals (`ScriptUiCommand::Action`) and the actions
@@ -437,6 +439,9 @@ impl ScriptEngine {
             at::CREATE_REINFORCEMENT_TEAM => {
                 world.create_reinforcement_team(&first, &second.string_val);
             }
+            // `doDebugMessage`: the reference reaches a debug library that a retail build does
+            // not load.
+            at::DEBUG_MESSAGE_BOX | at::DEBUG_STRING => {}
             // `doTeamIncreasePriority` and `doTeamDecreasePriority`; the debug
             // message they append changes nothing in the simulation.
             at::TEAM_INCREASE_PRIORITY | at::TEAM_DECREASE_PRIORITY => {

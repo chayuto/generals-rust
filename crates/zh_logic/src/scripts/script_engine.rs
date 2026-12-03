@@ -621,7 +621,8 @@ pub trait ScriptWorld {
     // Not ported.
 
     /// `ScriptConditions::evaluateTeamIsContained`.
-    fn team_is_contained(&mut self, team: &Parameter, all: bool) -> bool;
+    fn team_is_contained(&mut self, found: Option<ScriptTeamId>, team: &Parameter, all: bool)
+        -> bool;
     /// A condition this port does not evaluate. The result is the host's.
     fn unported_condition(&mut self, condition: &Condition) -> bool;
     /// An action this port does not carry out.
@@ -2380,7 +2381,9 @@ impl ScriptEngine {
             }
             at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL | at::TEAM_WAIT_FOR_NOT_CONTAINED_PARTIAL => {
                 let all = action_type == at::TEAM_WAIT_FOR_NOT_CONTAINED_ALL;
-                Some(world.team_is_contained(&parm(&parms, 0), all))
+                let team_parm = parm(&parms, 0);
+                let found = self.team_named(world, &team_parm.string_val);
+                Some(world.team_is_contained(found, &team_parm, all))
             }
             _ => None,
         };

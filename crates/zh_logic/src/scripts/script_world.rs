@@ -2251,9 +2251,36 @@ impl ScriptWorld for LiveWorld<'_> {
             .script_command_button_ready(&members, &button.string_val, all)
     }
 
-    fn team_is_contained(&mut self, _team: &Parameter, _all: bool) -> bool {
-        self.missing("evaluateTeamIsContained");
-        false
+    fn team_is_contained(
+        &mut self,
+        found: Option<ScriptTeamId>,
+        _team: &Parameter,
+        all: bool,
+    ) -> bool {
+        // `ScriptConditions::evaluateTeamIsContained`. (Its test for a unit that is leaving
+        // is `contained && AI_EXIT`, which adds nothing to `contained`.)
+        let Some(team) = found else {
+            return false;
+        };
+        let members: Vec<_> = self.members(team_id(team)).to_vec();
+        let mut any_considered = false;
+        for slot in members {
+            let contained = self
+                .sim
+                .world
+                .objects
+                .get(slot)
+                .is_some_and(|o| o.contained_by.is_some());
+            if contained {
+                if !all {
+                    return true;
+                }
+            } else if all {
+                return false;
+            }
+            any_considered = true;
+        }
+        any_considered && all
     }
 
     fn unported_condition(&mut self, _condition: &Condition) -> bool {
