@@ -110,6 +110,10 @@ impl TargetingSeams for SimTargeting {
     }
 
     fn team_target_object(&mut self, sim: &dyn SimView, me: ObjectSlot) -> Option<ObjectSlot> {
+        // `getNextMoodTarget` asks only for a team whose prototype has
+        // `m_attackCommonTarget`; any other team may hold a target (a guard script
+        // stores one) that this question never reads or forgets.
+        sim.team_common_target(me)?;
         let (target, stale) = team_target(sim, me);
         self.stale_team_target |= stale;
         target

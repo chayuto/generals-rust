@@ -461,6 +461,39 @@ fn the_mood_search_heeds_walls_fog_and_the_teams_target() {
     assert_eq!(sim.team_common_target(gunner), Some(ObjectId::INVALID));
 }
 
+/// `getNextMoodTarget` reads the team's target only for a team whose prototype has
+/// `m_attackCommonTarget`. A target a guard script stores for any other team is not
+/// the unit's, and the question does not forget it either (generated game g1_061: a
+/// tunnel passenger took a tank the team had been given to guard against).
+#[test]
+fn the_mood_search_ignores_a_target_stored_for_a_team_without_a_common_target() {
+    let mut sim = world();
+    let gunner = spawn(&mut sim, "Gunner", ATTACKERS, 105.0, 205.0);
+    let far = spawn(&mut sim, "Dummy", DEFENDERS, 385.0, 25.0);
+    settle(&mut sim);
+    let far_id = sim.object(far).expect("far").id;
+    let ms = ai_slot(&sim, gunner);
+    let ctx = sim.world.modules.meta(ms).context(ms);
+    sim.world.set_team_human(ATTACKERS, FALSE);
+    sim.world
+        .ai_players
+        .insert(1, AiPlayer::new(AiKind::Skirmish, 1, 0, 1, 10));
+
+    sim.set_team_common_target(gunner, far_id);
+    assert_eq!(sim.team_common_target(gunner), None, "no common target");
+    assert_eq!(sim.team_stored_target(gunner), Some(far_id), "guard target");
+    assert_eq!(ai_update::next_mood_target(&mut sim, ctx, TRUE, FALSE), None);
+    assert_eq!(sim.team_stored_target(gunner), Some(far_id), "still stored");
+
+    // With the prototype's flag the same target is the unit's.
+    sim.world.team_guard_targets.clear();
+    sim.world.team_common_targets.insert(ATTACKERS, far_id);
+    assert_eq!(
+        ai_update::next_mood_target(&mut sim, ctx, TRUE, FALSE),
+        Some(far_id)
+    );
+}
+
 /// A hunting unit with a priority set offers what it found to its team. A human
 /// or easy owner stores nothing, and keeps whatever the team already had.
 #[test]
