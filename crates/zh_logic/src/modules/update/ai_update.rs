@@ -67,7 +67,7 @@ use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{FindPositionOptions, SimApi, SimView};
 use std::any::Any;
 use std::sync::Arc;
-use zh_common::core::state_machine::StateReturnType;
+use zh_common::core::state_machine::{StateReturnType, INVALID_STATE_ID};
 use zh_common::ini::{IniError, IniReader, LOGICFRAMES_PER_SECOND};
 use zh_common::math::{gm_sqrtf, Coord3D, ICoord2D};
 use zh_common::types::TeamId;
@@ -811,9 +811,12 @@ impl AiUpdate {
         self.locomotor_goal_type != LocoGoalType::None
     }
 
-    /// `isAttacking`.
+    /// `isAttacking`: `StateMachine::isInAttackState`, which says yes for a
+    /// machine with no current state ("stateless things are considered idle",
+    /// and so are not asked what they attack with).
     fn is_attacking_state(&self) -> bool {
-        matches!(
+        self.machine.current_state_id() == INVALID_STATE_ID
+            || matches!(
             self.machine.current_state_id(),
             state_id::ATTACK_POSITION
                 | state_id::ATTACK_OBJECT
@@ -3300,5 +3303,24 @@ mod path_destination_tests {
         ai.path = Some(path);
         let end = AiUpdateFacet::get_path_destination(&ai).expect("a path has a last node");
         assert_eq!((end.x, end.y, end.z), (30.0, 40.0, 5.0));
+    }
+}
+
+#[cfg(test)]
+mod attacking_state_tests {
+    use super::*;
+
+    /// `StateMachine::isInAttackState` (`StateMachine.h`): `m_currentState ?
+    /// m_currentState->isAttack() : true`. A machine with no current state is "attacking",
+    /// so `Pathfinder::moveAllies` skips it (a tunnel defender in g1_098 of the generated
+    /// corpus was moved out of the way when this answered false).
+    #[test]
+    fn a_machine_without_a_state_is_in_the_attack_state() {
+        let data = AiUpdateModuleData::new(NameKeyType::default(), NameKeyType::default());
+        let mut ai = AiUpdate::new(Arc::new(data));
+        ai.machine.current = INVALID_STATE_ID;
+        assert!(ai.is_attacking_state());
+        ai.machine.current = state_id::IDLE;
+        assert!(!ai.is_attacking_state());
     }
 }
