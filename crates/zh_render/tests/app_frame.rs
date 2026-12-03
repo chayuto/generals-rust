@@ -131,6 +131,7 @@ fn an_app_frame_draws_roads_water_shroud_and_the_overlay() {
                 tracker: &tracker,
                 effects: None,
                 toggles,
+                cull: None,
             },
             None,
         )

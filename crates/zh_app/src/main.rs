@@ -49,6 +49,8 @@ struct Args {
     lan_loopback: Option<u8>,
     /// `--mute`: no sound.
     mute: bool,
+    /// `--profile`: time the phases of a frame and print the means every 100 frames.
+    profile: bool,
     /// `--volume F`: the master volume.
     volume: f32,
     /// `--audio-report`: run without a window, mix the sound to a null output and count it.
@@ -147,6 +149,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--no-intro" => a.no_intro = true,
             "--no-shell-map" => a.no_shell_map = true,
             "--movie" => a.movie = Some(value("--movie")?),
+            "--profile" => a.profile = true,
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
             "--help" | "-h" => return Err(String::new()),
@@ -191,8 +194,14 @@ fn run_offscreen<L: Logic>(
         let frame = app.logic.frame();
         if ran && frame >= first && (frame - first) % every == 0 {
             let t = std::time::Instant::now();
-            let pixels = render::draw(app, &renderer, w, h)?;
+            let pixels = {
+                let _t = zh_client_core::prof::scope("DRAW total");
+                render::draw(app, &renderer, w, h)?
+            };
             drawing += t.elapsed();
+            if args.profile && (written + 1) % 20 == 0 {
+                eprintln!("profile @{frame}: {}", zh_client_core::prof::take_report());
+            }
             let file = zh_render::png::encode_rgba(w, h, &pixels);
             let path = out.join(format!("frame_{frame:08}.png"));
             std::fs::write(&path, file).map_err(|e| e.to_string())?;
@@ -263,6 +272,7 @@ fn run() -> Result<(), String> {
         Err(m) if m.is_empty() => return Err(USAGE.into()),
         Err(m) => return Err(format!("{m}\n{USAGE}")),
     };
+    zh_client_core::prof::set_enabled(args.profile);
     let mut retail = Retail::open()?;
     retail.audio = zh_app::sound::AudioConfig {
         enabled: !args.mute && (args.window || args.audio_report),

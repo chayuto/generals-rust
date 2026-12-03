@@ -223,6 +223,8 @@ pub struct FrameLayers {
     pub fog_light: f32,
     /// Objects the local player does not see at all.
     pub hidden: usize,
+    /// Objects outside the view (see [`FrameSource::cull`]).
+    pub culled: usize,
     /// The shadow volumes of the models with `SHADOW_VOLUME` (`W3DVolumetricShadow`): triangles,
     /// three vertices each, in world space.
     pub shadow_volumes: Vec<[f32; 3]>,
@@ -243,11 +245,36 @@ pub struct FrameSource<'a> {
     pub tracker: &'a ShroudTracker,
     pub effects: Option<&'a LiveEffects>,
     pub toggles: LayerToggles,
+    /// The row-major world-to-clip matrix of the view: objects whose bounds lie wholly outside
+    /// it are not posed or drawn. `None` draws every object.
+    pub cull: Option<[[f32; 4]; 4]>,
+}
+
+/// Whether a sphere at `p` of `radius` lies wholly outside the frustum of `m` (a row-major
+/// world-to-clip matrix with depth `0..w`). Conservative: a sphere outside two planes' corner
+/// region but not wholly behind either one is kept.
+fn outside_frustum(m: &[[f32; 4]; 4], p: [f32; 3], radius: f32) -> bool {
+    // Whether the sphere is wholly on the outer side of the plane `a + sign * b`: the distance
+    // to the plane is below `-radius`, compared squared so that no root is taken.
+    let beyond = |a: [f32; 4], sign: f32, b: [f32; 4]| -> bool {
+        let n = [a[0] + sign * b[0], a[1] + sign * b[1], a[2] + sign * b[2], a[3] + sign * b[3]];
+        let dot = n[0] * p[0] + n[1] * p[1] + n[2] * p[2] + n[3];
+        let len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+        dot < 0.0 && dot * dot > radius * radius * len2
+    };
+    let w = m[3];
+    beyond(w, 1.0, m[0])
+        || beyond(w, -1.0, m[0])
+        || beyond(w, 1.0, m[1])
+        || beyond(w, -1.0, m[1])
+        || beyond(m[2], 0.0, m[2])
+        || beyond(w, -1.0, m[2])
 }
 
 /// Builds the layers of one frame from the simulation (the shared body of the replay example and
 /// the game window). `assets` are the models; without them every object is a box.
 pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets>) -> FrameLayers {
+    let _t_all = crate::prof::scope("scene_build");
     let sim = src.sim;
     let world = &sim.world;
     let mut out = FrameLayers::default();
@@ -285,8 +312,22 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             out.hidden += 1;
             continue;
         }
-        // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
         let template = rec.thing.get_template(&sim.rules.thing_factory);
+        // Out of sight (with room for its shadow and its tallest part): nothing to pose.
+        if let Some(m) = &src.cull {
+            let g = &rec.geometry;
+            let reach = g
+                .get_major_radius()
+                .max(g.get_minor_radius())
+                .max(template.shadow_size_x)
+                .max(template.shadow_size_y);
+            let radius = reach * 1.5 + g.get_max_height_above_position() + 60.0;
+            if outside_frustum(m, [p.x, p.y, p.z], radius) {
+                out.culled += 1;
+                continue;
+            }
+        }
+        // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
         let mut volume_caster = false;
         if shown != DrawShroud::Ghost && src.toggles.shadows {
             if let Some(kind) = decal_kind(template.get_shadow_type()) {
@@ -308,7 +349,10 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             volume_caster = template.get_shadow_type() & SHADOW_VOLUME != 0;
         }
         let mut drawn = match assets.as_deref_mut() {
-            Some(a) => src.client.object_draws(sim, id, a, color),
+            Some(a) => {
+                let _t = crate::prof::scope("  object_draws");
+                src.client.object_draws(sim, id, a, color)
+            }
             None => Vec::new(),
         };
         for d in &mut drawn {
@@ -397,6 +441,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             ));
         }
     }
+    let _t = crate::prof::scope("  particles+shroud");
     out.batches = src
         .effects
         .map(|e| gather_batches(&e.particles))

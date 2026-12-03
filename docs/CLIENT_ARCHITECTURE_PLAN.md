@@ -242,10 +242,29 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
 - Logic, headless, 4 players with 3 hard AIs: 30,000 frames in 131 s, about 230 fps on average;
   a 12,000-frame run measured 255 to 420 fps depending on the load on the machine. That is well
   above the 30 fps the game needs, even as the AIs' armies grow.
-- Client, offscreen, 1280x720: 24 fps drawn near the start, about 14 fps drawn in the middle of
-  the 4-player game. The time is the same at 640x360, so it is the CPU cost of building the
-  frame (the scene and its upload), not fill rate. This is under the 30 fps target in a busy mid-game and is the
-  main performance gap; it has not been profiled.
+- Client, offscreen, 1280x720 (measured before the fixes below): 24 fps drawn near the start,
+  about 14 fps drawn in the middle of the 4-player game, the same at 640x360, so CPU work a frame
+  and not fill rate.
+
+**Performance** (`zh-app ... --profile` prints the mean milliseconds of each phase every 20 drawn
+frames: logic, client update, scene build, texture ensure, overlay, and the renderer's upload,
+encode and submit steps; `zh_client_core::prof`). Mid-game at 1280x720 (frames 10,000 to 12,000,
+three hard AIs, release), a drawn frame cost 37 to 46 ms offscreen (24 fps drawn averaged over the run;
+the 14 fps above also counted writing the PNG): 20 ms went to rebuilding and re-uploading the whole terrain
+vertex buffer and its index buffer every frame, 4 to 9 ms to re-uploading every model texture
+and creating two GPU buffers per blend and texture batch, 3 to 4 ms to posing and skinning every
+object on the map, and 8 to 10 ms to the GPU and the offscreen read back. Fixed: the terrain
+buffers, the atlas and the textures are uploaded once and kept (`Renderer::cache`, keyed by a
+fingerprint of the data, so another map or another image is uploaded again); the model batches
+share one vertex buffer and one index buffer, drawn by index range and base vertex; the
+per-group vertex remap is reused; objects whose bounds (with room for the shadow) lie wholly
+outside the view frustum are not posed or drawn (`FrameSource::cull`). The drawn frame is now
+about 12 ms with the whole map in view (85 fps) and about 6 ms with the camera on a base (180 fps),
+offscreen with the read back; the window path has no read back. The logic step is the other cost,
+3 ms a step mid-game at the 30 a second it is due. Still slow: the object posing and skinning on
+the CPU (about 10 microseconds an object, with every visible object redone each frame, no cache of
+unanimated poses), a bind group made per texture per frame, and 3 to 5 MB of model vertices
+built per frame when the whole map is in view.
 
 **Found and fixed**
 - A drag-box selection that ended in the right strip of the screen selected nothing: the
@@ -259,7 +278,7 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   `--ai-level easy|medium|hard`, and the offscreen run prints the frames per second.
 
 **Known gaps**
-- Client frame rate mid-game (above).
+- Client frame rate mid-game: now over 30 fps by the measurements above, but only measured offscreen; the window path has not been timed.
 - The human lost the long skirmish idle, as expected; no test plays a full human win to the end
   of a 4-player game through the victory conditions.
 - The campaign runs end by a forced win, not by the mission's own scripts finishing; no mission

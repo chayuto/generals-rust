@@ -320,6 +320,56 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     /// The adapter's name, for logs.
     pub adapter_name: String,
+    /// What one frame has in common with the next: the terrain's buffers and atlas, and the model
+    /// textures, uploaded once.
+    cache: std::sync::Mutex<FrameCache>, // determinism-ok: presentation cache of GPU uploads
+}
+
+/// A cheap fingerprint of a byte slice: where it lives, its length and 256 bytes spread over it.
+/// Enough to tell one map's terrain or one texture from another's across a renderer's life.
+fn fingerprint(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ bytes.as_ptr() as u64 ^ ((bytes.len() as u64) << 32);
+    let step = (bytes.len() / 256).max(1);
+    for b in bytes.iter().step_by(step) {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// A fingerprint of a mesh's vertices: where they live, how many, and 256 of them spread out.
+fn mesh_fingerprint(v: &[zh_client_core::terrain_mesh::Vertex]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ v.as_ptr() as u64 ^ ((v.len() as u64) << 32);
+    for p in v.iter().step_by((v.len() / 256).max(1)) {
+        for bits in [p.x.to_bits(), p.y.to_bits(), p.z.to_bits(), p.diffuse] {
+            h = (h ^ u64::from(bits)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+/// The terrain as the GPU holds it.
+#[derive(Clone)]
+struct TerrainGpu {
+    key: (u64, u64, usize, usize),
+    atlas_view: wgpu::TextureView,
+    vb: wgpu::Buffer,
+    ib: wgpu::Buffer,
+    index_count: u32,
+    extra: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
+}
+
+/// One uploaded texture and the fingerprint of the image it came from.
+#[derive(Clone)]
+struct TextureGpu {
+    key: (u64, u32, u32),
+    view: wgpu::TextureView,
+}
+
+#[derive(Default)]
+struct FrameCache {
+    terrain: Option<TerrainGpu>,
+    textures: BTreeMap<TextureKey, TextureGpu>,
+    white: Option<wgpu::TextureView>,
 }
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -769,6 +819,7 @@ impl Renderer {
         });
         let overlay = OverlayPipeline::new(&device, format);
         Renderer {
+            cache: Default::default(),
             device,
             queue,
             terrain,
@@ -803,6 +854,134 @@ impl Renderer {
             })
     }
 
+    /// The terrain's buffers and atlas, uploaded when the map changes and kept for the frames
+    /// after it (the mesh does not change while a map plays).
+    fn terrain_gpu(&self, scene: &Scene) -> TerrainGpu {
+        let key = (
+            fingerprint(&scene.atlas.rgba),
+            mesh_fingerprint(&scene.mesh.vertices),
+            scene.mesh.vertices.len(),
+            scene.mesh.extra.len(),
+        );
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = cache.terrain.as_ref().filter(|t| t.key == key) {
+            return t.clone();
+        }
+        let atlas = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("atlas"),
+                size: wgpu::Extent3d {
+                    width: scene.atlas.width,
+                    height: scene.atlas.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &scene.atlas.rgba,
+        );
+        // Terrain geometry: 32 byte vertices (position, 0xAARRGGBB, two texture coordinates).
+        let mut vbytes = Vec::with_capacity(scene.mesh.vertices.len() * 32);
+        for v in &scene.mesh.vertices {
+            vbytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
+            vbytes.extend_from_slice(&v.diffuse.to_le_bytes());
+            vbytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
+        }
+        let indices = scene.mesh.indices();
+        let vb = self.buffer(&vbytes, wgpu::BufferUsages::VERTEX);
+        let ib = self.buffer(
+            &indices.iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<u8>>(),
+            wgpu::BufferUsages::INDEX,
+        );
+        // The extra-blend cells (three-way blends): the same 32 byte vertices.
+        let extra_indices = zh_client_core::terrain_mesh::extra_indices(&scene.mesh.extra);
+        let extra = (!extra_indices.is_empty()).then(|| {
+            let mut bytes = Vec::with_capacity(scene.mesh.extra.len() * 4 * 32);
+            for v in scene.mesh.extra.iter().flat_map(|c| &c.vertices) {
+                bytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
+                bytes.extend_from_slice(&v.diffuse.to_le_bytes());
+                bytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
+            }
+            (
+                self.buffer(&bytes, wgpu::BufferUsages::VERTEX),
+                self.buffer(
+                    &extra_indices
+                        .iter()
+                        .flat_map(|i| i.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                    wgpu::BufferUsages::INDEX,
+                ),
+                extra_indices.len() as u32,
+            )
+        });
+        let t = TerrainGpu {
+            key,
+            atlas_view: atlas.create_view(&Default::default()),
+            vb,
+            ib,
+            index_count: indices.len() as u32,
+            extra,
+        };
+        cache.terrain = Some(t.clone());
+        t
+    }
+
+    /// The view of the texture for `image` under `key` (`None`: the white one), uploaded the
+    /// first time and kept while the image is the same.
+    fn texture_view(&self, key: Option<&TextureKey>, image: Option<&Image>) -> wgpu::TextureView {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let upload = |image: &Image| {
+            self.device
+                .create_texture_with_data(
+                    &self.queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some("model texture"),
+                        size: wgpu::Extent3d {
+                            width: image.width,
+                            height: image.height,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    &image.rgba,
+                )
+                .create_view(&Default::default())
+        };
+        match (key, image) {
+            (Some(k), Some(image)) => {
+                let fp = (fingerprint(&image.rgba), image.width, image.height);
+                if let Some(t) = cache.textures.get(k).filter(|t| t.key == fp) {
+                    return t.view.clone();
+                }
+                let view = upload(image);
+                cache.textures.insert(k.clone(), TextureGpu { key: fp, view: view.clone() });
+                view
+            }
+            _ => cache
+                .white
+                .get_or_insert_with(|| {
+                    upload(&Image {
+                        width: 1,
+                        height: 1,
+                        rgba: vec![255; 4],
+                    })
+                })
+                .clone(),
+        }
+    }
+
     /// Renders `scene` and returns `width * height * 4` RGBA bytes, top row first.
     pub fn render(&self, scene: &Scene) -> Vec<u8> {
         self.render_with(scene, &Extras::default())
@@ -831,6 +1010,7 @@ impl Renderer {
         extras: &Extras,
         target: Option<&wgpu::TextureView>,
     ) -> Vec<u8> {
+        let mut _p = zh_client_core::prof::scope("  r.targets+atlas+shroud upload");
         let (w, h) = (scene.width, scene.height);
         let color = target.is_none().then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
@@ -862,25 +1042,7 @@ impl Renderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        let atlas = self.device.create_texture_with_data(
-            &self.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("atlas"),
-                size: wgpu::Extent3d {
-                    width: scene.atlas.width,
-                    height: scene.atlas.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &scene.atlas.rgba,
-        );
+        let terrain_gpu = self.terrain_gpu(scene);
         let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -947,9 +1109,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &atlas.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&terrain_gpu.atlas_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -974,44 +1134,7 @@ impl Renderer {
             }],
         });
 
-        // Terrain geometry: 32 byte vertices (position, 0xAARRGGBB, two texture coordinates).
-        let mut vbytes = Vec::with_capacity(scene.mesh.vertices.len() * 32);
-        for v in &scene.mesh.vertices {
-            vbytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
-            vbytes.extend_from_slice(&v.diffuse.to_le_bytes());
-            vbytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
-        }
-        let terrain_indices = scene.mesh.indices();
-        let terrain_vb = self.buffer(&vbytes, wgpu::BufferUsages::VERTEX);
-        let terrain_ib = self.buffer(
-            &terrain_indices
-                .iter()
-                .flat_map(|i| i.to_le_bytes())
-                .collect::<Vec<u8>>(),
-            wgpu::BufferUsages::INDEX,
-        );
-
-        // The extra-blend cells (three-way blends): the same 32 byte vertices.
-        let extra_indices = zh_client_core::terrain_mesh::extra_indices(&scene.mesh.extra);
-        let extra_buffers = (!extra_indices.is_empty()).then(|| {
-            let mut bytes = Vec::with_capacity(scene.mesh.extra.len() * 4 * 32);
-            for v in scene.mesh.extra.iter().flat_map(|c| &c.vertices) {
-                bytes.extend_from_slice(&f32s(&[v.x, v.y, v.z]));
-                bytes.extend_from_slice(&v.diffuse.to_le_bytes());
-                bytes.extend_from_slice(&f32s(&[v.u1, v.v1, v.u2, v.v2]));
-            }
-            (
-                self.buffer(&bytes, wgpu::BufferUsages::VERTEX),
-                self.buffer(
-                    &extra_indices
-                        .iter()
-                        .flat_map(|i| i.to_le_bytes())
-                        .collect::<Vec<u8>>(),
-                    wgpu::BufferUsages::INDEX,
-                ),
-            )
-        });
-
+        _p = zh_client_core::prof::scope("  r.terrain buffers");
         let (mut bv, mut bi) = (Vec::new(), Vec::<u32>::new());
         for b in scene.boxes {
             let (v, i) = box_vertices(b);
@@ -1028,6 +1151,9 @@ impl Renderer {
         // Models: batches by blend and texture, the vertices each group uses.
         type Batch = (Vec<f32>, Vec<u32>);
         let mut batches: BTreeMap<(Blend, Option<TextureKey>), Batch> = BTreeMap::new();
+        // The vertex a mesh's vertex became in the group's batch, `u32::MAX` for none yet; reset
+        // after each group through the indices it touched.
+        let mut remap: Vec<u32> = Vec::new();
         for obj in scene.objects {
             for mesh in &obj.meshes {
                 for g in &mesh.groups {
@@ -1036,7 +1162,9 @@ impl Renderer {
                         g.texture.as_ref().map(|n| texture_key(n, obj.house_color)),
                     );
                     let (verts, idx) = batches.entry(key).or_default();
-                    let mut remap = vec![u32::MAX; mesh.vertices.len()];
+                    if remap.len() < mesh.vertices.len() {
+                        remap.resize(mesh.vertices.len(), u32::MAX);
+                    }
                     for &i in &g.indices {
                         let slot = &mut remap[i as usize];
                         if *slot == u32::MAX {
@@ -1054,42 +1182,19 @@ impl Renderer {
                         }
                         idx.push(*slot);
                     }
+                    for &i in &g.indices {
+                        remap[i as usize] = u32::MAX;
+                    }
                 }
             }
         }
-        let white = Image {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4],
-        };
-        let mut gpu_textures = Vec::new();
+        _p = zh_client_core::prof::scope("  r.model textures+buffers");
         let mut groups: BTreeMap<Option<TextureKey>, wgpu::BindGroup> = BTreeMap::new();
         let mut model_draws = Vec::new();
+        let (mut all_verts, mut all_idx) = (Vec::<u8>::new(), Vec::<u8>::new());
         for ((blend, tex), (verts, idx)) in &batches {
             if !groups.contains_key(tex) {
-                let image = tex
-                    .as_ref()
-                    .and_then(|k| scene.textures.get(k))
-                    .unwrap_or(&white);
-                let texture = self.device.create_texture_with_data(
-                    &self.queue,
-                    &wgpu::TextureDescriptor {
-                        label: Some("model texture"),
-                        size: wgpu::Extent3d {
-                            width: image.width,
-                            height: image.height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    },
-                    wgpu::util::TextureDataOrder::LayerMajor,
-                    &image.rgba,
-                );
+                let view = self.texture_view(tex.as_ref(), tex.as_ref().and_then(|k| scene.textures.get(k)));
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
                     layout: &self.terrain_layout,
@@ -1100,9 +1205,7 @@ impl Renderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(
-                                &texture.create_view(&Default::default()),
-                            ),
+                            resource: wgpu::BindingResource::TextureView(&view),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
@@ -1118,23 +1221,26 @@ impl Renderer {
                         },
                     ],
                 });
-                gpu_textures.push(texture);
                 groups.insert(tex.clone(), group);
             }
-            model_draws.push((
-                *blend,
-                tex.clone(),
-                self.buffer(&f32s(verts), wgpu::BufferUsages::VERTEX),
-                self.buffer(
-                    &idx.iter()
-                        .flat_map(|i| i.to_le_bytes())
-                        .collect::<Vec<u8>>(),
-                    wgpu::BufferUsages::INDEX,
-                ),
-                idx.len() as u32,
-            ));
+            // One buffer pair for every batch: each draws its own index range, and its vertices
+            // start at its own base vertex.
+            let base_vertex = (all_verts.len() / 60) as i32;
+            all_verts.reserve(verts.len() * 4);
+            for v in verts {
+                all_verts.extend_from_slice(&v.to_le_bytes());
+            }
+            let first = (all_idx.len() / 4) as u32;
+            all_idx.reserve(idx.len() * 4);
+            for i in idx {
+                all_idx.extend_from_slice(&i.to_le_bytes());
+            }
+            model_draws.push((*blend, tex.clone(), first..first + idx.len() as u32, base_vertex));
         }
+        let model_vb = self.buffer(&all_verts, wgpu::BufferUsages::VERTEX);
+        let model_ib = self.buffer(&all_idx, wgpu::BufferUsages::INDEX);
 
+        _p = zh_client_core::prof::scope("  r.volumes+particles");
         let volume_vb = (!extras.shadow_volumes.is_empty()).then(|| {
             let flat: Vec<f32> = extras.shadow_volumes.iter().flatten().copied().collect();
             self.buffer(&f32s(&flat), wgpu::BufferUsages::VERTEX)
@@ -1149,36 +1255,13 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let mut particle_textures: Vec<wgpu::Texture> = Vec::new();
         let mut particle_groups: BTreeMap<String, wgpu::BindGroup> = BTreeMap::new();
         for run in &particle_mesh.runs {
             if particle_groups.contains_key(&run.texture) {
                 continue;
             }
-            let image = scene
-                .textures
-                .get(&texture_key(&run.texture.to_ascii_lowercase(), 0))
-                .unwrap_or(&white);
-            let texture = self.device.create_texture_with_data(
-                &self.queue,
-                &wgpu::TextureDescriptor {
-                    label: Some("particle texture"),
-                    size: wgpu::Extent3d {
-                        width: image.width,
-                        height: image.height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                },
-                wgpu::util::TextureDataOrder::LayerMajor,
-                &image.rgba,
-            );
-            let view = texture.create_view(&Default::default());
+            let key = texture_key(&run.texture.to_ascii_lowercase(), 0);
+            let view = self.texture_view(Some(&key), scene.textures.get(&key));
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.terrain_layout,
@@ -1205,10 +1288,10 @@ impl Renderer {
                     },
                 ],
             });
-            particle_textures.push(texture);
             particle_groups.insert(run.texture.clone(), group);
         }
 
+        _p = zh_client_core::prof::scope("  r.encode pass");
         let bytes_per_row = (w * 4).div_ceil(256) * 256;
         let readback = color.as_ref().map(|_| {
             self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1255,19 +1338,19 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if !terrain_indices.is_empty() {
+            if terrain_gpu.index_count > 0 {
                 pass.set_pipeline(&self.terrain);
                 pass.set_bind_group(0, &terrain_group, &[]);
-                pass.set_vertex_buffer(0, terrain_vb.slice(..));
-                pass.set_index_buffer(terrain_ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..terrain_indices.len() as u32, 0, 0..1);
+                pass.set_vertex_buffer(0, terrain_gpu.vb.slice(..));
+                pass.set_index_buffer(terrain_gpu.ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..terrain_gpu.index_count, 0, 0..1);
             }
-            if let Some((vb, ib)) = &extra_buffers {
+            if let Some((vb, ib, extra_count)) = &terrain_gpu.extra {
                 pass.set_pipeline(&self.terrain_extra);
                 pass.set_bind_group(0, &terrain_group, &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..extra_indices.len() as u32, 0, 0..1);
+                pass.draw_indexed(0..*extra_count, 0, 0..1);
             }
             if !bi.is_empty() {
                 pass.set_pipeline(&self.boxes);
@@ -1277,12 +1360,14 @@ impl Renderer {
                 pass.draw_indexed(0..bi.len() as u32, 0, 0..1);
             }
             // `batches` is ordered opaque, alpha tested, blended, additive.
-            for (blend, tex, vb, ib, count) in &model_draws {
-                pass.set_pipeline(&self.models[blend]);
-                pass.set_bind_group(0, &groups[tex], &[]);
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..*count, 0, 0..1);
+            if !model_draws.is_empty() {
+                pass.set_vertex_buffer(0, model_vb.slice(..));
+                pass.set_index_buffer(model_ib.slice(..), wgpu::IndexFormat::Uint32);
+                for (blend, tex, range, base_vertex) in &model_draws {
+                    pass.set_pipeline(&self.models[blend]);
+                    pass.set_bind_group(0, &groups[tex], &[]);
+                    pass.draw_indexed(range.clone(), *base_vertex, 0..1);
+                }
             }
             // The volume shadows (`W3DVolumetricShadowManager::renderShadows`), over the scene.
             if let Some(vb) = &volume_vb {
@@ -1314,6 +1399,7 @@ impl Renderer {
             extras.overlay,
             extras.overlay_textures,
         );
+        _p = zh_client_core::prof::scope("  r.submit+readback");
         let (Some(color), Some(readback)) = (color, readback) else {
             self.queue.submit(Some(encoder.finish()));
             return Vec::new();
