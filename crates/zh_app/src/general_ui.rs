@@ -116,6 +116,9 @@ pub(crate) struct GeneralUi {
     pub scheme_applied: Option<(String, (i32, i32))>,
     /// The superweapon list was built at least once.
     pub superweapon_seen: u8,
+    /// The EVA messages (`SUPERWEAPONREADY_OWN_NUKE` and the rest) the countdowns asked for
+    /// since the sound last took them.
+    pub eva_events: Vec<String>,
 }
 
 impl GeneralUi {
@@ -649,6 +652,15 @@ impl ControlBarUi {
         if client_frame % 15 == 0 || self.gen.superweapon_seen == 0 {
             self.gen.superweapon_seen = 1;
             let igu = &mut self.in_game_ui;
+            // The list is made again, and a power that was ready keeps having told so.
+            let mut told = std::collections::BTreeSet::new();
+            for (player, map) in igu.superweapons.iter().enumerate() {
+                for (name, list) in map {
+                    for info in list.iter().filter(|i| i.eva_ready_played) {
+                        told.insert((player, name.clone(), info.id));
+                    }
+                }
+            }
             for map in igu.superweapons.iter_mut() {
                 map.clear();
             }
@@ -694,6 +706,16 @@ impl ControlBarUi {
                         0xFF00_0000 | (owner.color as u32 & 0x00FF_FFFF),
                         true,
                     );
+                    if told.contains(&(owner.index as usize, tmpl.name().to_owned(), id)) {
+                        if let Some(info) = igu
+                            .superweapons
+                            .get_mut(owner.index as usize)
+                            .and_then(|m| m.get_mut(tmpl.name()))
+                            .and_then(|l| l.iter_mut().find(|i| i.id == id))
+                        {
+                            info.eva_ready_played = true;
+                        }
+                    }
                 }
             }
         }
@@ -719,7 +741,12 @@ impl ControlBarUi {
                 ready_frame: power.map_or(0, |p| p.ready_frame),
             }
         };
-        let _ = self.in_game_ui.update_superweapons(frame, &status);
+        let events = self.in_game_ui.update_superweapons(frame, &status);
+        for zh_client_core::in_game_ui::SuperweaponEvent::ReadyEva { power, id, .. } in events {
+            if let Some(message) = superweapon_ready_message(sim, &power, id) {
+                self.gen.eva_events.push(message);
+            }
+        }
     }
 
     /// Sets a window's text when it changed.
@@ -1234,4 +1261,43 @@ fn host_ready_count(sim: &SimContext, player: Int, power: u32) -> usize {
                 && power_ready(sim, slot, power).is_some_and(|r| r.ready)
         })
         .count()
+}
+
+/// The EVA message of a power that became ready (`InGameUI::postDraw`): the line for the
+/// particle cannon, the neutron missile and the scud storm, said for the local player's own,
+/// an ally's (neutral counts) or an enemy's.
+pub fn superweapon_ready_message(sim: &SimContext, power: &str, id: ObjectId) -> Option<String> {
+    use zh_logic::rules::special_power_types::SpecialPowerType as T;
+    let kind = match sim
+        .rules
+        .special_power_store
+        .find_special_power_template(power)?
+        .special_power_type()
+    {
+        T::ParticleUplinkCannon | T::SupwParticleUplinkCannon | T::LazrParticleUplinkCannon => {
+            "PARTICLECANNON"
+        }
+        T::NeutronMissile | T::NukeNeutronMissile | T::SupwNeutronMissile => "NUKE",
+        T::ScudStorm => "SCUDSTORM",
+        _ => return None,
+    };
+    let w = &sim.world;
+    let rec = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s))?;
+    let owner = sim.player_of_team(rec.team_id).map(|p| p.index);
+    let local = w.players.local_player();
+    let who = if owner == Some(local) {
+        "OWN"
+    } else if w
+        .players
+        .player(local)
+        .map_or(zh_common::types::Relationship::Neutral, |p| {
+            p.relationship(Some(rec.team_id), owner)
+        })
+        != zh_common::types::Relationship::Enemies
+    {
+        "ALLY"
+    } else {
+        "ENEMY"
+    };
+    Some(format!("SUPERWEAPONREADY_{who}_{kind}"))
 }

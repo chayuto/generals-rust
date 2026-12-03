@@ -710,6 +710,11 @@ impl<L: Logic> App<L> {
             reactions: if logic_stepped { reactions } else { &[] },
             insufficient_funds: self.ui.eva_insufficient_funds,
             clicks: std::mem::take(&mut self.sound_clicks),
+            eva_events: self
+                .control_bar
+                .as_mut()
+                .map(|b| std::mem::take(&mut b.gen.eva_events))
+                .unwrap_or_default(),
         });
         self.sound_commands_seen = self.sent.len();
     }

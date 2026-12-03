@@ -1510,6 +1510,18 @@ fn a_superweapon_structure_lists_its_countdown() {
             .any(|e| !e.hidden_by_science && !e.time.is_empty()),
         "the structure's countdown is listed"
     );
+    // When it becomes ready, the announcer says the line for the owner's own power (the
+    // structure is the local player's); other powers have none.
+    let sim = &app.logic.session.state.sim;
+    for (power, want) in [
+        ("SuperweaponNeutronMissile", Some("SUPERWEAPONREADY_OWN_NUKE")),
+        ("SuperweaponParticleUplinkCannon", Some("SUPERWEAPONREADY_OWN_PARTICLECANNON")),
+        ("SuperweaponScudStorm", Some("SUPERWEAPONREADY_OWN_SCUDSTORM")),
+        ("SuperweaponNapalmStrike", None),
+    ] {
+        let message = zh_app::general_ui::superweapon_ready_message(sim, power, _o);
+        assert_eq!(message.as_deref(), want, "{power}");
+    }
 }
 
 #[test]
