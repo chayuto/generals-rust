@@ -167,6 +167,9 @@ pub struct App<L: Logic> {
     pub edge_scroll: bool,
     /// The player whose commands the local input makes.
     pub local_player: Int,
+    /// `m_keyboardScrollFactor`, from the options (stored; the camera translator keeps its own
+    /// speed for now).
+    pub keyboard_scroll_factor: f32,
     /// Commands for the logic's next frame.
     outbox: Vec<ReplayCommand>,
     /// Left button events over the control bar, for the next client frame.
@@ -205,6 +208,7 @@ impl<L: Logic> App<L> {
             client_frames: 0,
             edge_scroll: false,
             local_player,
+            keyboard_scroll_factor: 0.5,
             outbox: Vec::new(),
             bar_events: Vec::new(),
             radar_messages: Vec::new(),
@@ -219,6 +223,13 @@ impl<L: Logic> App<L> {
         if let Some(e) = self.effects.as_mut() {
             e.local_player = player;
         }
+    }
+
+    /// Applies the player's options (`OptionsMenu`'s `saveOptions`): the right button scheme and
+    /// the scroll speed.
+    pub fn apply_options(&mut self, options: &crate::options::Options) {
+        self.ui.alternate_mouse = options.alternate_mouse;
+        self.keyboard_scroll_factor = options.keyboard_scroll_factor();
     }
 
     /// Queues a device event (a window's, or a script's) for the next client frame.

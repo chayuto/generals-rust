@@ -29,12 +29,92 @@ use crate::input_chain::InputEvent;
 use crate::keys::key_code;
 use crate::render;
 
+/// What the window path drives: a game, or the program with its menus.
+pub trait Drive {
+    /// The window's size changed.
+    fn resize(&mut self, width: i32, height: i32);
+    /// A device event.
+    fn input(&mut self, event: InputEvent);
+    /// One client frame of `dt` seconds; `false` when the application should end.
+    fn tick(&mut self, dt: f32) -> Result<bool, String>;
+    /// The logic frame, for the frame limit of a replay.
+    fn frame_number(&self) -> u32;
+    /// A frame, built for `width` by `height` pixels and handed to `f`.
+    fn frame<R>(
+        &mut self,
+        width: u32,
+        height: u32,
+        f: impl FnOnce(&zh_render::Scene, &zh_render::Extras) -> R,
+    ) -> Result<R, String>;
+    /// Whether the cursor at the edge scrolls the view (a window sets it).
+    fn set_edge_scroll(&mut self, _on: bool) {}
+    /// A window size the player asked for in the options.
+    fn requested_size(&mut self) -> Option<(i32, i32)> {
+        None
+    }
+}
+
+impl<L: Logic> Drive for App<L> {
+    fn resize(&mut self, width: i32, height: i32) {
+        App::resize(self, width, height)
+    }
+    fn input(&mut self, event: InputEvent) {
+        App::input(self, event)
+    }
+    fn tick(&mut self, dt: f32) -> Result<bool, String> {
+        App::tick(self, dt).map(|_| true)
+    }
+    fn frame_number(&self) -> u32 {
+        self.logic.frame()
+    }
+    fn frame<R>(
+        &mut self,
+        width: u32,
+        height: u32,
+        f: impl FnOnce(&zh_render::Scene, &zh_render::Extras) -> R,
+    ) -> Result<R, String> {
+        render::with_frame(self, width, height, f)
+    }
+    fn set_edge_scroll(&mut self, on: bool) {
+        self.edge_scroll = on;
+    }
+}
+
+impl Drive for crate::program::Program<'_> {
+    fn resize(&mut self, width: i32, height: i32) {
+        crate::program::Program::resize(self, width, height)
+    }
+    fn input(&mut self, event: InputEvent) {
+        crate::program::Program::input(self, event)
+    }
+    fn tick(&mut self, dt: f32) -> Result<bool, String> {
+        crate::program::Program::tick(self, dt)
+    }
+    fn frame_number(&self) -> u32 {
+        0
+    }
+    fn frame<R>(
+        &mut self,
+        width: u32,
+        height: u32,
+        f: impl FnOnce(&zh_render::Scene, &zh_render::Extras) -> R,
+    ) -> Result<R, String> {
+        crate::program::Program::frame(self, width, height, f)
+    }
+    fn set_edge_scroll(&mut self, on: bool) {
+        crate::program::Program::set_edge_scroll(self, on)
+    }
+    fn requested_size(&mut self) -> Option<(i32, i32)> {
+        self.requested_size.take()
+    }
+}
+
 /// The window's size when it opens, in logical pixels.
 pub const WINDOW_SIZE: (f64, f64) = (1280.0, 720.0);
 
 /// Whether the game stops after `frame_limit` logic frames (a replay has an end).
-struct Handler<'a, L: Logic> {
-    app: &'a mut App<L>,
+struct Handler<'a, D: Drive> {
+    app: &'a mut D,
     window: Option<Arc<Window>>,
     surface: Option<SurfaceRenderer>,
     last: Instant,
@@ -43,7 +123,7 @@ struct Handler<'a, L: Logic> {
     error: Option<String>,
 }
 
-impl<L: Logic> Handler<'_, L> {
+impl<D: Drive> Handler<'_, D> {
     fn cursor_px(&self) -> (i32, i32) {
         (self.cursor.x as i32, self.cursor.y as i32)
     }
@@ -56,20 +136,31 @@ impl<L: Logic> Handler<'_, L> {
         // A stall (a drag of the window, a long load) is capped so the logic does not run away.
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
-        if let Err(e) = self.app.tick(dt) {
-            self.error = Some(e);
-            event_loop.exit();
-            return;
+        match self.app.tick(dt) {
+            Ok(true) => {}
+            Ok(false) => {
+                event_loop.exit();
+                return;
+            }
+            Err(e) => {
+                self.error = Some(e);
+                event_loop.exit();
+                return;
+            }
         }
         if self
             .frame_limit
-            .is_some_and(|n| self.app.logic.frame() >= n)
+            .is_some_and(|n| self.app.frame_number() >= n)
         {
             event_loop.exit();
             return;
         }
+        // A resolution the options accepted: the window takes the size.
+        if let Some((rw, rh)) = self.app.requested_size() {
+            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(rw as u32, rh as u32));
+        }
         let (w, h) = surface.size();
-        if let Err(e) = render::with_frame(self.app, w, h, |scene, extras| {
+        if let Err(e) = self.app.frame(w, h, |scene, extras| {
             surface.render(scene, extras)
         }) {
             self.error = Some(e);
@@ -80,7 +171,7 @@ impl<L: Logic> Handler<'_, L> {
     }
 }
 
-impl<L: Logic> ApplicationHandler for Handler<'_, L> {
+impl<D: Drive> ApplicationHandler for Handler<'_, D> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -102,7 +193,7 @@ impl<L: Logic> ApplicationHandler for Handler<'_, L> {
             event_loop.exit();
             return;
         };
-        self.app.edge_scroll = true;
+        self.app.set_edge_scroll(true);
         self.app.resize(size.width as i32, size.height as i32);
         self.surface = Some(surface);
         window.request_redraw();
@@ -167,7 +258,7 @@ impl<L: Logic> ApplicationHandler for Handler<'_, L> {
 
 /// Opens a window and runs the game in it until it is closed (or `frame_limit` logic frames have
 /// run). Needs a display and a GPU: the caller is a person at the machine.
-pub fn run<L: Logic>(app: &mut App<L>, frame_limit: Option<u32>) -> Result<(), String> {
+pub fn run<D: Drive>(app: &mut D, frame_limit: Option<u32>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut handler = Handler {
