@@ -17,9 +17,13 @@
 //! The computer player's `onStructureProduced` runs after the frame's updates
 //! (`pending_structures_produced`); `AcademyStats::recordProduction` here.
 //!
-//! Not here: the repair of bridges (`canRepairObject` refuses a bridge and its
-//! towers), loading a save, building sounds, the idle worker list, messages,
-//! radar events.
+//! Not here: loading a save, building sounds, the idle worker list, messages,
+//! radar events. The repair of bridges (`createBridgeScaffolding`, the tower
+//! choice of `findGoodBuildOrRepairPositionAndTarget`, the scaffold wait of the
+//! repair state) is out of reach: its only entries are `privateRepair` and the
+//! bored dozer's search, which `ActionManager::canRepairObject` ("repairing
+//! bridges is cut", `ActionManager.cpp` of `vendor/GeneralsX`) refuses for a
+//! `BRIDGE` or `BRIDGE_TOWER`; `dozer_build_sim.rs` holds it.
 
 use std::any::Any;
 use std::sync::Arc;

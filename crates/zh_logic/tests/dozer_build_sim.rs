@@ -51,6 +51,10 @@ fn world() -> SimContext {
            GeometryIsSmall = No\n  BuildTime = 3.0\n  VisionRange = 100.0\n  \
            Body = ActiveBody ModuleTag_Body\n    MaxHealth = 200\n    InitialHealth = 200\n  End\n  \
            Behavior = PreorderCreate ModuleTag_Pre\n  End\n\
+           End\n\
+           Object Tower\n  KindOf = STRUCTURE IMMOBILE BRIDGE_TOWER\n  Geometry = CYLINDER\n  \
+           GeometryMajorRadius = 6.0\n  GeometryHeight = 10.0\n  \
+           Body = ActiveBody ModuleTag_Body\n    MaxHealth = 200\n    InitialHealth = 200\n  End\n\
            End\n";
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
     sim.rules
@@ -220,4 +224,27 @@ fn a_bored_dozer_repairs_a_damaged_building() {
         run_frame(&mut sim, &mut NoFrameSeams);
     }
     assert_eq!(sim.object_health(building), 200.0);
+}
+
+/// `ActionManager::canRepairObject` refuses a bridge tower, so neither the order
+/// to repair one nor a bored dozer starts a repair: the repair of bridges in
+/// `DozerAIUpdate` (scaffold, `findGoodBuildOrRepairPositionAndTarget`) has no
+/// caller in the retail game.
+#[test]
+fn a_dozer_never_repairs_a_bridge_tower() {
+    let mut sim = world();
+    let tower = spawn(&mut sim, "Tower", 150.0, 150.0, false);
+    let unit = spawn(&mut sim, "Dozer", 90.0, 150.0, false);
+    sim.body_internal_change_health(tower, -80.0);
+    run_frame(&mut sim, &mut NoFrameSeams);
+    let (ms, ctx) = ai_of(&sim, unit);
+    let mut parms = AiCommandParms::new(AiCommandType::Repair, CommandSourceType::FromPlayer);
+    parms.obj = sim.object(tower).map(|o| o.id);
+    ai_update::execute(&mut sim, ctx, &AiCall::Command(parms));
+    assert_eq!(brain(&mut sim, ms).current_task, DOZER_TASK_INVALID);
+    for _ in 0..700 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    assert_eq!(sim.object_health(tower), 120.0);
+    assert_eq!(brain(&mut sim, ms).current_task, DOZER_TASK_INVALID);
 }
