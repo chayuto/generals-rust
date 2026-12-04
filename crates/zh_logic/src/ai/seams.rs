@@ -509,6 +509,17 @@ pub fn bridge_attack_points(
     }
 }
 
+/// `TerrainLogic::getExtent`, or `getMaximumPathfindExtent` when `maximum_pathfind`:
+/// from the map's boundaries when the world has a terrain logic, else from the seams
+/// (a test's tape; the default is the partition's extent).
+pub fn map_extent(sim: &(impl SimView + ?Sized), maximum_pathfind: bool) -> Region3D {
+    match sim.terrain().terrain_logic() {
+        Some(t) if maximum_pathfind => t.maximum_pathfind_extent(),
+        Some(t) => t.extent(),
+        None => ai_seams(sim).map_extent(sim.terrain_extent(), maximum_pathfind),
+    }
+}
+
 /// The calls counted by the seams of `sim` (see [`CountedNoAiSeams`]).
 pub fn seam_call_counts(seams: &SharedAiSeams) -> Vec<(&'static str, u64)> {
     lock(seams).call_counts()
