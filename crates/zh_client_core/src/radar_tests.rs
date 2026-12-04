@@ -596,7 +596,7 @@ fn an_event_marker_is_a_triangle_that_shrinks_to_six_and_turns() {
     let radius = |frame| {
         let m = event_marker(&e, frame, ul, size).expect("drawn");
         let (dx, dy) = ((m[0].from.x - 74) as f32, (m[0].from.y - 83) as f32);
-        (dx * dx + dy * dy).sqrt()
+        (dx * dx + dy * dy).sqrt() // determinism-ok: a test measures a drawn distance
     };
     assert!((radius(100) - 64.0).abs() < 1.5);
     assert!((radius(122) - 32.0).abs() < 2.0, "got {}", radius(122));
