@@ -13,8 +13,8 @@ Every agent or contributor working in this repository **must** read and follow t
 2. **Before merging any translated module:** The module must have and pass:
    - **Gate V1 (`scripts/lint_determinism.py` + `cargo check`):** Zero static determinism violations (`HashMap`, `BinaryHeap`, std `f32` transcendentals, `mul_add`, pointer ordering, `usize` in `Xfer`).
    - **Gate V2 (In-Process C++ vs. Rust Differential Micro-Harness):** 1,000-seed side-by-side fuzz & boundary test comparing C++ and Rust return values, `XferSave` snapshot bytes, `XferCRC`, and `GetGameLogicRandomSeedCRC()`.
-   - **Gate V3 (Lockstep Shadow-Verify Smoke Replay):** Single fast replay (`macos_2p_vanilla_map.rep`) with `shadow-verify` asserting per-call C++/Rust parity.
-   - **Gate V4 (Full Replay Corpus CRC Gate):** All cross-platform replays exit `0` with zero CRC mismatches.
+   - **Gate V3 (Whole-Game Smoke Replay):** The `shadow-verify` feature was never built, and no crate has it. Today V3 is the long-CRC test, `ZH_LONG_CRC=<replay> cargo test --release -p zh_logic --test golden_game_crc_long` (one replay such as `macos_2p_vanilla_map.rep`, or `=1` for all), which compares the Rust game's per-frame CRC with the stock engine's recorded digests, and `python3 scripts/crc_diff.py` names the first differing field.
+   - **Gate V4 (Full Replay Corpus CRC Gate):** The corpus replays are compared with the stock digests: `ZH_LONG_CRC=1` runs every replay against a ratchet file, and the test fails when agreement gets worse (full agreement is the goal, not yet the state), and the generated-game comparison (`tests/cpp_harness/gen_games.py`, `ZH_GEN_CRC=1`) reports the same for computer-only games. Both need the retail data and `vendor/`, so they run locally, not in CI. Run them with `ZH_REQUIRE_RETAIL=1` so a missing install fails.
 3. **Before merging any script, tool, or harness:** Every script in `scripts/` must have an automated self-test (e.g. `python3 scripts/test_lint_determinism.py`, `scripts/bootstrap_repo.sh --self-test`) executed and passing.
 
 ---

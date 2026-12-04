@@ -178,6 +178,13 @@ To allow parallel module porting across `225` `BehaviorModule` subclasses withou
 
 ### 1.5 `SimContext` / `SimWorld` / `SimView` + `SimApi` & Verified Pre-`WP-5.0` Trap Checklist
 
+> **Superseded (2026-12-04 review).** The sketch below is the original plan. The code has diverged:
+> - `SimContext` has six fields, not three: `rules`, `world`, `terrain: Box<dyn ThingTerrainAccess>`, `client: Box<dyn ClientSink>`, `paths: Box<dyn PathServices>` and `ai_seams: SharedAiSeams`. `SimWorld` also holds client-only event logs.
+> - `SimView` and `SimApi` are not narrow. Every cross-module question became a trait method (about 240 and 360, no default bodies), implemented by `SimContext` and by the test wrapper `MockSimApi`, and again by a generated file in `zh_ffi`. They live in `crates/zh_logic/src/sim/mod.rs`; read the code, not the list below.
+> - Production dispatch is `SimContext::dispatch_module`, which also drains deferred self-operations and syncs the sidecar. The free function `arena::with_module_dispatch` is used only by the script world. §1.3's re-entrancy protocol is implemented as `TakeError::Reentered` from `ModuleArena::take_payload`; many call sites discard the result.
+> - A second mode exists for resident modules (AI): the state stays in the arena and is reached with `SimApi::resident_state_mut` and a downcast. `lend_module` puts a taken payload back for the length of a nested call.
+> - The "3-mode portability" claim holds for `SimContext` and `MockSimApi`. `FfiSimApi` is the generated `zh_ffi` file, and most of its methods abort as not wired.
+
 ```rust
 pub struct SimContext {
     pub rules: RulesRegistry,        // Immutable during match; reset() truncates map overrides
