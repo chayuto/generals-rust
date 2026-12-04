@@ -330,6 +330,12 @@ impl SimView for EngineSim<'_> {
     fn object_max_health(&self, owner: ObjectSlot) -> Real {
         self.engine_object_max_health(owner)
     }
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real {
+        not_wired("object_previous_health")
+    }
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+        not_wired("object_current_subdual_damage")
+    }
     fn object_health(&self, owner: ObjectSlot) -> Real {
         not_wired("object_health")
     }
@@ -1820,6 +1826,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
         not_wired("contain_mark_all_detected")
+    }
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) {
+        not_wired("contain_order_all_to_idle")
+    }
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
+        not_wired("contain_order_all_to_hack_internet")
     }
     fn contain_order_all_to_exit( &mut self, owner: ObjectSlot, cmd_source: CommandSourceType, instantly: Bool, ) {
         not_wired("contain_order_all_to_exit")

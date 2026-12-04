@@ -19,6 +19,7 @@ use crate::modules::contain::open_contain::{
     remove_from_contain, update_open_contain, ContainBehavior, OpenContainCore,
     OpenContainModuleData,
 };
+use crate::object::weapon_queries;
 use crate::modules::contain::transport_contain::{infantry_kind_of_mask, InitialPayload};
 use crate::modules::module::{
     BehaviorModule, CommandSourceType, EvacDisposition, ExitDoorType, ModuleData,
@@ -486,10 +487,23 @@ impl GarrisonContain {
             let Some(obj) = sim.find_object(self.point_data[i].object_id) else {
                 continue;
             };
-            let target_is_valid = sim.object_ai_goal_object(obj).is_none()
-                || sim
-                    .object(obj)
-                    .is_some_and(|o| o.weapon_set.has_any_weapon() != FALSE);
+            // A garrisoned member whose target is out of range gets out of the space,
+            // because someone else might be able to shoot it.
+            let target_is_valid = match sim.object_ai_goal_object(obj) {
+                None => true,
+                Some(goal) => {
+                    let weapon = sim.object(obj).and_then(|o| {
+                        let set = &o.weapon_set;
+                        if set.has_any_weapon() == FALSE {
+                            return None;
+                        }
+                        set.get_weapon_in_weapon_slot(set.get_cur_weapon_slot()).cloned()
+                    });
+                    weapon.is_some_and(|w| {
+                        weapon_queries::is_within_attack_range(&w, sim, obj, goal) != FALSE
+                    })
+                }
+            };
             let attacking = sim.object(obj).is_some_and(|o| {
                 o.status.test(ObjectStatusType::IsAttacking.as_i32()) != FALSE
             });
