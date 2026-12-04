@@ -205,6 +205,8 @@ pub struct ControlBarUi {
     pub multiplayer: bool,
     /// The beacon's text entry is shown and has the keyboard.
     pub(crate) beacon_editing: bool,
+    /// The beacon whose caption the entry was filled with.
+    pub(crate) beacon_drawable: Option<zh_common::types::DrawableId>,
     /// Where a click made the view look (the idle worker button).
     pub pending_look_at: Option<zh_common::math::Coord3D>,
     /// The observer bar's state (`ControlBarObserver.cpp`).
@@ -355,6 +357,7 @@ impl ControlBarUi {
             gen: Default::default(),
             multiplayer: false,
             beacon_editing: false,
+            beacon_drawable: None,
             observer: Default::default(),
             frame_ratio: 1.0,
             win_tips: BTreeMap::new(),
@@ -700,10 +703,14 @@ impl ControlBarUi {
         for win in [w.beacon_edit, w.beacon_label, w.beacon_clear] {
             self.show(win, editing);
         }
-        if editing != self.beacon_editing {
+        // `populateBeacon` runs for each beacon selected: the entry starts with its caption.
+        let beacon = self.bar.current_drawable.filter(|_| editing);
+        if editing != self.beacon_editing || beacon != self.beacon_drawable {
             self.beacon_editing = editing;
+            self.beacon_drawable = beacon;
             if let Some(entry) = w.beacon_edit.filter(|_| editing) {
-                self.mgr.text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, "");
+                let text = self.bar.beacon.text.clone();
+                self.mgr.text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, &text);
                 self.mgr.win_set_focus(Some(entry), &mut |_, _, _| true);
             }
         }

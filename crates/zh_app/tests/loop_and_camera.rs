@@ -217,3 +217,24 @@ fn camera_input_never_sends_a_command_to_the_logic() {
     assert!(app.logic.commands.is_empty(), "{:?}", app.logic.commands);
     assert_eq!(app.logic.frame, 10);
 }
+
+#[test]
+fn the_surrender_reaches_the_logic_as_the_local_players_self_destruct() {
+    use zh_logic::gamelogic::message_stream::GameMessageType;
+    let mut app = app();
+    app.local_player = 2;
+    run(&mut app, &[], 2);
+    assert!(app.logic.commands.is_empty());
+    app.send_surrender();
+    run(&mut app, &[], 2);
+    let sent: Vec<_> = app
+        .logic
+        .commands
+        .iter()
+        .filter(|c| c.msg_type == GameMessageType::MsgSelfDestruct as i32)
+        .collect();
+    assert_eq!(sent.len(), 1, "{:?}", app.logic.commands);
+    assert_eq!(sent[0].player_index, 2);
+    // The flag that hands the assets to a living ally.
+    assert!(sent[0].arg(0).as_bool());
+}
