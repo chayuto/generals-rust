@@ -759,14 +759,19 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
 - not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
 
+### `crates/zh_logic/src/sim/ai_orders.rs`
+
+- not-needed: comment: `false`, and nothing done, for an object with a stand-in record in place of an AI module.
+
 ### `crates/zh_logic/src/sim/mod.rs`
 
-- not-needed: comment: A player whose default team is the one that moved gets a stand-in for the call.
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
-- client: comment: The level gain animation is left out.
 - state/out-of-reach: comment: `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of `PropagandaCenterBehavior`, which has no port) does not, so `Non
-- not-needed: comment: `false`, and nothing done, for an object with a stand-in record in place of an AI module.
 - not-needed: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
+
+### `crates/zh_logic/src/sim/players_teams.rs`
+
+- not-needed: comment: A player whose default team is the one that moved gets a stand-in for the call.
 
 ### `crates/zh_logic/src/sim/radar_objects.rs`
 
@@ -776,6 +781,10 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 - not-needed: comment: A power button is ready once the power has recharged; members without the power are left out, and all of none are ready.
 - not-needed: comment: The first trigger area of the name, and where it stands in the list.
+
+### `crates/zh_logic/src/sim/veterancy_upgrades.rs`
+
+- client: comment: The level gain animation is left out.
 
 ### `crates/zh_logic/src/spatial/partition_grid.rs`
 
