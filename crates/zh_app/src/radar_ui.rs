@@ -126,6 +126,31 @@ fn argb(c: i32) -> [f32; 4] {
     [ch(16), ch(8), ch(0), 1.0]
 }
 
+/// The colour of an object's radar dot: its custom colour if a script set one, else its player's,
+/// else grey (`assignObjectColorToRadarObject`).
+pub(crate) fn blip_color(player_color: Option<i32>, custom: i32) -> [f32; 4] {
+    match (player_color, custom) {
+        (None, 0) => [0.7; 4],
+        (None, custom) => argb(custom),
+        (Some(p), custom) => argb(zh_client_core::house_color::indicator_color(custom, p)),
+    }
+}
+
+#[cfg(test)]
+mod blip_tests {
+    use super::*;
+
+    #[test]
+    fn a_scripted_colour_replaces_the_players_on_the_radar() {
+        let red = 0x00ff_0000;
+        let blue = 0x0000_00ff;
+        assert_eq!(blip_color(Some(red), 0), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(blip_color(Some(red), blue), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(blip_color(None, 0), [0.7; 4]);
+        assert_eq!(blip_color(None, blue), [0.0, 0.0, 1.0, 1.0]);
+    }
+}
+
 impl RadarUi {
     /// `Radar::refreshTerrain`: the terrain picture is read again from the ground as it is now (a
     /// flood wave has changed the water).
@@ -336,7 +361,9 @@ impl RadarUi {
             {
                 continue;
             }
-            let color = owner.map_or([0.7; 4], |p| argb(p.color));
+            // `assignObjectColorToRadarObject`: the object's indicator colour (a script's custom
+            // colour, else its player's).
+            let color = blip_color(owner.map(|p| p.color), rec.indicator_color);
             let (x, y) = Self::cell_to_pixel(ul, size, cx, cy + 1.0);
             out.push(OverlayQuad::fill(x, y, 2.0 * sx, 2.0 * sy, color));
         }
