@@ -26,7 +26,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 
 | Stage | State | What finishes it |
 |---|---|---|
-| 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects. | `ROI_PLAN.md` "When Stage 1 is done" |
+| 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects: `gen_games.py saves` (2026-12-04) saves each generated game at 25, 50 and 75 percent, loads, saves again and plays on; of the 8 saves of g1_001 and g1_002 tried, 1 continues matching (the other 7 differ within 100 to 5,000 frames: a team's member order and AI group state after a load, see `ROI_PLAN.md`); the full run over about 195 games is not done. | `ROI_PLAN.md` "When Stage 1 is done" |
 | 2. Assets and client INI | Mostly done (2026-12-02): every retail client INI block parses (A2); `.str`, `.wnd`, visual `.map`, `.wak` and animated pointer readers read every retail file (A1); the bone catalogue matches C++ (A3). | every retail asset and client INI opens in Rust |
 | 3. Renderer | In progress (macOS, Metal through `wgpu`): a replay frame renders offscreen with terrain, textured models, player colours and the reference camera; terrain and model data match C++. Missing: live animation frames, turrets and attachments, water, roads, shadows, shroud, effects. | a replay plays back on screen | a replay plays back on screen |
 | 4. Interface and input | Working: every interface layout and control, input, command bar, radar, menus, skirmish setup, campaign and challenge screens, load/save/replay screens. | a solo skirmish runs end to end |

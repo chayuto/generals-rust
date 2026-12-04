@@ -1273,42 +1273,13 @@ impl ScriptWorld for LiveWorld<'_> {
     }
 
     fn transfer_player_assets(&mut self, to: ScriptPlayer, from: ScriptPlayer) {
-        let Some(default_team) = self.default_team(to) else {
-            return;
-        };
-        let templates = &self.game.stores.player_templates;
-        let beacon = self
-            .player(from)
-            .and_then(|p| p.template_name_key)
-            .and_then(|key| templates.find_player_template(key, &self.sim.rules.name_keys))
-            .and_then(|t| {
-                self.sim
-                    .rules
-                    .thing_factory
-                    .find_template_final(t.beacon_template())
-            });
-        // Beacons stay, the rest is moved after the walk over the teams.
-        let mut moving = Vec::new();
-        for team in self.player_teams(from) {
-            for &slot in self.members(team) {
-                let Some(o) = self.sim.world.objects.get(slot) else {
-                    continue;
-                };
-                let is_beacon = self
-                    .template_of(o)
-                    .zip(beacon)
-                    .is_some_and(|(own, b)| own.is_equivalent_to(b) != FALSE);
-                if !is_beacon {
-                    moving.push(o.id);
-                }
-            }
-        }
-        for id in moving {
-            self.set_object_team(id, default_team.0 as ScriptTeamId);
-        }
-        let money = self.player_money(from);
-        self.money_withdraw(from, money);
-        self.money_deposit(to, money, true, false);
+        crate::scripts::victory_conditions::transfer_player_assets(
+            self.sim,
+            self.game.teams,
+            &self.game.stores.player_templates,
+            to,
+            from,
+        );
     }
 
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt) {

@@ -316,7 +316,7 @@ fn template_name(game: &GameStart, slot: ObjectSlot) -> String {
 #[test]
 fn retail_script_world_answers_and_acts() {
     let Some(mut game) = start() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     // The start gives the engine its lists and delays; nothing is left out.

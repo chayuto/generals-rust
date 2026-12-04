@@ -114,7 +114,7 @@ fn digest_frame(f: &mut Fnv, mgr: &ParticleSystemManager, system_state: bool) ->
 #[test]
 fn fx_list_particle_and_scorch_nuggets_match_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

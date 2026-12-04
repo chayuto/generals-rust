@@ -9,9 +9,11 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <string>
 
+#include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
@@ -19,6 +21,7 @@
 #include "Common/XferCRC.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -112,6 +115,29 @@ void hash_world(RecordingCRC& xfer, FILE* out, const char* form) {
 
 }  // namespace
 
+// `f<frame>.who` in `dir`: who owns and holds what, for `gen_orders.py` to check that a
+// human's orders took effect. One row per object:
+// `<id> <template> <player> <contained by> <contain count> <built> <x> <y>`.
+static void write_who(const char* dir, unsigned frame) {
+    char path[1024];
+    std::snprintf(path, sizeof path, "%s/f%04u.who", dir, frame);
+    FILE* rows = std::fopen(path, "w");
+    if (!rows) return;
+    for (Object* obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
+        Player* owner = obj->getControllingPlayer();
+        Object* holder = obj->getContainedBy();
+        ContainModuleInterface* contain = obj->getContain();
+        const Coord3D* pos = obj->getPosition();
+        std::fprintf(rows, "%u\t%s\t%d\t%u\t%u\t%d\t%.1f\t%.1f\n",
+            static_cast<unsigned>(obj->getID()), obj->getTemplate()->getName().str(),
+            owner ? owner->getPlayerIndex() : -1,
+            holder ? static_cast<unsigned>(holder->getID()) : 0u,
+            contain ? contain->getContainCount() : 0u,
+            obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ? 0 : 1, pos->x, pos->y);
+    }
+    std::fclose(rows);
+}
+
 // Writes `$ZH_CRC_DIR/f<frame>.txt` and `.chunks`; returns the frame. The `deep` rows
 // are this build's `getCRC`; the `plain` rows are the same `crc` functions through
 // `XferCRC` alone, as a build without `DEEP_CRC_TO_MEMORY` hashes. `.chunks` holds the
@@ -120,6 +146,12 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_crc() {
     const char* dir = std::getenv("ZH_CRC_DIR");
     if (!dir) return 0;
     const unsigned frame = static_cast<unsigned>(TheGameLogic->getFrame());
+    // `ZH_WHO=1` adds the `.who` rows; `ZH_WHO=only` writes nothing else (no hashing).
+    const char* who = std::getenv("ZH_WHO");
+    if (who && std::strcmp(who, "only") == 0) {
+        write_who(dir, frame);
+        return frame;
+    }
     char path[1024];
     std::snprintf(path, sizeof path, "%s/f%04u.chunks", dir, frame);
     FILE* chunks = std::fopen(path, "w");
@@ -138,6 +170,7 @@ extern "C" __attribute__((visibility("default"), used)) unsigned zh_dump_crc() {
 
     std::fclose(out);
     std::fclose(chunks);
+    if (who && who[0] == '1') write_who(dir, frame);
     return frame;
 }
 

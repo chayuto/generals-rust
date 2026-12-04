@@ -499,6 +499,19 @@ impl ParticleSystem {
         self.is_local_identity = false;
     }
 
+    /// `ParticleSystemInfo::tintAllColors`: every colour key but the first is scaled by the tint.
+    /// `RGBColor::setFromInt` already divides by 255 and the reference divides again, so a tint
+    /// darkens the keys far more than its colour alone would; that is kept.
+    pub fn tint_all_colors(&mut self, tint: Int) {
+        let mut rgb = zh_common::math::RGBColor::default();
+        rgb.set_from_int(tint);
+        for key in self.t.color_key.iter_mut().skip(1) {
+            key.color.red *= rgb.red / 255.0;
+            key.color.green *= rgb.green / 255.0;
+            key.color.blue *= rgb.blue / 255.0;
+        }
+    }
+
     /// `setInitialDelay`.
     pub fn set_initial_delay(&mut self, delay: UnsignedInt) {
         self.delay_left = delay;

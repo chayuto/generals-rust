@@ -57,6 +57,8 @@ pub struct ScriptView<'a> {
     pub ui: &'a [zh_logic::scripts::script_engine::ScriptUiCommand],
     pub waypoints: &'a [(String, zh_common::math::Coord3D)],
     pub named: &'a [(String, zh_common::types::ObjectId)],
+    /// The counters and timers the scripts keep, for the named timers on the screen.
+    pub engine: &'a zh_logic::scripts::script_engine::ScriptEngine,
 }
 
 pub trait Logic {
@@ -70,6 +72,15 @@ pub trait Logic {
     fn step(&mut self, commands: Vec<ReplayCommand>) -> Result<(), String>;
     /// The simulation, for the client to read; `None` for a stand-in.
     fn sim(&self) -> Option<&SimContext>;
+    /// Empties the logic's client-facing event logs (`SimWorld::drain_client_events`). The app
+    /// calls it once the client has read a logic frame, so they never grow with the game; a
+    /// logic without a simulation has none.
+    fn drain_client_events(&mut self) {}
+    /// The bytes of the map the game runs, for the client to build its terrain again after a
+    /// saved game is loaded; `None` for a logic without a simulation.
+    fn map_bytes(&self) -> Option<&[u8]> {
+        None
+    }
     /// `TheGameLogic->isInReplayGame()`.
     fn is_replay(&self) -> bool;
     /// Whether the game runs over the network: the logic then runs when the network says every
@@ -165,6 +176,7 @@ impl Logic for SessionLogic<'_> {
             ui: &state.scripts.ui,
             waypoints: &state.waypoints,
             named: &state.named_objects,
+            engine: &state.scripts.engine,
         })
     }
     fn frame(&self) -> UnsignedInt {
@@ -183,6 +195,12 @@ impl Logic for SessionLogic<'_> {
             .map_err(|e| format!("frame {frame}: {e:?}"))?;
         self.checkpoints.extend(checkpoint);
         Ok(())
+    }
+    fn drain_client_events(&mut self) {
+        self.session.state.sim.world.drain_client_events();
+    }
+    fn map_bytes(&self) -> Option<&[u8]> {
+        self.map.as_ref().map(|(_, bytes)| bytes.as_slice())
     }
     fn sim(&self) -> Option<&SimContext> {
         Some(&self.session.state.sim)
@@ -353,6 +371,16 @@ pub struct App<L: Logic> {
     pub view: TacticalView,
     /// The scripts' camera and input lock.
     pub script_client: crate::script_ui::ScriptClient,
+    /// Drawables the logic asked to flash (`Drawable::flashAsSelected`), for the next client frame.
+    pending_flashes: Vec<(zh_common::types::ObjectId, Option<[f32; 3]>)>,
+    /// How many of `SimWorld::beacon_events` have been shown.
+    beacon_events_seen: usize,
+    /// The sounds the app itself asks for (`TheAudio->addAudioEvent` of the beacons), until the
+    /// sound step takes them.
+    pending_sounds: Vec<zh_client_core::live_effects::SoundRequest>,
+    /// The announcer's messages the app asks for (`TheEva->setShouldPlay`), until the sound step
+    /// takes them.
+    pending_eva: Vec<String>,
     /// How many of the script client's popups have been shown.
     popups_shown: usize,
     pub ui: UiState,
@@ -422,6 +450,10 @@ impl<L: Logic> App<L> {
             pacer,
             view,
             script_client: crate::script_ui::ScriptClient::default(),
+            beacon_events_seen: 0,
+            pending_sounds: Vec::new(),
+            pending_eva: Vec::new(),
+            pending_flashes: Vec::new(),
             popups_shown: 0,
             ui: UiState::default(),
             input: InputChain::new(w, h),
@@ -761,13 +793,112 @@ impl<L: Logic> App<L> {
             bar.frame_ratio = self.pacer.base_over_update_fps_ratio();
             bar.update(sim, &mut self.ui, self.client_frames);
         }
+        // The client has read this logic frame: its event logs start empty for the next one.
+        if report.logic_stepped {
+            self.logic.drain_client_events();
+            if let Some(e) = self.effects.as_mut() {
+                e.events_drained();
+            }
+            if let Some(bar) = self.control_bar.as_mut() {
+                bar.events_drained();
+            }
+        }
         self.take_observer_view();
         {
             let _t = zh_client_core::prof::scope("sound");
             self.sound_step(dt, report.logic_stepped);
         }
+        self.flash_new_selection();
+        // `Drawable::updateDrawable`: every flash goes on by the logic frames this client frame is.
+        self.client.update_tints(self.pacer.logic_over_fps_ratio());
+        self.run_client_updates();
         self.client_frames += 1;
         Ok(report)
+    }
+
+    /// `Drawable::updateDrawable`'s client update modules, once per client frame: the trees sway
+    /// in the breeze, a beacon makes its smoke and pulses on the radar, and the bone particle
+    /// systems of animated drawables follow their bones.
+    fn run_client_updates(&mut self) {
+        use zh_client_core::client_update::ClientFrameInput;
+        use zh_client_core::radar::RadarEventType;
+        let frame = self.logic.frame();
+        let breeze = self.logic.script_ui().map(|s| s.engine.breeze);
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        // `Drawable::isVisible`: in the view, with room for a tree's crown.
+        let cull = zh_render::view_projection(&self.view.camera(), 10.0);
+        let visible = |_: zh_common::types::ObjectId, p: &zh_common::math::Coord3D| {
+            !zh_client_core::frame_scene::outside_frustum(&cull, [p.x, p.y, p.z], 60.0)
+        };
+        let pulses = self.client.update_client_modules(
+            sim,
+            ClientFrameInput {
+                frame,
+                time_scale: self.pacer.logic_over_fps_ratio(),
+                breeze,
+                particles: self.effects.as_mut().map(|e| &mut e.particles),
+            },
+            &visible,
+        );
+        if let Some(radar) = self.radar.as_mut() {
+            for pulse in pulses {
+                radar.radar.create_event(
+                    &pulse.position,
+                    RadarEventType::BeaconPulse,
+                    pulse.seconds_to_live,
+                    frame,
+                );
+            }
+        }
+        if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
+            effects.update_animated_bone_systems(sim, &self.client, &mut models.assets);
+        }
+    }
+
+    /// `Drawable::onSelected` (`flashAsSelected`) of each drawable selected since the last frame:
+    /// white, or the object's indicator colour (a custom one included) when
+    /// `SelectionFlashHouseColor` is on, saturated by `SelectionFlashSaturationFactor`.
+    fn flash_new_selection(&mut self) {
+        let ids = std::mem::take(&mut self.ui.newly_selected);
+        let selected = ids.len();
+        let asked = std::mem::take(&mut self.pending_flashes);
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        // A flash with a colour plays that colour; without one it is the selection's.
+        let ids: Vec<(zh_common::types::ObjectId, Option<[f32; 3]>)> = ids
+            .into_iter()
+            .map(|id| (id, None))
+            .chain(asked)
+            .collect();
+        let global = &sim.rules.global_data;
+        // `Drawable::onSelected`: a selected Overlord or Helix flashes its portable structure too
+        // (`clientVisibleContainedFlashAsSelected`); a flash somebody asked for does not.
+        let mut ids = ids;
+        for i in 0..selected.min(ids.len()) {
+            let extra = contained_flash_targets(sim, ids[i].0);
+            ids.extend(extra.into_iter().map(|id| (id, None)));
+        }
+        for (id, given) in ids {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(id)
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let player_color = sim.player_of_team(rec.team_id).map_or(0, |p| p.color);
+            let color = zh_client_core::house_color::indicator_color(rec.indicator_color, player_color);
+            let peak = zh_client_core::tint_envelope::selection_flash_peak(
+                color,
+                global.selection_flash_house_color != zh_common::types::FALSE,
+                global.selection_flash_saturation_factor,
+            );
+            self.client.flash_as_selected(id, given.unwrap_or(peak));
+        }
     }
 
     /// The sound's frame: what the effects asked for, the selection and orders, the radar's
@@ -776,11 +907,12 @@ impl<L: Logic> App<L> {
         let (Some(sound), Some(sim)) = (self.sound.as_mut(), self.logic.sim()) else {
             return;
         };
-        let requests = self
+        let mut requests = self
             .effects
             .as_mut()
             .map(|e| std::mem::take(&mut e.sounds))
             .unwrap_or_default();
+        requests.append(&mut self.pending_sounds);
         let reactions: &[_] = self.radar.as_ref().map_or(&[], |r| r.reactions.as_slice());
         let commands = &self.sent[self.sound_commands_seen.min(self.sent.len())..];
         sound.step(crate::sound::SoundInput {
@@ -801,9 +933,71 @@ impl<L: Logic> App<L> {
                 .control_bar
                 .as_mut()
                 .map(|b| std::mem::take(&mut b.gen.eva_events))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into_iter()
+                .chain(std::mem::take(&mut self.pending_eva))
+                .collect(),
         });
         self.sound_commands_seen = self.sent.len();
+    }
+
+    /// What `GameLogic::onPlaceBeacon` told the client since the last call: the in game messages
+    /// (`GUI:TooManyBeacons`, `GUI:BeaconPlacementFailed`, `GUI:BeaconPlaced` with the player's
+    /// name), the sounds (`BeaconPlacementFailed`, `BeaconPlaced`, at the place and for the
+    /// player), the radar's information event on a beacon placed (`TheRadar->createEvent` with
+    /// its default four seconds) and `EVA_BeaconDetected` for an ally's.
+    fn show_beacon_events(&mut self) {
+        use zh_client_core::live_effects::SoundRequest;
+        use zh_client_core::radar::RadarEventType;
+        use zh_logic::sim::BeaconEvent;
+        let frame = self.logic.frame();
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        let events = &sim.world.beacon_events;
+        let from = self.beacon_events_seen.min(events.len());
+        self.beacon_events_seen = events.len();
+        let sound = |name: &str, player: i32, pos: &zh_common::math::Coord3D| SoundRequest {
+            name: name.to_owned(),
+            position: Some(*pos),
+            object: None,
+            player_index: Some(player),
+            loop_frames: 0,
+        };
+        for event in &events[from..] {
+            match event {
+                BeaconEvent::TooMany { player, pos } | BeaconEvent::PlacementFailed { player, pos } => {
+                    let text = if matches!(event, BeaconEvent::TooMany { .. }) {
+                        "GUI:TooManyBeacons"
+                    } else {
+                        "GUI:BeaconPlacementFailed"
+                    };
+                    if let Some(bar) = self.control_bar.as_mut() {
+                        bar.in_game_message(text, None, frame);
+                    }
+                    self.pending_sounds.push(sound("BeaconPlacementFailed", *player, pos));
+                }
+                BeaconEvent::Placed { player, pos, eva, .. } => {
+                    if let Some(bar) = self.control_bar.as_mut() {
+                        let name = sim
+                            .world
+                            .players
+                            .player(*player)
+                            .map(|p| String::from_utf16_lossy(&p.display_name))
+                            .unwrap_or_default();
+                        bar.in_game_message("GUI:BeaconPlaced", Some(&name), frame);
+                    }
+                    self.pending_sounds.push(sound("BeaconPlaced", *player, pos));
+                    // "Beacons are a rare event; play a nifty radar event thingy."
+                    if let Some(radar) = self.radar.as_mut() {
+                        radar.radar.create_event(pos, RadarEventType::Information, 4.0, frame);
+                    }
+                    if *eva {
+                        self.pending_eva.push("BEACONDETECTED".to_owned());
+                    }
+                }
+            }
+        }
     }
 
     /// The scripts' camera moves and input lock, then the move in progress by `dt` seconds.
@@ -827,6 +1021,19 @@ impl<L: Logic> App<L> {
                 .pump(sv.ui, &mut self.view, &waypoint, &object);
         }
         self.script_client.update(dt, &mut self.view);
+        // The named timers: the scripts' actions, then each line from its counter.
+        let timers = self.script_client.take_timer_commands();
+        let frame = self.logic.frame();
+        if let Some(bar) = self.control_bar.as_mut() {
+            let sv = self.logic.script_ui();
+            let counter = |name: &str| {
+                sv.as_ref()
+                    .and_then(|v| v.engine.counter(name))
+                    .map_or(0, |c| c.value)
+            };
+            bar.run_named_timers(timers, frame, &counter);
+        }
+        self.show_beacon_events();
         // `InGameUI::popupMessage` for each message the scripts asked for since.
         if let Some(bar) = self.control_bar.as_mut() {
             while let Some(p) = self.script_client.popups.get(self.popups_shown) {
@@ -853,6 +1060,40 @@ impl<L: Logic> App<L> {
             let _t = zh_client_core::prof::scope("  effects");
             effects.update(sim, &self.client, &mut models.assets, frame);
             // A flood wave reached the end of its path: `TheRadar->refreshTerrain`.
+            for (id, color) in std::mem::take(&mut effects.flashes) {
+                self.pending_flashes.push((id, color));
+            }
+            // `SpecialAbilityUpdate` of a capture: the building flashes "in MY house color, not
+            // his" (the user's indicator colour, saturated) and ticks.
+            for (user, target) in std::mem::take(&mut effects.capture_flashes) {
+                let Some(rec) = sim
+                    .world
+                    .objects
+                    .slot_by_id(user)
+                    .and_then(|s| sim.world.objects.get(s))
+                else {
+                    continue;
+                };
+                let player_color = sim.player_of_team(rec.team_id).map_or(0, |p| p.color);
+                let color = zh_client_core::house_color::indicator_color(rec.indicator_color, player_color);
+                let peak = zh_client_core::tint_envelope::saturate_rgb(
+                    zh_client_core::tint_envelope::rgb_from_int(color),
+                    sim.rules.global_data.selection_flash_saturation_factor,
+                );
+                self.pending_flashes.push((target, Some(peak)));
+                if let Some(sound) = self.sound.as_ref() {
+                    let name = sound.manager.misc.defector_timer_tick_sound.clone();
+                    if !name.is_empty() {
+                        self.pending_sounds.push(zh_client_core::live_effects::SoundRequest {
+                            name,
+                            position: None,
+                            object: Some(target),
+                            player_index: None,
+                            loop_frames: 0,
+                        });
+                    }
+                }
+            }
             if std::mem::take(&mut effects.radar_refresh) {
                 if let Some(radar) = self.radar.as_mut() {
                     radar.refresh_terrain(sim, self.scene.as_ref());
@@ -890,4 +1131,52 @@ impl<L: Logic> App<L> {
         }
         Ok(ticks)
     }
+}
+
+/// `OverlordContain::clientVisibleContainedFlashAsSelected` and
+/// `HelixContain::clientVisibleContainedFlashAsSelected`: the passengers that are portable
+/// structures (the Overlord's bunker, the Helix's gun), which flash when their container is
+/// selected. Any other container flashes nothing (`OpenContain`'s is empty).
+pub fn contained_flash_targets(sim: &SimContext, id: zh_common::types::ObjectId) -> Vec<zh_common::types::ObjectId> {
+    use zh_logic::modules::contain::helix_contain::HelixContain;
+    use zh_logic::modules::contain::overlord_contain::OverlordContain;
+    use zh_logic::rules::kind_of::KindOfType;
+    let world = &sim.world;
+    let Some(rec) = world
+        .objects
+        .slot_by_id(id)
+        .and_then(|s| world.objects.get(s))
+    else {
+        return Vec::new();
+    };
+    let Some(any) = rec
+        .contain_slot
+        .and_then(|slot| world.modules.payload(slot))
+        .and_then(|m| m.as_any())
+    else {
+        return Vec::new();
+    };
+    let candidates: Vec<zh_common::types::ObjectId> =
+        if let Some(overlord) = any.downcast_ref::<OverlordContain>() {
+            overlord.state.core.contain_list.clone()
+        } else if let Some(helix) = any.downcast_ref::<HelixContain>() {
+            vec![helix.0.portable_structure_id]
+        } else {
+            Vec::new()
+        };
+    candidates
+        .into_iter()
+        .filter(|&c| {
+            world
+                .objects
+                .slot_by_id(c)
+                .and_then(|s| world.objects.get(s))
+                .is_some_and(|r| {
+                    r.thing
+                        .get_template(&sim.rules.thing_factory)
+                        .is_kind_of(KindOfType::PortableStructure)
+                        != 0
+                })
+        })
+        .collect()
 }

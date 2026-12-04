@@ -669,6 +669,46 @@ fn jets_attack_and_are_shot_at_as_the_reference_does() {
 /// A jet whose airfield is destroyed while it is out of ammunition returns to
 /// the place it came from (`RETURN_TO_DEAD_AIRFIELD`) and circles there
 /// (`CIRCLING_DEAD_AIRFIELD`), searching for another airfield every second.
+/// `ParkingPlaceBehavior::exitObjectViaDoor` orders the new jet while it executes; the
+/// jet's `aiDoCommand` asks the airfield (`getProducerLocation` asks
+/// `hasReservedSpace`). The airfield lends itself back, so the call is not refused
+/// and the jet finds its reserved space and taxis, as in the reference.
+#[test]
+fn a_jet_leaving_its_airfield_reaches_the_parking_place() {
+    let rows: Vec<&str> = VECTORS
+        .lines()
+        .filter(|l| l.starts_with("{\"s\":"))
+        .collect();
+    let cells = get_u32(VECTORS, "cells").expect("cells") as Int;
+    let scene = rows
+        .iter()
+        .copied()
+        .find(|l| get_str(l, "bones").is_some())
+        .expect("a scene");
+    let (mut sim, field, field_id) = scene_world(VECTORS, scene, cells);
+    let tmpl = template(&sim, get_str(scene, "kind").expect("kind"));
+    let es = sim.object(field).and_then(|o| o.exit_slot).expect("an exit");
+    let door = sim
+        .dispatch_module(es, |m, sim, ctx| {
+            m.as_exit_mut()
+                .expect("exit")
+                .reserve_door_for_exit(sim, ctx, tmpl, None)
+        })
+        .expect("dispatch");
+    let jet = sim.spawn_object(tmpl, TEAMS[1], Coord3D::default(), 0.0);
+    sim.world.objects.get_mut(jet).expect("jet").producer_id = field_id;
+    sim.exit_object_via_door(field, jet, door);
+    let refused: Vec<_> = sim.world.refused_dispatches.keys().cloned().collect();
+    assert!(refused.is_empty(), "refused re-entrant dispatches: {refused:?}");
+    let jet_id = sim.object(jet).expect("jet").id;
+    let reserved = sim
+        .dispatch_module(sim.object(field).and_then(|o| o.parking_slot).expect("pp"), |m, _, _| {
+            m.as_parking_place_mut().map(|pp| pp.has_reserved_space(jet_id))
+        })
+        .expect("dispatch");
+    assert_eq!(reserved, Some(zh_common::types::TRUE));
+}
+
 #[test]
 fn a_jet_returns_to_its_dead_airfield_and_circles() {
     use zh_logic::modules::update::jet_ai_update::{is_ported_state, state_id};

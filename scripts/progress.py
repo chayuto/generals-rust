@@ -77,7 +77,14 @@ def corpus(root):
 
 
 def markers(inventory_output):
-    # The audit of 2026-12-04 removed the `unknown` class; older output still carries it.
+    """The inventory's counts. Since 2026-12-05 a game-state marker carries its reach
+    (`state/skirmish`, `state/campaign`, `state/out-of-reach`); only the skirmish ones are
+    open Stage 1 work. Older output has one `state` count and maybe `unknown`."""
+    reach = re.search(r"state/skirmish (\d+), state/campaign (\d+), "
+                      r"state/out-of-reach (\d+), client (\d+)", inventory_output)
+    if reach:
+        return {"state_markers_open": int(reach.group(1)),
+                "client_markers": int(reach.group(4)), "unknown_markers": 0}
     m = re.search(r"state (\d+), client (\d+), not-needed (\d+)(?:, unknown (\d+))?",
                   inventory_output)
     if not m:
@@ -183,6 +190,8 @@ def self_test():
         assert s["generated_median_first"] == 3400, s
         assert markers("PASS: 243 markers accounted for (state 51, client 77, "
                        "not-needed 115)")["unknown_markers"] == 0
+        assert markers("PASS: 239 markers accounted for (state/skirmish 11, state/campaign 11, "
+                       "state/out-of-reach 23, client 79, not-needed 115)")["state_markers_open"] == 11
         assert (s["corpus_matching"], s["corpus_total"]) == (1, 2), s
         assert (s["state_markers_open"], s["rust_lines"]) == (4, 2), s
         assert s["client_rust_lines"] == 0, s

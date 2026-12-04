@@ -51,7 +51,21 @@ RULES: Tuple[LintRule, ...] = (
         pattern=re.compile(
             r"(?:\bf32::|\bf64::|\.)"
             r"(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|"
-            r"sqrt|cbrt|hypot|floor|ceil|round|trunc|powf|powi|exp|exp2|ln|log|log2|log10|sin_cos)\s*\("
+            r"sqrt|cbrt|hypot|floor|ceil|round|trunc|powf|powi|exp|exp2|exp_m1|ln|ln_1p|log|log2|log10|sin_cos|"
+            r"recip|to_degrees|to_radians)\s*\("
+        ),
+    ),
+    LintRule(
+        code="DET012",
+        description=(
+            "f32/f64 min/max: Rust may return either zero for (-0.0, +0.0) and treats NaN differently from the C++ "
+            "`a < b ? a : b`; write the comparison out. Heuristic: flags f32::min/max, a float literal as the "
+            "receiver or as the argument; it cannot see the type of a variable."
+        ),
+        pattern=re.compile(
+            r"(?:\bf32::|\bf64::)(?:min|max)\s*\("
+            r"|\.(?:min|max)\s*\(\s*[-+(]*\s*(?:\d+\.\d*|\.\d+|f32::|f64::)"
+            r"|\b\d+\.\d*(?:_?f(?:32|64))?\s*\.(?:min|max)\s*\("
         ),
     ),
     LintRule(
@@ -115,7 +129,7 @@ EXEMPT_MARKER = "determinism-ok:"
 # `zh_video` (the Bink decoders and the movie player) is exempt too: the audio transform is
 # floating point and the movie clock is wall time, and nothing in it reaches the simulation.
 RENDER_CRATE_SEGMENTS = ("crates/zh_render/", "crates/zh_app/", "crates/zh_audio/", "crates/zh_video/")
-RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011"})
+RENDER_EXEMPT_RULES = frozenset({"DET003", "DET011", "DET012"})
 
 
 @dataclass(frozen=True)

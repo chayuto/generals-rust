@@ -21,7 +21,7 @@
 use std::collections::BTreeMap;
 
 use zh_common::math::{Coord3D, ICoord2D};
-use zh_common::types::{DrawableId, Int, ObjectId, Real, UnsignedInt};
+use zh_common::types::{Bool, DrawableId, Int, ObjectId, Real, UnsignedInt};
 use zh_logic::object::weapon_set::WeaponSlotType;
 use zh_logic::rules::command_button::GuiCommandType;
 use zh_logic::rules::kind_of::KindOfType;
@@ -89,6 +89,15 @@ pub struct InGameUiConfig {
     pub superweapon_flash_duration: Real,
     pub superweapon_flash_color: u32,
     pub named_timer_normal_color: u32,
+    /// `m_namedTimerPosition`: fractions of the display, where the first line is drawn.
+    pub named_timer_position: (Real, Real),
+    /// `m_namedTimerFlashDuration` in frames; zero is no flashing.
+    pub named_timer_flash_duration: Real,
+    pub named_timer_flash_color: u32,
+    /// `m_namedTimerNormalFont`, `PointSize` and `Bold`.
+    pub named_timer_normal_font: (String, Int, Bool),
+    /// `m_namedTimerReadyFont`, `PointSize` and `Bold`: a countdown at zero.
+    pub named_timer_ready_font: (String, Int, Bool),
 }
 
 impl Default for InGameUiConfig {
@@ -108,6 +117,11 @@ impl Default for InGameUiConfig {
             superweapon_flash_duration: 0.0,
             superweapon_flash_color: make_color(255, 255, 255, 255),
             named_timer_normal_color: make_color(255, 255, 0, 255),
+            named_timer_position: (0.05, 0.7),
+            named_timer_flash_duration: 1.0,
+            named_timer_flash_color: make_color(0, 255, 255, 255),
+            named_timer_normal_font: ("Arial".to_owned(), 10, 0),
+            named_timer_ready_font: ("Arial".to_owned(), 10, 0),
         }
     }
 }
@@ -199,6 +213,11 @@ pub struct NamedTimer {
     pub is_countdown: bool,
     /// The line drawn.
     pub line: String,
+    /// The line is in the ready font: a countdown that has reached zero.
+    pub ready_font: bool,
+    /// A countdown at zero is drawn in the flash colour now (`m_namedTimerUsedFlashColor` false
+    /// when this timer was drawn).
+    pub flash_now: bool,
 }
 
 /// `MouseMode`.
@@ -268,6 +287,8 @@ pub struct InGameUi {
     pub superweapon_last_flash_frame: UnsignedInt,
     pub named_timers: BTreeMap<String, NamedTimer>,
     pub show_named_timers: bool,
+    pub named_timer_used_flash_color: bool,
+    pub named_timer_last_flash_frame: UnsignedInt,
     // selection
     selected: Vec<DrawableId>,
     kinds: BTreeMap<DrawableId, KindMask>,
@@ -318,6 +339,8 @@ impl InGameUi {
             superweapon_last_flash_frame: 0,
             named_timers: BTreeMap::new(),
             show_named_timers: true,
+            named_timer_used_flash_color: true,
+            named_timer_last_flash_frame: 0,
             selected: Vec::new(),
             kinds: BTreeMap::new(),
             solo_nexus: None,
@@ -775,6 +798,8 @@ impl InGameUi {
                 timestamp: -1,
                 is_countdown,
                 line: String::new(),
+                ready_font: false,
+                flash_now: false,
             },
         );
     }
@@ -790,11 +815,14 @@ impl InGameUi {
     }
 
     /// The named timer part of `InGameUI::postDraw`; `counter` is
-    /// `TheScriptEngine->getCounter(name)->value`, in frames.
+    /// `TheScriptEngine->getCounter(name)->value`, in frames. It makes each line, picks its font,
+    /// and steps the flash of the countdowns at zero in the order they are drawn, so each timer
+    /// knows its colour ([`NamedTimer::flash_now`]).
     pub fn update_named_timers(&mut self, frame: UnsignedInt, counter: &dyn Fn(&str) -> Int) {
         if frame == 0 || !self.show_named_timers {
             return;
         }
+        let flash_duration = self.config.named_timer_flash_duration;
         for (name, info) in self.named_timers.iter_mut() {
             let frames_left = counter(name);
             let ready_secs = if frames_left > 0 {
@@ -805,6 +833,13 @@ impl InGameUi {
             if (info.is_countdown && ready_secs != info.timestamp)
                 || (!info.is_countdown && frames_left != info.timestamp)
             {
+                if ready_secs == 0 && info.is_countdown {
+                    // Go bold: it is good to go.
+                    info.ready_font = true;
+                } else if info.timestamp == 0 || info.is_countdown {
+                    // It was at zero and has fired: the bold goes.
+                    info.ready_font = false;
+                }
                 info.timestamp = ready_secs;
                 let min = ready_secs / 60;
                 let sec = ready_secs - min * 60;
@@ -816,6 +851,25 @@ impl InGameUi {
                     format!("{} {}:0{}", info.text, min, sec)
                 };
             }
+            info.flash_now = false;
+            if ready_secs == 0 && info.is_countdown && flash_duration != 0.0 {
+                if frame as Int >= self.named_timer_last_flash_frame as Int + flash_duration as Int
+                {
+                    self.named_timer_used_flash_color = !self.named_timer_used_flash_color;
+                    self.named_timer_last_flash_frame = frame;
+                }
+                info.flash_now = !self.named_timer_used_flash_color;
+            }
+        }
+    }
+
+    /// The colour a named timer is drawn in: the flash colour on the flashing half of a countdown
+    /// at zero, else its own.
+    pub fn named_timer_color(&self, info: &NamedTimer) -> u32 {
+        if info.flash_now {
+            self.config.named_timer_flash_color
+        } else {
+            info.color
         }
     }
 

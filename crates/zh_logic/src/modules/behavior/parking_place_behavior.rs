@@ -11,7 +11,9 @@
 
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ObjectSlot, ThingTemplateId};
 use crate::combat::damage::DamageInfo;
-use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};
+use crate::modules::behavior::behavior_module::{
+    lend_self, xfer_module_version, UpdateScheduleTracker,
+};
 use crate::modules::contain::open_contain::kill_object;
 use crate::modules::module::{
     BehaviorModule, CommandSourceType, DieFacet, ExitDoorType, ExitFacet, ModuleData,
@@ -118,6 +120,7 @@ pub struct Healing {
 }
 
 /// Runtime instance of `ParkingPlaceBehavior`.
+#[derive(Clone)]
 pub struct ParkingPlaceBehavior {
     pub data: ParkingPlaceBehaviorModuleData,
     pub schedule: UpdateScheduleTracker,
@@ -761,19 +764,24 @@ impl ExitFacet for ParkingPlaceBehavior {
         if sim.object_has_ai(new_obj) == FALSE {
             return;
         }
-        if helipad && self.heli_rally_point_exists != FALSE {
-            let rally = self.heli_rally_point;
-            sim.ai_move_to_position(new_obj, &rally, CommandSourceType::FromAi);
-        } else if !helipad {
-            sim.ai_follow_exit_production_path(
-                new_obj,
-                &[info.parking_space],
-                Some(owner),
-                CommandSourceType::FromAi,
-            );
-        } else {
-            sim.ai_move_to_position(new_obj, &info.parking_space, CommandSourceType::FromAi);
-        }
+        // The order runs the new unit's `aiDoCommand`, which asks this parking place
+        // (`JetAIUpdate::getProducerLocation` asks `hasReservedSpace`): it is lent
+        // back so that the question reaches it, as in the reference.
+        let rally = (helipad && self.heli_rally_point_exists != FALSE).then_some(self.heli_rally_point);
+        lend_self(self, sim, ctx, |sim| {
+            if let Some(rally) = rally {
+                sim.ai_move_to_position(new_obj, &rally, CommandSourceType::FromAi);
+            } else if !helipad {
+                sim.ai_follow_exit_production_path(
+                    new_obj,
+                    &[info.parking_space],
+                    Some(owner),
+                    CommandSourceType::FromAi,
+                );
+            } else {
+                sim.ai_move_to_position(new_obj, &info.parking_space, CommandSourceType::FromAi);
+            }
+        });
     }
 
     fn unreserve_door_for_exit(&mut self, exit_door: ExitDoorType) {

@@ -683,6 +683,11 @@ impl ModuleRegistry {
             } else {
                 None
             };
+            let beacon = if mod_type == ModuleType::ClientUpdate && desc.name == "BeaconClientUpdate" {
+                Some(parse_beacon_pulses(&mut ini.clone())?)
+            } else {
+                None
+            };
             skip_module_block(ini, draw)?;
             let tag_key = parse_ctx.name_keys.name_to_key(tag);
             let stub = StubModuleData {
@@ -694,6 +699,15 @@ impl ModuleRegistry {
                 is_ai_module: desc.is_ai_module,
             };
             let data: Box<dyn ModuleData> = match (spec, laser_width) {
+                _ if beacon.is_some() => {
+                    let (frames_between_radar_pulses, radar_pulse_duration) =
+                        beacon.unwrap_or((30, 15));
+                    Box::new(BeaconClientUpdateModuleData {
+                        base: stub,
+                        frames_between_radar_pulses,
+                        radar_pulse_duration,
+                    })
+                }
                 (Some(spec), _) => Box::new(ModelDrawModuleData { base: stub, spec }),
                 (None, Some(outer_beam_width)) => Box::new(LaserDrawModuleData {
                     base: stub,
@@ -739,6 +753,49 @@ impl Snapshot for ModuleRegistry {
         xfer.xfer_version(&mut version, 1)?;
         let _ = xfer.mode() == XferMode::Load;
         Ok(())
+    }
+}
+
+/// `BeaconClientUpdateModuleData::buildFieldParse` (`BeaconClientUpdate.cpp`): the frames
+/// between radar pulses (30 by default) and how long a pulse lasts (15). The client reads it.
+fn parse_beacon_pulses(ini: &mut IniReader<'_>) -> Result<(u32, u32), IniError> {
+    let (mut frequency, mut duration) = (30u32, 15u32);
+    ini.read_block_fields(|field, ini| match field {
+        "RadarPulseFrequency" => ini.parse_duration_unsigned_int(&mut frequency),
+        "RadarPulseDuration" => ini.parse_duration_unsigned_int(&mut duration),
+        _ => Ok(()),
+    })?;
+    Ok((frequency, duration))
+}
+
+/// `BeaconClientUpdateModuleData`: the part the client reads.
+pub struct BeaconClientUpdateModuleData {
+    pub base: StubModuleData,
+    /// `m_framesBetweenRadarPulses`.
+    pub frames_between_radar_pulses: u32,
+    /// `m_radarPulseDuration`, in frames.
+    pub radar_pulse_duration: u32,
+}
+
+impl ModuleData for BeaconClientUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn tag_key(&self) -> NameKeyType {
+        self.base.tag_key
+    }
+
+    fn module_name_key(&self) -> NameKeyType {
+        self.base.module_name_key
+    }
+
+    fn facet_mask(&self) -> FacetMask {
+        self.base.facet_mask
+    }
+
+    fn update_phase(&self) -> SleepyUpdatePhase {
+        self.base.update_phase
     }
 }
 

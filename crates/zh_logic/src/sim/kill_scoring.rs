@@ -153,7 +153,7 @@ impl SimContext {
             self.set_experience_and_level(owner, 0);
             for ms in self.behavior_slots(owner) {
                 let mut handled = false;
-                let _ = self.dispatch_module(ms, |m, _, _| {
+                let _ = self.dispatch_hook(Some("undoUpgrade"), ms, |m, _, _| {
                     if let Some(f) = m.as_auto_heal_mut() {
                         f.undo_upgrade();
                         handled = true;

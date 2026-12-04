@@ -56,6 +56,7 @@ python3 scripts/test_build_oracle.py
 python3 scripts/test_pack_wave.py
 python3 scripts/test_check_replays.py
 python3 scripts/test_gen_games.py
+python3 scripts/test_gen_orders.py
 python3 scripts/test_build_rust_engine.py
 python3 scripts/test_gen_engine_sim.py
 python3 scripts/test_module_census.py
@@ -68,6 +69,8 @@ python3 scripts/test_rng_trace.py
 python3 scripts/test_heap_trace.py
 python3 scripts/make_ref_copy.py --self-test
 python3 scripts/progress.py --self-test
+python3 scripts/check_retail_skips.py --self-test
+python3 scripts/check_retail_skips.py
 python3 scripts/check_vendor.py
 python3 scripts/lint_determinism.py
 python3 scripts/port_map.py --check

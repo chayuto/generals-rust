@@ -54,7 +54,7 @@ fn m(m: &Matrix3D) -> String {
 #[test]
 fn every_retail_template_has_the_reference_bones() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

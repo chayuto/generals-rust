@@ -37,7 +37,7 @@ fn pixels(p: &mut Program, renderer: &zh_render::Renderer) -> Vec<u8> {
 #[test]
 fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();

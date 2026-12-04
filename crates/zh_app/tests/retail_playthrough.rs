@@ -54,7 +54,7 @@ fn slot(template: i32, n: i32) -> SlotSetup {
 #[test]
 fn three_hard_ais_play_thirty_thousand_frames() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let setup = SkirmishSetup {
@@ -246,7 +246,7 @@ fn build(app: &mut TestApp, sub: &str) -> Result<ObjectId, String> {
 #[test]
 fn a_human_builds_trains_attacks_and_saves_through_the_bar() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let setup = SkirmishSetup {
@@ -450,7 +450,7 @@ fn play_campaign(retail: &Retail, button: &str, frames: usize) -> Result<String,
 #[test]
 fn the_first_mission_of_each_campaign_plays_through_to_the_next_briefing() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     // `ZH_CAMPAIGN_FRAMES=N` runs each first mission's scripts longer.
@@ -527,14 +527,14 @@ fn play_replay_to_the_end(retail: &Retail, name: &str) -> Result<u32, String> {
 #[test]
 fn replays_play_to_the_end_and_show_the_score_screen() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut failures = Vec::new();
     for name in ["macos_2p_vanilla_map.rep", "linux_6p_custom_map.rep"] {
         let started = std::time::Instant::now();
         match play_replay_to_the_end(&retail, name) {
-            Ok(0) => eprintln!("SKIPPED {name}: its map is not installed"),
+            Ok(0) => zh_common::retail_skip!("{name}: its map is not installed"),
             Ok(frames) => eprintln!("OK {name}: {frames} frames in {:.1}s", started.elapsed().as_secs_f64()),
             Err(e) => {
                 eprintln!("BROKEN {name}: {e}");
@@ -551,7 +551,7 @@ fn replays_play_to_the_end_and_show_the_score_screen() {
 #[test]
 fn a_box_drag_that_ends_at_the_right_edge_selects_the_units_in_it() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let setup = SkirmishSetup {

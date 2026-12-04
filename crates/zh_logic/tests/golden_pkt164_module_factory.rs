@@ -810,7 +810,7 @@ impl BehaviorModule for TestBodyModule {
             DeferredSelfOp::ApplyAdjustedDamage { amount, kill, .. } => {
                 let d = if kill != FALSE { self.health } else { amount };
                 self.prev_health = self.health;
-                self.health = (self.health - d).max(0.0);
+                self.health = (self.health - d).max(0.0); // determinism-ok: test stand-in; a literal bound, no NaN
                 self.deferred_applied.fetch_add(1, Ordering::Relaxed);
             }
             _ => {}
@@ -883,7 +883,7 @@ impl UpdateFacet for TestBodyModule {
 impl BodyFacet for TestBodyModule {
     fn attempt_damage(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, dmg: &mut DamageInfo) {
         self.prev_health = self.health;
-        self.health = (self.health - dmg.input.amount).max(0.0);
+        self.health = (self.health - dmg.input.amount).max(0.0); // determinism-ok: test stand-in; a literal bound, no NaN
     }
 
     fn get_health(&self) -> Real {

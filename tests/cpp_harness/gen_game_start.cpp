@@ -15,6 +15,14 @@
 //       <from> <to> <from left> <from right> <to left> <to right> (x y z each)
 //   deck <list index> <first cell x> <first cell y> <cells across> <cells down>
 //       <per cell: type and connect layer of the bridge layer, then of the ground>
+// With `ZH_DUMP_ORDERS=1`, also what `gen_orders.py` needs to write a human's orders:
+//   human <player index> <science purchase points> <rank> <money>
+//   button <object id> <slot> <command type> <thing> <thing id> <cost> <can build>
+//          <power> <power id> <options>             (the human's objects' command sets)
+//   power <object id> <power> <power id> <science> <science id> <purchase cost>
+//         <can purchase> <has science>             (their special power modules)
+//   makes <structure> <slot> <unit> <unit id> <cost>   (what those structures train)
+//   garrison <object id> <template> <player> <max> <x> <y>   (garrisonable objects)
 
 #include <cstdint>
 #include <cstdio>
@@ -25,12 +33,17 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameClient/ControlBar.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -113,6 +126,68 @@ void write_bridges(FILE* out) {
     }
 }
 
+// The `ZH_DUMP_ORDERS` rows (see the header).
+void write_orders(FILE* out) {
+    for (int i = 0; i < ThePlayerList->getPlayerCount(); ++i) {
+        Player* p = ThePlayerList->getNthPlayer(i);
+        if (p->getPlayerType() != PLAYER_HUMAN) continue;
+        std::fprintf(out, "human\t%d\t%d\t%d\t%u\n", i, p->getSciencePurchasePoints(),
+            p->getRankLevel(), static_cast<unsigned>(p->getMoney()->countMoney()));
+    }
+    for (Object* obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
+        const unsigned id = static_cast<unsigned>(obj->getID());
+        Player* owner = obj->getControllingPlayer();
+        ContainModuleInterface* contain = obj->getContain();
+        if (contain && contain->isGarrisonable()) {
+            const Coord3D* pos = obj->getPosition();
+            std::fprintf(out, "garrison\t%u\t%s\t%d\t%d\t%.1f\t%.1f\n", id,
+                obj->getTemplate()->getName().str(), owner ? owner->getPlayerIndex() : -1,
+                contain->getContainMax(), pos->x, pos->y);
+        }
+        if (!owner || owner->getPlayerType() != PLAYER_HUMAN) continue;
+        const CommandSet* set = TheControlBar ? TheControlBar->findCommandSet(obj->getCommandSetString()) : nullptr;
+        for (int slot = 0; set && slot < MAX_COMMANDS_PER_SET; ++slot) {
+            const CommandButton* button = set->getCommandButton(slot);
+            if (!button) continue;
+            const ThingTemplate* thing = button->getThingTemplate();
+            const SpecialPowerTemplate* power = button->getSpecialPowerTemplate();
+            std::fprintf(out, "button\t%u\t%d\t%d\t%s\t%u\t%d\t%d\t%s\t%u\t%u\n", id, slot,
+                static_cast<int>(button->getCommandType()),
+                thing ? thing->getName().str() : "-",
+                thing ? static_cast<unsigned>(thing->getTemplateID()) : 0u,
+                thing ? thing->calcCostToBuild(owner) : 0,
+                thing ? (owner->canBuild(thing) ? 1 : 0) : 0,
+                power ? power->getName().str() : "-",
+                power ? power->getID() : 0u, button->getOptions());
+            // What a structure this object can build will itself make.
+            if (!thing || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT) continue;
+            const CommandSet* made = TheControlBar->findCommandSet(thing->friend_getCommandSetString());
+            for (int i = 0; made && i < MAX_COMMANDS_PER_SET; ++i) {
+                const CommandButton* b = made->getCommandButton(i);
+                const ThingTemplate* unit = b ? b->getThingTemplate() : nullptr;
+                if (!unit || b->getCommandType() != GUI_COMMAND_UNIT_BUILD) continue;
+                std::fprintf(out, "makes\t%s\t%d\t%s\t%u\t%d\n", thing->getName().str(), i,
+                    unit->getName().str(), static_cast<unsigned>(unit->getTemplateID()),
+                    unit->calcCostToBuild(owner));
+            }
+        }
+        for (BehaviorModule** m = obj->getBehaviorModules(); *m; ++m) {
+            SpecialPowerModuleInterface* sp = (*m)->getSpecialPower();
+            if (!sp) continue;
+            const SpecialPowerTemplate* power = sp->getSpecialPowerTemplate();
+            const ScienceType science = power->getRequiredScience();
+            const bool any = science != SCIENCE_INVALID;
+            std::fprintf(out, "power\t%u\t%s\t%u\t%s\t%d\t%d\t%d\t%d\n", id,
+                power->getName().str(), power->getID(),
+                any ? TheScienceStore->getInternalNameForScience(science).str() : "-",
+                static_cast<int>(science),
+                any ? TheScienceStore->getSciencePurchaseCost(science) : 0,
+                any ? (owner->isCapableOfPurchasingScience(science) ? 1 : 0) : 0,
+                any ? (owner->hasScience(science) ? 1 : 0) : 1);
+        }
+    }
+}
+
 void dump_game_start(const char* path) {
     FILE* out = std::fopen(path, "w");
     if (!out) return;
@@ -158,6 +233,8 @@ void dump_game_start(const char* path) {
         write_object(out, obj);
     }
     write_bridges(out);
+    const char* orders = std::getenv("ZH_DUMP_ORDERS");
+    if (orders && orders[0] == '1') write_orders(out);
     std::fclose(out);
 }
 

@@ -547,7 +547,7 @@ fn first_of(sim: &SimContext, kind: KindOfType, player: Option<i32>) -> Option<O
 #[test]
 fn retail_probe_orders_match_the_reference() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
@@ -555,7 +555,7 @@ fn retail_probe_orders_match_the_reference() {
     loader.load_startup(&fs);
     let replay = PathBuf::from(&user_dir).join("Replays").join(ORDER_GAME);
     let Some(parms) = replay_parms(&fs, &loader, &replay, &game_dir, &user_dir) else {
-        eprintln!("skipped: {ORDER_GAME} is not installed");
+        zh_common::retail_skip!("{ORDER_GAME} is not installed");
         return;
     };
     let bytes = std::fs::read(&replay).expect("replay");
@@ -588,6 +588,7 @@ fn retail_probe_orders_match_the_reference() {
             .with(ReplayArg::location(to.x, to.y, to.z));
         let game = CommandGame {
             scripts: &mut session.state.scripts.engine,
+            players: None,
         };
         dispatch_game_command(sim, game, &mut session.commands, &message);
         rally.push(format!(
@@ -681,7 +682,7 @@ fn machine_lock() -> std::fs::File {
 #[test]
 fn retail_game_frames_match_the_ratchet() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let _turn = machine_lock();
@@ -704,7 +705,7 @@ fn retail_game_frames_match_the_ratchet() {
     });
     for ((game, _), (first, crc)) in chosen.into_iter().zip(results) {
         let Some(first) = first else {
-            eprintln!("skipped: {game} is not installed");
+            zh_common::retail_skip!("{game} is not installed");
             continue;
         };
         for field in field_names() {

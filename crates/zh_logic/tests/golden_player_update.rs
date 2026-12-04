@@ -8,11 +8,14 @@ use std::fmt::Write as _;
 use zh_common::golden_json::{get_str, get_u32};
 use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Region3D};
-use zh_common::types::{TeamId, FALSE, TRUE};
+use zh_common::types::{Bool, TeamId, FALSE, TRUE};
 use zh_common::xfer::{Snapshot, XferSave};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::economy::academy_stats::AcademyPlayerContext;
-use zh_logic::gamelogic::command_target::MSG_ENABLE_RETALIATION_MODE;
+use zh_common::io::recorder::{ReplayArg, ReplayCommand};
+use zh_logic::gamelogic::command_target::{
+    dispatch_command, CommandState, MSG_ENABLE_RETALIATION_MODE,
+};
 use zh_logic::gamelogic::frame::{run_frame, update_players, NoFrameSeams};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::sim::{SimApi, SimContext, SimWorld};
@@ -74,7 +77,7 @@ struct Trial {
     objects: Vec<Option<ObjectSlot>>,
     academy: [String; 3],
     /// The last message posted that has not taken effect.
-    message: Option<(i32, bool)>,
+    message: Option<(i32, Bool)>,
 }
 
 impl Trial {
@@ -158,7 +161,7 @@ impl Trial {
             }
             6 => self.sim.world.local_player_index = a as i32,
             7 => self.sim.rules.global_data.client_retaliation_mode_enabled = u8::from(a != 0),
-            8 => self.sim.set_retaliation_mode(player, b != 0),
+            8 => self.sim.set_retaliation_mode(player, u8::from(b != 0)),
             9 => {
                 self.sim.world.pending_retaliation_mode = self.message.take();
                 self.sim.deliver_local_messages();
@@ -191,7 +194,7 @@ impl Trial {
                 player.energy.get_power_sabotaged_till_frame(),
                 player.money.count_money(),
                 player.money.get_cash_per_minute(),
-                u8::from(player.logical_retaliation_mode),
+                player.logical_retaliation_mode,
                 if academy == *kept { "=" } else { &academy },
             );
             *kept = academy;
@@ -230,7 +233,7 @@ fn player_update_matches_the_reference() {
                     let _ = write!(
                         messages,
                         "{MSG_ENABLE_RETALIATION_MODE}:{player}:{};",
-                        u8::from(on)
+                        on
                     );
                     trial.message = Some((player, on));
                 }
@@ -256,11 +259,37 @@ fn the_message_takes_effect_in_the_next_frame() {
             .player(1)
             .expect("player")
             .logical_retaliation_mode
+            == TRUE
     };
     run_frame(&mut trial.sim, &mut NoFrameSeams);
     assert!(!mode(&trial.sim));
-    assert_eq!(trial.sim.world.pending_retaliation_mode, Some((1, true)));
+    assert_eq!(trial.sim.world.pending_retaliation_mode, Some((1, TRUE)));
     run_frame(&mut trial.sim, &mut NoFrameSeams);
     assert!(mode(&trial.sim));
     assert_eq!(trial.sim.world.pending_retaliation_mode, None);
+}
+
+/// A retail-shaped `MSG_ENABLE_RETALIATION_MODE` (player index 2, flag) read by the
+/// non-retail dispatch stores the index's low byte, 2, as the mode: the reference build
+/// tests the byte against 1 (`ActiveBody::attemptDamage`), so player 2's units never
+/// retaliate, and `Player::update` compares the two bytes, so the local player asks
+/// again (`gen_orders.py` game o1_003: a ranger retaliated at frame 6456 on the port).
+#[test]
+fn an_index_read_as_the_flag_leaves_retaliation_off() {
+    let mut trial = Trial::new(&objects_ini(), 0);
+    trial.sim.world.local_player_index = 1;
+    let msg = ReplayCommand::new(MSG_ENABLE_RETALIATION_MODE, 1)
+        .with(ReplayArg::integer(2))
+        .with(ReplayArg::boolean(true));
+    dispatch_command(&mut trial.sim, &mut CommandState::default(), &msg);
+    let byte = |sim: &SimContext| {
+        sim.world.players.player(1).expect("player").logical_retaliation_mode
+    };
+    if cfg!(feature = "retail-crc") {
+        assert_eq!(byte(&trial.sim), TRUE);
+        return;
+    }
+    assert_eq!(byte(&trial.sim), 2);
+    run_frame(&mut trial.sim, &mut NoFrameSeams);
+    assert_eq!(trial.sim.world.pending_retaliation_mode, Some((1, TRUE)));
 }

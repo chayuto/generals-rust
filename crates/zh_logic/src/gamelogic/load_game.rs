@@ -367,7 +367,7 @@ pub fn load_blocks(
         } else {
             XferLoad::new(payload)
         };
-        load_extra(sim, parts.scripts, &mut x).map_err(|error| LoadError::Block {
+        load_extra(sim, parts.scripts, parts.teams, &mut x).map_err(|error| LoadError::Block {
             block: EXTRA_BLOCK.to_owned(),
             error,
         })?;

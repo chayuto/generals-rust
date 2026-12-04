@@ -78,11 +78,11 @@ fn distance(a: Coord3D, b: Coord3D) -> f32 {
 #[test]
 fn a_selected_unit_given_a_move_order_moves_in_the_logic() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(setup) = setup_from_replay(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let mut app = retail.start_skirmish(&setup, 1280, 720, false).unwrap();
@@ -158,7 +158,7 @@ fn a_selected_unit_given_a_move_order_moves_in_the_logic() {
 #[test]
 fn a_selected_unit_shows_its_health_bar_in_the_frame() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = zh_render::Renderer::new() else {
@@ -166,7 +166,7 @@ fn a_selected_unit_shows_its_health_bar_in_the_frame() {
         return;
     };
     let Some(setup) = setup_from_replay(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     const SIZE: (u32, u32) = (640, 360);

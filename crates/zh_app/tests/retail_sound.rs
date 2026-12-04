@@ -16,7 +16,7 @@ const REPLAY: &str = "macos_2p_vanilla_map.rep";
 #[test]
 fn real_events_decode_to_buffers_that_are_not_silent() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let loader = retail.loader();
@@ -126,7 +126,7 @@ fn real_events_decode_to_buffers_that_are_not_silent() {
 #[test]
 fn a_music_track_decodes_from_mp3() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let loader = retail.loader();
@@ -158,18 +158,18 @@ fn a_music_track_decodes_from_mp3() {
         break;
     }
     if tried == 0 {
-        eprintln!("skipped: no music track is installed");
+        zh_common::retail_skip!("no music track is installed");
     }
 }
 
 #[test]
 fn a_replay_through_the_app_plays_sounds_into_a_null_output() {
     let Ok(mut retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     retail.audio = AudioConfig {

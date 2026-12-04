@@ -482,7 +482,7 @@ fn run_event(
 #[test]
 fn retail_gadgets_behave_as_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

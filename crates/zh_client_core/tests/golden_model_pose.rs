@@ -49,7 +49,7 @@ fn pose_digest(poses: &[Pose]) -> u64 {
 #[test]
 fn every_retail_animation_poses_as_the_reference() {
     let Some(dir) = common::game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

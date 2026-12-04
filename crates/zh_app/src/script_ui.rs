@@ -51,6 +51,24 @@ pub struct Popup {
     pub pause: bool,
 }
 
+/// What the scripts ask of the named timers on the screen (`InGameUI::addNamedTimer`,
+/// `removeNamedTimer`, `showNamedTimerDisplay`), in order; the shell takes them with
+/// [`ScriptClient::take_timer_commands`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum TimerCommand {
+    /// `doDisplayCountdownTimer` (`countdown`) and `doDisplayCounter`: the counter's name and
+    /// the label of its text (`TheGameText->fetch`).
+    Add {
+        name: String,
+        label: String,
+        countdown: bool,
+    },
+    /// `doHideCountdownTimer` and `doHideCounter`.
+    Remove(String),
+    /// `doEnableCountdownTimerDisplay` and `doDisableCountdownTimerDisplay`.
+    Show(bool),
+}
+
 /// The client's state of the scripts.
 #[derive(Debug, Default)]
 pub struct ScriptClient {
@@ -63,6 +81,8 @@ pub struct ScriptClient {
     pub tether: Option<String>,
     /// The popup messages the scripts asked for, in order.
     pub popups: Vec<Popup>,
+    /// The named timer actions not yet taken.
+    timer_commands: Vec<TimerCommand>,
     /// The actions that moved the view or locked the input, by type, for a test to look at.
     pub applied: Vec<i32>,
 }
@@ -114,6 +134,11 @@ impl ScriptClient {
         if let Some(pos) = self.tether.as_deref().and_then(object) {
             view.look_at(pos);
         }
+    }
+
+    /// The named timer actions made since the last call.
+    pub fn take_timer_commands(&mut self) -> Vec<TimerCommand> {
+        std::mem::take(&mut self.timer_commands)
     }
 
     /// The position the view will have when the move in progress ends.
@@ -188,6 +213,23 @@ impl ScriptClient {
                     width: int(3),
                     pause: int(4) != 0,
                 });
+            }
+            at::DISPLAY_COUNTDOWN_TIMER | at::DISPLAY_COUNTER => {
+                self.timer_commands.push(TimerCommand::Add {
+                    name: text(p, 0).to_owned(),
+                    label: text(p, 1).to_owned(),
+                    countdown: kind == at::DISPLAY_COUNTDOWN_TIMER,
+                });
+            }
+            at::HIDE_COUNTDOWN_TIMER | at::HIDE_COUNTER => {
+                self.timer_commands
+                    .push(TimerCommand::Remove(text(p, 0).to_owned()));
+            }
+            at::ENABLE_COUNTDOWN_TIMER_DISPLAY => {
+                self.timer_commands.push(TimerCommand::Show(true));
+            }
+            at::DISABLE_COUNTDOWN_TIMER_DISPLAY => {
+                self.timer_commands.push(TimerCommand::Show(false));
             }
             at::DISABLE_INPUT => self.input_locked = true,
             at::ENABLE_INPUT => self.input_locked = false,
@@ -451,5 +493,44 @@ mod tests {
         let mut p = parm("", 0.0);
         p.int_val = value;
         p
+    }
+
+    #[test]
+    fn named_timer_actions_are_kept_in_order_for_the_shell() {
+        let mut c = ScriptClient::default();
+        let ui = vec![
+            ScriptUiCommand::Action(
+                at::DISPLAY_COUNTDOWN_TIMER,
+                vec![parm("Wave", 0.0), parm("SCRIPT:Wave", 0.0)],
+            ),
+            ScriptUiCommand::Action(
+                at::DISPLAY_COUNTER,
+                vec![parm("Kills", 0.0), parm("SCRIPT:Kills", 0.0)],
+            ),
+            ScriptUiCommand::Action(at::HIDE_COUNTER, vec![parm("Kills", 0.0)]),
+            ScriptUiCommand::Action(at::DISABLE_COUNTDOWN_TIMER_DISPLAY, vec![]),
+            ScriptUiCommand::Action(at::ENABLE_COUNTDOWN_TIMER_DISPLAY, vec![]),
+        ];
+        let mut v = view();
+        c.pump(&ui, &mut v, &|_| None, &|_| None);
+        assert_eq!(
+            c.take_timer_commands(),
+            vec![
+                TimerCommand::Add {
+                    name: "Wave".into(),
+                    label: "SCRIPT:Wave".into(),
+                    countdown: true
+                },
+                TimerCommand::Add {
+                    name: "Kills".into(),
+                    label: "SCRIPT:Kills".into(),
+                    countdown: false
+                },
+                TimerCommand::Remove("Kills".into()),
+                TimerCommand::Show(false),
+                TimerCommand::Show(true),
+            ]
+        );
+        assert!(c.take_timer_commands().is_empty());
     }
 }

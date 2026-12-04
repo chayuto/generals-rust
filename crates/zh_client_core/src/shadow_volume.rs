@@ -142,7 +142,7 @@ pub fn extrude_edges(edges: &[(V3, V3)], light: V3, floor_z: f32) -> Vec<V3> {
         // point is already under it).
         let drop = light[2] - p[2];
         let scale = if drop > 1e-3 {
-            ((p[2] - floor_z).max(0.0) + SHADOW_EXTRUSION_BUFFER) / drop
+            ((p[2] - floor_z).max(0.0) + SHADOW_EXTRUSION_BUFFER) / drop // determinism-ok: client drawing, not logic; a literal bound
         } else {
             0.0
         };

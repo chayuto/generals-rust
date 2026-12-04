@@ -72,7 +72,7 @@ fn window_and_module_names_without_game_data() {
 #[test]
 fn every_key_of_the_engine_start() {
     let Some((game_dir, _)) = support::retail_dirs() else {
-        eprintln!("skipped: no retail data");
+        zh_common::retail_skip!("no retail data");
         return;
     };
     let host = OsDiskFileHost;

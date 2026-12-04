@@ -381,6 +381,7 @@ fn the_recorded_order_buys_the_science() {
     let mut state = CommandState::default();
     let parts = CommandGame {
         scripts: &mut game.scripts,
+        players: None,
     };
     dispatch_game_command(&mut game.sim, parts, &mut state, &message);
     let player = game.sim.world.players.player(1).expect("player");

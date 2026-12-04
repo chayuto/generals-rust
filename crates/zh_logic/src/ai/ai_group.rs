@@ -629,8 +629,7 @@ fn ground_height(sim: &SimContext, x: Real, y: Real) -> Real {
 }
 
 fn map_extent(sim: &SimContext, maximum_pathfind: bool) -> Region3D {
-    let fallback = sim.terrain_extent();
-    ai_seams(sim).map_extent(fallback, maximum_pathfind)
+    crate::ai::seams::map_extent(sim, maximum_pathfind)
 }
 
 /// `clampToMap`: one cell inside the extent a player of this kind may use.

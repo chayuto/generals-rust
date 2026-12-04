@@ -116,6 +116,20 @@ impl<L: Logic> App<L> {
             .logic
             .sim()
             .map_or(0, |s| s.world.players.local_player());
+        // The new game's logs start empty, and its terrain may be another map's: what the
+        // effects remember of the old game (their read positions in the logs, the systems in
+        // flight) and the scene are made again.
+        if let Some(e) = self.effects.as_mut() {
+            e.reset_for_new_game();
+        }
+        if let Some(bar) = self.control_bar.as_mut() {
+            bar.events_drained();
+        }
+        if let (Some(scene), Some(sim), Some(map)) =
+            (self.scene.as_ref(), self.logic.sim(), self.logic.map_bytes())
+        {
+            self.scene = Some(scene.rebuilt(map, &sim.rules)?);
+        }
         Ok(())
     }
 

@@ -13,6 +13,7 @@ use crate::pathfinder::path::Path;
 use crate::rules::combat_types::LocomotorSurfaceTypeMask;
 use crate::sim::SimView;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use zh_common::core::state_machine::{StateExitType, StateId, StateReturnType};
 use zh_common::math::{Coord3D, ICoord2D, Region3D};
@@ -369,12 +370,39 @@ pub trait AiSeams: Send {
     fn offer_team_target(&mut self, _owner: ObjectId, _victim: ObjectId) {}
     /// The team forgets `victim` if it is its common target.
     fn drop_team_target(&mut self, _owner: ObjectId, _victim: ObjectId) {}
+
+    /// Diagnostics: told the name of every method before it is called through
+    /// [`SeamsGuard`]. Not part of the game state.
+    fn note_call(&mut self, _method: &'static str) {}
+
+    /// Diagnostics: the calls counted by [`AiSeams::note_call`], by method name.
+    fn call_counts(&self) -> Vec<(&'static str, u64)> {
+        Vec::new()
+    }
 }
 
 /// A world without any of the code behind [`AiSeams`].
 pub struct NoAiSeams;
 
 impl AiSeams for NoAiSeams {}
+
+/// The seams of a real game: the answers of [`NoAiSeams`], with every call counted
+/// by method so that a run can show which constant stand-ins it reached. The counts
+/// are diagnostics, outside the CRC and the save.
+#[derive(Default)]
+pub struct CountedNoAiSeams {
+    calls: BTreeMap<&'static str, u64>,
+}
+
+impl AiSeams for CountedNoAiSeams {
+    fn note_call(&mut self, method: &'static str) {
+        *self.calls.entry(method).or_insert(0) += 1;
+    }
+
+    fn call_counts(&self) -> Vec<(&'static str, u64)> {
+        self.calls.iter().map(|(&k, &v)| (k, v)).collect()
+    }
+}
 
 /// The seams as [`crate::sim::SimContext`] holds them.
 pub type SharedAiSeams = Arc<Mutex<dyn AiSeams>>; // determinism-ok: single-threaded handle to unported code, not simulation state
@@ -401,7 +429,9 @@ macro_rules! forward {
     ($($name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
         impl SeamsGuard {
             $(pub fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                lock(&self.0).$name($($arg),*)
+                let mut seams = lock(&self.0);
+                seams.note_call(stringify!($name));
+                seams.$name($($arg),*)
             })*
         }
     };
@@ -458,11 +488,11 @@ impl LocomotorSeams for SeamsGuard {
         surfaces: LocomotorSurfaceTypeMask,
         pos: &Coord3D,
     ) -> Bool {
-        lock(&self.0).valid_movement_terrain(layer, surfaces, pos)
+        SeamsGuard::valid_movement_terrain(self, layer, surfaces, pos)
     }
 
     fn ground_or_structure_height(&mut self, x: Real, y: Real) -> Real {
-        lock(&self.0).ground_or_structure_height(x, y)
+        SeamsGuard::ground_or_structure_height(self, x, y)
     }
 }
 
@@ -477,6 +507,49 @@ pub fn bridge_attack_points(
         Some(points) => points,
         None => ai_seams(sim).bridge_attack_points(id, pos),
     }
+}
+
+/// `TerrainLogic::getExtent`, or `getMaximumPathfindExtent` when `maximum_pathfind`:
+/// from the map's boundaries when the world has a terrain logic, else from the seams
+/// (a test's tape; the default is the partition's extent).
+pub fn map_extent(sim: &(impl SimView + ?Sized), maximum_pathfind: bool) -> Region3D {
+    match sim.terrain().terrain_logic() {
+        Some(t) if maximum_pathfind => t.maximum_pathfind_extent(),
+        Some(t) => t.extent(),
+        None => ai_seams(sim).map_extent(sim.terrain_extent(), maximum_pathfind),
+    }
+}
+
+/// Whether the [`NoAiSeams`] answer of `method` is also the reference's answer in a
+/// real game, because the port does that work itself: a hook whose default leaves
+/// the question to the port (`replaces_*`, `next_mood_target`, `closest_repulsor`,
+/// `can_act_on`), a recorder (`group_order`, `begin_assault`, the team targets), or
+/// a question the port answers first and asks the seam only for a harness
+/// (`sneaky_targeting_offset` after the jet's own answer; the base
+/// `getSneakyTargetingOffset` is FALSE, and `is_aircraft_that_adjusts_destination`,
+/// whose real check and adjustment `SimApi::adjust_aircraft_target` makes). Every
+/// other method counted in a real game is a gap: its constant replaces engine code.
+pub fn is_tap(method: &str) -> bool {
+    matches!(
+        method,
+        "replaces_searches"
+            | "replaces_attack_path"
+            | "replaces_state"
+            | "next_mood_target"
+            | "closest_repulsor"
+            | "can_act_on"
+            | "group_order"
+            | "begin_assault"
+            | "offer_team_target"
+            | "drop_team_target"
+            | "sneaky_targeting_offset"
+            | "is_aircraft_that_adjusts_destination"
+    )
+}
+
+/// The calls counted by the seams of `sim` (see [`CountedNoAiSeams`]).
+pub fn seam_call_counts(seams: &SharedAiSeams) -> Vec<(&'static str, u64)> {
+    lock(seams).call_counts()
 }
 
 pub fn ai_seams(sim: &(impl SimView + ?Sized)) -> SeamsGuard {

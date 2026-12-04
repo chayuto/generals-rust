@@ -21,12 +21,20 @@ use zh_logic::sim::{SimContext, SimView};
 
 /// `(game directory, user data directory)`, when both exist.
 pub fn retail_dirs() -> Option<(String, String)> {
-    let home = std::env::var("HOME").ok()?;
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    (Path::new(&game).join("INIZH.big").is_file() && Path::new(&user).is_dir())
-        .then_some((game, user))
+    let dirs = (|| {
+        let home = std::env::var("HOME").ok()?;
+        let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
+        let user = std::env::var("ZH_USER_DIR").unwrap_or_else(|_| {
+            format!("{home}/Library/Application Support/GeneralsX/GeneralsZH")
+        });
+        (Path::new(&game).join("INIZH.big").is_file() && Path::new(&user).is_dir())
+            .then_some((game, user))
+    })();
+    if dirs.is_none() {
+        // Fails instead of skipping when ZH_REQUIRE_RETAIL=1.
+        zh_common::retail_skip!("the game is not installed");
+    }
+    dirs
 }
 
 /// The model bones of the installed game's templates, read once per process.

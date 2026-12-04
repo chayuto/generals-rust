@@ -654,6 +654,43 @@ pub fn countdown_color(
     }
 }
 
+/// The named timers of `InGameUI::postDraw`: one line each from the configured position (a
+/// fraction of the display), going up by the font's height; at 0.5 or more of the width the lines
+/// end at the position instead of starting there. A countdown at zero is in the ready font and
+/// flashes. The lines come from [`zh_client_core::in_game_ui::InGameUi::update_named_timers`].
+pub fn draw_named_timers(
+    igu: &zh_client_core::in_game_ui::InGameUi,
+    ui: &mut TextUi,
+    out: &mut Vec<OverlayQuad>,
+) {
+    if igu.named_timers.is_empty() || !igu.show_named_timers {
+        return;
+    }
+    let (dw, dh) = ui.display;
+    let (px, py) = igu.config.named_timer_position;
+    let reverse = px >= 0.5;
+    let start_x = (px * dw as f32) as i32;
+    let mut y = (py * dh as f32) as i32;
+    for info in igu.named_timers.values() {
+        let (name, size, bold) = if info.ready_font {
+            &igu.config.named_timer_ready_font
+        } else {
+            &igu.config.named_timer_normal_font
+        };
+        let font = FontSpec {
+            name: name.clone(),
+            size: ui.adjust_font_size(*size),
+            bold: i32::from(*bold != 0),
+        };
+        let w = ui.size_of(&font, &info.line, 0).0;
+        let x = if reverse { start_x - w } else { start_x };
+        let color = argb(igu.named_timer_color(info) as i32);
+        let style = TextStyle::new(x, y, color, Some([0.0, 0.0, 0.0, 1.0]));
+        ui.draw(&font, &info.line, TextFormat::default(), &style, out);
+        y -= ui.size_of(&font, "A", 0).1;
+    }
+}
+
 /// `InGameUI::postDraw`: the message list (oldest last, from the top left, in the message font
 /// with a black shadow of the message's alpha) and the military caption typed so far.
 pub fn draw_in_game_ui_text(
@@ -709,6 +746,7 @@ pub fn draw_in_game_ui_text(
             }
         }
     }
+    draw_named_timers(igu, ui, out);
     if let Some(s) = &igu.military_subtitle {
         let font = desc_font(&ui.language.military_caption_font.clone(), ui, 12);
         let (_, _, _, a) = color_components(s.color);
