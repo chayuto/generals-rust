@@ -48,7 +48,7 @@ fn with_module<T: 'static, R>(
     modules.extend(object.body_slot);
     let mut act = Some(act);
     modules.iter().find_map(|&ms| {
-        sim.dispatch_module(ms, |module, _, _| {
+        sim.dispatch_hook(Some("withModule"), ms, |module, _, _| {
             let found = module.as_any_mut()?.downcast_mut::<T>()?;
             act.take().map(|act| act(found))
         })

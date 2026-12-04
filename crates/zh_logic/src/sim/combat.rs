@@ -365,7 +365,7 @@ impl SimContext {
                 self.world.modules.set_sidecar(body_slot, sc);
             }
         }
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("attemptDamage"), body_slot, |m, sim, ctx| {
             if let Some(body) = m.as_body_mut() {
                 body.attempt_damage(sim, ctx, dmg);
             }
@@ -396,7 +396,7 @@ impl SimContext {
                 self.world.modules.set_sidecar(body_slot, sc);
             }
         }
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("attemptHealing"), body_slot, |m, sim, ctx| {
             if let Some(body) = m.as_body_mut() {
                 body.attempt_healing(sim, ctx, healing);
             }
@@ -477,7 +477,7 @@ impl SimContext {
                 if caller_slot == Some(ms) {
                     return TRUE;
                 }
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("beginSlowDeath"), ms, |m, sim, ctx| {
                     if let Some(sd) = m.as_slow_death_mut() {
                         sd.begin_slow_death(sim, ctx, dmg);
                     }
@@ -971,7 +971,7 @@ impl SimContext {
             })
         });
         if let Some(ms) = found {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("tryToIgnite"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_flammable_mut() {
                     f.try_to_ignite(sim, ctx);
                 }
@@ -1012,7 +1012,7 @@ impl SimContext {
         let Some(body_slot) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
             return;
         };
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("internalChangeHealth"), body_slot, |m, sim, ctx| {
             if let Some(body) = m.as_body_mut() {
                 body.internal_change_health(sim, ctx, delta);
             }
@@ -1027,7 +1027,7 @@ impl SimContext {
     ) {
         for ms in self.behavior_slots(owner) {
             let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setScootParms"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_land_mine_mut() {
                     f.set_scoot_parms(sim, ctx, start, end);
                     handled = true;
@@ -1213,7 +1213,7 @@ impl SimContext {
                 .payload(ms)
                 .is_some_and(|p| p.module_name_key() == bone_fx_key);
             if is_bfx {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("changeBodyDamageState"), ms, |m, sim, ctx| {
                     if let Some(upd) = m.as_update_mut() {
                         upd.change_body_damage_state(sim, ctx, old_state, new_state);
                     }
@@ -1266,7 +1266,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("doStatusDamage"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.do_status_damage(sim, ctx, status, duration);
             }
@@ -1287,7 +1287,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("startDefectionTimer"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.start_defection_timer(sim, ctx, detection_frames, with_fx);
             }
@@ -1308,7 +1308,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("doTempWeaponBonus"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.do_temp_weapon_bonus(sim, ctx, bonus_type, duration);
             }
@@ -1334,7 +1334,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("sleepUntil"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.sleep_until(sim, ctx, until_frame);
             }
@@ -1399,7 +1399,7 @@ impl SimContext {
                 .push_deferred_op(bs, DeferredSelfOp::SetArmorSetFlag { flag, set });
             return;
         }
-        let _ = self.dispatch_module(bs, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setArmorSetFlag"), bs, |m, _, _| {
             if let Some(b) = m.as_body_mut() {
                 if set != FALSE {
                     b.set_armor_set_flag(flag);
@@ -1510,7 +1510,7 @@ impl SimContext {
             );
             return;
         }
-        let _ = self.dispatch_module(bs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("setMaxHealth"), bs, |m, sim, ctx| {
             if let Some(b) = m.as_body_mut() {
                 b.set_max_health(sim, ctx, new_max, change_type);
             }
@@ -1531,7 +1531,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("shotFiredBy"), ms, |m, sim, ctx| {
             if let Some(tracker) = m.as_firing_tracker_mut() {
                 tracker.shot_fired_by(sim, ctx, fired, victim);
             }
@@ -1546,7 +1546,7 @@ impl SimContext {
             .get(victim)
             .and_then(|o| o.land_mine_slot);
         if let Some(ms) = land_mine {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("disarm"), ms, |m, sim, ctx| {
                 if let Some(mine) = m.as_land_mine_mut() {
                     mine.disarm(sim, ctx);
                 }
@@ -1614,7 +1614,7 @@ impl SimContext {
             .get(stream)
             .map_or_else(Vec::new, |o| o.behaviors.iter().map(|&(s, _)| s).collect());
         for ms in slots {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
+            let found = self.dispatch_hook(Some("setPosition"), ms, |m, sim, ctx| {
                 let Some(update) = m
                     .as_any_mut()
                     .and_then(|a| a.downcast_mut::<ProjectileStreamUpdate>())
@@ -1698,7 +1698,7 @@ impl SimContext {
                 .push_deferred_op(bs, DeferredSelfOp::SetCrushed { front, back });
             return;
         }
-        let _ = self.dispatch_module(bs, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setFrontCrushed"), bs, |m, _, _| {
             if let Some(b) = m.as_body_mut() {
                 if let Some(f) = front {
                     b.set_front_crushed(f);
@@ -1721,7 +1721,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setDamageState"), bs, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.set_damage_state(sim, ctx, new_state);
                 }
@@ -1745,7 +1745,7 @@ impl SimContext {
         if let Some(handled) = self.call_ai_projectile(ms, &ProjectileCall::Collide(other)) {
             return handled;
         }
-        self.dispatch_module(ms, |m, sim, ctx| {
+        self.dispatch_hook(Some("projectileHandleCollision"), ms, |m, sim, ctx| {
             m.as_projectile_mut()
                 .map_or(FALSE, |p| p.projectile_handle_collision(sim, ctx, other))
         })
@@ -1787,7 +1787,7 @@ impl SimContext {
             if self.call_ai_projectile(ps, &call).is_some() {
                 return;
             }
-            let _ = self.dispatch_module(ps, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("projectileLaunchAtObjectOrPosition"), ps, |m, sim, ctx| {
                 if let Some(p) = m.as_projectile_mut() {
                     p.projectile_launch_at_object_or_position(
                         sim,
@@ -1830,7 +1830,7 @@ impl SimContext {
         if self.call_ai_projectile(ps, &call).is_some() {
             return TRUE;
         }
-        let _ = self.dispatch_module(ps, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("projectileFireAtObjectOrPosition"), ps, |m, sim, ctx| {
             if let Some(p) = m.as_projectile_mut() {
                 p.projectile_fire_at_object_or_position(
                     sim,
@@ -1870,7 +1870,7 @@ impl SimContext {
             .and_then(|o| o.countermeasures_slot)
         {
             if !self.world.modules.is_executing(cm_slot) {
-                let _ = self.dispatch_module(cm_slot, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("reportMissileForCountermeasures"), cm_slot, |m, sim, ctx| {
                     if let Some(cm) = m.as_countermeasures_mut() {
                         cm.report_missile_for_countermeasures(sim, ctx, missile);
                     }
@@ -1892,7 +1892,7 @@ impl SimContext {
             {
                 return;
             }
-            let _ = self.dispatch_module(ps, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setFramesTillCountermeasureDiversionOccurs"), ps, |m, _, _| {
                 if let Some(p) = m.as_projectile_mut() {
                     p.set_frames_till_countermeasure_diversion_occurs(frames);
                 }
@@ -1908,7 +1908,7 @@ impl SimContext {
             .and_then(|o| o.countermeasures_slot);
         if let Some(ms) = slot {
             if !self.world.modules.is_executing(ms) {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("reloadCountermeasures"), ms, |m, sim, ctx| {
                     if let Some(cm) = m.as_countermeasures_mut() {
                         cm.reload_countermeasures(sim, ctx);
                     }
@@ -1929,7 +1929,7 @@ impl SimContext {
         if self.world.modules.is_executing(ms) {
             return ObjectId::INVALID;
         }
-        self.dispatch_module(ms, |m, sim, ctx| {
+        self.dispatch_hook(Some("calculateCountermeasureToDivertTo"), ms, |m, sim, ctx| {
             m.as_countermeasures_mut().map_or(ObjectId::INVALID, |cm| {
                 cm.calculate_countermeasure_to_divert_to(sim, ctx, victim)
             })
@@ -1949,7 +1949,7 @@ impl SimContext {
         if self.call_ai_projectile(ms, &ProjectileCall::Jam).is_some() {
             return;
         }
-        let _ = self.dispatch_module(ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("projectileNowJammed"), ms, |m, _, _| {
             if let Some(p) = m.as_projectile_mut() {
                 p.projectile_now_jammed();
             }
@@ -1977,7 +1977,7 @@ impl SimContext {
 
     pub(super) fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(body, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setIndestructible"), body, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.set_indestructible(sim, ctx, indestructible);
                 }
@@ -2007,7 +2007,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setInitialHealth"), bs, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.set_initial_health(sim, ctx, initial_percent);
                 }
@@ -2026,7 +2026,7 @@ impl SimContext {
                 .push_deferred_op(ms, DeferredSelfOp::ApplyDamageScalar(scalar));
             return;
         }
-        let _ = self.dispatch_module(ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("applyDamageScalar"), ms, |m, _, _| {
             if let Some(body) = m.as_body_mut() {
                 body.apply_damage_scalar(scalar);
             }
@@ -2035,7 +2035,7 @@ impl SimContext {
 
     pub(super) fn body_evaluate_visual_condition(&mut self, owner: ObjectSlot) {
         if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(body, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("evaluateVisualCondition"), body, |m, sim, ctx| {
                 if let Some(body) = m.as_body_mut() {
                     body.evaluate_visual_condition(sim, ctx);
                 }
@@ -2054,7 +2054,7 @@ impl SimContext {
         let Some(ms) = self.module_by_name(owner, "ToppleUpdate") else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("isAbleToBeToppled"), ms, |m, sim, ctx| {
             if let Some(t) = m.as_topple_mut() {
                 if t.is_able_to_be_toppled() != FALSE {
                     t.apply_toppling_force(sim, ctx, direction, speed, options);

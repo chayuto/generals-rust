@@ -1650,7 +1650,7 @@ fn with_spawn(
     if sim.world.modules.is_executing(module) {
         return;
     }
-    let _ = sim.dispatch_module(module, |m, sim, ctx| {
+    let _ = sim.dispatch_hook(Some("withSpawn"), module, |m, sim, ctx| {
         if let Some(spawn) = m.as_spawn_behavior_mut() {
             f(spawn, sim, ctx);
         }
@@ -1978,7 +1978,7 @@ pub fn group_toggle_overcharge(sim: &mut SimContext, group: GroupId) {
                 .collect()
         });
         for module in modules {
-            let _ = sim.dispatch_module(module, |m, sim, ctx| {
+            let _ = sim.dispatch_hook(Some("toggle"), module, |m, sim, ctx| {
                 if let Some(overcharge) = m.as_overcharge_mut() {
                     overcharge.toggle(sim, ctx);
                 }
@@ -1994,7 +1994,7 @@ pub fn set_attitude(sim: &mut SimContext, group: GroupId, attitude: AttitudeType
             if let Some(ai) = resident_ai(sim, slot) {
                 ai.attitude = attitude;
             } else {
-                let _ = sim.dispatch_module(module, |m, _, _| {
+                let _ = sim.dispatch_hook(Some("setAttitude"), module, |m, _, _| {
                     if let Some(ai) = m.as_ai_mut() {
                         ai.set_attitude(attitude);
                     }
@@ -2240,7 +2240,7 @@ pub fn group_override_special_power_destination(
                 .is_some_and(|u| u.has_overridable_destination_active() != FALSE)
         });
         if let Some(ms) = active {
-            let _ = sim.dispatch_module(ms, |m, sim, ctx| {
+            let _ = sim.dispatch_hook(Some("setSpecialPowerOverridableDestination"), ms, |m, sim, ctx| {
                 if let Some(update) = m.as_special_power_update_mut() {
                     update.set_special_power_overridable_destination(sim, ctx, location);
                 }

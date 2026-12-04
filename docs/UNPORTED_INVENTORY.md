@@ -824,7 +824,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - not-needed: comment: A checkpoint of the frame that first reached unported code is already suspect, and without `--keep-going` it is not printed.
 - not-needed: comment: Reports each kind of unported code the first time the game reaches it.
 - not-needed: comment: The exit status of a game that reached unported code.
-- not-needed: comment: `Ok(true)` when it reached unported code.
 - not-needed: string: zh-sim: UNPORTED at {at}: {what}
 - not-needed: string: zh-sim: frame steps with no port: {}
 - not-needed: string: zh-sim: unported code reached (kind: times):

@@ -176,7 +176,7 @@ impl SimContext {
             let charged = power
                 .and_then(|(id, _)| self.find_special_power_module(slot, id))
                 .and_then(|module| {
-                    self.dispatch_module(module, |m, sim, ctx| {
+                    self.dispatch_hook(Some("getPercentReady"), module, |m, sim, ctx| {
                         m.as_special_power_mut()
                             .map(|sp| sp.get_percent_ready(sim, ctx))
                     })

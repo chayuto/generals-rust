@@ -83,7 +83,7 @@ pub fn science_added_to_world(sim: &mut SimContext, index: Int, science: Science
         .map(|&(module, _)| module)
         .collect();
     for module in modules {
-        let _ = sim.dispatch_module(module, |m, sim, ctx| {
+        let _ = sim.dispatch_hook(Some("getRequiredScience"), module, |m, sim, ctx| {
             let Some(power) = m.as_special_power_mut() else {
                 return;
             };

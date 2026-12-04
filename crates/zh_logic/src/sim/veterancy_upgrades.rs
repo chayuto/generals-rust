@@ -374,7 +374,7 @@ impl SimContext {
                     .modules
                     .push_deferred_op(ms, DeferredSelfOp::UpgradeResetKey(upgrade_key));
             } else {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("resetUpgrade"), ms, |m, sim, ctx| {
                     if let Some(u) = m.as_upgrade_mut() {
                         let _ = u.reset_upgrade(sim, ctx, &upgrade_mask);
                     }
@@ -434,7 +434,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("isAlreadyUpgraded"), ms, |m, sim, ctx| {
                 if let Some(u) = m.as_upgrade_mut() {
                     if u.is_already_upgraded() == FALSE {
                         let _ = u.attempt_upgrade(sim, ctx, mask);
@@ -453,7 +453,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("resetUpgrade"), ms, |m, sim, ctx| {
                 if let Some(u) = m.as_upgrade_mut() {
                     let _ = u.reset_upgrade(sim, ctx, mask);
                 }

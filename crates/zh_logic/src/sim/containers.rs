@@ -317,7 +317,7 @@ impl SimContext {
     }
 
     pub(super) fn exit_special_ability(&mut self, module: ModuleSlot, cleanup: Bool) {
-        let _ = self.dispatch_module(module, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("onExit"), module, |m, sim, ctx| {
             if let Some(f) = m.as_special_power_update_mut() {
                 f.on_exit(sim, ctx, cleanup);
             }
@@ -334,7 +334,7 @@ impl SimContext {
             return None;
         }
         // The callers pass no template and no particular object.
-        self.dispatch_module(es, |m, sim, ctx| {
+        self.dispatch_hook(Some("reserveDoorForExit"), es, |m, sim, ctx| {
             m.as_exit_mut()
                 .map(|e| e.reserve_door_for_exit(sim, ctx, ThingTemplateId(0), None))
         })
@@ -348,7 +348,7 @@ impl SimContext {
         }
         if let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) {
             if !self.world.modules.is_executing(cs) {
-                let _ = self.dispatch_module(cs, |m, _, _| {
+                let _ = self.dispatch_hook(Some("setPassengerAllowedToFire"), cs, |m, _, _| {
                     if let Some(c) = m.as_contain_mut() {
                         c.set_passenger_allowed_to_fire(allowed);
                     }
@@ -366,7 +366,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("ejectPilotDying"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_die_mut() {
                     d.eject_pilot_dying(sim, ctx);
                 }
@@ -390,7 +390,7 @@ impl SimContext {
                 .push_deferred_op(cs, DeferredSelfOp::ContainAdd(passenger));
             return;
         }
-        let _ = self.dispatch_module(cs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("addToContain"), cs, |m, sim, ctx| {
             if let Some(c) = m.as_contain_mut() {
                 c.add_to_contain(sim, ctx, passenger);
             }
@@ -421,7 +421,7 @@ impl SimContext {
             );
             return;
         }
-        let _ = self.dispatch_module(cs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("removeFromContain"), cs, |m, sim, ctx| {
             if let Some(c) = m.as_contain_mut() {
                 c.remove_from_contain(sim, ctx, passenger, expose_stealthed);
             }
@@ -444,7 +444,7 @@ impl SimContext {
                 .push_deferred_op(cs, DeferredSelfOp::ContainRemoveAll { expose_stealthed });
             return;
         }
-        let _ = self.dispatch_module(cs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("removeAllContained"), cs, |m, sim, ctx| {
             if let Some(c) = m.as_contain_mut() {
                 c.remove_all_contained(sim, ctx, expose_stealthed);
             }
@@ -461,7 +461,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_module(cs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("killAllContained"), cs, |m, sim, ctx| {
                 if let Some(c) = m.as_contain_mut() {
                     c.kill_all_contained(sim, ctx);
                 }
@@ -483,7 +483,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_module(cs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("harmAndForceExitAllContained"), cs, |m, sim, ctx| {
                 if let Some(c) = m.as_contain_mut() {
                     c.harm_and_force_exit_all_contained(sim, ctx, dmg);
                 }
@@ -511,7 +511,7 @@ impl SimContext {
         let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return FALSE;
         };
-        let _ = self.dispatch_module(cs, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setOverrideDestination"), cs, |m, _, _| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.set_override_destination(pos);
             }
@@ -530,7 +530,7 @@ impl SimContext {
             return;
         };
         for ms in modules {
-            let _ = self.dispatch_module(ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setMinefieldTarget"), ms, |m, _, _| {
                 if let Some(mines) = m.as_generate_minefield_mut() {
                     mines.set_minefield_target(Some(pos));
                 } else if let Some(bomb) = m
@@ -555,7 +555,7 @@ impl SimContext {
             return FALSE;
         };
         let mut found = FALSE;
-        let _ = self.dispatch_module(ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setOriginalTeam"), ms, |m, _, _| {
             if let Some(c) = m.as_cave_mut() {
                 c.set_original_team(team);
                 found = TRUE;
@@ -589,7 +589,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_module(cs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("recalcApparentControllingPlayer"), cs, |m, sim, ctx| {
                 if let Some(c) = m.as_contain_mut() {
                     c.recalc_apparent_controlling_player(sim, ctx);
                 }
@@ -612,7 +612,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(es) {
-            let _ = self.dispatch_module(es, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("exitObjectByBudding"), es, |m, sim, ctx| {
                 if let Some(e) = m.as_exit_mut() {
                     e.exit_object_by_budding(sim, ctx, new_obj, bud_host);
                 }
@@ -637,7 +637,7 @@ impl SimContext {
             return FALSE;
         }
         Bool::from(
-            self.dispatch_module(cs, |m, sim, ctx| f(m, sim, ctx))
+            self.dispatch_hook(Some("withContain"), cs, |m, sim, ctx| f(m, sim, ctx))
                 .is_ok(),
         )
     }
@@ -664,7 +664,7 @@ impl SimContext {
             return;
         }
         let mut waiting = None;
-        let _ = self.dispatch_module(cs, |m, _, _| {
+        let _ = self.dispatch_hook(Some("onObjectWantsToEnterOrExit"), cs, |m, _, _| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.on_object_wants_to_enter_or_exit(obj, wants);
                 waiting = Some(contain.has_objects_wanting_to_enter_or_exit() != FALSE);
@@ -697,7 +697,7 @@ impl SimContext {
                 .push_deferred_op(cs, DeferredSelfOp::ContainProcessDamage(percent_damage));
             return;
         }
-        let _ = self.dispatch_module(cs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("processDamageToContained"), cs, |m, sim, ctx| {
             if let Some(c) = m.as_contain_mut() {
                 c.process_damage_to_contained(sim, ctx, percent_damage);
             }
@@ -725,7 +725,7 @@ impl SimContext {
             return;
         }
         if !self.world.modules.is_executing(es) {
-            let _ = self.dispatch_module(es, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("exitObjectViaDoor"), es, |m, sim, ctx| {
                 if let Some(e) = m.as_exit_mut() {
                     e.exit_object_via_door(sim, ctx, obj, door);
                 }
@@ -752,7 +752,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_module(cs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
                 if let Some(c) = m.as_contain_mut() {
                     c.contain_react_to_transform_change(sim, ctx);
                 }
@@ -764,7 +764,7 @@ impl SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("markAllPassengersDetected"), ms, |m, sim, ctx| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.mark_all_passengers_detected(sim, ctx);
             }
@@ -775,7 +775,7 @@ impl SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("orderAllPassengersToIdle"), ms, |m, sim, ctx| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.order_all_passengers_to_idle(sim, ctx);
             }
@@ -786,7 +786,7 @@ impl SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("orderAllPassengersToHackInternet"), ms, |m, sim, ctx| {
             if let Some(contain) = m.as_contain_mut() {
                 contain.order_all_passengers_to_hack_internet(sim, ctx);
             }

@@ -112,3 +112,17 @@ fn a_replay_prints_checkpoints_and_never_passes_off_unported_code() {
         assert!(stderr.contains("stopped there"), "{stderr}");
     }
 }
+
+/// A short run with `--fail-on-gaps` reaches no hidden gap: it exits 0 and prints the
+/// counts the option checks.
+#[test]
+fn fail_on_gaps_passes_a_run_that_reaches_none() {
+    if !installed() {
+        zh_common::retail_skip!("the game or {REPLAY} is not installed");
+        return;
+    }
+    let (code, _, stderr) = run(zh_sim().args([REPLAY, "--frames", "101", "--fail-on-gaps"]));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stderr.contains("(gaps): 0"), "{stderr}");
+    assert!(!stderr.contains("--fail-on-gaps: the run reached"), "{stderr}");
+}

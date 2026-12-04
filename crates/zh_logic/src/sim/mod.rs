@@ -7,6 +7,7 @@
 //! 3. [`ClientSink`] (write-only visual/audio notifications, no-op in headless simulation)
 
 mod bridges;
+pub mod hidden_gaps;
 mod client_events;
 mod kill_scoring;
 mod load_support;
@@ -2920,7 +2921,7 @@ impl SimContext {
             let mut deck = crate::modules::behavior::flight_deck_behavior::DeckParking::new(self, ctx);
             return Some(f(&mut deck, self, ctx));
         }
-        self.dispatch_module(mod_slot, |m, sim, ctx| {
+        self.dispatch_hook(Some("dispatchParking"), mod_slot, |m, sim, ctx| {
             m.as_parking_place_mut().map(|p| f(p, sim, ctx))
         })
         .ok()

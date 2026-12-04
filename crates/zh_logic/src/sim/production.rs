@@ -180,7 +180,7 @@ impl SimContext {
         f: impl FnOnce(&mut dyn ProductionFacet, &mut dyn SimApi, crate::arena::ModuleContext) -> R,
     ) -> Option<R> {
         let ms = self.production_slot(owner)?;
-        self.dispatch_module(ms, |m, sim, ctx| {
+        self.dispatch_hook(Some("withProduction"), ms, |m, sim, ctx| {
             m.as_production_mut().map(|p| f(p, sim, ctx))
         })
         .ok()
@@ -473,7 +473,7 @@ impl SimContext {
     ) -> ExitDoorType {
         self.exit_module(owner)
             .and_then(|ms| {
-                self.dispatch_module(ms, |m, sim, ctx| {
+                self.dispatch_hook(Some("reserveDoorForExit"), ms, |m, sim, ctx| {
                     m.as_exit_mut()
                         .map(|e| e.reserve_door_for_exit(sim, ctx, tmpl, None))
                 })
@@ -485,7 +485,7 @@ impl SimContext {
 
     pub(super) fn unreserve_exit_door_of(&mut self, owner: ObjectSlot, door: ExitDoorType) {
         if let Some(ms) = self.exit_module(owner) {
-            let _ = self.dispatch_module(ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("unreserveDoorForExit"), ms, |m, _, _| {
                 if let Some(e) = m.as_exit_mut() {
                     e.unreserve_door_for_exit(door);
                 }
@@ -511,7 +511,7 @@ impl SimContext {
             };
             let _ = self.world.modules.push_deferred_op(ms, op);
         } else {
-            let _ = self.dispatch_module(ms, |m, sim, _| {
+            let _ = self.dispatch_hook(Some("setHoldDoorOpen"), ms, |m, sim, _| {
                 if let Some(p) = m.as_production_mut() {
                     p.set_hold_door_open(&*sim, door, hold);
                 }

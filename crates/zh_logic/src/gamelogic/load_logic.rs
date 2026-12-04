@@ -400,7 +400,7 @@ fn load_object(
                 Some(ms) => {
                     let mut sub = reader(&block, wide_chars_32);
                     let read = sim
-                        .dispatch_module(*ms, |module, sim, _| module.xfer(&mut sub, &*sim))
+                        .dispatch_hook(Some("xfer"), *ms, |module, sim, _| module.xfer(&mut sub, &*sim))
                         .unwrap_or(Err(XferError::InvalidData));
                     let left = block.len() - sub.position();
                     match read {
@@ -626,7 +626,7 @@ pub fn load_logic(
         .flat_map(|o| o.behaviors.iter().map(|&(ms, _)| ms))
         .collect();
     for ms in modules {
-        let _ = sim.dispatch_module(ms, |module, sim, ctx| module.load_post_process(sim, ctx));
+        let _ = sim.dispatch_hook(Some("loadPostProcess"), ms, |module, sim, ctx| module.load_post_process(sim, ctx));
     }
     // `GameLogic::loadPostProcess`.
     let highest = loaded.file.iter().map(|o| o.id.0).max().unwrap_or(0);
@@ -662,7 +662,7 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
             continue;
         };
         let mut read = None;
-        let _ = sim.dispatch_module(ai, |module, _, _| {
+        let _ = sim.dispatch_hook(Some("postProcessAiAs"), ai, |module, _, _| {
             let ai = module.as_any_mut().and_then(|any| any.downcast_mut::<AiUpdate>());
             read = ai.map(|ai| (ai.last_command_source, ai.attitude));
         });
@@ -678,7 +678,7 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
             continue;
         };
         let mut waiting = None;
-        let _ = sim.dispatch_module(contain, |module, _, _| {
+        let _ = sim.dispatch_hook(Some("hasObjectsWantingToEnterOrExit"), contain, |module, _, _| {
             if let Some(contain) = module.as_contain_mut() {
                 waiting = Some(contain.has_objects_wanting_to_enter_or_exit() != FALSE);
             }
@@ -695,7 +695,7 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
 /// file, and back.
 fn reverse_tower_lists(sim: &mut SimContext, list: &[(String, String, Option<ModuleSlot>)]) {
     for ms in list.iter().filter_map(|m| m.2) {
-        let _ = sim.dispatch_module(ms, |module, _, _| {
+        let _ = sim.dispatch_hook(Some("reverse"), ms, |module, _, _| {
             let tower = module
                 .as_any_mut()
                 .and_then(|any| any.downcast_mut::<PropagandaTowerBehavior>());

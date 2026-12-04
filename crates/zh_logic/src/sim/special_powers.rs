@@ -38,7 +38,7 @@ impl SimContext {
         self.update_upgrade_modules(charge);
         let mut found = None;
         for ms in self.behavior_slots(charge) {
-            if self.dispatch_module(ms, |m, _, _| m.as_sticky_bomb_mut().is_some()) == Ok(true) {
+            if self.dispatch_hook(Some("boobytrapObject"), ms, |m, _, _| m.as_sticky_bomb_mut().is_some()) == Ok(true) {
                 found = Some(ms);
                 break;
             }
@@ -48,7 +48,7 @@ impl SimContext {
         let mut pos = Coord3D::default();
         geometry.make_random_offset_on_perimeter(&mut pos, &mut self.world.rng);
         let pos = self.world.objects.get(victim)?.thing.transform_point(&pos);
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("initStickyBombWith"), ms, |m, sim, ctx| {
             if let Some(f) = m.as_sticky_bomb_mut() {
                 f.init_sticky_bomb_with(sim, ctx, victim, None, Some(pos));
             }
@@ -140,7 +140,7 @@ impl SimContext {
             }
         }
         if let Some(ms) = module {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("doSpecialPowerAtObject"), ms, |m, sim, ctx| {
                 if let Some(sp) = m.as_special_power_mut() {
                     sp.do_special_power_at_object(sim, ctx, target, command_options);
                 }
@@ -164,7 +164,7 @@ impl SimContext {
                     .modules
                     .push_deferred_op(ms, DeferredSelfOp::SpecialPowerPause { pause });
             } else {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("pauseCountdown"), ms, |m, sim, ctx| {
                     if let Some(sp) = m.as_special_power_mut() {
                         sp.pause_countdown(sim, ctx, pause);
                     }
@@ -310,7 +310,7 @@ impl SimContext {
         bomber: ObjectSlot,
     ) {
         for ms in self.behavior_slots(charge) {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
+            let found = self.dispatch_hook(Some("initStickyBomb"), ms, |m, sim, ctx| {
                 m.as_sticky_bomb_mut()
                     .map(|f| f.init_sticky_bomb(sim, ctx, target, bomber))
                     .is_some()
@@ -323,7 +323,7 @@ impl SimContext {
 
     pub(super) fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
         for ms in self.behavior_slots(charge) {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
+            let found = self.dispatch_hook(Some("detonate"), ms, |m, sim, ctx| {
                 m.as_sticky_bomb_mut()
                     .map(|f| f.detonate(sim, ctx))
                     .is_some()
@@ -341,7 +341,7 @@ impl SimContext {
                 continue;
             }
             for ms in self.behavior_slots(slot) {
-                let found = self.dispatch_module(ms, |m, _, _| {
+                let found = self.dispatch_hook(Some("retarget"), ms, |m, _, _| {
                     m.as_sticky_bomb_mut()
                         .map(|f| f.retarget(from, to))
                         .is_some()
@@ -359,7 +359,7 @@ impl SimContext {
         template_id: UnsignedInt,
     ) {
         if let Some(ms) = self.find_special_power_module(owner, template_id) {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("startPowerRecharge"), ms, |m, sim, ctx| {
                 if let Some(sp) = m.as_special_power_mut() {
                     sp.start_power_recharge(sim, ctx);
                 }
@@ -373,7 +373,7 @@ impl SimContext {
         template_id: UnsignedInt,
     ) {
         if let Some(ms) = self.find_special_power_module(owner, template_id) {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("markSpecialPowerTriggered"), ms, |m, sim, ctx| {
                 if let Some(sp) = m.as_special_power_mut() {
                     sp.mark_special_power_triggered(sim, ctx, None);
                 }
@@ -390,7 +390,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onSpecialPowerCreation"), ms, |m, sim, ctx| {
                 if let Some(sp) = m.as_special_power_mut() {
                     sp.on_special_power_creation(sim, ctx);
                 }
@@ -445,7 +445,7 @@ impl SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("sleepUntil"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.sleep_until(sim, ctx, when);
             }
@@ -465,7 +465,7 @@ impl SimContext {
         template_id: UnsignedInt,
     ) -> Option<(Bool, UnsignedInt)> {
         let module = self.find_special_power_module(owner, template_id)?;
-        self.dispatch_module(module, |m, sim, ctx| {
+        self.dispatch_hook(Some("isReady"), module, |m, sim, ctx| {
             m.as_special_power_mut()
                 .map(|sp| (sp.is_ready(sim, ctx), sp.get_ready_frame(sim, ctx)))
         })
@@ -510,7 +510,7 @@ impl SimContext {
                 .modules
                 .push_deferred_op(ms, DeferredSelfOp::SpecialPowerPause { pause });
         } else {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("pauseCountdown"), ms, |m, sim, ctx| {
                 if let Some(sp) = m.as_special_power_mut() {
                     sp.pause_countdown(sim, ctx, pause);
                 }
@@ -557,7 +557,7 @@ impl SimContext {
                             .push_deferred_op(ms, DeferredSelfOp::SpecialPowerSetReadyFrame(now));
                     }
                 } else {
-                    let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    let _ = self.dispatch_hook(Some("pauseCountdown"), ms, |m, sim, ctx| {
                         if let Some(sp) = m.as_special_power_mut() {
                             sp.pause_countdown(sim, ctx, FALSE);
                             if sp.starts_ready(sim, ctx) != FALSE {
@@ -603,7 +603,7 @@ impl SimContext {
                         .modules
                         .push_deferred_op(ms, DeferredSelfOp::SpecialPowerSetReadyFrame(u32::MAX));
                 } else {
-                    let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    let _ = self.dispatch_hook(Some("startPowerRecharge"), ms, |m, sim, ctx| {
                         if let Some(sp) = m.as_special_power_mut() {
                             sp.start_power_recharge(sim, ctx);
                         }
@@ -690,7 +690,7 @@ impl SimContext {
                 })
         });
         let Some(die) = die else { return FALSE };
-        let _ = self.dispatch_module(die, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("notifyScriptEngine"), die, |m, sim, ctx| {
             if let Some(d) = m.as_die_mut() {
                 d.notify_script_engine(sim, ctx);
             }
@@ -728,7 +728,7 @@ impl SimContext {
             .get(owner)
             .map_or_else(Vec::new, |o| o.behaviors.iter().map(|&(m, _)| m).collect());
         for ms in modules {
-            let done = self.dispatch_module(ms, |m, sim, _| {
+            let done = self.dispatch_hook(Some("setCleanupAreaParameters"), ms, |m, sim, _| {
                 let hazard = m.as_any_mut().and_then(|a| {
                     a.downcast_mut::<crate::modules::update::cleanup_hazard_update::CleanupHazardUpdate>()
                 });
@@ -757,7 +757,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setCreator"), ms, |m, _, _| {
                 if let Some(d) = m.as_die_mut() {
                     d.set_creator(creator_id);
                 }
@@ -774,7 +774,7 @@ impl SimContext {
         self.world.stealth_detected_events.push((obj_id, frames));
         if let Some(ss) = stealth_slot {
             if !self.world.modules.is_executing(ss) {
-                let _ = self.dispatch_module(ss, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("markAsDetected"), ss, |m, sim, ctx| {
                     if let Some(st) = m.as_stealth_mut() {
                         st.mark_as_detected(sim, ctx, frames);
                     }
@@ -801,7 +801,7 @@ impl SimContext {
             self.world.stealth_granted.insert(obj_id);
         }
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("receiveGrant"), ss, |m, sim, ctx| {
                 if let Some(st) = m.as_stealth_mut() {
                     st.receive_grant(sim, ctx, active, frames);
                 }
@@ -825,7 +825,7 @@ impl SimContext {
         if self.world.modules.is_executing(ss) {
             return FALSE;
         }
-        self.dispatch_module(ss, |m, sim, ctx| {
+        self.dispatch_hook(Some("allowedToStealth"), ss, |m, sim, ctx| {
             m.as_stealth_mut()
                 .map_or(FALSE, |st| st.allowed_to_stealth(sim, ctx, owner))
         })
@@ -841,7 +841,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("disguiseAsObject"), ss, |m, sim, ctx| {
                 if let Some(st) = m.as_stealth_mut() {
                     st.disguise_as_object(sim, ctx, target);
                 }
@@ -851,7 +851,7 @@ impl SimContext {
 
     pub(super) fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
         for ms in self.behavior_slots(owner) {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
+            let found = self.dispatch_hook(Some("setSdEnabled"), ms, |m, sim, ctx| {
                 m.as_stealth_detector_mut()
                     .map(|f| f.set_sd_enabled(sim, ctx, enabled))
                     .is_some()
@@ -867,7 +867,7 @@ impl SimContext {
         module: ModuleSlot,
         f: &mut dyn FnMut(&mut dyn SpecialPowerFacet, &mut dyn SimApi, ModuleContext),
     ) {
-        let _ = self.dispatch_module(module, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("withSpecialPowerModule"), module, |m, sim, ctx| {
             if let Some(spm) = m.as_special_power_mut() {
                 f(spm, sim, ctx);
             }
@@ -883,7 +883,7 @@ impl SimContext {
         target_pos: Option<&Coord3D>,
         command_options: UnsignedInt,
     ) -> Option<Bool> {
-        self.dispatch_module(update, |m, sim, ctx| {
+        self.dispatch_hook(Some("doesPassScienceTest"), update, |m, sim, ctx| {
             m.as_special_power_update_mut().map(|spu| {
                 if spu.does_pass_science_test(sim, ctx) == FALSE {
                     return FALSE;

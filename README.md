@@ -20,7 +20,7 @@
 ![A Chinese tank column shelling an American command center in a four-player skirmish on Tournament Desert](docs/images/battle.gif)
 
 *The Rust port playing Zero Hour: a four-player skirmish against hard computer players, simulated
-by `zh_logic` and drawn by `zh_render` from the retail game data on macOS (Metal). Shown at three
+by `zh_logic` and drawn by `zh_render` from the retail game data on macOS (Metal). Shown at four
 times game speed.*
 
 | | |
@@ -37,12 +37,12 @@ The game runs in Rust on macOS: menus, skirmish against the computer, the campai
 
 | Area | State |
 |---|---|
-| **Simulation** (`zh_common`, `zh_logic`, `zh_sim`) | All 24 recorded games match the original engine's checksum at every checkpoint over their whole length. 195 of 200 generated games (random maps, factions and computer opponents) match to the end, and fixes for the last five are being merged. Saving, loading and playing on gives the same game as never stopping. |
+| **Simulation** (`zh_common`, `zh_logic`, `zh_sim`) | All 24 recorded games and all 300 generated games (random maps, 2 to 8 players, every faction and difficulty) match the original engine's checksum at every checkpoint over their whole length, as do 24 generated games where a scripted human builds, trains, garrisons, attacks and uses powers. A save taken mid-game loads and plays on matching the original on the tested games. |
 | **Assets** (`zh_assets`) | Every retail archive, string table, interface layout, map, model, texture and client INI block reads with no errors; values are checked against the original's own parsers. |
-| **Renderer** (`zh_render`, Metal via `wgpu`) | Terrain, models with animation and player colours, turrets, water, roads, fog of war, particles and effects, tracers, scorch marks, and volume shadows. Terrain and model data match the original bit for bit. |
-| **Interface** (`zh_client_core`, `zh_app`) | Main menu with its 3D map, skirmish setup, options, the command bar (build, train, upgrades, generals' powers, promotions), radar, portraits, text, tooltips, load/save and replay screens, the campaign and Generals Challenge. |
+| **Renderer** (`zh_render`, Metal via `wgpu`) | Terrain with its light map and cloud shadows, models with animation and player colours, turrets, water, roads, fog of war, particles and effects, tracers, scorch marks, and volume shadows. Frames are compared pixel by pixel with the original engine's own: on terrain the mean difference is under 1 on a 0 to 255 scale. |
+| **Interface** (`zh_client_core`, `zh_app`) | Main menu with its 3D map, skirmish setup, options, the command bar (build, train, upgrades, generals' powers, promotions), radar, portraits, text, tooltips, load/save and replay screens, the campaign and Generals Challenge, the victory and defeat screens. A test plays a skirmish through the mouse and keyboard alone, and every campaign and challenge mission is played in the app by another. |
 | **Sound and video** (`zh_audio`, `zh_video`) | Effects, unit voices, announcements and music (`cpal`, `symphonia`); the game's Bink movies with a decoder written here. |
-| **Network** (`zh_net`) | Lockstep multiplayer, the LAN lobby, dropped-player votes and map transfer; the packet format matches the original byte for byte. Tested between two copies on one machine. |
+| **Network** (`zh_net`) | Lockstep multiplayer, the LAN lobby, dropped-player votes and map transfer; the packet format matches the original byte for byte. Tested between two copies on one machine, over the machine's real network interface. |
 
 Windows and Linux builds of the game client are a planned extension. The simulation already builds and is tested on all three platforms in CI.
 
