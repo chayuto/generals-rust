@@ -291,7 +291,7 @@ pub(super) fn compute_attack_path(
             let position = position_of(sim, v);
             let id = sim.object(v).map_or_else(Default::default, |o| o.id);
             let [first, second] =
-                crate::ai::seams::ai_seams(sim).bridge_attack_points(id, &position);
+                crate::ai::seams::bridge_attack_points(sim, id, &position);
             let distance = |point: &Coord3D| {
                 sim.partition_distance_squared(
                     owner,

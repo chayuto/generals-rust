@@ -1,6 +1,5 @@
 //! `PKT-431`: the actions that create one object: `createUnitOnTeamAt` and
-//! `doCreateObject`. Reinforcement teams are not here: they need the transport
-//! partition solver and payload delivery, which are not ported.
+//! `doCreateObject`. Reinforcement teams are in `script_reinforce.rs`.
 //! Golden test: `tests/golden_script_create.rs`.
 
 use super::script_engine::{parm, ScriptEngine, ScriptWorld};

@@ -192,6 +192,7 @@ impl GameScripts {
             ..
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
+        deliver_name_transfers(engine, &mut world);
         engine.update(&mut world);
         let destroyed = std::mem::take(&mut world.destroyed_teams);
         drop(world);
@@ -249,6 +250,7 @@ impl GameScripts {
             ..
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
+        deliver_name_transfers(engine, &mut world);
         for prototype in prototypes {
             for team in world.game.teams.instance_ids(prototype) {
                 for i in 0..MAX_GENERIC_SCRIPTS {
@@ -392,6 +394,18 @@ impl GameScripts {
         if counted > self.engine.frame_object_count_changed {
             self.engine.notify_of_object_creation_or_destruction(counted);
         }
+    }
+}
+
+/// `ScriptEngine::transferObjectName` for the pairs the simulation recorded
+/// ([`crate::sim::SimApi::transfer_object_name`]), in the order they were made.
+/// The reference renames at once; nothing reads a name between the change and
+/// here, and a later pair whose source is an earlier pair's target reads the
+/// name that pair passed on.
+fn deliver_name_transfers(engine: &mut ScriptEngine, world: &mut LiveWorld<'_>) {
+    for (from, to) in std::mem::take(&mut world.sim.world.transferred_object_names) {
+        let name = world.object_name(from);
+        engine.transfer_object_name(world, &name, to);
     }
 }
 

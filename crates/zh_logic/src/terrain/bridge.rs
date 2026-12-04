@@ -627,6 +627,34 @@ impl BridgeList {
             .collect()
     }
 
+    /// `TerrainLogic::getBridgeAttackPoints`: the two points a bridge is aimed at, one
+    /// half of the deck width in from each end. `None` without a record of the bridge
+    /// object, where the reference gives its position twice.
+    pub fn attack_points(&self, bridge_object: ObjectId) -> Option<[Coord3D; 2]> {
+        let info = self.bridges.iter().find(|b| b.object_id == bridge_object)?;
+        let g = &info.geometry;
+        let mut delta = Coord3D::new(g.to.x - g.from.x, g.to.y - g.from.y, g.to.z - g.from.z);
+        delta.normalize();
+        let width = Coord3D::new(
+            g.from_right.x - g.from_left.x,
+            g.from_right.y - g.from_left.y,
+            g.from_right.z - g.from_left.z,
+        );
+        let len = width.length() / 2.0;
+        Some([
+            Coord3D::new(
+                g.from.x + delta.x * len,
+                g.from.y + delta.y * len,
+                g.from.z + delta.z * len,
+            ),
+            Coord3D::new(
+                g.to.x - delta.x * len,
+                g.to.y - delta.y * len,
+                g.to.z - delta.z * len,
+            ),
+        ])
+    }
+
     /// `findBridgeAt`.
     pub fn find_at(&self, p: &Coord3D) -> Option<&Bridge> {
         self.bridges.iter().find(|b| b.geometry.is_point_on(p))

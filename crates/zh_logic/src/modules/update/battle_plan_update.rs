@@ -8,7 +8,7 @@
 //! Client work is not emitted: unpack/pack/idle/announcement sounds, the message label,
 //! the radar event and the drawable's animation loop duration. `createVisionObject` has
 //! no caller in the reference (its only call is commented out), so it is not ported.
-//! Turret orders go to `AIUpdateInterface` ([`AiUpdateFacet`]), which is unported.
+//! Turret orders go to `AIUpdateInterface` through [`AiUpdateFacet`].
 //!
 //! [`AiUpdateFacet`]: crate::modules::module::AiUpdateFacet
 

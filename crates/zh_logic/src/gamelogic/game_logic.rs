@@ -1678,8 +1678,8 @@ fn adjust_to_free_cell(loader: &mut Loader<'_>, slot: ObjectSlot, pos: &Coord3D)
         .get(slot)
         .is_none_or(|o| o.ai_slot.is_none())
     {
-        // The reference gives every mobile starting unit an AI; the port has none
-        // for a class it has not ported.
+        // The reference gives every mobile starting unit an AI; a template with no AI
+        // module has none here.
         loader.report.unported("mobile starting unit without AI");
         return;
     }

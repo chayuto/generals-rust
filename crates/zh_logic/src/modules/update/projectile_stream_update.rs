@@ -4,9 +4,9 @@
 //! Packet: `packets/phase5/PKT-355_ProjectileStreamUpdate.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp54_b.rs`.
 //!
-//! `add_projectile` is called by weapon code that is not ported yet, so nothing
-//! in the simulation calls it. `set_position` and `get_all_points` are likewise
-//! public for the callers that will need them.
+//! `add_projectile` is called by the weapon's projectile stream creation
+//! (`SimContext`'s projectile launch). `set_position` and `get_all_points` are
+//! public for the callers that need them.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

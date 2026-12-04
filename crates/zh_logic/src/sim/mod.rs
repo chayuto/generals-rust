@@ -437,7 +437,8 @@ impl GameTextLookup for NoopGameText {
     }
 }
 
-/// The answers of `Object`'s attack queries (`WeaponSet`, unported).
+/// The answers of `Object`'s attack queries that a test gives in place of the object's
+/// weapon sets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AttackAbility {
     pub able: Bool,
@@ -484,6 +485,29 @@ pub enum WaveGuideEvent<'a> {
 pub trait ClientSink: Send {
     /// A step of `WaveGuideUpdate`.
     fn on_wave_guide(&mut self, _guide: ObjectId, _event: &WaveGuideEvent<'_>) {}
+    /// `ChinookCombatDropState::onEnter`: a rope of `template` made at `pos`
+    /// (`newDrawable`, `setPosition`, `initRopeParms`). The id of the drawable made,
+    /// which a save holds; `INVALID` when the client made none.
+    fn on_rope_create(
+        &mut self,
+        _template: &str,
+        _pos: &Coord3D,
+        _rope: &crate::modules::update::chinook_ai_update::RopeParms,
+    ) -> zh_common::types::DrawableId {
+        zh_common::types::DrawableId::INVALID
+    }
+    /// `RopeDrawInterface::setRopeCurLen`.
+    fn on_rope_length(&mut self, _rope: zh_common::types::DrawableId, _length: Real) {}
+    /// The end of a combat drop: `setRopeSpeed` and `setExpirationDate` of a rope.
+    fn on_rope_release(
+        &mut self,
+        _rope: zh_common::types::DrawableId,
+        _speed: Real,
+        _max_speed: Real,
+        _accel: Real,
+        _expiration_frame: UnsignedInt,
+    ) {
+    }
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -782,7 +806,7 @@ pub struct ObjectRecord {
     /// `m_formationID` and, while it is set, `m_formationOffset`.
     pub formation_id: UnsignedInt,
     pub formation_offset: zh_common::math::Coord2D,
-    /// `AIUpdateInterface::m_lastCommandSource`; the AI update is unported.
+    /// `AIUpdateInterface::m_lastCommandSource` of an object with no resident AI module.
     pub ai_last_command_source: CommandSourceType,
     pub producer_id: ObjectId,
     pub builder_id: ObjectId,
@@ -1428,6 +1452,8 @@ pub trait SimView {
     fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState>;
     fn cave_can_switch_index(&self, old_index: Int, new_index: Int) -> Bool;
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool;
+    /// `TerrainLogic::getBridgeAttackPoints`; `None` without a record of the bridge.
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]>;
     fn neutral_team_id(&self) -> TeamId;
     fn player_index(&self, team_id: TeamId) -> Int;
     fn player_mask(&self, team_id: TeamId) -> UnsignedShort;
@@ -1990,6 +2016,12 @@ pub trait SimApi: SimView {
         source: ObjectId,
         victim: ObjectSlot,
     );
+    /// `TheScriptEngine->transferObjectName(from->getName(), to)`: the name of `from`
+    /// (none, nothing happens) passes to `to`. The names live with the script engine,
+    /// outside the simulation, so the pair waits in
+    /// [`SimWorld::transferred_object_names`] and the engine takes it, in order,
+    /// before it next looks at a name.
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot);
     fn defect_object(
         &mut self,
         owner: ObjectSlot,
@@ -2510,6 +2542,16 @@ pub trait SimApi: SimView {
     );
     /// `AIUpdateInterface::setPathExtraDistance`.
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real);
+    /// `AIUpdateInterface::setDesiredSpeed`.
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real);
+    /// `AIUpdateInterface::aiRappelInto`.
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    );
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType);
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot);
     /// Stores the common target of the team of `owner`, if it has one at all.
@@ -2688,7 +2730,7 @@ pub trait SimApi: SimView {
     fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType>;
 }
 
-/// An `aiFollowExitProductionPath` order; the AI state it drives is unported.
+/// An `aiFollowExitProductionPath` order, as logged.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExitPathOrder {
     pub object: ObjectId,
@@ -2967,7 +3009,7 @@ pub struct SimWorld {
     pub pathfinder: Option<Box<crate::pathfinder::Pathfinder>>,
     /// Footprints registered by `createAWallFromMyFootprint`.
     pub pathfind_walls: BTreeSet<ObjectId>,
-    /// Unported detonation damage: source, weapon, position, extra bonus flags.
+    /// The detonations `record_weapon_fire` logged: source, weapon, position, extra bonus flags.
     pub projectile_detonations: Vec<(ObjectId, String, Coord3D, UnsignedInt)>,
     /// Set only by differential suites whose C++ oracle replaces `fireWeaponTemplate`.
     pub weapon_templates_stubbed: bool,
@@ -2979,7 +3021,8 @@ pub struct SimWorld {
     pub draw_icon_ui: Bool,
     /// `GameLogic::selectObject` calls: object, new selection, player mask, local.
     pub selected_objects: Vec<(ObjectId, Bool, UnsignedShort, Bool)>,
-    /// What each object's weapons answer; stands in for the unported `WeaponSet` queries.
+    /// What each object's weapons answer where a test sets it; without an entry the
+    /// object's weapon sets are asked.
     pub attack_abilities: BTreeMap<ObjectId, AttackAbility>,
     pub exit_path_orders: Vec<ExitPathOrder>,
     /// The exit order of a jet leaving the airfield module that is running.
@@ -3033,7 +3076,8 @@ pub struct SimWorld {
     pub object_count_changed_frame: UnsignedInt,
     /// `GameLogic::m_frameObjectsChangedTriggerAreas`.
     pub trigger_areas_changed_frame: UnsignedInt,
-    /// `AIPlayer::onUnitProduced` calls (factory, unit); the AI player is unported.
+    /// `AIPlayer::onUnitProduced` calls (factory, unit), as logged; the AI player's own
+    /// work is `ai::ai_team_queue::on_unit_produced_in_sim`.
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
@@ -3319,7 +3363,7 @@ pub struct SimContext {
     pub client: Box<dyn ClientSink>,
     /// The path queue of a world without a pathfinder.
     pub paths: Box<dyn PathServices>,
-    /// What the unit AI asks of code that is not ported yet.
+    /// What the unit AI asks of the pathfinder where the world has none; a test sets a tape.
     pub ai_seams: SharedAiSeams,
 }
 
@@ -3600,7 +3644,7 @@ impl SimContext {
     }
 
     /// Records an order and sends it to a resident AI. `false`, and nothing
-    /// done, for a module stand-in.
+    /// done, for an object with a stand-in record in place of an AI module.
     fn resident_order(
         &mut self,
         owner: ObjectSlot,
@@ -6774,8 +6818,8 @@ impl SimView for SimContext {
     }
 
     fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool {
-        // An entry in `attack_abilities` answers for weapons that are not ported;
-        // without one the object is asked.
+        // An entry in `attack_abilities` answers where a test sets one; without one the
+        // object is asked.
         self.world
             .objects
             .id_of(owner)
@@ -6995,6 +7039,10 @@ impl SimView for SimContext {
         self.world
             .cave_system
             .can_switch_index_to_index(old_index, new_index)
+    }
+
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
+        self.bridge_list()?.attack_points(bridge_id)
     }
 
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
@@ -9523,6 +9571,13 @@ impl SimApi for SimContext {
         ));
     }
 
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        let ids = (self.world.objects.id_of(from), self.world.objects.id_of(to));
+        if let (Some(from), Some(to)) = ids {
+            self.world.transferred_object_names.push((from, to));
+        }
+    }
+
     fn defect_object(
         &mut self,
         owner: ObjectSlot,
@@ -11325,7 +11380,7 @@ impl SimApi for SimContext {
         self.remove_pathfind_position(owner);
         if let Some(obj) = self.world.objects.get_mut(owner) {
             // In the reference an AI unit's height was already read, from the old
-            // layer, when it was positioned (`Pathfinder::updatePos`, unported). The
+            // layer, when it was positioned (`Pathfinder::updatePos`). The
             // cached value outlives the layer change.
             if obj.ai_slot.is_some() {
                 obj.thing.get_height_above_terrain(self.terrain.as_ref());
@@ -12609,6 +12664,24 @@ impl SimApi for SimContext {
         let _ = self.call_ai(owner, &AiCall::SetPathExtraDistance(distance));
     }
 
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        let _ = self.call_ai(owner, &AiCall::SetDesiredSpeed(speed));
+    }
+
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    ) {
+        let pos = *pos;
+        self.resident_order(owner, "aiRappelInto", AiCommandType::RappelInto, cmd_source, |_, p| {
+            p.obj = target;
+            p.pos = pos;
+        });
+    }
+
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         if self.resident_order(owner, "aiHackInternet", AiCommandType::HackInternet, cmd_source, |_, _| {}) {
             return;
@@ -13455,17 +13528,27 @@ impl SimApi for SimContext {
             return;
         }
         let frame = self.world.frame;
-        let mut current: Option<Box<Locomotor>> = None;
+        let (layer, pos) = (obj.layer, *obj.thing.get_position());
+        let mut locomotors: Vec<Locomotor> = Vec::new();
         for name in &names {
             let Some(tmpl) = self.rules.locomotor_store.find_by_name(name) else {
                 continue;
             };
-            let loco = Locomotor::new(tmpl, &mut self.world.rng, frame);
-            // `chooseBestLocomotorForPosition` is unported: the first entry stays current.
-            if current.is_none() {
-                current = Some(Box::new(loco));
-            }
+            locomotors.push(Locomotor::new(tmpl, &mut self.world.rng, frame));
         }
+        // `chooseBestLocomotorForPosition`: the first that can move on the surfaces
+        // at the object's spot; without a pathfind map, the first entry.
+        let best = match self.pathfinder() {
+            Some(p) => {
+                let mask = p.locomotor_surfaces_at(layer, &pos);
+                locomotors
+                    .iter()
+                    .position(|l| l.get_legal_surfaces() & mask != 0)
+            }
+            None => (!locomotors.is_empty()).then_some(0),
+        };
+        let current: Option<Box<Locomotor>> =
+            best.map(|i| Box::new(locomotors.swap_remove(i)));
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.ai_has_locomotor = Bool::from(current.is_some());
             obj.ai_locomotor = current;
@@ -14218,6 +14301,10 @@ impl SimView for MockSimApi {
 
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
         self.ctx.bridge_is_passable(bridge_id)
+    }
+
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
+        self.ctx.bridge_attack_points_of(bridge_id)
     }
 
     fn neutral_team_id(&self) -> TeamId {
@@ -15375,6 +15462,10 @@ impl SimApi for MockSimApi {
             .trigger_damage_fx(damage_fx_name, damage_type, damage_amount, source, victim);
     }
 
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        self.ctx.transfer_object_name(from, to);
+    }
+
     fn defect_object(
         &mut self,
         owner: ObjectSlot,
@@ -16339,6 +16430,20 @@ impl SimApi for MockSimApi {
 
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
         self.ctx.ai_set_path_extra_distance(owner, distance);
+    }
+
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        self.ctx.ai_set_desired_speed(owner, speed);
+    }
+
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    ) {
+        self.ctx.ai_rappel_into(owner, target, pos, cmd_source);
     }
 
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {

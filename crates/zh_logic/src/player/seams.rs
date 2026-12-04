@@ -30,7 +30,7 @@ pub enum AiKind {
     Skirmish,
 }
 
-/// A sub-snapshot of `Player::xfer` owned by an unported system.
+/// A sub-snapshot of `Player::xfer` that another system owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerPart {
     Ai,

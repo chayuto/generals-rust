@@ -144,6 +144,8 @@ impl DieBehaviorImpl for RebuildHoleExposeDie {
             MaxHealthChangeType::SameCurrentHealth,
         );
         sim.notify_rebuild_hole_exposed(ctx.owner_slot, hole_slot, self.hole_max_health);
+        // The building's name passes to the hole.
+        sim.transfer_object_name(ctx.owner_slot, hole_slot);
 
         if self.transfer_attackers != FALSE {
             let Some(hole_id) = sim.object(hole_slot).map(|o| o.id) else {

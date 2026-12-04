@@ -785,21 +785,8 @@ impl AiSeams for Recorder {
         ));
         Bool::from(!self.deliver)
     }
-    fn can_do_special_power(
-        &mut self,
-        owner: ObjectId,
-        power: UnsignedInt,
-        _target: (Option<ObjectId>, Option<Coord3D>),
-        options: UnsignedInt,
-    ) -> Bool {
-        self.push(format!("{} power {power} {options}", owner.0));
-        FALSE
-    }
     fn sell_object(&mut self, owner: ObjectId) {
         self.push(format!("{} sell", owner.0));
-    }
-    fn override_special_power_destination(&mut self, owner: ObjectId, kind: i32, _to: &Coord3D) {
-        self.push(format!("{} override {kind}", owner.0));
     }
 }
 
@@ -924,8 +911,6 @@ fn the_orders_the_oracle_does_not_give() {
         [
             format!("{v} sell"),
             format!("{house} sell"),
-            format!("{v} override 3"),
-            format!("{house} override 3"),
         ]
     );
 
@@ -1146,8 +1131,9 @@ fn upgrades_and_special_powers_reach_the_members() {
     dispatch_command(&mut sim, &mut commands, &upgrade);
     assert_eq!(queued(&sim), 1);
 
-    // Only the member with the power is asked about it; a named source is asked
-    // alone, in a group of its own.
+    // A named source acts alone, in a group of its own. A daisy cutter needs a
+    // place, so `canDoSpecialPower` refuses the order without one and the
+    // power stays unused (`group_special_power_sim.rs` fires one).
     let power = sim
         .rules
         .special_power_store
@@ -1166,11 +1152,7 @@ fn upgrades_and_special_powers_reach_the_members() {
     assert_eq!(sim.world.ai_groups.next_group_id, before + 1);
     dispatch_command(&mut sim, &mut commands, &order(l));
     assert_eq!(sim.world.ai_groups.next_group_id, before + 3);
-    let asked = format!("{} power {power} 9", l.0);
-    assert_eq!(
-        std::mem::take(&mut *log.lock().expect("log")),
-        [asked.clone(), asked]
-    );
+    assert!(std::mem::take(&mut *log.lock().expect("log")).is_empty());
     assert_eq!(
         ai_group::special_power_source(&sim, 999, power),
         None,

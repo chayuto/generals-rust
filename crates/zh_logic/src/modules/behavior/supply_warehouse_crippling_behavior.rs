@@ -4,8 +4,8 @@
 //! Packet: `packets/phase5/PKT-297_SupplyWarehouseCripplingBehavior.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
 //!
-//! The dock update it cripples is not ported; the call is recorded through
-//! `SimApi::set_dock_crippled`.
+//! The dock update it cripples is `supply_warehouse_dock_update.rs`; the call goes
+//! through `SimApi::set_dock_crippled`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::combat::damage::DamageInfo;
