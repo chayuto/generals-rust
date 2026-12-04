@@ -721,14 +721,19 @@ impl BodyFacet for ActiveBody {
         }
 
         if dmg.input.damage_type == DamageType::KillGarrisoned {
-            if let Some(cs) = sim.object(ctx.owner_slot).and_then(|o| o.contain_slot) {
-                if let Some(c) = sim.module_sidecar_contain(cs) {
-                    if c.count > 0 {
-                        return 1.0;
-                    }
-                }
-            }
-            return 0.0;
+            // `ActiveBody::estimateDamage` (vendor/GeneralsX/GeneralsMD/Code/GameEngine/Source/
+            // GameLogic/Object/Body/ActiveBody.cpp:293): a container with someone inside that
+            // can be garrisoned and is not immune to clear-building attacks.
+            let owner = ctx.owner_slot;
+            return if sim.object_has_contain(owner) != FALSE
+                && sim.contain_count(owner) > 0
+                && sim.contain_is_garrisonable(owner) != FALSE
+                && sim.contain_is_immune_to_clear(owner) == FALSE
+            {
+                1.0
+            } else {
+                0.0
+            };
         }
 
         if dmg.input.damage_type == DamageType::Sniper {
@@ -1326,24 +1331,6 @@ impl BodyFacet for ActiveBody {
     }
 
     fn update_body_particle_systems(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
-}
-
-/// Read-only contain sidecar inspection helper on `SimView` for `ActiveBody::estimate_damage`.
-trait SimContainSidecar {
-    fn module_sidecar_contain(&self, slot: crate::arena::ModuleSlot) -> Option<ContainSidecarView>;
-}
-
-struct ContainSidecarView {
-    count: u32,
-}
-
-impl<T: SimView + ?Sized> SimContainSidecar for T {
-    fn module_sidecar_contain(&self, slot: crate::arena::ModuleSlot) -> Option<ContainSidecarView> {
-        match self.module_sidecar(slot) {
-            ModuleSidecar::Contain { count, .. } => Some(ContainSidecarView { count }),
-            _ => None,
-        }
-    }
 }
 
 /// Forwards every `BodyFacet` method to a wrapped [`ActiveBody`] field, avoiding duplication across
