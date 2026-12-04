@@ -126,7 +126,9 @@ pub struct Player {
     /// `m_battlePlanBonuses` and the three plan counts.
     pub battle_plans: PlayerBattlePlans,
     pub units_should_hunt: bool,
-    pub logical_retaliation_mode: bool,
+    /// `m_logicalRetaliationModeEnabled`, the byte the message stored: an integer
+    /// argument read as `boolean` can leave a 2 here, which no reader takes as on.
+    pub logical_retaliation_mode: Bool,
 }
 
 /// Money income reaches the academy statistics of the player the money names.
@@ -370,7 +372,7 @@ impl Player {
             squads: PlayerSquads::default(),
             battle_plans: PlayerBattlePlans::default(),
             units_should_hunt: false,
-            logical_retaliation_mode: false,
+            logical_retaliation_mode: FALSE,
         }
     }
 
@@ -475,7 +477,7 @@ impl Player {
             neutral_player_vehicles_sniped: 0,
         });
         env.world.academy_init(self.index);
-        self.logical_retaliation_mode = false;
+        self.logical_retaliation_mode = FALSE;
     }
 
     /// `resetRank` and `resetSciences`.

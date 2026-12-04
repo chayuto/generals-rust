@@ -63,7 +63,9 @@ impl SimContext {
         {
             return;
         }
-        let enabled = self.rules.global_data.client_retaliation_mode_enabled != FALSE;
+        // `m_clientRetaliationModeEnabled != isLogicalRetaliationModeEnabled()` compares
+        // the two bytes.
+        let enabled = self.rules.global_data.client_retaliation_mode_enabled;
         let Some(p) = self.world.players.player(player) else {
             return;
         };

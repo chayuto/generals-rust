@@ -13,8 +13,9 @@ use crate::rules::DeathType;
 use crate::spatial::partition_query::{IterOrderType, QueryCenter};
 
 impl SimContext {
-    /// `MSG_ENABLE_RETALIATION_MODE`: `Player::setLogicalRetaliationModeEnabled`.
-    pub fn set_retaliation_mode(&mut self, player: Int, on: bool) {
+    /// `MSG_ENABLE_RETALIATION_MODE`: `Player::setLogicalRetaliationModeEnabled`, with
+    /// the argument's byte as the message held it.
+    pub fn set_retaliation_mode(&mut self, player: Int, on: Bool) {
         if let Some(player) = self.world.players.player_mut(player) {
             player.logical_retaliation_mode = on;
         }
@@ -58,7 +59,8 @@ impl SimContext {
             .world
             .players
             .player(player)
-            .is_some_and(|p| p.logical_retaliation_mode);
+            // The reference build tests the stored byte against 1 (`cmp w8, #0x1`).
+            .is_some_and(|p| p.logical_retaliation_mode == TRUE);
         if !enabled || self.player_is_human(team) == FALSE {
             return;
         }

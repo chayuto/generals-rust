@@ -3059,7 +3059,7 @@ pub struct SimWorld {
     pub local_player_index: Int,
     /// The local player's `MSG_ENABLE_RETALIATION_MODE` on its way to the command
     /// list: the player and the mode. Not saved.
-    pub pending_retaliation_mode: Option<(Int, bool)>,
+    pub pending_retaliation_mode: Option<(Int, Bool)>,
     /// `Player::getDefaultTeam()` by player index.
     pub player_default_teams: BTreeMap<Int, TeamId>,
     /// `TheVictoryConditions`: neither saved nor in a CRC.
