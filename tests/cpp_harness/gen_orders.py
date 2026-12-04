@@ -41,6 +41,7 @@ import argparse
 import json
 import math
 import os
+import re
 import pathlib
 import struct
 import subprocess
@@ -92,6 +93,8 @@ SCRIPTS = {
                  "power", "groups", "sell"],
 }
 SCRIPT_NAMES = list(SCRIPTS)
+# What dying leaves behind: not something a special power made.
+NOISE = re.compile(r"Hulk|Debris")
 # The factions whose command center starts with a special power it can use: one whose
 # science a rank 1 player can buy, or one that needs none (`SpecialPowerSpySatellite`).
 # China, GLA and the toxin and demolition generals have neither, so the scripts that use
@@ -555,7 +558,8 @@ def effects(plan_facts: dict, wants: list[str], notes: dict, human: int,
             fired = plan_facts["power_frames"][0]
             before = next((frames[f] for f in reversed(later) if f < fired), {})
             new = sorted({r[0] for f in later if f >= fired for i, r in frames[f].items()
-                          if r[1] == human and i not in before and r[0] not in known})
+                          if r[1] == human and i not in before and r[0] not in known
+                          and not NOISE.search(r[0])})
             out[want] = (f"ok: {plan_facts['power']} made {','.join(new)[:80]}" if new else
                          f"no new objects from {plan_facts['power']} (an effect without them)")
         elif want == "groups":
