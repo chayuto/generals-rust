@@ -25,6 +25,7 @@ What a seed chooses, for each game (`make_games`):
 usage: gen_games.py list    --count N --seed S
        gen_games.py record  --count N --seed S <scratch dir> [--jobs J] [--only a,b]
        gen_games.py compare --count N --seed S [--only a,b] [--jobs J]
+       gen_games.py saves   --count N --seed S [--only a,b] [--jobs J] [--log FILE | --from-log FILE]
        gen_games.py triage  --count N --seed S [--only a,b] [--jobs J] [--scratch DIR]
        gen_games.py maps [--check]     (the table `MAPS`, from the retail archive)
        gen_games.py self-test
@@ -33,6 +34,17 @@ usage: gen_games.py list    --count N --seed S
 engine's digests are the rows of `gen_game_crc.py --long` (see its header). `compare`
 runs `golden_game_crc_long.rs` on them (`ZH_GEN_CRC`) and prints the table. Run with
 `SDL_VIDEODRIVER=dummy`; the engine is always started `-headless`.
+
+`saves` is the save condition of `docs/ROI_PLAN.md` on the same games: it runs
+`golden_game_crc_long.rs`'s `generated_games_save_and_continue`, which plays each game
+saving it at a quarter, a half and three quarters of its length (to a multiple of 100
+frames), loads each save into a fresh game, saves again right away and plays on to the end.
+The table gives, per game and save frame, whether the second save equals the first, block
+by block (`ok`, or the first differing block and byte), and whether the continued game's
+checkpoints all equal the engine's digests (`ok`, or `differs@<frame>`). The test's lines go
+to `--log` (default `target/saves.log`) as they come, so that a long run can be read
+meanwhile; `--from-log FILE` only tabulates a log. A game that already differs from the
+engine without a load (`base=differs@..`) is not loaded.
 
 `triage` writes the games' replays to `<scratch>/stock/home` (default `target/triage`,
 the home `gen_game_crc.py` plays from) and runs `scripts/crc_diff.py` on them with the
@@ -318,6 +330,57 @@ def compare(args) -> int:
     return 0
 
 
+SAVE_LINE = re.compile(r"^saves (\S+?)(?:\.rep)? base=(\S+)((?: \d+:\S+:\S+)*)\s*$")
+
+
+def parse_saves(text: str) -> dict:
+    """`{game: (base, [(frame, bytes, continued)])}` from the test's `saves` lines."""
+    found = {}
+    for line in text.splitlines():
+        m = SAVE_LINE.match(line)
+        if m:
+            checkpoints = [tuple(word.split(":", 2)) for word in m.group(3).split()]
+            found[m.group(1)] = (m.group(2), checkpoints)
+    return found
+
+
+def saves_table(games: list, found: dict) -> str:
+    """One row per game: its base result and, per save frame, `frame bytes/continued`."""
+    rows = [("game", "base", "save 1", "save 2", "save 3")]
+    good = 0
+    for g in games:
+        got = found.get(g.name)
+        if got is None:
+            rows.append((g.name, "not run", "", "", ""))
+            continue
+        base, saves = got
+        cells = [f"{n} {b}/{c}" for n, b, c in saves]
+        good += base == "ok" and len(saves) == 3 and all(b == c == "ok" for _, b, c in saves)
+        rows.append((g.name, base, *cells, *[""] * (3 - len(cells))))
+    widths = [max(len(r[i]) for r in rows) for i in range(5)]
+    body = "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows)
+    return f"{body}\n{good} of {len(games)} games: all three saves equal after a load and the continued game matches"
+
+
+def saves(args) -> int:
+    """Runs the save-and-continue test on the recorded games and tabulates it."""
+    games = select(args)
+    if args.from_log:
+        print(saves_table(games, parse_saves(pathlib.Path(args.from_log).read_text())))
+        return 0
+    log = pathlib.Path(args.log or ROOT / "target/saves.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, ZH_GEN_SAVES=",".join(g.name for g in games),
+               ZH_LONG_CRC_JOBS=str(args.jobs))
+    with log.open("w") as out:
+        done = subprocess.run(
+            ["cargo", "test", "--release", "-p", "zh_logic", "--test", "golden_game_crc_long",
+             "generated_games_save_and_continue", "--", "--nocapture"],
+            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=out)
+    print(saves_table(games, parse_saves(log.read_text())))
+    return 0 if done.returncode == 0 else 1
+
+
 def triage_replays(scratch: pathlib.Path, games: list[Game]) -> list[pathlib.Path]:
     """Writes the recorded games' replays where `crc_diff.py` and `gen_game_crc.py` find
     them (the stock run's home, under `scratch`); returns their paths."""
@@ -508,13 +571,20 @@ def self_test() -> None:
     assert command[command.index("--jobs") + 1] == "3" and command[-1] == str(path)
     unrecorded = types.SimpleNamespace(name="no_such_game")
     assert triage_replays(scratch, [unrecorded]) == [], "an unrecorded game has no replay"
+    log = ("saves g1_000.rep base=ok 11200:ok:ok 22500:CHUNK_Players@264/15691vs15883:differs@23000 33700:ok:ok\n"
+           "saves g1_001.rep base=differs@900\nnoise\n")
+    parsed = parse_saves(log)
+    assert parsed["g1_000"][1][1] == ("22500", "CHUNK_Players@264/15691vs15883", "differs@23000"), parsed
+    assert parsed["g1_001"] == ("differs@900", [])
+    table_text = saves_table([types.SimpleNamespace(name=n) for n in ("g1_000", "g1_001", "g1_002")], parsed)
+    assert "0 of 3 games" in table_text and "not run" in table_text, table_text
     print("gen_games self-test: ok")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("list", "record", "compare", "triage"):
+    for name in ("list", "record", "compare", "saves", "triage"):
         p = sub.add_parser(name)
         p.add_argument("--count", type=int, required=True)
         p.add_argument("--seed", type=int, required=True)
@@ -525,8 +595,10 @@ def main() -> int:
             p.add_argument("--jobs", type=int, default=1)
         if name == "triage":
             p.add_argument("--scratch", default=str(ROOT / "target/triage"))
-        if name == "compare":
+        if name in ("compare", "saves"):
             p.add_argument("--log", help="write the test's whole output to this file")
+        if name == "saves":
+            p.add_argument("--from-log", help="only tabulate this log of an earlier run")
     maps = sub.add_parser("maps")
     maps.add_argument("--check", action="store_true")
     sub.add_parser("self-test")
@@ -541,6 +613,8 @@ def main() -> int:
         return record(args)
     elif args.command == "compare":
         return compare(args)
+    elif args.command == "saves":
+        return saves(args)
     elif args.command == "triage":
         return triage(args)
     elif args.command == "maps":

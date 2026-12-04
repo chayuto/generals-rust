@@ -677,6 +677,23 @@ fn reverse_tower_lists(sim: &mut SimContext, list: &[(String, String, Option<Mod
     }
 }
 
+/// Gives each rider the `m_containedByFrame` the file has. `OpenContain::loadPostProcess`
+/// records each rider again with `friend_setContainedBy`, which takes the frame of the
+/// load; the port's own file, loaded to play on as it was saved, keeps the saved frame.
+pub fn keep_saved_contained_frames(sim: &mut SimContext, loaded: &LoadedLogic) {
+    let frame = sim.world.frame;
+    for expected in &loaded.file {
+        let Some(slot) = sim.world.objects.slot_by_id(expected.id) else {
+            continue;
+        };
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            if object.contained_by.is_some() && object.contained_by_frame == frame {
+                object.contained_by_frame = expected.contained_by_frame;
+            }
+        }
+    }
+}
+
 /// Saves every loaded object again and lists what differs from the file. Call once
 /// all blocks are loaded.
 pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mut LoadedLogic) {
@@ -850,5 +867,115 @@ mod object_field_tests {
         assert_eq!(o.original_team_name, None);
         assert_eq!(o.indicator_color, 0);
         assert_eq!(o.single_use_command_used, FALSE);
+    }
+}
+
+#[cfg(test)]
+mod team_order_tests {
+    //! The order of a team's members after a load. `Team::xfer` writes the member ids,
+    //! but `Team::loadPostProcess` only checks them: each object makes the list again as
+    //! it loads. `GameLogic::xfer` makes the object on the neutral player's default team,
+    //! then `Object::xfer` calls `setOrRestoreTeam`, which puts it at the head of its
+    //! team's list (`prependTo_TeamMemberList`). The objects load oldest first (version
+    //! 11), so after a load a team's list is in object list order, newest first,
+    //! whatever order it had before the save.
+
+    use super::*;
+    use zh_common::ini::IniLoadType;
+    use zh_common::math::Region3D;
+    use zh_common::xfer::XferSave;
+
+    use crate::gamelogic::game_engine::GameDataLoader;
+
+    const INI: &str = "Object F_Unit\n  KindOf = INFANTRY\n  Body = ActiveBody B\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n";
+
+    fn world() -> SimContext {
+        let mut loader = GameDataLoader::new();
+        loader.load_bytes("f.ini", INI.as_bytes(), IniLoadType::Overwrite);
+        assert!(loader.report.failures.is_empty());
+        let mut sim = SimContext::new();
+        sim.rules = loader.rules;
+        sim.init_partition(
+            20.0,
+            Region3D {
+                lo: Coord3D::new(0.0, 0.0, 0.0),
+                hi: Coord3D::new(1000.0, 1000.0, 100.0),
+            },
+        );
+        sim
+    }
+
+    fn members(sim: &SimContext, team: TeamId) -> Vec<ObjectId> {
+        sim.world.team_members.get(&team).map_or_else(Vec::new, |list| {
+            list.iter().filter_map(|&s| sim.world.objects.id_of(s)).collect()
+        })
+    }
+
+    #[test]
+    fn a_loaded_teams_members_follow_the_object_list() {
+        let (one, two) = (TeamId(1), TeamId(2));
+        let mut teams = TeamFactory::new();
+        teams.add_bare_team_for_test("TeamOne", one);
+        teams.add_bare_team_for_test("TeamTwo", two);
+        let mut sim = world();
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id("F_Unit")
+            .expect("template");
+        let spawn = |sim: &mut SimContext, team| {
+            let slot = sim.spawn_object(template, team, Coord3D::new(100.0, 100.0, 0.0), 0.0);
+            sim.world.objects.id_of(slot).expect("id")
+        };
+        let a = spawn(&mut sim, one);
+        let b = spawn(&mut sim, two);
+        let c = spawn(&mut sim, one);
+        let d = spawn(&mut sim, two);
+        // The oldest object joins team two last: it is at the head of that list.
+        let slot_a = sim.world.objects.slot_by_id(a).expect("slot");
+        sim.restore_object_team(slot_a, two);
+        assert_eq!(members(&sim, two), vec![a, d, b]);
+        assert_eq!(members(&sim, one), vec![c]);
+
+        // Save the objects as `GameLogic::xfer` does (oldest first) and load them.
+        let drawables = BTreeMap::new();
+        let env = ObjectSaveEnv {
+            teams: &teams,
+            named_objects: &[],
+            drawable_ids: &drawables,
+            difficulty_bonus: FALSE,
+        };
+        let mut slots: Vec<_> = sim.world.objects.world_iter().collect();
+        slots.reverse();
+        let blocks: Vec<Vec<u8>> = slots
+            .into_iter()
+            .map(|slot| {
+                let object = save_object(&mut sim, &env, slot).expect("save");
+                let mut out = XferSave::new();
+                object.xfer(&mut out).expect("xfer");
+                out.into_bytes()
+            })
+            .collect();
+
+        let mut back = world();
+        let mut loaded = LoadedLogic {
+            counter: back.world.next_object_id,
+            ..LoadedLogic::default()
+        };
+        let mut contained = Vec::new();
+        for data in &blocks {
+            load_object(&mut back, &teams, "F_Unit", data, false, &mut loaded, &mut contained)
+                .expect("load");
+        }
+        let listed: Vec<ObjectId> = back
+            .world
+            .objects
+            .world_iter()
+            .filter_map(|s| back.world.objects.id_of(s))
+            .collect();
+        assert_eq!(listed, vec![d, c, b, a]);
+        // Team two is in object list order now, not in the order it was saved in.
+        assert_eq!(members(&back, two), vec![d, b, a]);
+        assert_eq!(members(&back, one), vec![c]);
     }
 }

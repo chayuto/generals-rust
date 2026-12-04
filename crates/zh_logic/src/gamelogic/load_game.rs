@@ -14,13 +14,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zh_common::types::{Bool, ObjectId, TeamId};
+use zh_common::types::{Bool, Int, ObjectId, TeamId};
 use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveFileType, SaveGameInfo};
 use zh_common::xfer::game_state_map::GameStateMapLoad;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
 use crate::gamelogic::load_logic::{
-    load_logic, post_process_ai_as, verify_objects, LoadedLogic, ModuleFailure,
+    keep_saved_contained_frames, load_logic, post_process_ai_as, verify_objects, LoadedLogic,
+    ModuleFailure,
 };
 use crate::gamelogic::save_extra::{load_extra, EXTRA_BLOCK};
 use crate::gamelogic::save_game::{with_player_world, xfer_sides, SaveParts};
@@ -231,6 +232,7 @@ pub fn load_blocks(
     let mut loaded = Vec::new();
     let mut not_loaded = Vec::new();
     let mut extra = None;
+    let mut saved_players = None;
     for (token, payload) in blocks {
         let mut x = if wide_chars_32 {
             XferLoad::with_wide_chars_32(payload)
@@ -308,6 +310,7 @@ pub fn load_blocks(
             ),
             "CHUNK_Partition" => sim.world.partition.xfer(&mut x),
             "CHUNK_GameLogic" if load_objects => {
+                saved_players = Some(PlayerMarks::of(sim));
                 // An object joins its team as it loads and brings its power to that
                 // team's player, so the teams the file made must name theirs by now.
                 let players = sim.world.players.clone();
@@ -367,11 +370,23 @@ pub fn load_blocks(
         } else {
             XferLoad::new(payload)
         };
-        load_extra(sim, parts.scripts, &mut x).map_err(|error| LoadError::Block {
+        load_extra(sim, parts.scripts, parts.teams, &mut x).map_err(|error| LoadError::Block {
             block: EXTRA_BLOCK.to_owned(),
             error,
         })?;
     }
+    // `GameLogic::loadPostProcess` sets the next object id one past the highest object
+    // left, lower than the saved game's when its newest objects are gone, so the next
+    // object made would take another id. The port's own file keeps the saved counter.
+    if let (Some(read), true, Some(_)) = (&loaded_map, logic.is_some(), extra) {
+        sim.world.next_object_id = sim.world.next_object_id.max(read.object_id_counter.0);
+    }
+    if let (Some(marks), true, Some(_)) = (saved_players, logic.is_some(), extra) {
+        marks.restore(sim);
+    }
+    parts
+        .teams
+        .restore_saved_instance_order(logic.is_some() && extra.is_some());
     let map = loaded_map.ok_or_else(|| LoadError::Block {
         block: "CHUNK_GameStateMap".to_owned(),
         error: XferError::InvalidData,
@@ -387,6 +402,68 @@ pub fn load_blocks(
     })
 }
 
+/// The saved player state that making the objects changes. `GameLogic::xfer` makes each
+/// object with `newObject` on the neutral player's default team before reading it, so
+/// its create modules run: `SupplyWarehouseCreate::onCreate` adds the new id to every
+/// player's warehouse list, and a radar or upgrade the object grants goes to the
+/// neutral player (or to the head of its player's upgrade list),
+/// which `setOrRestoreTeam` (restoring, without `onCapture`) does not take back. The
+/// reference's load keeps both; the port's own file, loaded to play on as it was saved,
+/// gets the values its `CHUNK_Players` block read. (A player's power is not in the file:
+/// the objects bring it back as they join their teams.)
+struct PlayerMarks(Vec<PlayerMark>);
+
+type PlayerMark = (
+    Int,
+    Int,
+    bool,
+    Vec<ObjectId>,
+    Vec<ObjectId>,
+    Vec<crate::player::player_snapshots::PlayerUpgrade>,
+    crate::rules::upgrade::UpgradeMaskType,
+    crate::rules::upgrade::UpgradeMaskType,
+);
+
+impl PlayerMarks {
+    fn of(sim: &SimContext) -> Self {
+        let players = &sim.world.players;
+        Self(
+            (0..players.player_count())
+                .filter_map(|i| players.player(i))
+                .map(|p| {
+                    (
+                        p.radar_count,
+                        p.disable_proof_radar_count,
+                        p.radar_disabled,
+                        p.supply_warehouses.clone(),
+                        p.supply_centers.clone(),
+                        p.upgrades.clone(),
+                        p.upgrades_in_progress.clone(),
+                        p.upgrades_completed.clone(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn restore(self, sim: &mut SimContext) {
+        for (index, mark) in (0..).zip(self.0) {
+            if let Some(p) = sim.world.players.player_mut(index) {
+                (
+                    p.radar_count,
+                    p.disable_proof_radar_count,
+                    p.radar_disabled,
+                    p.supply_warehouses,
+                    p.supply_centers,
+                    p.upgrades,
+                    p.upgrades_in_progress,
+                    p.upgrades_completed,
+                ) = mark;
+            }
+        }
+    }
+}
+
 /// What waits for every block: `Team::loadPostProcess`, and the check of each
 /// object by saving it again.
 fn finish_objects(
@@ -395,7 +472,24 @@ fn finish_objects(
     logic: &mut LoadedLogic,
     exact: bool,
 ) -> Result<(), LoadError> {
-    // The objects joined their teams in the world as they loaded.
+    // The objects joined their teams in the world as they loaded, each at the head of
+    // its team's list, so the lists follow the object list (`Team::loadPostProcess` only
+    // checks the saved ids). A unit that joined its team after newer units were made
+    // moves, and the AI then reads its team in another order. The port's own file is
+    // loaded to play on as it was saved: its teams get the saved order back.
+    for id in team_ids(parts.teams).into_iter().filter(|_| exact) {
+        let saved: Vec<_> = parts.teams.team(id).map_or_else(Vec::new, |t| {
+            t.xfer_member_ids
+                .iter()
+                .filter_map(|&o| sim.world.objects.slot_by_id(o))
+                .collect()
+        });
+        if let Some(list) = sim.world.team_members.get_mut(&id) {
+            if saved.len() == list.len() && saved.iter().all(|s| list.contains(s)) {
+                *list = saved;
+            }
+        }
+    }
     for id in team_ids(parts.teams) {
         let members = sim.world.team_members.get(&id).map_or_else(Vec::new, |m| {
             m.iter()
@@ -420,6 +514,9 @@ fn finish_objects(
         drawable_ids: &drawable_ids,
         difficulty_bonus: Bool::from(parts.scripts.engine.objects_receive_difficulty_bonus),
     };
+    if exact {
+        keep_saved_contained_frames(sim, logic);
+    }
     verify_objects(sim, &env, logic);
     post_process_ai_as(sim, exact);
     Ok(())
