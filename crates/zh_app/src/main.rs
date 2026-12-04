@@ -20,7 +20,7 @@ use zh_app::{render, window};
 
 const USAGE: &str = "usage: zh-app [--replay NAME | --skirmish MAP] [--frames A:B] [--every N] \
 [--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] \
-[--lan-name NAME] [--lan-loopback N] [--mute] [--volume F] [--intro] [--no-intro] [--no-shell-map] [--movie NAME] \
+[--lan-name NAME] [--lan-loopback N] [--lan-same-host N] [--mute] [--volume F] [--intro] [--no-intro] [--no-shell-map] [--movie NAME] \
 (--offscreen | --window | --audio-report)";
 
 #[derive(Default)]
@@ -49,6 +49,9 @@ struct Args {
     /// `--lan-loopback N`: play LAN games as instance N on 127.0.0.1 only (for two copies on one
     /// machine); without it the LAN lobby uses the real network.
     lan_loopback: Option<u8>,
+    /// `--lan-same-host N`: play LAN games as instance N of several on this machine, over its
+    /// real network interface (the real broadcasts and addresses; only the ports differ).
+    lan_same_host: Option<u8>,
     /// `--mute`: no sound.
     mute: bool,
     /// `--profile`: time the phases of a frame and print the means every 100 frames.
@@ -139,6 +142,13 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     value("--lan-loopback")?
                         .parse()
                         .map_err(|_| "--lan-loopback N is a number")?,
+                )
+            }
+            "--lan-same-host" => {
+                a.lan_same_host = Some(
+                    value("--lan-same-host")?
+                        .parse()
+                        .map_err(|_| "--lan-same-host N is a number")?,
                 )
             }
             "--mute" => a.mute = true,
@@ -232,6 +242,10 @@ fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), Stri
     let mut program = zh_app::program::Program::new(retail, w, h)?;
     if let Some(name) = &args.lan_name {
         program.shell.data.lan_name = name.clone();
+    }
+    if let Some(index) = args.lan_same_host {
+        program.shell.data.lan_net =
+            Some(zh_app::lan_net::LanNet::SameHost { index, base: 40_000 });
     }
     if let Some(index) = args.lan_loopback {
         // 40000 and up: eight instances of sixteen ports each.
