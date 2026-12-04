@@ -530,6 +530,12 @@ def order_hit(frame, location, internal_dict):
                 text += " step %s victim %s start %s end %s" % (
                     vals[0].GetValue(), vals[1].GetValue(),
                     [v.GetValue() for v in vals[2:5]], [v.GetValue() for v in vals[5:8]])
+        elif name.startswith("Thing::setOrientation"):
+            # The object and the angle it is given (`s0`).
+            object_id = frame.EvaluateExpression("(int)((Object*)this)->m_id").GetValueAsSigned()
+            if want and str(object_id) != want:
+                return False
+            text += " object %d angle %s" % (object_id, frame.FindRegister("s0").GetValue())
         elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
             # The object and the team it joins (`team` is null for none).
             text += " object %d team %d" % (
