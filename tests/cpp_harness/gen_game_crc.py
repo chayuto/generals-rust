@@ -146,6 +146,24 @@ def order_hit(frame, location, internal_dict):
                          "(int)this->m_locomotorGoalType", "(int)this->m_waitingForPath", "(this->m_path != 0)", "(this->m_curLocomotor != 0)",
                          "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving",
                          "(int)this->m_isBlocked", "(int)this->m_blockedFrames", "(int)this->m_isBlockedAndStuck", "(int)this->m_pathTimestamp")))
+        if os.environ.get("ZH_ORDER_PATH"):
+            # The object's path: the optimized nodes from the first (`m_nextOpti` chain), the
+            # cached point on the path and its input, and the cache's countdown.
+            node = frame.EvaluateExpression("this->m_path->m_path")
+            points = []
+            while node.GetValueAsUnsigned() and len(points) < 80:
+                place = node.GetChildMemberWithName("m_pos")
+                points.append("(%s %s)" % (place.GetChildMemberWithName("x").GetValue(),
+                                           place.GetChildMemberWithName("y").GetValue()))
+                node = node.GetChildMemberWithName("m_nextOpti")
+            cached = frame.EvaluateExpression("this->m_path->m_cpopOut.posOnPath")
+            cin = frame.EvaluateExpression("this->m_path->m_cpopIn")
+            ORDER.append("path optimized nodes " + " ".join(points)
+                         + " cpopOut (%s %s) cpopIn (%s %s) valid %d countdown %d" % (
+                             cached.GetChildMemberWithName("x").GetValue(), cached.GetChildMemberWithName("y").GetValue(),
+                             cin.GetChildMemberWithName("x").GetValue(), cin.GetChildMemberWithName("y").GetValue(),
+                             frame.EvaluateExpression("(int)this->m_path->m_cpopValid").GetValueAsSigned(),
+                             frame.EvaluateExpression("(int)this->m_path->m_cpopCountdown").GetValueAsSigned()))
         return False
     allow_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(9))
                         if "PartitionFilter" in (f.GetFunctionName() or "") and "::allow(" in (f.GetFunctionName() or "")), None)
@@ -268,7 +286,7 @@ def order_hit(frame, location, internal_dict):
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
-    mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(3))
+    mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(5))
                         if "locoUpdate_moveTowardsPosition" in (f.GetFunctionName() or "")), None)
     if "putOnSortedOpenList" in name:
         # A cell joining the search's open list: where it is and what it costs so far.
