@@ -159,7 +159,11 @@ fn an_app_frame_draws_roads_water_shroud_and_the_overlay() {
     assert!(base.objects.is_empty());
     assert_eq!(with_roads.objects.len(), 1, "one road layer");
     assert_eq!(with_water.objects.len(), 1, "one water draw");
-    assert!(base.shroud.is_none(), "no player, no shroud");
+    // With no player every cell is clear, and the border beyond the map is black, as
+    // `W3DShroud` draws it for any viewer.
+    let clear = base.shroud.as_ref().expect("the shroud texture is always drawn");
+    let px = |x: u32, y: u32| clear.rgba[((y * clear.width + x) * 4) as usize];
+    assert_eq!((px(0, 0), px(1, 1)), (0, 255), "black border, clear cells");
     let seen = build(none, Some(1));
     assert!(seen.shroud.is_some(), "the local player has a shroud");
 
