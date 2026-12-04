@@ -132,6 +132,10 @@ pub enum ScriptStateChange<'a> {
     BoobyTrap(&'a str, ObjectId),
     /// `Object::setCustomIndicatorColor` (`doNamedCustomColor`).
     IndicatorColor(ObjectId, Int),
+    /// `ScriptActions::deleteAllUnmanned`: every object disabled as unmanned is destroyed.
+    DeleteAllUnmanned,
+    /// `doSetCaveIndex`: `CaveInterface::tryToSetCaveIndex` of the first cave module.
+    CaveIndex(ObjectId, Int),
 }
 
 /// Calls into the client and the game flow.

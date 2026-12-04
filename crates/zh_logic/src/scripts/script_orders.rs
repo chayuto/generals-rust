@@ -19,6 +19,7 @@ use crate::ai::ai_group::center as group_center;
 use crate::rules::DisabledType;
 use crate::player::team::estimate_team_position;
 use super::super::script_engine::skirmish_enemy_of;
+use crate::modules::update::ai_update::DerivedAi;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
@@ -40,6 +41,14 @@ pub enum MoveOrder<'a> {
         team: ScriptTeamId,
         object_type: &'a str,
         /// The names of the object type list of that name, if there is one.
+        listed: Option<Vec<String>>,
+        area: String,
+    },
+    /// `doMoveUnitTowardsNearest`, once the unit and the area are found: the unit's own position
+    /// stands in for the team's, and it keeps its group.
+    UnitMoveTowardsNearest {
+        unit: ObjectId,
+        object_type: &'a str,
         listed: Option<Vec<String>>,
         area: String,
     },
@@ -108,13 +117,67 @@ pub enum MoveOrder<'a> {
     ExitBuilding(ObjectId),
     /// `Player::setUnitsShouldIdleOrResume( true )`.
     PlayerIdle(ScriptPlayer),
+    /// `Player::setUnitsShouldIdleOrResume( false )`: an idle supply truck is made to look for
+    /// work again.
+    PlayerResume(ScriptPlayer),
     /// `doUnitExitBuilding`.
     UnitExit(ObjectId),
     /// `doNamedFaceWaypoint`.
     UnitFaceWaypoint(ObjectId, &'a str),
+    /// `doTeamFaceNamed`: every member with AI faces the named object.
+    TeamFaceNamed(ScriptTeamId, ObjectId),
 }
 
 impl LiveWorld<'_> {
+    /// `doMoveUnitTowardsNearest`, once the unit and the area are found: the closest object of
+    /// the type, or of the listed types, in the area and on the unit's map status, measured from
+    /// the unit. With none the unit is still ordered to move to nothing.
+    fn unit_move_towards_nearest(
+        &mut self,
+        unit: ObjectId,
+        object_type: &str,
+        listed: Option<&[String]>,
+        area: &str,
+    ) {
+        if self.object(unit).is_none_or(|o| o.ai_slot.is_none()) {
+            return;
+        }
+        let Some(from) = self.position_of_unit(unit) else {
+            return;
+        };
+        let nearest = |world: &Self, name: &str| {
+            world
+                .sim
+                .script_nearest_of_template(unit, &from, name, area)
+        };
+        let known = self
+            .sim
+            .rules
+            .thing_factory
+            .find_template_id(object_type)
+            .is_some();
+        let best = if known {
+            let Some((best, _)) = nearest(self, object_type) else {
+                return;
+            };
+            Some(best)
+        } else {
+            let mut best: Option<(ObjectId, Real)> = None;
+            for name in listed.unwrap_or_default() {
+                if let Some(found) = nearest(self, name) {
+                    if best.is_none_or(|(_, closest)| found.1 < closest) {
+                        best = Some(found);
+                    }
+                }
+            }
+            best.map(|(id, _)| id)
+        };
+        let mut parms =
+            AiCommandParms::new(AiCommandType::MoveToObject, CommandSourceType::FromScript);
+        parms.obj = best;
+        self.order_unit(unit, parms, false);
+    }
+
     /// `doMoveTeamTowardsNearest`, once the team and the area are found.
     fn move_towards_nearest(
         &mut self,
@@ -190,6 +253,12 @@ impl LiveWorld<'_> {
                 listed,
                 area,
             } => self.move_towards_nearest(team, object_type, listed.as_deref(), &area),
+            MoveOrder::UnitMoveTowardsNearest {
+                unit,
+                object_type,
+                listed,
+                area,
+            } => self.unit_move_towards_nearest(unit, object_type, listed.as_deref(), &area),
             MoveOrder::TeamMoveTo(team, waypoint) => {
                 let group = self.team_group(team);
                 if let Some(to) = self.waypoint_location(waypoint) {
@@ -298,6 +367,17 @@ impl LiveWorld<'_> {
                 parms.pos = to;
                 self.order_unit(unit, parms, true);
             }
+            MoveOrder::TeamFaceNamed(team, face) => {
+                for id in self.team_members(team) {
+                    if self.object(id).is_none_or(|o| o.ai_slot.is_none()) {
+                        continue;
+                    }
+                    self.clear_waypoint_queue(id);
+                    let mut parms = AiCommandParms::new(AiCommandType::FaceObject, source);
+                    parms.obj = Some(face);
+                    self.order_unit(id, parms, true);
+                }
+            }
             MoveOrder::TeamFaceWaypoint(team, name) => {
                 let Some(to) = self.waypoint_location(name) else {
                     return;
@@ -366,6 +446,46 @@ impl LiveWorld<'_> {
                         let mut parms = AiCommandParms::new(AiCommandType::MoveToPosition, source);
                         parms.pos = at;
                         send_order(self.sim, slot, parms);
+                    }
+                }
+            }
+            MoveOrder::PlayerResume(player) => {
+                for team in self.player_teams(player) {
+                    for id in self.team_members(team.0 as ScriptTeamId) {
+                        let Some(slot) = self.slot(id) else {
+                            continue;
+                        };
+                        if self.sim.object_is_kind_of(slot, KindOfType::Structure) != 0 {
+                            continue;
+                        }
+                        let Some(module) = self.object(id).and_then(|o| o.ai_slot) else {
+                            continue;
+                        };
+                        let idle = self
+                            .sim
+                            .resident_state_mut(module)
+                            .and_then(|a| a.downcast_mut::<AiUpdate>())
+                            .is_some_and(|ai| ai.is_idle() != FALSE);
+                        if !idle {
+                            continue;
+                        }
+                        // A worker keeps the flag in its own supply half.
+                        let mut worker = false;
+                        if let Some(ai) = self
+                            .sim
+                            .resident_state_mut(module)
+                            .and_then(|a| a.downcast_mut::<AiUpdate>())
+                        {
+                            if let DerivedAi::Worker(w) = &mut ai.derived {
+                                w.supply.force_pending = TRUE;
+                                worker = true;
+                            }
+                        }
+                        if !worker {
+                            self.sim.with_supply_truck(slot, &mut |truck, _, _| {
+                                truck.set_force_wanting_state(TRUE)
+                            });
+                        }
                     }
                 }
             }
