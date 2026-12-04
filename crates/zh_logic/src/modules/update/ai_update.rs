@@ -2686,6 +2686,13 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     let owner = ctx.owner_slot;
     // What the file held: a game the port saved gets these back after the map is filled.
     let (saved_goal, saved_cur) = (ai(sim, ctx).pathfind_goal_cell, ai(sim, ctx).pathfind_cur_cell);
+    // The reference puts the goal back on the object's layer, which becomes its
+    // destination layer; a game the port saved keeps the destination layer it held (a
+    // unit standing on a bridge can have its goal on the ground).
+    let goal_layer = |sim: &mut dyn SimApi| match sim.object(owner) {
+        Some(object) if exact => object.destination_layer,
+        _ => layer_of(sim, owner),
+    };
     // The states transferred inside the module are post processed before it.
     // The reference enters a guard state again; a game the port saved holds that
     // state whole, and entering it would move its goal and look for targets.
@@ -2696,7 +2703,7 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     crate::ai::ai_guard_retaliate::load_post_process(sim, ctx);
     if ai(sim, ctx).is_moving() == FALSE {
         ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
-        let (pos, layer) = (position_of(sim, owner), layer_of(sim, owner));
+        let (pos, layer) = (position_of(sim, owner), goal_layer(sim));
         update_goal(sim, ctx, &pos, layer);
         ai(sim, ctx).pathfind_cur_cell = ICoord2D { x: -1, y: -1 };
         // `AIUpdate.cpp` loadPostProcess: the map is not saved, so a unit that
@@ -2726,7 +2733,7 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
                 }
             }
             ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
-            let layer = layer_of(sim, owner);
+            let layer = goal_layer(sim);
             update_goal(sim, ctx, &goal, layer);
         }
     }

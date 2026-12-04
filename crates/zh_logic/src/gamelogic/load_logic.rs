@@ -202,6 +202,9 @@ fn load_head(
         *layer =
             PathfindLayerEnum::from_i32(Int::from_le_bytes(raw)).ok_or(XferError::InvalidData)?;
     }
+    // The height above the terrain is measured from `m_layer` (a unit on a bridge from
+    // the bridge); the port keeps a copy of it with the transform.
+    object.thing.set_height_layer(object.layer);
     let mut selectable: Bool = 0;
     x.xfer_bool(&mut selectable)?;
     object.selectable = Some(selectable);

@@ -267,7 +267,14 @@ units retaliated. All 24 games now match.
   weapon the template its saved name finds (`Weapon::xfer`; a weapon the new object was made
   with kept its plain template, so an upgraded Dragon Tank fired plain flames after a load),
   and an exact load keeps each propaganda tower's list in the file's order. The six saves of
-  g1_001 (4500, 9000, 13500) and g1_002 (2700, 5500, 8200) now play on to their ends matching.
+  g1_001 (4500, 9000, 13500) and g1_002 (2700, 5500, 8200) now play on to their ends matching. A load gives the object's
+  copy of its layer to the height cache (a unit on a bridge measured its height from the
+  ground), and an exact load puts each unit's pathfinder goal back on its saved destination
+  layer. g1_004 saves at 2700 and 5500 play on matching. Open: g1_004 saved at 8200 differs
+  from 8201: in frame 8200 the nine members of team 49 (Demo GLA, attack-follow waypoint
+  path as a team) go idle in the loaded game only, so the sequential script
+  "GLA Attack Enemy Base Center0" advances and orders a hunt; find why the team waypoint
+  state ends there (`ai_states/waypoint.rs`).
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 
