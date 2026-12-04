@@ -1689,6 +1689,9 @@ impl SimApi for EngineSim<'_> {
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         not_wired("ai_idle")
     }
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        not_wired("ai_cancel_all_dozer_tasks")
+    }
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         not_wired("ai_hunt")
     }
@@ -1826,6 +1829,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
         not_wired("contain_mark_all_detected")
+    }
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) {
+        not_wired("contain_order_all_to_idle")
+    }
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
+        not_wired("contain_order_all_to_hack_internet")
     }
     fn contain_order_all_to_exit( &mut self, owner: ObjectSlot, cmd_source: CommandSourceType, instantly: Bool, ) {
         not_wired("contain_order_all_to_exit")
