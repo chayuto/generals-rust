@@ -147,6 +147,11 @@ def order_hit(frame, location, internal_dict):
     # Logs which function was entered, the owner of an update module, or the callers of the
     # power change: the order in which these happen within the frame (`ZH_ORDER`).
     name = frame.GetFunctionName() or "?"
+    if name.startswith(("State::getMachine", "ObjectModule::getObject", "Condition::getConditionType")):
+        # The breakpoint landed in an inlined accessor at the entry: the function asked
+        # about is the frame above it, and `this` is read there.
+        frame = frame.GetThread().GetFrameAtIndex(1)
+        name = frame.GetFunctionName() or "?"
     text = name
     import os
     want = os.environ.get("ZH_ORDER_OBJECT")
@@ -369,6 +374,71 @@ def order_hit(frame, location, internal_dict):
         bp = target.BreakpointCreateByAddress(frame.GetThread().GetFrameAtIndex(1).GetPC())
         bp.SetOneShot(True)
         bp.SetScriptCallbackFunction(__name__ + ".able_returned")
+        return False
+    if name.startswith("AIGuardReturnState::update"):
+        o = frame.EvaluateExpression("(int)this->m_machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d nextReturnScanTime %s" % (
+            name, o, frame.EvaluateExpression("(int)this->m_nextReturnScanTime").GetValue()))
+        return False
+    if name.startswith(("AIInternalMoveToState::update", "AIMoveToState::update",
+                        "AIFollowPathState::update")):
+        # A movement state: the unit it moves, and the timers the update reads.
+        o = frame.EvaluateExpression("(int)this->m_machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        extra = ""
+        if name.startswith("AIInternalMoveToState"):
+            extra = " waitingForPath %s pathTimestamp %s" % (
+                frame.EvaluateExpression("(int)this->m_waitingForPath").GetValue(),
+                frame.EvaluateExpression("(int)this->m_pathTimestamp").GetValue())
+        callers = " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?") for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
+        ORDER.append("%s object %d%s <- %s" % (name, o, extra, callers))
+        return False
+    if name.startswith("StateMachine::internalSetState"):
+        # A state machine of this unit entering a state: the new state's id, the machine's
+        # name and the one it leaves.
+        o = frame.EvaluateExpression("(int)this->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d machine %s new %s from %s" % (
+            name, o, frame.EvaluateExpression("this->m_name.m_data->m_ascii").GetSummary(),
+            frame.EvaluateExpression("(int)newStateID").GetValue(),
+            frame.EvaluateExpression("(int)(this->m_currentState ? this->m_currentState->m_ID : -1)").GetValue())
+            + (" <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
+                                    for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "0")) + 1))
+               if os.environ.get("ZH_ORDER_DEPTH") else ""))
+        return False
+    if name.startswith("ScriptConditions::evaluateCondition"):
+        # The condition's type (`Condition::ConditionType`) of each evaluation, with the team
+        # whose generic script it is when called from `Team::updateGenericScripts`.
+        ORDER.append("%s type %s" % (name, frame.EvaluateExpression("(int)pCondition->m_conditionType").GetValue()))
+        return False
+    if name.startswith("ExitConditions::shouldExit"):
+        # A guard's exit conditions: the owner it is asked for, the conditions, the center and
+        # radius it measures from, and the goal object's id and place.
+        o = frame.EvaluateExpression("(int)machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        vals = [frame.EvaluateExpression(e).GetValue() for e in (
+            "(int)this->m_conditionsToConsider", "(float)this->m_center.x", "(float)this->m_center.y",
+            "(float)this->m_radiusSqr", "(int)machine->getGoalObject()->m_id",
+            "(float)machine->getGoalObject()->getPosition()->x", "(float)machine->getGoalObject()->getPosition()->y")]
+        ORDER.append("%s object %d conditions %s center %s %s radiusSqr %s goal %s at %s %s" % ((name, o) + tuple(vals)))
+        return False
+    if name.startswith(("AIUpdateInterface::setLocomotorGoal", "AIUpdateInterface::doLocomotor", "AIUpdateInterface::setCompletedWaypoint")):
+        o = frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        callers = " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?") for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
+        ORDER.append("%s object %d <- %s" % (name, o, callers))
+        return False
+    if name.startswith("Locomotor::locoUpdate_maintainCurrentPosition"):
+        o = frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d" % (name, o))
         return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
