@@ -1440,6 +1440,12 @@ pub fn remove_team_from_sim_world(world: &mut SimWorld, team: TeamId) {
 /// Applies queued same-player `SimContext::set_object_team_same_player` moves
 /// to `TeamFactory`'s cached member lists.
 pub fn flush_pending_team_member_moves(sim: &mut SimContext, teams: &mut TeamFactory) {
+    // `Team::setActive` of an AI state (`SimContext::activate_object_team`).
+    for team in std::mem::take(&mut sim.world.pending_team_activations) {
+        if let Some(t) = teams.team_mut(team) {
+            t.set_active();
+        }
+    }
     if sim.world.pending_team_member_moves.is_empty() {
         return;
     }
@@ -1660,4 +1666,63 @@ pub fn try_to_recruit(
         recruit = Some(slot);
     }
     recruit
+}
+
+#[cfg(test)]
+mod activation_tests {
+    //! `obj->getTeam()->setActive()` from an AI state (`AIMoveAndEvacuateState::update`,
+    //! `AIStates.cpp:3513`; `ChinookEvacuateState::onEnter`, `ChinookAIUpdate.cpp:130`).
+    //! The team is the factory's, so the call is queued and the next flush applies it. A
+    //! skirmish team still in the build queue is activated this way when a recruited
+    //! transport finishes its move-and-evacuate, and its `OnCreate` script runs at the
+    //! next `Team::updateState` (generated game g2_035, frame 4192).
+
+    use super::*;
+    use crate::gamelogic::game_engine::GameDataLoader;
+    use crate::sim::SimApi;
+    use zh_common::ini::IniLoadType;
+    use zh_common::math::{Coord3D, Region3D};
+
+    const INI: &str = "Object F_Unit\n  KindOf = VEHICLE\n  Body = ActiveBody B\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n";
+
+    #[test]
+    fn an_ai_states_team_activation_reaches_the_team_factory() {
+        let mut loader = GameDataLoader::new();
+        loader.load_bytes("f.ini", INI.as_bytes(), IniLoadType::Overwrite);
+        assert!(loader.report.failures.is_empty());
+        let mut sim = SimContext::new();
+        sim.rules = loader.rules;
+        sim.init_partition(
+            20.0,
+            Region3D {
+                lo: Coord3D::new(0.0, 0.0, 0.0),
+                hi: Coord3D::new(1000.0, 1000.0, 100.0),
+            },
+        );
+        let (built, other) = (TeamId(7), TeamId(8));
+        let mut teams = TeamFactory::new();
+        teams.add_bare_team_for_test("Building", built);
+        teams.add_bare_team_for_test("Other", other);
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id("F_Unit")
+            .expect("template");
+        let slot = sim.spawn_object(template, built, Coord3D::new(100.0, 100.0, 0.0), 0.0);
+        assert!(!teams.team_mut(built).expect("team").active);
+
+        SimApi::activate_object_team(&mut sim, slot);
+        flush_pending_team_member_moves(&mut sim, &mut teams);
+
+        let team = teams.team_mut(built).expect("team");
+        assert!(team.active && team.created, "the owner's team is activated, as new");
+        assert!(!teams.team_mut(other).expect("team").active);
+        assert!(sim.world.pending_team_activations.is_empty());
+
+        // `setActive` of an active team leaves `m_created` alone.
+        teams.team_mut(built).expect("team").created = false;
+        SimApi::activate_object_team(&mut sim, slot);
+        flush_pending_team_member_moves(&mut sim, &mut teams);
+        assert!(!teams.team_mut(built).expect("team").created);
+    }
 }

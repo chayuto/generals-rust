@@ -4,7 +4,8 @@
 //! test: `tests/golden_s11_container_states.rs`.
 //!
 //! `AIMoveAndEvacuateState` also marks the owner's team active; teams are the
-//! `TeamFactory`'s, which the simulation does not hold.
+//! `TeamFactory`'s, which the simulation does not hold, so the activation is queued
+//! (`SimApi::activate_object_team`).
 
 use crate::ai::ai_state_machine::state_id;
 use crate::ai::ai_states::movement::{
@@ -205,6 +206,9 @@ fn evacuate_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Sta
         }
         let parms = AiCommandParms::new(AiCommandType::Evacuate, CommandSourceType::FromAi);
         ai_update::execute_command(sim, ctx, &parms);
+        // `obj->getTeam()->setActive()` (`AIStates.cpp:3513`): a team still being built
+        // runs its `OnCreate` script at the next `updateState`.
+        sim.activate_object_team(ctx.owner_slot);
     }
     status
 }

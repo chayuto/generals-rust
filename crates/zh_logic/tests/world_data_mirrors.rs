@@ -60,7 +60,7 @@ const STATE: &str = "frame rng radar_feedback detached_team_members beacon_event
     radar victory_conditions team_common_targets team_guard_targets action_permissions control_bar_overrides \
     skill_points_awarded buildable_overrides scoring_enabled completed_upgrades \
     object_count_changed_frame trigger_areas_changed_frame units_produced \
-    pending_team_member_moves teams_entered_exited pending_structures_produced \
+    pending_team_member_moves pending_team_activations teams_entered_exited pending_structures_produced \
     pending_team_actions team_overrides sell_list pending_retaliation_mode";
 // `team_overrides` repeats the relationship overrides the team factory holds and
 // saves. Scripts set them in play, so none exist in the loaded data. Every writer

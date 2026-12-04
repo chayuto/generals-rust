@@ -1087,6 +1087,8 @@ pub fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> 
             if sim.object_has_contain(ctx.owner_slot) != FALSE {
                 sim.contain_remove_all(ctx.owner_slot, FALSE);
             }
+            // `obj->getTeam()->setActive()` (`ChinookAIUpdate.cpp:130`).
+            sim.activate_object_team(ctx.owner_slot);
             StateReturnType::Success
         }
         s::MOVE_TO_AND_EVAC_AND_EXIT_INIT => {

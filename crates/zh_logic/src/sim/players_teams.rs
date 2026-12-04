@@ -179,6 +179,18 @@ impl SimContext {
         SimApi::capture_object(self, owner, new_team);
     }
 
+    /// `obj->getTeam()->setActive()` (`AIMoveAndEvacuateState::update`,
+    /// `ChinookEvacuateState::onEnter`): the team is the factory's, so the call is queued
+    /// for `flush_pending_team_member_moves`.
+    pub fn activate_object_team(&mut self, owner: ObjectSlot) {
+        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
+            return;
+        };
+        if team != TeamId::INVALID {
+            self.world.pending_team_activations.push(team);
+        }
+    }
+
     /// What `Object::setOrRestoreTeam` gives a unit from its new team's prototype:
     /// `m_initialTeamAttitude`, then the attack priority set if the team has one.
     pub(super) fn adopt_team_orders(&mut self, owner: ObjectSlot) {
