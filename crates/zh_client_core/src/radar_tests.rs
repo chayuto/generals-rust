@@ -537,3 +537,144 @@ fn terrain_grid_shades_land_water_and_bridges() {
         channel(grid2[5 * 128 + 95], 8)
     );
 }
+
+// ---------------------------------------------------------------- the logic's events
+
+fn drawn_event(kind: RadarEventType, create: u32, at: ICoord2D) -> RadarEvent {
+    let (color1, color2) = event_colors(kind).expect("a colour");
+    RadarEvent {
+        kind,
+        active: true,
+        create_frame: create,
+        die_frame: create + 120,
+        fade_frame: create + 105,
+        color1,
+        color2,
+        world_loc: Coord3D::default(),
+        radar_loc: at,
+        sound_played: false,
+    }
+}
+
+#[test]
+fn an_event_the_logic_raised_is_the_same_event_the_client_draws() {
+    use zh_logic::player::radar::{Radar as LogicRadar, RadarEventType as L};
+    let mut logic = LogicRadar::new();
+    logic.configure_extent(&Region3D {
+        lo: Coord3D::new(0.0, 0.0, 0.0),
+        hi: Coord3D::new(1280.0, 1280.0, 40.0),
+    });
+    logic.set_frame(100);
+    logic.create_event(&Coord3D::new(640.0, 320.0, 0.0), L::UnderAttack, 4.0);
+    let e = event_from_logic(&logic.event(0).expect("event"));
+    assert_eq!(e.kind, RadarEventType::UnderAttack);
+    assert!(e.active);
+    assert_eq!((e.create_frame, e.die_frame, e.fade_frame), (100, 220, 205));
+    assert_eq!((e.radar_loc.x, e.radar_loc.y), (64, 32));
+    // The table's two reds, as the client's own events have them.
+    assert_eq!(
+        (e.color1, e.color2),
+        event_colors(RadarEventType::UnderAttack).unwrap()
+    );
+    assert_eq!(e.world_loc, Coord3D::new(640.0, 320.0, 0.0));
+}
+
+#[test]
+fn an_event_marker_is_a_triangle_that_shrinks_to_six_and_turns() {
+    let ul = ICoord2D { x: 10, y: 20 };
+    let size = ICoord2D { x: 128, y: 128 };
+    let e = drawn_event(RadarEventType::UnderAttack, 100, ICoord2D { x: 64, y: 64 });
+    // At birth: radius width / 2 = 64, the first corner at angle 0 (to the right).
+    let m = event_marker(&e, 100, ul, size).expect("drawn");
+    assert_eq!(m[0].from, ICoord2D { x: 10 + 128, y: 20 + 63 });
+    assert_eq!(m[2].to, m[0].from);
+    assert_eq!(m[0].to, m[1].from);
+    assert_eq!(m[1].to, m[2].from);
+    // Corner two is 120 degrees on: left of the centre by half the radius.
+    assert!((m[1].from.x - 10 - 32).abs() <= 1, "got {:?}", m[1].from);
+    // The distance of a corner from the centre (pixel 74, 83) goes from 64 down to 6.
+    let radius = |frame| {
+        let m = event_marker(&e, frame, ul, size).expect("drawn");
+        let (dx, dy) = ((m[0].from.x - 74) as f32, (m[0].from.y - 83) as f32);
+        (dx * dx + dy * dy).sqrt()
+    };
+    assert!((radius(100) - 64.0).abs() < 1.5);
+    assert!((radius(122) - 32.0).abs() < 2.0, "got {}", radius(122));
+    assert!((radius(160) - 6.0).abs() < 1.5, "got {}", radius(160));
+    assert!((radius(200) - 6.0).abs() < 1.5);
+}
+
+#[test]
+fn an_event_marker_fades_over_its_last_half_second_and_only_while_active() {
+    let ul = ICoord2D { x: 0, y: 0 };
+    let size = ICoord2D { x: 128, y: 128 };
+    let mut e = drawn_event(RadarEventType::UnderAttack, 100, ICoord2D { x: 64, y: 64 });
+    let at = |e: &RadarEvent, f| event_marker(e, f, ul, size).expect("drawn")[0];
+    assert_eq!(at(&e, 100).from_color, [255, 0, 0, 255]);
+    assert_eq!(at(&e, 100).to_color, [255, 128, 128, 255]);
+    // Nothing is lost until the fade frame; then it goes linearly to nothing at the die frame.
+    assert_eq!(at(&e, 205).from_color[3], 255);
+    assert_eq!(at(&e, 212).from_color[3], (255.0f32 * (1.0 - 7.0 / 15.0)) as u8);
+    assert_eq!(at(&e, 220).from_color[3], 0);
+    // The fake event and an event that went inactive are not drawn.
+    e.active = false;
+    assert!(event_marker(&e, 150, ul, size).is_none());
+    let fake = drawn_event(RadarEventType::Fake, 100, ICoord2D { x: 64, y: 64 });
+    assert!(event_marker(&fake, 100, ul, size).is_none());
+}
+
+#[test]
+fn a_beacon_pulse_is_a_tenth_the_size_and_turns_the_other_way() {
+    let ul = ICoord2D { x: 0, y: 0 };
+    let size = ICoord2D { x: 128, y: 128 };
+    let at = ICoord2D { x: 64, y: 64 };
+    let generic = drawn_event(RadarEventType::Information, 0, at);
+    let beacon = drawn_event(RadarEventType::BeaconPulse, 0, at);
+    // New: radius 64 against 12 (128 / 10, truncated).
+    let g = event_marker(&generic, 0, ul, size).unwrap();
+    let b = event_marker(&beacon, 0, ul, size).unwrap();
+    assert_eq!(g[0].from.x - 64, 64);
+    assert_eq!(b[0].from.x - 64, 12);
+    // A quarter turn on, the two corners of the same index are on opposite sides of the
+    // horizontal axis.
+    let g = event_marker(&generic, 11, ul, size).unwrap();
+    let b = event_marker(&beacon, 11, ul, size).unwrap();
+    assert!((g[0].from.y - 63) * (b[0].from.y - 63) < 0);
+}
+
+#[test]
+fn each_reaction_names_its_message_and_announcer_line() {
+    let unit = RadarReaction::UnderAttack(UnderAttackReaction::Unit { harvester: false });
+    let harvester = RadarReaction::UnderAttack(UnderAttackReaction::Unit { harvester: true });
+    let own_base = RadarReaction::UnderAttack(UnderAttackReaction::Structure {
+        eva_base: true,
+        eva_ally: false,
+    });
+    let ally_base = RadarReaction::UnderAttack(UnderAttackReaction::Structure {
+        eva_base: false,
+        eva_ally: true,
+    });
+    let other = RadarReaction::UnderAttack(UnderAttackReaction::Other);
+    assert_eq!(unit.message(), Some("RADAR:UnitUnderAttack"));
+    assert_eq!(harvester.message(), Some("RADAR:HarvesterUnderAttack"));
+    assert_eq!(own_base.message(), Some("RADAR:StructureUnderAttack"));
+    assert_eq!(other.message(), Some("RADAR:UnderAttack"));
+    assert_eq!(RadarReaction::Infiltration.message(), Some("RADAR:Infiltration"));
+    assert_eq!(RadarReaction::EventDrawn.message(), None);
+    // Only a base has a line: ours, or an ally's.
+    assert_eq!(own_base.eva(), Some("BASEUNDERATTACK"));
+    assert_eq!(ally_base.eva(), Some("ALLYUNDERATTACK"));
+    for r in [unit, harvester, other, RadarReaction::Infiltration] {
+        assert_eq!(r.eva(), None);
+    }
+}
+
+#[test]
+fn the_last_event_to_jump_to_is_the_newer_of_the_logics_and_the_clients() {
+    let (a, b) = (Coord3D::new(1.0, 2.0, 0.0), Coord3D::new(3.0, 4.0, 0.0));
+    assert_eq!(newest_event_loc(None, None), None);
+    assert_eq!(newest_event_loc(Some((5, a)), None), Some(a));
+    assert_eq!(newest_event_loc(None, Some((5, b))), Some(b));
+    assert_eq!(newest_event_loc(Some((9, a)), Some((5, b))), Some(a));
+    assert_eq!(newest_event_loc(Some((5, a)), Some((9, b))), Some(b));
+}
