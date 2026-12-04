@@ -50,6 +50,7 @@ This verifies that:
    - Never open PRs, issues, or comments on `fbraz3/GeneralsX` or `TheSuperHackers/GeneralsGameCode`.
 5. **No Window Disruption on the Host Mac:**
    - The owner works actively on this Mac. Never run GUI game windows unless explicitly asked, never bring windows to the foreground, never resize windows, and never run `open`. Always pass `-headless` with `SDL_VIDEODRIVER=dummy` and `SDL_AUDIODRIVER=dummy`.
+   - **Exception, renderer comparison only (owner's decision, `2026-12-05`):** for the renderer comparison only, the stock `GeneralsXZH` may run non-headless with `SDL_VIDEODRIVER=offscreen` and `SDL_AUDIODRIVER=dummy`, with a scratch `HOME`. This is option A of [docs/RENDER_COMPARE_FEASIBILITY_2026-12-05.md](docs/RENDER_COMPARE_FEASIBILITY_2026-12-05.md). It creates no window and no Dock icon. The fallback, a hidden SDL window never shown (option B), is **not** approved: never use it, and never use any visible window. If an offscreen run shows any window, Dock icon or focus change, kill that PID at once, stop, and report it. `tests/cpp_harness/gen_render_ref.py` is the harness that does this, and it checks the foreground apps while the engine runs. Every other stock run stays `-headless` with `dummy`.
 
 ---
 

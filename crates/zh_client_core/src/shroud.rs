@@ -229,6 +229,22 @@ impl ShroudTexture {
         ([self.cell_width * sx, self.cell_height * sy], [sx, sy])
     }
 
+    /// The partition's cells, every one clear, with the black border: what an observer who sees
+    /// the whole map is drawn with.
+    pub fn all_clear(sim: &SimContext, settings: ShroudSettings) -> Self {
+        let grid = &sim.world.partition;
+        let size = grid.cell_size();
+        let mut tex = Self::new(
+            grid.cell_count_x(),
+            grid.cell_count_y(),
+            size,
+            size,
+            settings,
+        );
+        tex.fill(settings.clear_alpha);
+        tex
+    }
+
     /// The cells of `player` from the partition (`refreshShroudForLocalPlayer`).
     pub fn from_sim(sim: &SimContext, player: Int, settings: ShroudSettings) -> Self {
         let grid = &sim.world.partition;

@@ -125,12 +125,33 @@ use crate::overlay::{OverlayPipeline, OverlayQuad, OverlayTexture};
 use crate::particles::{build_particle_mesh, CameraAxes, PARTICLE_SHADER, PARTICLE_VERTEX_FLOATS};
 
 const TERRAIN_SHADER: &str = r#"
-struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
+// `noise` is the cloud's uv offset (xy), then 1 when the light map (z) and the clouds (w) are on.
+struct Uniforms {
+    view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32>, shadow: vec4<f32>,
+    noise: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var shroud_tex: texture_2d<f32>;
 @group(0) @binding(4) var shroud_samp: sampler;
+@group(0) @binding(5) var light_map: texture_2d<f32>;
+@group(0) @binding(6) var light_samp: sampler;
+@group(0) @binding(7) var cloud_map: texture_2d<f32>;
+@group(0) @binding(8) var cloud_samp: sampler;
+
+// `terrainnoise2.nvp`: the cloud map and the light map multiplied over the lit terrain, both
+// mapped by world x and y over 315 units (`STRETCH_FACTOR`, the camera-space position through
+// the inverse view), the cloud moved by its offset.
+fn noise_at(world: vec2<f32>) -> vec3<f32> {
+    let uv = world * (1.0 / 315.0);
+    var c = vec3<f32>(1.0);
+    if (u.noise.z > 0.5) { c = c * textureSampleLevel(light_map, light_samp, uv, 0.0).rgb; }
+    if (u.noise.w > 0.5) {
+        c = c * textureSampleLevel(cloud_map, cloud_samp, uv + u.noise.xy, 0.0).rgb;
+    }
+    return c;
+}
 
 fn shroud_at(world: vec2<f32>) -> vec3<f32> {
     if (u.params.x < 0.5) { return vec3<f32>(1.0); }
@@ -173,7 +194,7 @@ fn vs_main(v: VsIn) -> VsOut {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
     let blend = textureSampleLevel(atlas, samp, i.uv2, 0.0).rgb;
-    return vec4<f32>(mix(base, blend, i.weight) * i.light * shroud_at(i.world), 1.0);
+    return vec4<f32>(mix(base, blend, i.weight) * i.light * noise_at(i.world) * shroud_at(i.world), 1.0);
 }
 
 // The extra-blend pass (`renderExtraBlendTiles`): the third tile of a three-way blend over the
@@ -181,7 +202,7 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_extra(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
-    return vec4<f32>(base * i.light * shroud_at(i.world), i.weight);
+    return vec4<f32>(base * i.light * noise_at(i.world) * shroud_at(i.world), i.weight);
 }
 "#;
 
@@ -280,6 +301,13 @@ pub struct Extras<'a> {
     pub shadow_volumes: &'a [[f32; 3]],
     /// What the shadow multiplies the scene by (`W3DShadowManager::m_shadowColor`, `0x7fa0a0a0`).
     pub shadow_color: [f32; 3],
+    /// The light map multiplied over the terrain, by its name in the scene's textures
+    /// (`texture_key(name, 0)`); none, or a name with no image, leaves the terrain as it is.
+    pub light_map: Option<&'a str>,
+    /// The cloud map multiplied over the terrain, the same way.
+    pub cloud_map: Option<&'a str>,
+    /// The cloud map's uv offset (`zh_client_core::frame_scene::cloud_offset`).
+    pub cloud_offset: [f32; 2],
 }
 
 /// `m_shadowColor` as the reference initialises it: `0xa0` a channel.
@@ -295,6 +323,9 @@ impl Default for Extras<'_> {
             overlay_textures: &[],
             shadow_volumes: &[],
             shadow_color: DEFAULT_SHADOW_COLOR,
+            light_map: None,
+            cloud_map: None,
+            cloud_offset: [0.0; 2],
         }
     }
 }
@@ -384,6 +415,26 @@ fn particle_slot(b: ParticleBlend) -> usize {
         ParticleBlend::AlphaTest => 2,
         ParticleBlend::Multiply => 3,
     }
+}
+
+/// Whether a world-space triangle winds clockwise on screen (`D3DCULL_CW`, the back face of a
+/// W3D mesh). A triangle with a corner behind the eye is kept.
+fn back_facing(view_proj: &[[f32; 4]; 4], tri: [[f32; 3]; 3]) -> bool {
+    let mut ndc = [[0.0f32; 2]; 3];
+    for (k, p) in tri.iter().enumerate() {
+        let c = |r: usize| {
+            view_proj[r][0] * p[0] + view_proj[r][1] * p[1] + view_proj[r][2] * p[2] + view_proj[r][3]
+        };
+        let w = c(3);
+        if w <= 0.0 {
+            return false;
+        }
+        ndc[k] = [c(0) / w, c(1) / w];
+    }
+    // Counter-clockwise with y up is positive; clockwise on screen is negative.
+    let cross = (ndc[1][0] - ndc[0][0]) * (ndc[2][1] - ndc[0][1])
+        - (ndc[2][0] - ndc[0][0]) * (ndc[1][1] - ndc[0][1]);
+    cross < 0.0
 }
 
 fn f32s(values: &[f32]) -> Vec<u8> {
@@ -502,6 +553,22 @@ impl Renderer {
             },
             count: None,
         };
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
         let terrain_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &[
@@ -539,6 +606,11 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // The light map and the cloud map, each with its repeating sampler.
+                texture_entry(5),
+                sampler_entry(6),
+                texture_entry(7),
+                sampler_entry(8),
             ],
         });
         let box_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -867,6 +939,17 @@ impl Renderer {
         if let Some(t) = cache.terrain.as_ref().filter(|t| t.key == key) {
             return t.clone();
         }
+        // `TerrainTextureClass` is `WW3D_FORMAT_A1R5G5B5`: `update` keeps the top five bits of
+        // each channel (`pBGR[2]>>3`), and the hardware reads five bits `v` back as `v / 31`.
+        let atlas_rgba: Vec<u8> = scene
+            .atlas
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let five = |c: u8| (((c >> 3) as u32 * 255 + 15) / 31) as u8;
+                [five(p[0]), five(p[1]), five(p[2]), p[3]]
+            })
+            .collect();
         let atlas = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
@@ -884,7 +967,7 @@ impl Renderer {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            &scene.atlas.rgba,
+            &atlas_rgba,
         );
         // Terrain geometry: 32 byte vertices (position, 0xAARRGGBB, two texture coordinates).
         let mut vbytes = Vec::with_capacity(scene.mesh.vertices.len() * 32);
@@ -1062,7 +1145,11 @@ impl Renderer {
             Some(s) => (s.rgba, s.width, s.height, [s.offset, s.scale]),
             None => (&[255u8; 4][..], 1, 1, [[0.0; 2]; 2]),
         };
-        let mut uniform_bytes = matrix_bytes(&scene.view_proj);
+        let mut uniform_bytes = matrix_bytes(&crate::view::d3d9_pixel_centers(
+            &scene.view_proj,
+            scene.width,
+            scene.height,
+        ));
         uniform_bytes.extend(f32s(&[
             shroud_uv[0][0],
             shroud_uv[0][1],
@@ -1076,7 +1163,51 @@ impl Renderer {
             extras.shadow_color[1],
             extras.shadow_color[2],
             1.0,
+            extras.cloud_offset[0],
+            extras.cloud_offset[1],
+            if extras.light_map.is_some() { 1.0 } else { 0.0 },
+            if extras.cloud_map.is_some() { 1.0 } else { 0.0 },
         ]));
+        // `TerrainShaderPixelShader::set`: the light map is sampled point when minified and
+        // linear when magnified, the cloud map linear; both repeat.
+        let noise_view = |name: Option<&str>| {
+            let key = name.map(|n| texture_key(&n.to_ascii_lowercase(), 0));
+            self.texture_view(key.as_ref(), key.as_ref().and_then(|k| scene.textures.get(k)))
+        };
+        let light_view = noise_view(extras.light_map);
+        let cloud_view = noise_view(extras.cloud_map);
+        let light_samp = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let cloud_samp = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let noise_entries = [
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&light_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(&light_samp),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&cloud_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::Sampler(&cloud_samp),
+            },
+        ];
         let uniform = self.buffer(&uniform_bytes, wgpu::BufferUsages::UNIFORM);
         let shroud_texture = self.device.create_texture_with_data(
             &self.queue,
@@ -1123,6 +1254,10 @@ impl Renderer {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                noise_entries[0].clone(),
+                noise_entries[1].clone(),
+                noise_entries[2].clone(),
+                noise_entries[3].clone(),
             ],
         });
         let box_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1161,11 +1296,32 @@ impl Renderer {
                         Blend::of_shader(g.shader),
                         g.texture.as_ref().map(|n| texture_key(n, obj.house_color)),
                     );
+                    // A blended group whose shader culls back faces (`CULL_MODE_ENABLE`,
+                    // `D3DCULL_CW`) loses the triangles that wind clockwise on screen: drawn,
+                    // they would blend a second layer, as a light cone's far side did. Depth
+                    // hides them for opaque groups.
+                    let cull = shader::culls_backfaces(g.shader)
+                        && !matches!(key.0, Blend::Opaque | Blend::AlphaTest);
+                    let kept: Vec<u32>;
+                    let indices: &[u32] = if cull {
+                        kept = g
+                            .indices
+                            .chunks_exact(3)
+                            .filter(|t| {
+                                !back_facing(&scene.view_proj, [0, 1, 2].map(|k| mesh.vertices[t[k] as usize].pos))
+                            })
+                            .flatten()
+                            .copied()
+                            .collect();
+                        &kept
+                    } else {
+                        &g.indices
+                    };
                     let (verts, idx) = batches.entry(key).or_default();
                     if remap.len() < mesh.vertices.len() {
                         remap.resize(mesh.vertices.len(), u32::MAX);
                     }
-                    for &i in &g.indices {
+                    for &i in indices {
                         let slot = &mut remap[i as usize];
                         if *slot == u32::MAX {
                             *slot = (verts.len() / 15) as u32;
@@ -1219,6 +1375,10 @@ impl Renderer {
                             binding: 4,
                             resource: wgpu::BindingResource::Sampler(&sampler),
                         },
+                        noise_entries[0].clone(),
+                        noise_entries[1].clone(),
+                        noise_entries[2].clone(),
+                        noise_entries[3].clone(),
                     ],
                 });
                 groups.insert(tex.clone(), group);
@@ -1286,6 +1446,10 @@ impl Renderer {
                         binding: 4,
                         resource: wgpu::BindingResource::Sampler(&sampler),
                     },
+                    noise_entries[0].clone(),
+                    noise_entries[1].clone(),
+                    noise_entries[2].clone(),
+                    noise_entries[3].clone(),
                 ],
             });
             particle_groups.insert(run.texture.clone(), group);

@@ -30,4 +30,6 @@ pub use present::{Presenter, SurfaceRenderer};
 pub use renderer::{
     texture_key, Blend, BoxInstance, Extras, DEFAULT_SHADOW_COLOR, Renderer, Scene, ShroudImage, TextureKey,
 };
-pub use view::{default_tactical_camera, default_view_camera, view_projection, ViewDefaults};
+pub use view::{
+    d3d9_pixel_centers, default_tactical_camera, default_view_camera, view_projection, ViewDefaults,
+};
