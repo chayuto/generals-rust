@@ -77,12 +77,13 @@ def corpus(root):
 
 
 def markers(inventory_output):
-    m = re.search(r"state (\d+), client (\d+), not-needed (\d+), unknown (\d+)",
+    # The audit of 2026-12-04 removed the `unknown` class; older output still carries it.
+    m = re.search(r"state (\d+), client (\d+), not-needed (\d+)(?:, unknown (\d+))?",
                   inventory_output)
     if not m:
         raise SystemExit(f"cannot read the inventory counts from: {inventory_output!r}")
     return {"state_markers_open": int(m.group(1)), "client_markers": int(m.group(2)),
-            "unknown_markers": int(m.group(4))}
+            "unknown_markers": int(m.group(4) or 0)}
 
 
 CLIENT_CRATES = ("zh_assets", "zh_client_core", "zh_net", "zh_render", "zh_audio", "zh_video", "zh_app")  # stages 2 to 6 so far
@@ -180,6 +181,8 @@ def self_test():
         assert (s["cpp_lines_done"], s["cpp_lines_stage1"]) == (300, 400), s
         assert (s["generated_recorded"], s["generated_matching"]) == (2, 1), s
         assert s["generated_median_first"] == 3400, s
+        assert markers("PASS: 243 markers accounted for (state 51, client 77, "
+                       "not-needed 115)")["unknown_markers"] == 0
         assert (s["corpus_matching"], s["corpus_total"]) == (1, 2), s
         assert (s["state_markers_open"], s["rust_lines"]) == (4, 2), s
         assert s["client_rust_lines"] == 0, s
