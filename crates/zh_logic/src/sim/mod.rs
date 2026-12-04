@@ -3673,80 +3673,74 @@ impl<'a> ExperienceParentAccess for ObjectExpParent<'a> {
 }
 
 impl SimView for SimContext {
-        fn contain_apparent_controlling_player(&self, container: ObjectSlot, observer: Int) -> Option<Int> {
+    fn contain_apparent_controlling_player(&self, container: ObjectSlot, observer: Int) -> Option<Int> {
         SimContext::contain_apparent_controlling_player(self, container, observer)
     }
-        fn ai_is_idle(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_idle(self, owner) }
-        fn ai_is_busy(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_busy(self, owner) }
-        fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
+    fn ai_is_idle(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_idle(self, owner) }
+    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_busy(self, owner) }
+    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
         SimContext::spawn_may_self_task_ai(self, owner, max_self_taskers_ratio)
     }
-        fn ai_is_moving(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_moving(self, owner) }
-        fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
-        SimContext::ai_current_state_id(self, owner)
-    }
-        fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
+    fn ai_is_moving(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_moving(self, owner) }
+    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int { SimContext::ai_current_state_id(self, owner) }
+    fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
         SimContext::ai_attack_priority(self, owner, victim)
     }
-        fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot> {
+    fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot> {
         SimContext::find_special_ability_update(self, owner, power_type)
     }
-        fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
+    fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
         SimContext::special_ability_is_active(self, module)
     }
-        fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
-        SimContext::has_countermeasures(self, object)
-    }
-        fn object_jet_ai(&self, owner: ObjectSlot) -> Option<JetAiState> {
-        SimContext::object_jet_ai(self, owner)
-    }
-        fn ai_turret_for_cur_weapon(&self, owner: ObjectSlot) -> WhichTurretType {
+    fn has_countermeasures(&self, object: ObjectSlot) -> Bool { SimContext::has_countermeasures(self, object) }
+    fn object_jet_ai(&self, owner: ObjectSlot) -> Option<JetAiState> { SimContext::object_jet_ai(self, owner) }
+    fn ai_turret_for_cur_weapon(&self, owner: ObjectSlot) -> WhichTurretType {
         SimContext::ai_turret_for_cur_weapon(self, owner)
     }
-        fn ai_turret_in_natural_position(&self, owner: ObjectSlot, turret: WhichTurretType) -> Bool {
+    fn ai_turret_in_natural_position(&self, owner: ObjectSlot, turret: WhichTurretType) -> Bool {
         SimContext::ai_turret_in_natural_position(self, owner, turret)
     }
 
     fn player_battle_plans(&self, player: Int) -> Option<&PlayerBattlePlans> {
         self.world.players.player(player).map(|p| &p.battle_plans)
     }
-        fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)> {
         SimContext::special_ability_charges(self, module, producer)
     }
-        fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
+    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
         SimContext::scripted_action_answer(self, actor, target, query)
     }
-        fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
+    fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
         SimContext::is_clear_line_of_sight(self, owner, other)
     }
-        fn is_in_range_bounding_2d(&self, owner: ObjectSlot, target: ObjectSlot, radius: Real) -> Bool {
+    fn is_in_range_bounding_2d(&self, owner: ObjectSlot, target: ObjectSlot, radius: Real) -> Bool {
         SimContext::is_in_range_bounding_2d(self, owner, target, radius)
     }
-        fn find_objects_near_to_far(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
+    fn find_objects_near_to_far(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
         SimContext::find_objects_near_to_far(self, center, radius)
     }
-        fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
+    fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
         SimContext::closest_object_from(self, owner, radius, rule, filter)
     }
-        fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
         SimContext::objects_near_to_far_at(self, pos, radius, rule, filter)
     }
-        fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+    fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
         SimContext::objects_from_near_to_far(self, owner, radius, rule, filter)
     }
-        fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
+    fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
         SimContext::find_closest_team_object_of_kind(self, center, radius, kind, team_id)
     }
-        fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
+    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
         SimContext::lifetime_die_frame(self, owner)
     }
-        fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
+    fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
         SimContext::object_has_template_module(self, owner, name)
     }
-        fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId> {
+    fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId> {
         SimContext::command_set_button(self, set_name, index)
     }
-        fn object_command_set_string(&self, owner: ObjectSlot) -> String {
+    fn object_command_set_string(&self, owner: ObjectSlot) -> String {
         SimContext::object_command_set_string(self, owner)
     }
 
@@ -3781,49 +3775,39 @@ impl SimView for SimContext {
     fn terrain(&self) -> &dyn ThingTerrainAccess {
         self.terrain.as_ref()
     }
-        fn get_wake_frame(&self, slot: ModuleSlot) -> UpdateSleepTime {
-        SimContext::get_wake_frame(self, slot)
-    }
-        fn module_schedule(&self, slot: ModuleSlot) -> Option<crate::scheduler::UpdateModuleScheduleState> {
+    fn get_wake_frame(&self, slot: ModuleSlot) -> UpdateSleepTime { SimContext::get_wake_frame(self, slot) }
+    fn module_schedule(&self, slot: ModuleSlot) -> Option<crate::scheduler::UpdateModuleScheduleState> {
         SimContext::module_schedule(self, slot)
     }
-        fn get_subdual_damage_heal_rate(&self, owner: ObjectSlot) -> UnsignedInt {
+    fn get_subdual_damage_heal_rate(&self, owner: ObjectSlot) -> UnsignedInt {
         SimContext::get_subdual_damage_heal_rate(self, owner)
     }
-        fn get_subdual_damage_heal_amount(&self, owner: ObjectSlot) -> Real {
+    fn get_subdual_damage_heal_amount(&self, owner: ObjectSlot) -> Real {
         SimContext::get_subdual_damage_heal_amount(self, owner)
     }
-        fn has_any_subdual_damage(&self, owner: ObjectSlot) -> Bool {
-        SimContext::has_any_subdual_damage(self, owner)
-    }
-        fn player_relationship(&self, a: ObjectSlot, b: ObjectSlot) -> Relationship {
+    fn has_any_subdual_damage(&self, owner: ObjectSlot) -> Bool { SimContext::has_any_subdual_damage(self, owner) }
+    fn player_relationship(&self, a: ObjectSlot, b: ObjectSlot) -> Relationship {
         SimContext::player_relationship(self, a, b)
     }
-        fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool {
+    fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool {
         SimContext::player_has_science(self, team_id, science)
     }
-        fn player_is_preorder(&self, team_id: TeamId) -> Bool {
-        SimContext::player_is_preorder(self, team_id)
-    }
-        fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt {
+    fn player_is_preorder(&self, team_id: TeamId) -> Bool { SimContext::player_is_preorder(self, team_id) }
+    fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt {
         SimContext::weapon_bonus_condition_flags(self, owner)
     }
-        fn is_reload_time_shared(&self, owner: ObjectSlot) -> Bool {
-        SimContext::is_reload_time_shared(self, owner)
-    }
-        fn weapon_barrel_count(&self, owner: ObjectSlot, wslot: WeaponSlotType) -> Int {
+    fn is_reload_time_shared(&self, owner: ObjectSlot) -> Bool { SimContext::is_reload_time_shared(self, owner) }
+    fn weapon_barrel_count(&self, owner: ObjectSlot, wslot: WeaponSlotType) -> Int {
         SimContext::weapon_barrel_count(self, owner, wslot)
     }
-        fn last_shot_fired_frame(&self, owner: ObjectSlot) -> UnsignedInt {
-        SimContext::last_shot_fired_frame(self, owner)
-    }
-        fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
+    fn last_shot_fired_frame(&self, owner: ObjectSlot) -> UnsignedInt { SimContext::last_shot_fired_frame(self, owner) }
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
         SimContext::player_completed_upgrades(self, team_id)
     }
-        fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
+    fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
         SimContext::player_has_upgrade(self, team_id, mask)
     }
-        fn adjust_damage_by_armor(
+    fn adjust_damage_by_armor(
         &self,
         target: ObjectSlot,
         armor_set_flags: &ArmorSetFlags,
@@ -3836,13 +3820,11 @@ impl SimView for SimContext {
     fn ai_enable_repulsors(&self) -> Bool {
         self.rules.ai_data.enable_repulsors
     }
-        fn object_would_ignite(&self, owner: ObjectSlot) -> Bool {
-        SimContext::object_would_ignite(self, owner)
-    }
-        fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
+    fn object_would_ignite(&self, owner: ObjectSlot) -> Bool { SimContext::object_would_ignite(self, owner) }
+    fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
         SimContext::closest_would_ignite_object(self, owner, range)
     }
-        fn has_module_by_name_key(&self, owner: ObjectSlot, mod_name_key: NameKeyType) -> bool {
+    fn has_module_by_name_key(&self, owner: ObjectSlot, mod_name_key: NameKeyType) -> bool {
         SimContext::has_module_by_name_key(self, owner, mod_name_key)
     }
 
@@ -3850,17 +3832,15 @@ impl SimView for SimContext {
         self.controlling_player(team_id)
             .map_or(0, |p| self.money_of(p))
     }
-        fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
         SimContext::player_ai_base_center(self, team_id)
     }
-        fn player_is_human(&self, team_id: TeamId) -> Bool { SimContext::player_is_human(self, team_id) }
-        fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool {
-        SimContext::is_neutral_controlled(self, owner)
-    }
-        fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool {
+    fn player_is_human(&self, team_id: TeamId) -> Bool { SimContext::player_is_human(self, team_id) }
+    fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool { SimContext::is_neutral_controlled(self, owner) }
+    fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool {
         SimContext::object_is_kind_of(self, owner, kindof)
     }
-        fn object_is_kind_of_multi(
+    fn object_is_kind_of_multi(
         &self,
         owner: ObjectSlot,
         must_be_set: &KindOfMaskType,
@@ -3868,57 +3848,49 @@ impl SimView for SimContext {
     ) -> Bool {
         SimContext::object_is_kind_of_multi(self, owner, must_be_set, must_be_clear)
     }
-        fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel {
+    fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel {
         SimContext::object_veterancy_level(self, owner)
     }
-        fn object_health_ratio(&self, owner: ObjectSlot) -> Real {
-        SimContext::object_health_ratio(self, owner)
-    }
-        fn object_health(&self, owner: ObjectSlot) -> Real { SimContext::object_health(self, owner) }
-        fn object_body_damage_state(&self, owner: ObjectSlot) -> BodyDamageType {
+    fn object_health_ratio(&self, owner: ObjectSlot) -> Real { SimContext::object_health_ratio(self, owner) }
+    fn object_health(&self, owner: ObjectSlot) -> Real { SimContext::object_health(self, owner) }
+    fn object_body_damage_state(&self, owner: ObjectSlot) -> BodyDamageType {
         SimContext::object_body_damage_state(self, owner)
     }
-        fn dock_is_open(&self, owner: ObjectSlot) -> Bool { SimContext::dock_is_open(self, owner) }
-        fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool {
+    fn dock_is_open(&self, owner: ObjectSlot) -> Bool { SimContext::dock_is_open(self, owner) }
+    fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool {
         SimContext::stealth_is_temporary_grant(self, owner)
     }
 
     fn player_is_playable_side(&self, team_id: TeamId) -> Bool {
         Bool::from(self.player_of_team(team_id).is_some_and(|p| p.playable_side))
     }
-        fn object_previous_health(&self, owner: ObjectSlot) -> Real {
-        SimContext::object_previous_health(self, owner)
-    }
-        fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real { SimContext::object_previous_health(self, owner) }
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
         SimContext::object_current_subdual_damage(self, owner)
     }
-        fn object_max_health(&self, owner: ObjectSlot) -> Real { SimContext::object_max_health(self, owner) }
-        fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {
+    fn object_max_health(&self, owner: ObjectSlot) -> Real { SimContext::object_max_health(self, owner) }
+    fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {
         SimContext::object_has_upgrade(self, owner, mask)
     }
-        fn object_can_crush(&self, crusher: ObjectSlot, victim: ObjectSlot) -> Bool {
+    fn object_can_crush(&self, crusher: ObjectSlot, victim: ObjectSlot) -> Bool {
         SimContext::object_can_crush(self, crusher, victim)
     }
-        fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool {
-        SimContext::object_is_above_terrain(self, owner)
-    }
-        fn object_has_ai(&self, owner: ObjectSlot) -> Bool { SimContext::object_has_ai(self, owner) }
-        fn object_ai_goal_object(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
+    fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool { SimContext::object_is_above_terrain(self, owner) }
+    fn object_has_ai(&self, owner: ObjectSlot) -> Bool { SimContext::object_has_ai(self, owner) }
+    fn object_ai_goal_object(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
         SimContext::object_ai_goal_object(self, owner)
     }
-        fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
+    fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
         SimContext::find_objects_in_range(self, center, radius)
     }
-        fn estimate_object_damage(&self, owner: ObjectSlot, damage: &DamageInfo) -> Real {
+    fn estimate_object_damage(&self, owner: ObjectSlot, damage: &DamageInfo) -> Real {
         SimContext::estimate_object_damage(self, owner, damage)
     }
-        fn spawn_slave_count(&self, owner: ObjectSlot) -> Option<Int> {
-        SimContext::spawn_slave_count(self, owner)
-    }
-        fn consecutive_shots_at_target(&self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Int {
+    fn spawn_slave_count(&self, owner: ObjectSlot) -> Option<Int> { SimContext::spawn_slave_count(self, owner) }
+    fn consecutive_shots_at_target(&self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Int {
         SimContext::consecutive_shots_at_target(self, owner, victim)
     }
-        fn find_potential_collisions(
+    fn find_potential_collisions(
         &self,
         pos: &Coord3D,
         geom: &GeometryInfo,
@@ -3927,28 +3899,26 @@ impl SimView for SimContext {
     ) -> Vec<ObjectSlot> {
         SimContext::find_potential_collisions(self, pos, geom, angle, use_2d)
     }
-        fn ai_is_clearing_mines(&self, owner: ObjectSlot) -> Bool {
-        SimContext::ai_is_clearing_mines(self, owner)
-    }
+    fn ai_is_clearing_mines(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_clearing_mines(self, owner) }
 
     fn find_objects_in_range_of(&self, owner: ObjectSlot, radius: Real) -> Vec<ObjectSlot> {
         self.search_partition_from_object(owner, radius, DistanceCalculationType::FromCenter2d)
     }
-        fn find_objects_in_range_bounding_sphere_3d(
+    fn find_objects_in_range_bounding_sphere_3d(
         &self,
         owner: ObjectSlot,
         radius: Real,
     ) -> Vec<ObjectSlot> {
         SimContext::find_objects_in_range_bounding_sphere_3d(self, owner, radius)
     }
-        fn find_objects_in_range_bounding_sphere_2d_at(
+    fn find_objects_in_range_bounding_sphere_2d_at(
         &self,
         pos: &Coord3D,
         radius: Real,
     ) -> Vec<ObjectSlot> {
         SimContext::find_objects_in_range_bounding_sphere_2d_at(self, pos, radius)
     }
-        fn find_objects_in_range_bounding_sphere_3d_at(
+    fn find_objects_in_range_bounding_sphere_3d_at(
         &self,
         pos: &Coord3D,
         radius: Real,
@@ -3959,17 +3929,15 @@ impl SimView for SimContext {
     fn draw_icon_ui(&self) -> Bool {
         self.world.draw_icon_ui
     }
-        fn horde_member_state(&self, owner: ObjectSlot) -> Option<Bool> {
-        SimContext::horde_member_state(self, owner)
-    }
+    fn horde_member_state(&self, owner: ObjectSlot) -> Option<Bool> { SimContext::horde_member_state(self, owner) }
 
     fn ai_cur_locomotor_preferred_height(&self, owner: ObjectSlot) -> Option<Real> {
         self.cur_locomotor(owner).map(|l| l.preferred_height)
     }
-        fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
+    fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
         SimContext::closest_object_to_position(self, pos, radius, rule, filter)
     }
-        fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult> {
+    fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult> {
         SimContext::spawn_slaves_use_weapon_against_target(self, owner, attack_type, victim, pos, cmd_source)
     }
 
@@ -3984,13 +3952,11 @@ impl SimView for SimContext {
     fn terrain_extent(&self) -> Region3D {
         *self.world.partition.world_extents()
     }
-        fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool {
-        SimContext::object_is_able_to_attack(self, owner)
-    }
-        fn object_has_client_update(&self, owner: ObjectSlot, name: &str) -> Bool {
+    fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool { SimContext::object_is_able_to_attack(self, owner) }
+    fn object_has_client_update(&self, owner: ObjectSlot, name: &str) -> Bool {
         SimContext::object_has_client_update(self, owner, name)
     }
-        fn find_special_power_module(
+    fn find_special_power_module(
         &self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -4001,9 +3967,7 @@ impl SimView for SimContext {
     fn special_power_uses_delay(&self) -> Bool {
         self.world.special_power_uses_delay
     }
-        fn player_energy_production(&self, team_id: TeamId) -> Int {
-        SimContext::player_energy_production(self, team_id)
-    }
+    fn player_energy_production(&self, team_id: TeamId) -> Int { SimContext::player_energy_production(self, team_id) }
 
     fn player_radar_counts(&self, team_id: TeamId) -> (Int, Int) {
         self.player_of_team(team_id)
@@ -4022,7 +3986,7 @@ impl SimView for SimContext {
     fn view_party(&self, owner: ObjectSlot) -> Option<crate::pathfinder::ViewParty> {
         self.view_party_of(owner)
     }
-        fn object_is_significantly_above_terrain(&self, owner: ObjectSlot) -> Bool {
+    fn object_is_significantly_above_terrain(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_significantly_above_terrain(self, owner)
     }
 
@@ -4035,18 +3999,12 @@ impl SimView for SimContext {
         self.player_of_team(team_id)
             .map_or(0.0, |p| p.cash_bounty_percent)
     }
-        fn object_is_trainable(&self, owner: ObjectSlot) -> Bool {
-        SimContext::object_is_trainable(self, owner)
-    }
-        fn object_crusher_level(&self, owner: ObjectSlot) -> Int {
-        SimContext::object_crusher_level(self, owner)
-    }
-        fn object_crushable_level(&self, owner: ObjectSlot) -> Int {
-        SimContext::object_crushable_level(self, owner)
-    }
-        fn contain_count(&self, owner: ObjectSlot) -> UnsignedInt { SimContext::contain_count(self, owner) }
-        fn contain_max(&self, owner: ObjectSlot) -> Int { SimContext::contain_max(self, owner) }
-        fn is_valid_container_for(
+    fn object_is_trainable(&self, owner: ObjectSlot) -> Bool { SimContext::object_is_trainable(self, owner) }
+    fn object_crusher_level(&self, owner: ObjectSlot) -> Int { SimContext::object_crusher_level(self, owner) }
+    fn object_crushable_level(&self, owner: ObjectSlot) -> Int { SimContext::object_crushable_level(self, owner) }
+    fn contain_count(&self, owner: ObjectSlot) -> UnsignedInt { SimContext::contain_count(self, owner) }
+    fn contain_max(&self, owner: ObjectSlot) -> Int { SimContext::contain_max(self, owner) }
+    fn is_valid_container_for(
         &self,
         container: ObjectSlot,
         obj: ObjectSlot,
@@ -4062,28 +4020,24 @@ impl SimView for SimContext {
     fn max_tunnel_capacity(&self) -> Int {
         self.rules.global_data.max_tunnel_capacity
     }
-        fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
+    fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
         SimContext::object_last_damage(self, owner)
     }
-        fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
+    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_last_damage_had_no_effect(self, owner)
     }
-        fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
-        SimContext::team_stored_target(self, owner)
-    }
-        fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {
+    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> { SimContext::team_stored_target(self, owner) }
+    fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {
         SimContext::cave_tracker(self, cave_index)
     }
-        fn cave_can_switch_index(&self, old_index: Int, new_index: Int) -> Bool {
+    fn cave_can_switch_index(&self, old_index: Int, new_index: Int) -> Bool {
         SimContext::cave_can_switch_index(self, old_index, new_index)
     }
 
     fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
         self.bridge_list()?.attack_points(bridge_id)
     }
-        fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
-        SimContext::bridge_is_passable(self, bridge_id)
-    }
+    fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool { SimContext::bridge_is_passable(self, bridge_id) }
 
     fn neutral_team_id(&self) -> TeamId {
         self.world.neutral_team_id
@@ -4092,7 +4046,7 @@ impl SimView for SimContext {
     fn player_index(&self, team_id: TeamId) -> Int {
         self.player_index_for_team(team_id)
     }
-        fn partition_distance_squared(
+    fn partition_distance_squared(
         &self,
         owner: ObjectSlot,
         other: Option<ObjectSlot>,
@@ -4101,10 +4055,10 @@ impl SimView for SimContext {
     ) -> Real {
         SimContext::partition_distance_squared(self, owner, other, pos, rule)
     }
-        fn damage_candidates(&self, pos: &Coord3D, radius: Real) -> Vec<(ObjectSlot, Real)> {
+    fn damage_candidates(&self, pos: &Coord3D, radius: Real) -> Vec<(ObjectSlot, Real)> {
         SimContext::damage_candidates(self, pos, radius)
     }
-        fn projectile_launcher_id(&self, projectile: ObjectSlot) -> Option<ObjectId> {
+    fn projectile_launcher_id(&self, projectile: ObjectSlot) -> Option<ObjectId> {
         SimContext::projectile_launcher_id(self, projectile)
     }
 
@@ -4112,29 +4066,21 @@ impl SimView for SimContext {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_common_targets.get(&team).copied()
     }
-        fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
+    fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
         SimContext::attack_priority_set(self, name)
     }
-        fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
-        SimContext::team_keeps_common_target(self, owner)
-    }
-        fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
-        SimContext::player_units_should_hunt(self, owner)
-    }
-        fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
-        SimContext::player_difficulty_of(self, owner)
-    }
-        fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
+    fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool { SimContext::team_keeps_common_target(self, owner) }
+    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool { SimContext::player_units_should_hunt(self, owner) }
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int { SimContext::player_difficulty_of(self, owner) }
+    fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
         SimContext::object_is_clear_of_shroud(self, owner, player_index)
     }
-        fn player_mask(&self, team_id: TeamId) -> UnsignedShort { SimContext::player_mask(self, team_id) }
-        fn ai_is_in_dead_state(&self, owner: ObjectSlot) -> Bool {
-        SimContext::ai_is_in_dead_state(self, owner)
-    }
-        fn object_ai_enter_target(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
+    fn player_mask(&self, team_id: TeamId) -> UnsignedShort { SimContext::player_mask(self, team_id) }
+    fn ai_is_in_dead_state(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_in_dead_state(self, owner) }
+    fn object_ai_enter_target(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
         SimContext::object_ai_enter_target(self, owner)
     }
-        fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
+    fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
         SimContext::object_height_above_terrain(self, owner)
     }
 
@@ -4181,7 +4127,7 @@ impl SimView for SimContext {
     fn affected_by_upgrade(&self, owner: ObjectSlot, upgrade: NameKeyType) -> Bool {
         self.affected_by_upgrade_for(owner, upgrade)
     }
-        fn player_has_upgrade_in_production(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
+    fn player_has_upgrade_in_production(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
         SimContext::player_has_upgrade_in_production(self, team_id, mask)
     }
 
@@ -4192,20 +4138,16 @@ impl SimView for SimContext {
     fn object_has_exit_interface(&self, owner: ObjectSlot) -> Bool {
         self.has_exit_interface(owner)
     }
-        fn player_default_team(&self, team_id: TeamId) -> TeamId {
-        SimContext::player_default_team(self, team_id)
-    }
-        fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool {
-        SimContext::player_is_skirmish_ai(self, team_id)
-    }
-        fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship {
+    fn player_default_team(&self, team_id: TeamId) -> TeamId { SimContext::player_default_team(self, team_id) }
+    fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool { SimContext::player_is_skirmish_ai(self, team_id) }
+    fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship {
         SimContext::team_relationship_to_player(self, team_id, player_index)
     }
 
     fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship {
         self.world.relation_of_team(this, that)
     }
-        fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship {
         SimContext::team_to_player_relationship(self, this, player_index)
     }
 
@@ -4213,13 +4155,11 @@ impl SimView for SimContext {
         self.world
             .relation_of_player(from_player, Some(that), self.player_index_for_team(that))
     }
-        fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {
+    fn contain_is_special_zero_slot(&self, owner: ObjectSlot) -> Bool {
         SimContext::contain_is_special_zero_slot(self, owner)
     }
-        fn contain_is_bustable(&self, owner: ObjectSlot) -> Bool {
-        SimContext::contain_is_bustable(self, owner)
-    }
-        fn contain_is_enclosing_container_for(&self, owner: ObjectSlot, rider: ObjectSlot) -> Bool {
+    fn contain_is_bustable(&self, owner: ObjectSlot) -> Bool { SimContext::contain_is_bustable(self, owner) }
+    fn contain_is_enclosing_container_for(&self, owner: ObjectSlot, rider: ObjectSlot) -> Bool {
         SimContext::contain_is_enclosing_container_for(self, owner, rider)
     }
 
@@ -4230,23 +4170,21 @@ impl SimView for SimContext {
     fn bridge_scaffold_motion(&self, owner: ObjectSlot) -> Option<ScaffoldTargetMotion> {
         self.bridge_scaffold_motion_of(owner)
     }
-        fn bridge_tower_id(&self, owner: ObjectSlot, tower_type: BridgeTowerType) -> Option<ObjectId> {
+    fn bridge_tower_id(&self, owner: ObjectSlot, tower_type: BridgeTowerType) -> Option<ObjectId> {
         SimContext::bridge_tower_id(self, owner, tower_type)
     }
-        fn contain_is_special_overlord_style(&self, owner: ObjectSlot) -> Bool {
+    fn contain_is_special_overlord_style(&self, owner: ObjectSlot) -> Bool {
         SimContext::contain_is_special_overlord_style(self, owner)
     }
-        fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)> {
+    fn contain_module(&self, owner: ObjectSlot) -> Option<(&dyn BehaviorModule, ModuleContext)> {
         SimContext::contain_module(self, owner)
     }
-        fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId> { SimContext::contain_items(self, owner) }
-        fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool {
+    fn contain_items(&self, owner: ObjectSlot) -> Vec<ObjectId> { SimContext::contain_items(self, owner) }
+    fn contain_is_passenger_allowed_to_fire(&self, owner: ObjectSlot, id: ObjectId) -> Bool {
         SimContext::contain_is_passenger_allowed_to_fire(self, owner, id)
     }
-        fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D> {
-        SimContext::exit_rally_point(self, owner)
-    }
-        fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool {
+    fn exit_rally_point(&self, owner: ObjectSlot) -> Option<Coord3D> { SimContext::exit_rally_point(self, owner) }
+    fn exit_use_spawn_rally_point(&self, owner: ObjectSlot) -> Bool {
         SimContext::exit_use_spawn_rally_point(self, owner)
     }
 
@@ -4265,40 +4203,30 @@ impl SimView for SimContext {
     fn physics_center_of_mass_offset(&self, owner: ObjectSlot) -> Real {
         physics_update::physics(self, owner).map_or(0.0, |p| p.data.center_of_mass_offset)
     }
-        fn object_crushed_ends(&self, owner: ObjectSlot) -> (Bool, Bool) {
-        SimContext::object_crushed_ends(self, owner)
-    }
-        fn contain_items_for_mass(&self, owner: ObjectSlot) -> Vec<ObjectId> {
+    fn object_crushed_ends(&self, owner: ObjectSlot) -> (Bool, Bool) { SimContext::object_crushed_ends(self, owner) }
+    fn contain_items_for_mass(&self, owner: ObjectSlot) -> Vec<ObjectId> {
         SimContext::contain_items_for_mass(self, owner)
     }
-        fn ai_ignored_obstacle_id(&self, owner: ObjectSlot) -> ObjectId {
-        SimContext::ai_ignored_obstacle_id(self, owner)
-    }
-        fn carrier_deck_height(&self, owner: ObjectSlot) -> Real {
-        SimContext::carrier_deck_height(self, owner)
-    }
+    fn ai_ignored_obstacle_id(&self, owner: ObjectSlot) -> ObjectId { SimContext::ai_ignored_obstacle_id(self, owner) }
+    fn carrier_deck_height(&self, owner: ObjectSlot) -> Real { SimContext::carrier_deck_height(self, owner) }
 
     fn has_ai(&self, owner: ObjectSlot) -> Bool {
         Bool::from(self.world.objects.get(owner).is_some_and(|o| o.ai_slot.is_some()))
     }
-        fn ai_free_to_exit(&self, owner: ObjectSlot) -> Bool { SimContext::ai_free_to_exit(self, owner) }
-        fn ai_current_victim(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
-        SimContext::ai_current_victim(self, owner)
-    }
-        fn ai_current_victim_pos(&self, owner: ObjectSlot) -> Option<Coord3D> {
+    fn ai_free_to_exit(&self, owner: ObjectSlot) -> Bool { SimContext::ai_free_to_exit(self, owner) }
+    fn ai_current_victim(&self, owner: ObjectSlot) -> Option<ObjectSlot> { SimContext::ai_current_victim(self, owner) }
+    fn ai_current_victim_pos(&self, owner: ObjectSlot) -> Option<Coord3D> {
         SimContext::ai_current_victim_pos(self, owner)
     }
-        fn ai_has_cur_locomotor(&self, owner: ObjectSlot) -> Bool {
-        SimContext::ai_has_cur_locomotor(self, owner)
-    }
-        fn valid_movement_terrain(&self, layer: PathfindLayerEnum, rider: ObjectSlot, pos: &Coord3D) -> Bool {
+    fn ai_has_cur_locomotor(&self, owner: ObjectSlot) -> Bool { SimContext::ai_has_cur_locomotor(self, owner) }
+    fn valid_movement_terrain(&self, layer: PathfindLayerEnum, rider: ObjectSlot, pos: &Coord3D) -> Bool {
         SimContext::valid_movement_terrain(self, layer, rider, pos)
     }
 
     fn pathfinder(&self) -> Option<&crate::pathfinder::Pathfinder> {
         self.world.pathfinder.as_deref()
     }
-        fn pathfind_cell_type(
+    fn pathfind_cell_type(
         &self,
         layer: PathfindLayerEnum,
         cell_x: Int,
@@ -4331,9 +4259,7 @@ impl SimView for SimContext {
         let (cell_x, cell_y, center) = self.pathfind_goal_cell(owner, pos);
         self.adjust_coord_to_cell(cell_x, cell_y, center, pos, PathfindLayerEnum::Ground);
     }
-        fn ai_context(&self, owner: ObjectSlot) -> Option<ModuleContext> {
-        SimContext::ai_context(self, owner)
-    }
+    fn ai_context(&self, owner: ObjectSlot) -> Option<ModuleContext> { SimContext::ai_context(self, owner) }
 
     fn ai_path_view(&self, owner: ObjectSlot) -> Option<crate::pathfinder::AdjustUnit> {
         self.adjust_unit(owner)
@@ -4346,14 +4272,14 @@ impl SimView for SimContext {
     fn tall_buildings(&self) -> &dyn crate::pathfinder::TallBuildings {
         self
     }
-        fn ai_is_doing_ground_movement(&self, owner: ObjectSlot) -> Bool {
+    fn ai_is_doing_ground_movement(&self, owner: ObjectSlot) -> Bool {
         SimContext::ai_is_doing_ground_movement(self, owner)
     }
 
     fn pristine_bone_transforms(&self, owner: ObjectSlot, bone_prefix: &str) -> Vec<Matrix3D> {
         self.pristine_bone_transforms_indexed(owner, bone_prefix, 0, 1)
     }
-        fn pristine_bone_transforms_indexed(
+    fn pristine_bone_transforms_indexed(
         &self,
         owner: ObjectSlot,
         bone_prefix: &str,
@@ -4362,7 +4288,7 @@ impl SimView for SimContext {
     ) -> Vec<Matrix3D> {
         SimContext::pristine_bone_transforms_indexed(self, owner, bone_prefix, start_index, max_bones)
     }
-        fn garrison_fire_point_bones(
+    fn garrison_fire_point_bones(
         &self,
         owner: ObjectSlot,
         damage: Option<ModelConditionFlagType>,
@@ -4370,32 +4296,28 @@ impl SimView for SimContext {
     ) -> Vec<Matrix3D> {
         SimContext::garrison_fire_point_bones(self, owner, damage, max_bones)
     }
-        fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
+    fn garrison_station_bones(&self, owner: ObjectSlot, max_bones: usize) -> Vec<Matrix3D> {
         SimContext::garrison_station_bones(self, owner, max_bones)
     }
-        fn contain_best_garrison_position(
+    fn contain_best_garrison_position(
         &self,
         container: ObjectSlot,
         target: &Coord3D,
     ) -> Option<Coord3D> {
         SimContext::contain_best_garrison_position(self, container, target)
     }
-        fn get_highest_layer_for_destination(
+    fn get_highest_layer_for_destination(
         &self,
         pos: &Coord3D,
         only_healthy_bridges: Bool,
     ) -> PathfindLayerEnum {
         SimContext::get_highest_layer_for_destination(self, pos, only_healthy_bridges)
     }
-        fn object_vision_range(&self, owner: ObjectSlot) -> Real {
-        SimContext::object_vision_range(self, owner)
-    }
-        fn object_shroud_clearing_range(&self, owner: ObjectSlot) -> Real {
+    fn object_vision_range(&self, owner: ObjectSlot) -> Real { SimContext::object_vision_range(self, owner) }
+    fn object_shroud_clearing_range(&self, owner: ObjectSlot) -> Real {
         SimContext::object_shroud_clearing_range(self, owner)
     }
-        fn object_shroud_range(&self, owner: ObjectSlot) -> Real {
-        SimContext::object_shroud_range(self, owner)
-    }
+    fn object_shroud_range(&self, owner: ObjectSlot) -> Real { SimContext::object_shroud_range(self, owner) }
 
     fn stealth_params(&self, owner: ObjectSlot) -> Option<StealthParams> {
         let ss = self.world.objects.get(owner)?.stealth_slot?;
@@ -4415,35 +4337,27 @@ impl SimView for SimContext {
     fn object_has_contain(&self, owner: ObjectSlot) -> Bool {
         Bool::from(self.world.objects.get(owner).is_some_and(|o| o.contain_slot.is_some()))
     }
-        fn contain_stealth_units_contained(&self, owner: ObjectSlot) -> UnsignedInt {
+    fn contain_stealth_units_contained(&self, owner: ObjectSlot) -> UnsignedInt {
         SimContext::contain_stealth_units_contained(self, owner)
     }
-        fn contain_is_rider_change(&self, owner: ObjectSlot) -> Bool {
-        SimContext::contain_is_rider_change(self, owner)
-    }
+    fn contain_is_rider_change(&self, owner: ObjectSlot) -> Bool { SimContext::contain_is_rider_change(self, owner) }
 
     fn thing_template_exists(&self, name: &str) -> Bool {
         Bool::from(self.rules.thing_factory.find_template_id(name).is_some())
     }
-        fn spawn_closest_slave(&self, owner: ObjectSlot, pos: &Coord3D) -> Option<Option<ObjectSlot>> {
+    fn spawn_closest_slave(&self, owner: ObjectSlot, pos: &Coord3D) -> Option<Option<ObjectSlot>> {
         SimContext::spawn_closest_slave(self, owner, pos)
     }
-        fn contain_closest_rider(
-        &self,
-        owner: ObjectSlot,
-        pos: &Coord3D,
-    ) -> Option<Option<ObjectSlot>> {
+    fn contain_closest_rider(&self, owner: ObjectSlot, pos: &Coord3D) -> Option<Option<ObjectSlot>> {
         SimContext::contain_closest_rider(self, owner, pos)
     }
-        fn slaved_is_self_tasking(&self, owner: ObjectSlot) -> Bool {
-        SimContext::slaved_is_self_tasking(self, owner)
-    }
+    fn slaved_is_self_tasking(&self, owner: ObjectSlot) -> Bool { SimContext::slaved_is_self_tasking(self, owner) }
 
     fn ai_path_destination(&self, owner: ObjectSlot) -> Option<Coord3D> {
         let ms = self.world.objects.get(owner)?.ai_slot?;
         self.world.modules.payload(ms)?.as_ai()?.get_path_destination()
     }
-        fn able_to_attack_specific_object(
+    fn able_to_attack_specific_object(
         &self,
         owner: ObjectSlot,
         attack_type: UnsignedInt,
@@ -4452,7 +4366,7 @@ impl SimView for SimContext {
     ) -> CanAttackResult {
         SimContext::able_to_attack_specific_object(self, owner, attack_type, target, cmd_source)
     }
-        fn able_to_use_weapon_against_target(
+    fn able_to_use_weapon_against_target(
         &self,
         owner: ObjectSlot,
         attack_type: UnsignedInt,
@@ -4466,19 +4380,13 @@ impl SimView for SimContext {
     fn shared_ai_seams(&self) -> SharedAiSeams {
         self.ai_seams.clone()
     }
-        fn cur_locomotor(&self, owner: ObjectSlot) -> Option<&Locomotor> {
-        SimContext::cur_locomotor(self, owner)
-    }
-        fn module_owner_id(&self, module: ModuleSlot) -> Option<ObjectId> {
-        SimContext::module_owner_id(self, module)
-    }
-        fn ai_goal_of(&self, owner: ObjectSlot) -> (Option<ObjectId>, Coord3D) {
-        SimContext::ai_goal_of(self, owner)
-    }
-        fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
+    fn cur_locomotor(&self, owner: ObjectSlot) -> Option<&Locomotor> { SimContext::cur_locomotor(self, owner) }
+    fn module_owner_id(&self, module: ModuleSlot) -> Option<ObjectId> { SimContext::module_owner_id(self, module) }
+    fn ai_goal_of(&self, owner: ObjectSlot) -> (Option<ObjectId>, Coord3D) { SimContext::ai_goal_of(self, owner) }
+    fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
         SimContext::would_like_to_collide(self, crate_slot, other)
     }
-        fn would_like_to_collide_as(
+    fn would_like_to_collide_as(
         &self,
         crate_slot: ObjectSlot,
         other: ObjectSlot,
@@ -4486,10 +4394,10 @@ impl SimView for SimContext {
     ) -> bool {
         SimContext::would_like_to_collide_as(self, crate_slot, other, pick)
     }
-        fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
         SimContext::object_shroud_status(self, owner, player_index)
     }
-        fn find_special_power_module_of_type(
+    fn find_special_power_module_of_type(
         &self,
         owner: ObjectSlot,
         power: SpecialPowerType,
@@ -4500,30 +4408,26 @@ impl SimView for SimContext {
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
         self.world.team_members.get(&team).cloned().unwrap_or_default()
     }
-        fn ai_last_command_source(&self, owner: ObjectSlot) -> CommandSourceType {
+    fn ai_last_command_source(&self, owner: ObjectSlot) -> CommandSourceType {
         SimContext::ai_last_command_source(self, owner)
     }
 
     fn controlling_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
         self.player_object_slots(self.player_index_for_team(team_id))
     }
-        fn enemy_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
+    fn enemy_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
         SimContext::enemy_player_objects(self, team_id)
     }
-        fn estimate_highest_terrain_along_line(
-        &self,
-        start: &Coord3D,
-        end: &Coord3D,
-    ) -> Option<Real> {
+    fn estimate_highest_terrain_along_line(&self, start: &Coord3D, end: &Coord3D) -> Option<Real> {
         SimContext::estimate_highest_terrain_along_line(self, start, end)
     }
-        fn find_closest_object_to_position(&self, pos: &Coord3D, radius: Real) -> Option<ObjectSlot> {
+    fn find_closest_object_to_position(&self, pos: &Coord3D, radius: Real) -> Option<ObjectSlot> {
         SimContext::find_closest_object_to_position(self, pos, radius)
     }
-        fn contain_is_immune_to_clear(&self, owner: ObjectSlot) -> Bool {
+    fn contain_is_immune_to_clear(&self, owner: ObjectSlot) -> Bool {
         SimContext::contain_is_immune_to_clear(self, owner)
     }
-        fn object_has_reserved_space(&self, airfield: ObjectSlot, id: ObjectId) -> Bool {
+    fn object_has_reserved_space(&self, airfield: ObjectSlot, id: ObjectId) -> Bool {
         SimContext::object_has_reserved_space(self, airfield, id)
     }
 
@@ -4535,19 +4439,17 @@ impl SimView for SimContext {
         self.player_of_team(team_id)
             .map_or_else(String::new, |p| p.side.clone())
     }
-        fn contain_is_garrisonable(&self, owner: ObjectSlot) -> Bool {
-        SimContext::contain_is_garrisonable(self, owner)
-    }
-        fn object_construction_percent(&self, owner: ObjectSlot) -> Real {
+    fn contain_is_garrisonable(&self, owner: ObjectSlot) -> Bool { SimContext::contain_is_garrisonable(self, owner) }
+    fn object_construction_percent(&self, owner: ObjectSlot) -> Real {
         SimContext::object_construction_percent(self, owner)
     }
-        fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
+    fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_logically_visible(self, owner)
     }
-        fn object_last_damage_type(&self, owner: ObjectSlot) -> Option<DamageType> {
+    fn object_last_damage_type(&self, owner: ObjectSlot) -> Option<DamageType> {
         SimContext::object_last_damage_type(self, owner)
     }
-        fn adjust_topple_direction(&self, owner: ObjectSlot, direction: &mut Coord3D) {
+    fn adjust_topple_direction(&self, owner: ObjectSlot, direction: &mut Coord3D) {
         SimContext::adjust_topple_direction(self, owner, direction)
     }
 }
@@ -4596,7 +4498,7 @@ impl CollisionHost for SimContext {
 }
 
 impl SimApi for SimContext {
-        fn projectile_launch_offset(
+    fn projectile_launch_offset(
         &mut self,
         owner: ObjectSlot,
         wslot: WeaponSlotType,
@@ -4605,58 +4507,50 @@ impl SimApi for SimContext {
     ) -> Option<crate::object::model_bones::ProjectileLaunch> {
         SimContext::projectile_launch_offset(self, owner, wslot, barrel, turret)
     }
-        fn ai_busy(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_busy(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_busy(self, owner, cmd_source)
     }
-        fn ai_move_to_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_move_to_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_move_to_object(self, owner, target, cmd_source)
     }
-        fn ai_attack_object(&mut self, owner: ObjectSlot, target: ObjectSlot, max_shots: Int, cmd_source: CommandSourceType) {
+    fn ai_attack_object(&mut self, owner: ObjectSlot, target: ObjectSlot, max_shots: Int, cmd_source: CommandSourceType) {
         SimContext::ai_attack_object(self, owner, target, max_shots, cmd_source)
     }
-        fn ai_face_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_face_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_face_object(self, owner, target, cmd_source)
     }
-        fn ai_face_position(&mut self, owner: ObjectSlot, pos: &Coord3D, cmd_source: CommandSourceType) {
+    fn ai_face_position(&mut self, owner: ObjectSlot, pos: &Coord3D, cmd_source: CommandSourceType) {
         SimContext::ai_face_position(self, owner, pos, cmd_source)
     }
-        fn ai_enter(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_enter(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_enter(self, owner, target, cmd_source)
     }
-        fn ai_ignore_obstacle(&mut self, owner: ObjectSlot, obstacle: ObjectId) {
+    fn ai_ignore_obstacle(&mut self, owner: ObjectSlot, obstacle: ObjectId) {
         SimContext::ai_ignore_obstacle(self, owner, obstacle)
     }
-        fn exit_special_ability(&mut self, module: ModuleSlot, cleanup: Bool) {
+    fn exit_special_ability(&mut self, module: ModuleSlot, cleanup: Bool) {
         SimContext::exit_special_ability(self, module, cleanup)
     }
 
     fn add_experience_points(&mut self, owner: ObjectSlot, gain: Int) {
         self.add_experience_to(owner, gain);
     }
-        fn add_skill_points(&mut self, team_id: TeamId, points: Int) {
-        SimContext::add_skill_points(self, team_id, points)
-    }
-        fn record_special_power_used(
+    fn add_skill_points(&mut self, team_id: TeamId, points: Int) { SimContext::add_skill_points(self, team_id, points) }
+    fn record_special_power_used(
         &mut self,
         owner: ObjectSlot,
         classification: AcademyClassificationType,
     ) {
         SimContext::record_special_power_used(self, owner, classification)
     }
-        fn record_firestorm_created(&mut self, team_id: TeamId) {
-        SimContext::record_firestorm_created(self, team_id)
-    }
-        fn record_vehicle_sniped(&mut self) { SimContext::record_vehicle_sniped(self) }
-        fn record_building_capture(&mut self, team_id: TeamId) {
-        SimContext::record_building_capture(self, team_id)
-    }
-        fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot) {
+    fn record_firestorm_created(&mut self, team_id: TeamId) { SimContext::record_firestorm_created(self, team_id) }
+    fn record_vehicle_sniped(&mut self) { SimContext::record_vehicle_sniped(self) }
+    fn record_building_capture(&mut self, team_id: TeamId) { SimContext::record_building_capture(self, team_id) }
+    fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot) {
         SimContext::sticky_bomb_init(self, charge, target, bomber)
     }
-        fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
-        SimContext::sticky_bomb_detonate(self, charge)
-    }
-        fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
+    fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool { SimContext::sticky_bomb_detonate(self, charge) }
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
         SimContext::transfer_sticky_bombs(self, from, to)
     }
 
@@ -4667,20 +4561,20 @@ impl SimApi for SimContext {
     fn do_special_power_at_object(&mut self, owner: ObjectSlot, template_id: UnsignedInt, target: ObjectSlot, command_options: UnsignedInt, forced: Bool) {
         self.special_power_at_object(owner, template_id, target, command_options, forced);
     }
-        fn special_power_start_recharge(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
+    fn special_power_start_recharge(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
         SimContext::special_power_start_recharge(self, owner, template_id)
     }
-        fn special_power_mark_triggered(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
+    fn special_power_mark_triggered(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
         SimContext::special_power_mark_triggered(self, owner, template_id)
     }
 
     fn random_offset_within_footprint(&mut self, geometry: &GeometryInfo, offset: &mut Coord3D) {
         geometry.make_random_offset_within_footprint(offset, &mut self.world.rng);
     }
-        fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
+    fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
         SimContext::set_command_button_hunt(self, owner, button_name)
     }
-        fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus) {
+    fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus) {
         SimContext::share_weapon_reload(self, owner, when, status)
     }
 
@@ -4701,7 +4595,7 @@ impl SimApi for SimContext {
     fn set_module_sidecar(&mut self, slot: ModuleSlot, sidecar: ModuleSidecar) {
         self.world.modules.set_sidecar(slot, sidecar);
     }
-        fn awaken_module(&mut self, slot: ModuleSlot, when: UnsignedInt) -> bool {
+    fn awaken_module(&mut self, slot: ModuleSlot, when: UnsignedInt) -> bool {
         SimContext::awaken_module(self, slot, when)
     }
 
@@ -4709,14 +4603,14 @@ impl SimApi for SimContext {
         let when = self.world.frame.saturating_add(sleep.0);
         let _ = self.awaken_module(slot, when);
     }
-        fn set_module_schedule(
+    fn set_module_schedule(
         &mut self,
         slot: ModuleSlot,
         schedule: crate::scheduler::UpdateModuleScheduleState,
     ) {
         SimContext::set_module_schedule(self, slot, schedule)
     }
-        fn spawn_object(
+    fn spawn_object(
         &mut self,
         tmpl: ThingTemplateId,
         team: TeamId,
@@ -4729,11 +4623,7 @@ impl SimApi for SimContext {
     fn destroy_object(&mut self, slot: ObjectSlot) {
         self.destroy_object_now(slot);
     }
-        fn destroy_object_leaving(
-        &mut self,
-        slot: ObjectSlot,
-        leave: &mut dyn FnMut(&mut dyn SimApi),
-    ) {
+    fn destroy_object_leaving(&mut self, slot: ObjectSlot, leave: &mut dyn FnMut(&mut dyn SimApi)) {
         SimContext::destroy_object_leaving(self, slot, leave)
     }
 
@@ -4744,7 +4634,7 @@ impl SimApi for SimContext {
     fn attempt_healing(&mut self, target: ObjectSlot, healing: &mut DamageInfo) {
         self.attempt_healing_on(target, healing);
     }
-        fn attempt_healing_from_sole_benefactor(
+    fn attempt_healing_from_sole_benefactor(
         &mut self,
         target: ObjectSlot,
         amount: Real,
@@ -4753,14 +4643,12 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::attempt_healing_from_sole_benefactor(self, target, amount, source, duration)
     }
-        fn try_to_ignite(&mut self, owner: ObjectSlot) { SimContext::try_to_ignite(self, owner) }
-        fn start_fire_spreading(&mut self, owner: ObjectSlot) {
-        SimContext::start_fire_spreading(self, owner)
-    }
-        fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
+    fn try_to_ignite(&mut self, owner: ObjectSlot) { SimContext::try_to_ignite(self, owner) }
+    fn start_fire_spreading(&mut self, owner: ObjectSlot) { SimContext::start_fire_spreading(self, owner) }
+    fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
         SimContext::set_body_aflame(self, owner, setting)
     }
-        fn lend_module(
+    fn lend_module(
         &mut self,
         slot: ModuleSlot,
         module: Box<dyn BehaviorModule>,
@@ -4768,14 +4656,14 @@ impl SimApi for SimContext {
     ) -> Option<Box<dyn BehaviorModule>> {
         SimContext::lend_module(self, slot, module, f)
     }
-        fn body_internal_change_health(&mut self, owner: ObjectSlot, delta: Real) {
+    fn body_internal_change_health(&mut self, owner: ObjectSlot, delta: Real) {
         SimContext::body_internal_change_health(self, owner, delta)
     }
-        fn set_land_mine_scoot_parms(&mut self, owner: ObjectSlot, start: &Coord3D, end: &Coord3D) {
+    fn set_land_mine_scoot_parms(&mut self, owner: ObjectSlot, start: &Coord3D, end: &Coord3D) {
         SimContext::set_land_mine_scoot_parms(self, owner, start, end)
     }
-        fn stop_auto_healing(&mut self, owner: ObjectSlot) { SimContext::stop_auto_healing(self, owner) }
-        fn attempt_damage_watching(
+    fn stop_auto_healing(&mut self, owner: ObjectSlot) { SimContext::stop_auto_healing(self, owner) }
+    fn attempt_damage_watching(
         &mut self,
         target: ObjectSlot,
         dmg: &mut DamageInfo,
@@ -4783,13 +4671,13 @@ impl SimApi for SimContext {
     ) -> Option<ObjectStatusMaskType> {
         SimContext::attempt_damage_watching(self, target, dmg, watch)
     }
-        fn dispatch_on_damage(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
+    fn dispatch_on_damage(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
         SimContext::dispatch_on_damage(self, owner, dmg)
     }
-        fn dispatch_on_healing(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
+    fn dispatch_on_healing(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
         SimContext::dispatch_on_healing(self, owner, dmg)
     }
-        fn dispatch_on_body_damage_state_change(
+    fn dispatch_on_body_damage_state_change(
         &mut self,
         owner: ObjectSlot,
         dmg: &DamageInfo,
@@ -4798,14 +4686,12 @@ impl SimApi for SimContext {
     ) {
         SimContext::dispatch_on_body_damage_state_change(self, owner, dmg, old_state, new_state)
     }
-        fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
-        SimContext::dispatch_on_die(self, owner, dmg)
-    }
+    fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) { SimContext::dispatch_on_die(self, owner, dmg) }
 
     fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
         self.retaliate_for(victim, source);
     }
-        fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool) {
+    fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool) {
         SimContext::deposit_player_money(self, team_id, amount, track_income)
     }
 
@@ -4824,7 +4710,7 @@ impl SimApi for SimContext {
     fn reserve_exit_door(&mut self, owner: ObjectSlot, tmpl: ThingTemplateId) -> ExitDoorType {
         self.reserve_exit_door_of(owner, tmpl)
     }
-        fn try_reserve_exit_door(&mut self, owner: ObjectSlot) -> Option<ExitDoorType> {
+    fn try_reserve_exit_door(&mut self, owner: ObjectSlot) -> Option<ExitDoorType> {
         SimContext::try_reserve_exit_door(self, owner)
     }
 
@@ -4847,16 +4733,14 @@ impl SimApi for SimContext {
     fn production_set_hold_door_open(&mut self, owner: ObjectSlot, door: ExitDoorType, hold: Bool) {
         self.hold_production_door(owner, door, hold);
     }
-        fn dispatch_on_build_complete(&mut self, owner: ObjectSlot) {
-        SimContext::dispatch_on_build_complete(self, owner)
-    }
-        fn notify_object_killed(&mut self, victim: ObjectSlot, killer: ObjectId, _dmg: &DamageInfo) {
+    fn dispatch_on_build_complete(&mut self, owner: ObjectSlot) { SimContext::dispatch_on_build_complete(self, owner) }
+    fn notify_object_killed(&mut self, victim: ObjectSlot, killer: ObjectId, _dmg: &DamageInfo) {
         SimContext::notify_object_killed(self, victim, killer, _dmg)
     }
-        fn record_attacked_by(&mut self, victim: ObjectSlot, attacker: ObjectId) {
+    fn record_attacked_by(&mut self, victim: ObjectSlot, attacker: ObjectId) {
         SimContext::record_attacked_by(self, victim, attacker)
     }
-        fn notify_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
+    fn notify_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
         SimContext::notify_subdual_damage(self, owner, amount)
     }
 
@@ -4864,7 +4748,7 @@ impl SimApi for SimContext {
         // `FOREVER` (`GameCommon.h`).
         self.set_disabled_until(owner, disabled_type, 0x3fff_ffff);
     }
-        fn set_disabled_until(
+    fn set_disabled_until(
         &mut self,
         owner: ObjectSlot,
         disabled_type: DisabledType,
@@ -4872,13 +4756,13 @@ impl SimApi for SimContext {
     ) {
         SimContext::set_disabled_until(self, owner, disabled_type, till_frame)
     }
-        fn clear_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType) -> Bool {
+    fn clear_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType) -> Bool {
         SimContext::clear_disabled(self, owner, disabled_type)
     }
-        fn grant_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str, record_stats: Bool) {
+    fn grant_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str, record_stats: Bool) {
         SimContext::grant_upgrade(self, owner, upgrade_name, record_stats)
     }
-        fn lock_weapon_slot(
+    fn lock_weapon_slot(
         &mut self,
         owner: ObjectSlot,
         weapon_slot: WeaponSlotType,
@@ -4886,7 +4770,7 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::lock_weapon_slot(self, owner, weapon_slot, lock_type)
     }
-        fn set_veterancy_level(
+    fn set_veterancy_level(
         &mut self,
         owner: ObjectSlot,
         level: VeterancyLevel,
@@ -4895,16 +4779,10 @@ impl SimApi for SimContext {
     ) {
         SimContext::set_veterancy_level(self, owner, level, min_only, provide_feedback)
     }
-        fn register_supply_center(&mut self, owner: ObjectSlot) {
-        SimContext::register_supply_center(self, owner)
-    }
-        fn register_supply_warehouse(&mut self, owner: ObjectSlot) {
-        SimContext::register_supply_warehouse(self, owner)
-    }
-        fn on_special_power_creation(&mut self, owner: ObjectSlot) {
-        SimContext::on_special_power_creation(self, owner)
-    }
-        fn notify_bone_fx_damage_state_change(
+    fn register_supply_center(&mut self, owner: ObjectSlot) { SimContext::register_supply_center(self, owner) }
+    fn register_supply_warehouse(&mut self, owner: ObjectSlot) { SimContext::register_supply_warehouse(self, owner) }
+    fn on_special_power_creation(&mut self, owner: ObjectSlot) { SimContext::on_special_power_creation(self, owner) }
+    fn notify_bone_fx_damage_state_change(
         &mut self,
         owner: ObjectSlot,
         old_state: BodyDamageType,
@@ -4912,17 +4790,17 @@ impl SimApi for SimContext {
     ) {
         SimContext::notify_bone_fx_damage_state_change(self, owner, old_state, new_state)
     }
-        fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
+    fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
         SimContext::set_model_condition_state(self, owner, flag)
     }
-        fn clear_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
+    fn clear_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
         SimContext::clear_model_condition_state(self, owner, flag)
     }
 
     fn notify_object_count_changed(&mut self) {
         self.world.object_count_changed_frame = self.world.frame;
     }
-        fn clear_and_set_model_condition_flags(
+    fn clear_and_set_model_condition_flags(
         &mut self,
         owner: ObjectSlot,
         clear: &ModelConditionFlags,
@@ -4930,7 +4808,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::clear_and_set_model_condition_flags(self, owner, clear, set)
     }
-        fn set_special_model_condition_state(
+    fn set_special_model_condition_state(
         &mut self,
         owner: ObjectSlot,
         flag: ModelConditionFlagType,
@@ -4938,31 +4816,23 @@ impl SimApi for SimContext {
     ) {
         SimContext::set_special_model_condition_state(self, owner, flag, frames)
     }
-        fn clear_special_model_condition_states(&mut self, owner: ObjectSlot) {
+    fn clear_special_model_condition_states(&mut self, owner: ObjectSlot) {
         SimContext::clear_special_model_condition_states(self, owner)
     }
-        fn set_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
+    fn set_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
         SimContext::set_status(self, owner, status)
     }
 
     fn clear_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
         self.change_status(owner, status, 0);
     }
-        fn set_weapon_bonus_condition(
-        &mut self,
-        owner: ObjectSlot,
-        cond: WeaponBonusConditionType,
-    ) {
+    fn set_weapon_bonus_condition(&mut self, owner: ObjectSlot, cond: WeaponBonusConditionType) {
         SimContext::set_weapon_bonus_condition(self, owner, cond)
     }
-        fn clear_weapon_bonus_condition(
-        &mut self,
-        owner: ObjectSlot,
-        cond: WeaponBonusConditionType,
-    ) {
+    fn clear_weapon_bonus_condition(&mut self, owner: ObjectSlot, cond: WeaponBonusConditionType) {
         SimContext::clear_weapon_bonus_condition(self, owner, cond)
     }
-        fn spawn_ocl(
+    fn spawn_ocl(
         &mut self,
         ocl_name: &str,
         creator: ObjectSlot,
@@ -4971,24 +4841,22 @@ impl SimApi for SimContext {
     ) {
         SimContext::spawn_ocl(self, ocl_name, creator, pos, target_pos)
     }
-        fn create_ocl(
+    fn create_ocl(
         &mut self,
         ocl_name: &str,
         args: crate::object::ocl_runtime::OclCreateArgs,
     ) -> Option<ObjectSlot> {
         SimContext::create_ocl(self, ocl_name, args)
     }
-        fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) {
-        SimContext::trigger_fx_list(self, fx_name, pos)
-    }
+    fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) { SimContext::trigger_fx_list(self, fx_name, pos) }
 
     fn add_scorch(&mut self, pos: &Coord3D, radius: Real) {
         self.world.scorches.push((*pos, radius));
     }
-        fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort) {
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort) {
         SimContext::temporary_shroud_reveal(self, pos, radius, mask)
     }
-        fn trigger_damage_fx(
+    fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
         damage_type: DamageType,
@@ -4998,10 +4866,10 @@ impl SimApi for SimContext {
     ) {
         SimContext::trigger_damage_fx(self, damage_fx_name, damage_type, damage_amount, source, victim)
     }
-        fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
         SimContext::transfer_object_name(self, from, to)
     }
-        fn defect_object(
+    fn defect_object(
         &mut self,
         owner: ObjectSlot,
         new_team: TeamId,
@@ -5010,30 +4878,20 @@ impl SimApi for SimContext {
     ) {
         SimContext::defect_object(self, owner, new_team, detection_frames, with_fx)
     }
-        fn trigger_smc_helper(&mut self, owner: ObjectSlot, when: UnsignedInt) {
+    fn trigger_smc_helper(&mut self, owner: ObjectSlot, when: UnsignedInt) {
         SimContext::trigger_smc_helper(self, owner, when)
     }
-        fn trigger_status_damage(
-        &mut self,
-        owner: ObjectSlot,
-        status: ObjectStatusType,
-        duration: Real,
-    ) {
+    fn trigger_status_damage(&mut self, owner: ObjectSlot, status: ObjectStatusType, duration: Real) {
         SimContext::trigger_status_damage(self, owner, status, duration)
     }
 
     fn trigger_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
         self.notify_subdual_damage(owner, amount);
     }
-        fn trigger_defection(
-        &mut self,
-        owner: ObjectSlot,
-        detection_frames: UnsignedInt,
-        with_fx: Bool,
-    ) {
+    fn trigger_defection(&mut self, owner: ObjectSlot, detection_frames: UnsignedInt, with_fx: Bool) {
         SimContext::trigger_defection(self, owner, detection_frames, with_fx)
     }
-        fn trigger_temp_weapon_bonus(
+    fn trigger_temp_weapon_bonus(
         &mut self,
         owner: ObjectSlot,
         bonus_type: WeaponBonusConditionType,
@@ -5041,77 +4899,66 @@ impl SimApi for SimContext {
     ) {
         SimContext::trigger_temp_weapon_bonus(self, owner, bonus_type, duration)
     }
-        fn trigger_weapon_status(&mut self, owner: ObjectSlot) {
-        SimContext::trigger_weapon_status(self, owner)
-    }
-        fn trigger_repulsor(&mut self, owner: ObjectSlot, until_frame: UnsignedInt) {
+    fn trigger_weapon_status(&mut self, owner: ObjectSlot) { SimContext::trigger_weapon_status(self, owner) }
+    fn trigger_repulsor(&mut self, owner: ObjectSlot, until_frame: UnsignedInt) {
         SimContext::trigger_repulsor(self, owner, until_frame)
     }
 
     fn trigger_slow_death(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
         let _ = self.select_and_trigger_slow_death(owner, None, FALSE, 0, dmg);
     }
-        fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int {
+    fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int {
         SimContext::add_player_money(self, team_id, amount)
     }
-        fn withdraw_player_money(&mut self, team_id: TeamId, amount: UnsignedInt) -> UnsignedInt {
+    fn withdraw_player_money(&mut self, team_id: TeamId, amount: UnsignedInt) -> UnsignedInt {
         SimContext::withdraw_player_money(self, team_id, amount)
     }
-        fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool {
+    fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool {
         SimContext::grant_player_science(self, team_id, science)
     }
-        fn add_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real) {
+    fn add_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real) {
         SimContext::add_cost_modifier(self, team_id, kindof, percent)
     }
-        fn remove_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real) {
+    fn remove_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real) {
         SimContext::remove_cost_modifier(self, team_id, kindof, percent)
     }
-        fn remove_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str) {
+    fn remove_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str) {
         SimContext::remove_upgrade(self, owner, upgrade_name)
     }
-        fn set_armor_set_flag(&mut self, owner: ObjectSlot, flag: ArmorSetType, set: Bool) {
+    fn set_armor_set_flag(&mut self, owner: ObjectSlot, flag: ArmorSetType, set: Bool) {
         SimContext::set_armor_set_flag(self, owner, flag, set)
     }
-        fn set_weapon_set_flag(&mut self, owner: ObjectSlot, flag: WeaponSetType, set: Bool) {
+    fn set_weapon_set_flag(&mut self, owner: ObjectSlot, flag: WeaponSetType, set: Bool) {
         SimContext::set_weapon_set_flag(self, owner, flag, set)
     }
-        fn set_max_health(
-        &mut self,
-        owner: ObjectSlot,
-        new_max: Real,
-        change_type: MaxHealthChangeType,
-    ) {
+    fn set_max_health(&mut self, owner: ObjectSlot, new_max: Real, change_type: MaxHealthChangeType) {
         SimContext::set_max_health(self, owner, new_max, change_type)
     }
-        fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
+    fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
         SimContext::set_experience_scalar(self, owner, scalar)
     }
-        fn add_experience_scalar(&mut self, owner: ObjectSlot, delta: Real) {
+    fn add_experience_scalar(&mut self, owner: ObjectSlot, delta: Real) {
         SimContext::add_experience_scalar(self, owner, delta)
     }
-        fn set_command_set(&mut self, owner: ObjectSlot, command_set: &str) {
+    fn set_command_set(&mut self, owner: ObjectSlot, command_set: &str) {
         SimContext::set_command_set(self, owner, command_set)
     }
-        fn set_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
+    fn set_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
         SimContext::set_locomotor_set(self, owner, set_type)
     }
-        fn set_vision_range(&mut self, owner: ObjectSlot, range: Real) {
-        SimContext::set_vision_range(self, owner, range)
-    }
-        fn set_shroud_clearing_range(&mut self, owner: ObjectSlot, range: Real) {
+    fn set_vision_range(&mut self, owner: ObjectSlot, range: Real) { SimContext::set_vision_range(self, owner, range) }
+    fn set_shroud_clearing_range(&mut self, owner: ObjectSlot, range: Real) {
         SimContext::set_shroud_clearing_range(self, owner, range)
     }
-        fn set_shroud_range(&mut self, owner: ObjectSlot, range: Real) {
-        SimContext::set_shroud_range(self, owner, range)
-    }
-        fn set_vision_spied(&mut self, owner: ObjectSlot, setting: Bool, by_whom: Int) {
+    fn set_shroud_range(&mut self, owner: ObjectSlot, range: Real) { SimContext::set_shroud_range(self, owner, range) }
+    fn set_vision_spied(&mut self, owner: ObjectSlot, setting: Bool, by_whom: Int) {
         SimContext::set_vision_spied(self, owner, setting, by_whom)
     }
 
     fn handle_partition_cell_maintenance(&mut self, owner: ObjectSlot) {
         self.handle_shroud(owner);
     }
-        fn set_enemy_units_vision_spied(
+    fn set_enemy_units_vision_spied(
         &mut self,
         actor_team: TeamId,
         setting: Bool,
@@ -5119,13 +4966,13 @@ impl SimApi for SimContext {
     ) {
         SimContext::set_enemy_units_vision_spied(self, actor_team, setting, which_units)
     }
-        fn activate_spy_vision(&mut self, owner: ObjectSlot, duration: UnsignedInt) {
+    fn activate_spy_vision(&mut self, owner: ObjectSlot, duration: UnsignedInt) {
         SimContext::activate_spy_vision(self, owner, duration)
     }
-        fn disable_internet_center_spy_vision(&mut self, victim: ObjectSlot, until_frame: UnsignedInt) {
+    fn disable_internet_center_spy_vision(&mut self, victim: ObjectSlot, until_frame: UnsignedInt) {
         SimContext::disable_internet_center_spy_vision(self, victim, until_frame)
     }
-        fn set_deletion_lifetime(
+    fn set_deletion_lifetime(
         &mut self,
         owner: ObjectSlot,
         min_frames: UnsignedInt,
@@ -5133,24 +4980,24 @@ impl SimApi for SimContext {
     ) {
         SimContext::set_deletion_lifetime(self, owner, min_frames, max_frames)
     }
-        fn grant_stealth(&mut self, owner: ObjectSlot) { SimContext::grant_stealth(self, owner) }
-        fn set_passengers_allowed_to_fire(&mut self, owner: ObjectSlot, allowed: Bool) {
+    fn grant_stealth(&mut self, owner: ObjectSlot) { SimContext::grant_stealth(self, owner) }
+    fn set_passengers_allowed_to_fire(&mut self, owner: ObjectSlot, allowed: Bool) {
         SimContext::set_passengers_allowed_to_fire(self, owner, allowed)
     }
-        fn add_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
+    fn add_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
         SimContext::add_radar(self, team_id, disable_proof)
     }
-        fn remove_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
+    fn remove_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
         SimContext::remove_radar(self, team_id, disable_proof)
     }
-        fn special_power_module_ready(
+    fn special_power_module_ready(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
     ) -> Option<(Bool, UnsignedInt)> {
         SimContext::special_power_module_ready(self, owner, template_id)
     }
-        fn shared_special_power_ready_frame(
+    fn shared_special_power_ready_frame(
         &mut self,
         team_id: TeamId,
         template_id: UnsignedInt,
@@ -5161,39 +5008,35 @@ impl SimApi for SimContext {
     fn retract_power_plant(&mut self, owner: ObjectSlot) {
         self.extend_rods(owner, FALSE);
     }
-        fn set_dock_open(&mut self, owner: ObjectSlot, open: Bool) {
-        SimContext::set_dock_open(self, owner, open)
-    }
-        fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool) {
+    fn set_dock_open(&mut self, owner: ObjectSlot, open: Bool) { SimContext::set_dock_open(self, owner, open) }
+    fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool) {
         SimContext::set_dock_crippled(self, owner, crippled)
     }
-        fn with_parking_place(
+    fn with_parking_place(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
         SimContext::with_parking_place(self, owner, f)
     }
-        fn with_dock(
+    fn with_dock(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
         SimContext::with_dock(self, owner, f)
     }
-        fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
+    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
         SimContext::live_supply_docks(self, team_id, warehouses)
     }
-        fn with_supply_truck(
+    fn with_supply_truck(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn SupplyTruckAiFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
         SimContext::with_supply_truck(self, owner, f)
     }
-        fn add_money_earned(&mut self, team_id: TeamId, amount: Int) {
-        SimContext::add_money_earned(self, team_id, amount)
-    }
+    fn add_money_earned(&mut self, team_id: TeamId, amount: Int) { SimContext::add_money_earned(self, team_id, amount) }
 
     fn receive_temporary_stealth_grant(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         self.receive_stealth_grant(owner, TRUE, frames);
@@ -5202,34 +5045,29 @@ impl SimApi for SimContext {
     fn extend_power_plant(&mut self, owner: ObjectSlot) {
         self.extend_rods(owner, TRUE);
     }
-        fn extend_radar_update(&mut self, owner: ObjectSlot) { SimContext::extend_radar_update(self, owner) }
-        fn add_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
+    fn extend_radar_update(&mut self, owner: ObjectSlot) { SimContext::extend_radar_update(self, owner) }
+    fn add_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
         SimContext::add_power_bonus(self, team_id, owner)
     }
-        fn remove_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
+    fn remove_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
         SimContext::remove_power_bonus(self, team_id, owner)
     }
-        fn adjust_player_power(&mut self, team_id: TeamId, delta: Int, adding: Bool) {
+    fn adjust_player_power(&mut self, team_id: TeamId, delta: Int, adding: Bool) {
         SimContext::adjust_player_power(self, team_id, delta, adding)
     }
-        fn sabotage_power(&mut self, team_id: TeamId, frames: UnsignedInt) {
+    fn sabotage_power(&mut self, team_id: TeamId, frames: UnsignedInt) {
         SimContext::sabotage_power(self, team_id, frames)
     }
-        fn pause_special_power(
-        &mut self,
-        owner: ObjectSlot,
-        template_id: UnsignedInt,
-        pause: Bool,
-    ) {
+    fn pause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt, pause: Bool) {
         SimContext::pause_special_power(self, owner, template_id, pause)
     }
-        fn unpause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
+    fn unpause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
         SimContext::unpause_special_power(self, owner, template_id)
     }
-        fn reset_special_power_timer(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
+    fn reset_special_power_timer(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
         SimContext::reset_special_power_timer(self, owner, template_id)
     }
-        fn express_shared_special_power_ready_frame(
+    fn express_shared_special_power_ready_frame(
         &mut self,
         team_id: TeamId,
         template_id: UnsignedInt,
@@ -5237,14 +5075,14 @@ impl SimApi for SimContext {
     ) {
         SimContext::express_shared_special_power_ready_frame(self, team_id, template_id, frame)
     }
-        fn reset_shared_special_power_ready_frame(
+    fn reset_shared_special_power_ready_frame(
         &mut self,
         team_id: TeamId,
         template_id: UnsignedInt,
     ) -> UnsignedInt {
         SimContext::reset_shared_special_power_ready_frame(self, team_id, template_id)
     }
-        fn notify_special_power_triggered(
+    fn notify_special_power_triggered(
         &mut self,
         team_id: TeamId,
         power_name: &str,
@@ -5252,10 +5090,10 @@ impl SimApi for SimContext {
     ) {
         SimContext::notify_special_power_triggered(self, team_id, power_name, obj_id)
     }
-        fn notify_special_power_complete(&mut self, obj_id: ObjectId, sp_type: SpecialPowerType) {
+    fn notify_special_power_complete(&mut self, obj_id: ObjectId, sp_type: SpecialPowerType) {
         SimContext::notify_special_power_complete(self, obj_id, sp_type)
     }
-        fn update_public_timer(
+    fn update_public_timer(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -5264,10 +5102,8 @@ impl SimApi for SimContext {
     ) {
         SimContext::update_public_timer(self, owner, template_id, ready_frame, add)
     }
-        fn reveal_map_for_player(&mut self, team_id: TeamId) {
-        SimContext::reveal_map_for_player(self, team_id)
-    }
-        fn notify_firing_tracker_shot_fired(
+    fn reveal_map_for_player(&mut self, team_id: TeamId) { SimContext::reveal_map_for_player(self, team_id) }
+    fn notify_firing_tracker_shot_fired(
         &mut self,
         owner: ObjectSlot,
         fired: &FiredWeaponInfo,
@@ -5275,10 +5111,10 @@ impl SimApi for SimContext {
     ) {
         SimContext::notify_firing_tracker_shot_fired(self, owner, fired, victim)
     }
-        fn disarm_weapon_victim(&mut self, source: ObjectSlot, victim: ObjectSlot) {
+    fn disarm_weapon_victim(&mut self, source: ObjectSlot, victim: ObjectSlot) {
         SimContext::disarm_weapon_victim(self, source, victim)
     }
-        fn record_weapon_fire(
+    fn record_weapon_fire(
         &mut self,
         owner: ObjectSlot,
         weapon_name: &str,
@@ -5292,10 +5128,10 @@ impl SimApi for SimContext {
     fn weapon_store_state(&mut self) -> &mut WeaponStoreState {
         &mut self.world.weapon_store_state
     }
-        fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool {
+    fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool {
         SimContext::notify_special_power_completion(self, owner)
     }
-        fn add_to_projectile_stream(
+    fn add_to_projectile_stream(
         &mut self,
         stream: ObjectSlot,
         source_pos: &Coord3D,
@@ -5306,7 +5142,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::add_to_projectile_stream(self, stream, source_pos, source_id, projectile_id, victim_id, victim_pos)
     }
-        fn create_crate_at(
+    fn create_crate_at(
         &mut self,
         crate_tmpl_name: &str,
         killer: Option<ObjectSlot>,
@@ -5314,20 +5150,20 @@ impl SimApi for SimContext {
     ) {
         SimContext::create_crate_at(self, crate_tmpl_name, killer, victim)
     }
-        fn replace_object(&mut self, owner: ObjectSlot, new_tmpl_name: &str) -> Option<ObjectSlot> {
+    fn replace_object(&mut self, owner: ObjectSlot, new_tmpl_name: &str) -> Option<ObjectSlot> {
         SimContext::replace_object(self, owner, new_tmpl_name)
     }
-        fn convert_to_car_bomb(&mut self, target: ObjectSlot, crate_owner: ObjectSlot) {
+    fn convert_to_car_bomb(&mut self, target: ObjectSlot, crate_owner: ObjectSlot) {
         SimContext::convert_to_car_bomb(self, target, crate_owner)
     }
-        fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot) {
+    fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot) {
         SimContext::hijack_vehicle(self, target, hijacker)
     }
-        fn apply_cash_bounty_percent(&mut self, team_id: TeamId, percent: Real) {
+    fn apply_cash_bounty_percent(&mut self, team_id: TeamId, percent: Real) {
         SimContext::apply_cash_bounty_percent(self, team_id, percent)
     }
-        fn trigger_dam_break(&mut self, owner: ObjectSlot) { SimContext::trigger_dam_break(self, owner) }
-        fn notify_rebuild_hole_exposed(
+    fn trigger_dam_break(&mut self, owner: ObjectSlot) { SimContext::trigger_dam_break(self, owner) }
+    fn notify_rebuild_hole_exposed(
         &mut self,
         dead_obj: ObjectSlot,
         hole_obj: ObjectSlot,
@@ -5335,7 +5171,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::notify_rebuild_hole_exposed(self, dead_obj, hole_obj, hole_max_health)
     }
-        fn trigger_special_ability(
+    fn trigger_special_ability(
         &mut self,
         owner: ObjectSlot,
         target: Option<ObjectSlot>,
@@ -5343,16 +5179,14 @@ impl SimApi for SimContext {
     ) {
         SimContext::trigger_special_ability(self, owner, target, loc)
     }
-        fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
         SimContext::trigger_cleanup_area(self, owner, loc, range)
     }
-        fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {
-        SimContext::trigger_baikonur_launch(self, owner)
-    }
-        fn update_sub_objects(&mut self, owner: ObjectSlot, shown: &[String], hidden: &[String]) {
+    fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) { SimContext::trigger_baikonur_launch(self, owner) }
+    fn update_sub_objects(&mut self, owner: ObjectSlot, shown: &[String], hidden: &[String]) {
         SimContext::update_sub_objects(self, owner, shown, hidden)
     }
-        fn dispatch_on_collide(
+    fn dispatch_on_collide(
         &mut self,
         owner: ObjectSlot,
         other: Option<ObjectSlot>,
@@ -5361,38 +5195,36 @@ impl SimApi for SimContext {
     ) {
         SimContext::dispatch_on_collide(self, owner, other, loc, normal)
     }
-        fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
+    fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
         SimContext::capture_object(self, owner, new_team)
     }
-        fn set_crushed(&mut self, owner: ObjectSlot, front: Option<Bool>, back: Option<Bool>) {
+    fn set_crushed(&mut self, owner: ObjectSlot, front: Option<Bool>, back: Option<Bool>) {
         SimContext::set_crushed(self, owner, front, back)
     }
-        fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
+    fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
         SimContext::set_special_power_creator(self, owner, creator_id)
     }
-        fn set_geometry_info(&mut self, owner: ObjectSlot, geom: &GeometryInfo) {
+    fn set_geometry_info(&mut self, owner: ObjectSlot, geom: &GeometryInfo) {
         SimContext::set_geometry_info(self, owner, geom)
     }
-        fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
+    fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         SimContext::set_demoralized(self, owner, frames)
     }
-        fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
+    fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
         SimContext::reset_supply_dropzone_timer(self, owner)
     }
-        fn eject_pilot_dying(&mut self, owner: ObjectSlot) { SimContext::eject_pilot_dying(self, owner) }
-        fn update_upgrade_modules(&mut self, owner: ObjectSlot) {
-        SimContext::update_upgrade_modules(self, owner)
-    }
-        fn dispatch_attempt_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
+    fn eject_pilot_dying(&mut self, owner: ObjectSlot) { SimContext::eject_pilot_dying(self, owner) }
+    fn update_upgrade_modules(&mut self, owner: ObjectSlot) { SimContext::update_upgrade_modules(self, owner) }
+    fn dispatch_attempt_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
         SimContext::dispatch_attempt_upgrade(self, owner, mask)
     }
-        fn dispatch_reset_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
+    fn dispatch_reset_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
         SimContext::dispatch_reset_upgrade(self, owner, mask)
     }
-        fn contain_add(&mut self, container: ObjectSlot, passenger: ObjectSlot) {
+    fn contain_add(&mut self, container: ObjectSlot, passenger: ObjectSlot) {
         SimContext::contain_add(self, container, passenger)
     }
-        fn contain_remove(
+    fn contain_remove(
         &mut self,
         container: ObjectSlot,
         passenger: ObjectSlot,
@@ -5400,50 +5232,44 @@ impl SimApi for SimContext {
     ) {
         SimContext::contain_remove(self, container, passenger, expose_stealthed)
     }
-        fn contain_remove_all(&mut self, container: ObjectSlot, expose_stealthed: Bool) {
+    fn contain_remove_all(&mut self, container: ObjectSlot, expose_stealthed: Bool) {
         SimContext::contain_remove_all(self, container, expose_stealthed)
     }
-        fn contain_kill_all(&mut self, container: ObjectSlot) {
-        SimContext::contain_kill_all(self, container)
-    }
-        fn contain_harm_and_force_exit_all(&mut self, container: ObjectSlot, dmg: &DamageInfo) {
+    fn contain_kill_all(&mut self, container: ObjectSlot) { SimContext::contain_kill_all(self, container) }
+    fn contain_harm_and_force_exit_all(&mut self, container: ObjectSlot, dmg: &DamageInfo) {
         SimContext::contain_harm_and_force_exit_all(self, container, dmg)
     }
-        fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
+    fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
         SimContext::set_body_damage_state(self, owner, new_state)
     }
-        fn set_contained_by(&mut self, passenger: ObjectSlot, container: Option<ObjectSlot>) {
+    fn set_contained_by(&mut self, passenger: ObjectSlot, container: Option<ObjectSlot>) {
         SimContext::set_contained_by(self, passenger, container)
     }
-        fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool {
+    fn contain_set_override_destination(&mut self, owner: ObjectSlot, pos: &Coord3D) -> Bool {
         SimContext::contain_set_override_destination(self, owner, pos)
     }
-        fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D) {
+    fn set_delivered_payload_targets(&mut self, item: ObjectSlot, pos: &Coord3D) {
         SimContext::set_delivered_payload_targets(self, item, pos)
     }
-        fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
+    fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
         SimContext::set_in_partition(self, owner, present)
     }
-        fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D) {
+    fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D) {
         SimContext::set_object_position(self, owner, pos)
     }
-        fn set_object_orientation(&mut self, owner: ObjectSlot, angle: Real) {
+    fn set_object_orientation(&mut self, owner: ObjectSlot, angle: Real) {
         SimContext::set_object_orientation(self, owner, angle)
     }
-        fn set_object_layer(&mut self, owner: ObjectSlot, layer: PathfindLayerEnum) {
+    fn set_object_layer(&mut self, owner: ObjectSlot, layer: PathfindLayerEnum) {
         SimContext::set_object_layer(self, owner, layer)
     }
-        fn set_object_transform_matrix(&mut self, owner: ObjectSlot, mtx: &Matrix3D) {
+    fn set_object_transform_matrix(&mut self, owner: ObjectSlot, mtx: &Matrix3D) {
         SimContext::set_object_transform_matrix(self, owner, mtx)
     }
-        fn ai_process_collision(&mut self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
+    fn ai_process_collision(&mut self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
         SimContext::ai_process_collision(self, owner, other)
     }
-        fn projectile_handle_collision(
-        &mut self,
-        owner: ObjectSlot,
-        other: Option<ObjectSlot>,
-    ) -> Bool {
+    fn projectile_handle_collision(&mut self, owner: ObjectSlot, other: Option<ObjectSlot>) -> Bool {
         SimContext::projectile_handle_collision(self, owner, other)
     }
 
@@ -5458,13 +5284,13 @@ impl SimApi for SimContext {
     fn cave_unregister(&mut self, cave_index: Int) {
         self.world.cave_system.unregister_cave(cave_index);
     }
-        fn cave_set_original_team(&mut self, cave: ObjectSlot, team: TeamId) -> Bool {
+    fn cave_set_original_team(&mut self, cave: ObjectSlot, team: TeamId) -> Bool {
         SimContext::cave_set_original_team(self, cave, team)
     }
-        fn cave_tracker_mut(&mut self, cave_index: Int) -> Option<&mut TunnelTrackerState> {
+    fn cave_tracker_mut(&mut self, cave_index: Int) -> Option<&mut TunnelTrackerState> {
         SimContext::cave_tracker_mut(self, cave_index)
     }
-        fn launch_projectile(
+    fn launch_projectile(
         &mut self,
         proj: ObjectSlot,
         victim: Option<ObjectSlot>,
@@ -5477,7 +5303,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::launch_projectile(self, proj, victim, victim_pos, launcher, wslot, weapon_name, barrel, exhaust_name)
     }
-        fn fire_projectile(
+    fn fire_projectile(
         &mut self,
         proj: ObjectSlot,
         victim: Option<ObjectSlot>,
@@ -5487,26 +5313,22 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::fire_projectile(self, proj, victim, victim_pos, weapon_name, exhaust_name)
     }
-        fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
+    fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
         SimContext::report_missile_to_countermeasures(self, target, missile)
     }
-        fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt) {
+    fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt) {
         SimContext::divert_projectile_to_target(self, missile, frames)
     }
-        fn reload_countermeasures(&mut self, owner: ObjectSlot) {
-        SimContext::reload_countermeasures(self, owner)
-    }
-        fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
+    fn reload_countermeasures(&mut self, owner: ObjectSlot) { SimContext::reload_countermeasures(self, owner) }
+    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
         SimContext::calculate_countermeasure_to_divert_to(self, victim)
     }
-        fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
-        SimContext::projectile_now_jammed(self, projectile)
-    }
+    fn projectile_now_jammed(&mut self, projectile: ObjectSlot) { SimContext::projectile_now_jammed(self, projectile) }
 
     fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool) {
         self.world.bridge_passable.insert(bridge_id, passable);
     }
-        fn notify_bridge_tower_damage(&mut self, bridge_slot: ObjectSlot, dmg: &mut DamageInfo) {
+    fn notify_bridge_tower_damage(&mut self, bridge_slot: ObjectSlot, dmg: &mut DamageInfo) {
         SimContext::notify_bridge_tower_damage(self, bridge_slot, dmg)
     }
 
@@ -5521,10 +5343,10 @@ impl SimApi for SimContext {
     fn delete_bridge(&mut self, bridge_object: ObjectId) {
         self.delete_bridge_of(bridge_object);
     }
-        fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
+    fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         SimContext::set_body_indestructible(self, owner, indestructible)
     }
-        fn with_bridge_scaffold(
+    fn with_bridge_scaffold(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn BridgeScaffoldFacet),
@@ -5535,7 +5357,7 @@ impl SimApi for SimContext {
     fn restore_bridge_record(&mut self, pos: &Coord3D, id: ObjectId, towers: [ObjectId; 4]) {
         self.restore_bridge_links(pos, id, towers);
     }
-        fn reserve_parking_space(
+    fn reserve_parking_space(
         &mut self,
         airfield: ObjectSlot,
         aircraft_id: ObjectId,
@@ -5543,18 +5365,13 @@ impl SimApi for SimContext {
     ) -> Option<ParkingPlaceInfo> {
         SimContext::reserve_parking_space(self, airfield, aircraft_id, offset)
     }
-        fn release_parking_space(&mut self, airfield: ObjectSlot, aircraft_id: ObjectId) {
+    fn release_parking_space(&mut self, airfield: ObjectSlot, aircraft_id: ObjectId) {
         SimContext::release_parking_space(self, airfield, aircraft_id)
     }
-        fn notify_spawn_slave_died(
-        &mut self,
-        master: ObjectSlot,
-        slave_id: ObjectId,
-        dmg: &DamageInfo,
-    ) {
+    fn notify_spawn_slave_died(&mut self, master: ObjectSlot, slave_id: ObjectId, dmg: &DamageInfo) {
         SimContext::notify_spawn_slave_died(self, master, slave_id, dmg)
     }
-        fn start_rebuild_hole(
+    fn start_rebuild_hole(
         &mut self,
         hole: ObjectSlot,
         rebuild_tmpl: ThingTemplateId,
@@ -5566,11 +5383,11 @@ impl SimApi for SimContext {
     fn record_mine_detonation(&mut self, mine_id: ObjectId, trigger_id: ObjectId) {
         self.world.mine_detonations.push((mine_id, trigger_id));
     }
-        fn order_passenger(&mut self, passenger_id: ObjectId, order: &str) {
+    fn order_passenger(&mut self, passenger_id: ObjectId, order: &str) {
         SimContext::order_passenger(self, passenger_id, order)
     }
-        fn ai_mark_as_dead(&mut self, owner: ObjectSlot) { SimContext::ai_mark_as_dead(self, owner) }
-        fn deselect_object(
+    fn ai_mark_as_dead(&mut self, owner: ObjectSlot) { SimContext::ai_mark_as_dead(self, owner) }
+    fn deselect_object(
         &mut self,
         owner: ObjectSlot,
         player_mask: UnsignedShort,
@@ -5578,7 +5395,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::deselect_object(self, owner, player_mask, affect_drag_selection)
     }
-        fn trigger_slow_death_with_caller(
+    fn trigger_slow_death_with_caller(
         &mut self,
         owner: ObjectSlot,
         caller_slot: ModuleSlot,
@@ -5588,14 +5405,14 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::trigger_slow_death_with_caller(self, owner, caller_slot, caller_applicable, caller_prob, dmg)
     }
-        fn apply_fling_physics(&mut self, owner: ObjectSlot, force: &Coord3D, orientation: Real) {
+    fn apply_fling_physics(&mut self, owner: ObjectSlot, force: &Coord3D, orientation: Real) {
         SimContext::apply_fling_physics(self, owner, force, orientation)
     }
-        fn notify_slaver_die(&mut self, owner: ObjectSlot) { SimContext::notify_slaver_die(self, owner) }
-        fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
+    fn notify_slaver_die(&mut self, owner: ObjectSlot) { SimContext::notify_slaver_die(self, owner) }
+    fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         SimContext::mark_stealth_detected(self, owner, frames)
     }
-        fn receive_stealth_grant(&mut self, owner: ObjectSlot, active: Bool, frames: UnsignedInt) {
+    fn receive_stealth_grant(&mut self, owner: ObjectSlot, active: Bool, frames: UnsignedInt) {
         SimContext::receive_stealth_grant(self, owner, active, frames)
     }
 
@@ -5606,10 +5423,8 @@ impl SimApi for SimContext {
     fn reset_dynamic_physics(&mut self, owner: ObjectSlot) {
         physics_update::reset_dynamic_physics(self, owner);
     }
-        fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
-        SimContext::record_vehicle_disguised(self, owner)
-    }
-        fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot) {
+    fn record_vehicle_disguised(&mut self, owner: ObjectSlot) { SimContext::record_vehicle_disguised(self, owner) }
+    fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot) {
         SimContext::record_unit_entered_tunnel_network(self, owner)
     }
 
@@ -5624,16 +5439,16 @@ impl SimApi for SimContext {
     fn radar_event(&mut self, call: RadarEventCall) -> Bool {
         self.radar_raise(call)
     }
-        fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {
+    fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {
         SimContext::contain_recalc_apparent_controlling_player(self, container)
     }
-        fn spawn_all_slaves_stealthed(&mut self, owner: ObjectSlot) -> Option<Bool> {
+    fn spawn_all_slaves_stealthed(&mut self, owner: ObjectSlot) -> Option<Bool> {
         SimContext::spawn_all_slaves_stealthed(self, owner)
     }
-        fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool {
+    fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool {
         SimContext::stealth_allowed_to_stealth(self, owner)
     }
-        fn spawn_give_slaves_stealth_upgrade(&mut self, owner: ObjectSlot, grant_stealth: Bool) {
+    fn spawn_give_slaves_stealth_upgrade(&mut self, owner: ObjectSlot, grant_stealth: Bool) {
         SimContext::spawn_give_slaves_stealth_upgrade(self, owner, grant_stealth)
     }
 
@@ -5645,7 +5460,7 @@ impl SimApi for SimContext {
     fn on_unit_created(&mut self, factory: ObjectSlot, unit: ObjectSlot) {
         self.unit_created(Some(factory), unit);
     }
-        fn exit_object_by_budding(
+    fn exit_object_by_budding(
         &mut self,
         owner: ObjectSlot,
         new_obj: ObjectSlot,
@@ -5653,16 +5468,16 @@ impl SimApi for SimContext {
     ) {
         SimContext::exit_object_by_budding(self, owner, new_obj, bud_host)
     }
-        fn slaved_on_enslave(&mut self, slave: ObjectSlot, slaver: ObjectSlot) {
+    fn slaved_on_enslave(&mut self, slave: ObjectSlot, slaver: ObjectSlot) {
         SimContext::slaved_on_enslave(self, slave, slaver)
     }
-        fn slaved_on_slaver_damage(&mut self, slave: ObjectSlot, dmg: &DamageInfo) {
+    fn slaved_on_slaver_damage(&mut self, slave: ObjectSlot, dmg: &DamageInfo) {
         SimContext::slaved_on_slaver_damage(self, slave, dmg)
     }
-        fn set_initial_health(&mut self, owner: ObjectSlot, initial_percent: Int) {
+    fn set_initial_health(&mut self, owner: ObjectSlot, initial_percent: Int) {
         SimContext::set_initial_health(self, owner, initial_percent)
     }
-        fn ai_force_attack_object(
+    fn ai_force_attack_object(
         &mut self,
         owner: ObjectSlot,
         victim: ObjectSlot,
@@ -5671,7 +5486,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_force_attack_object(self, owner, victim, max_shots_to_fire, cmd_source)
     }
-        fn ai_attack_position(
+    fn ai_attack_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
@@ -5680,7 +5495,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_attack_position(self, owner, pos, max_shots_to_fire, cmd_source)
     }
-        fn ai_attack_move_to_position(
+    fn ai_attack_move_to_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
@@ -5697,27 +5512,27 @@ impl SimApi for SimContext {
     fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>) {
         let _ = self.call_ai(owner, &AiCall::BeginAssault(designated_target));
     }
-        fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, _cmd_source: CommandSourceType) {
+    fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, _cmd_source: CommandSourceType) {
         SimContext::ai_go_prone(self, owner, dmg, _cmd_source)
     }
-        fn set_locomotor_use_precise_z_pos(&mut self, owner: ObjectSlot, precise: Bool) {
+    fn set_locomotor_use_precise_z_pos(&mut self, owner: ObjectSlot, precise: Bool) {
         SimContext::set_locomotor_use_precise_z_pos(self, owner, precise)
     }
-        fn spawn_reveal_slaves(&mut self, owner: ObjectSlot) { SimContext::spawn_reveal_slaves(self, owner) }
-        fn stealth_disguise_as_object(&mut self, owner: ObjectSlot, target: Option<ObjectSlot>) {
+    fn spawn_reveal_slaves(&mut self, owner: ObjectSlot) { SimContext::spawn_reveal_slaves(self, owner) }
+    fn stealth_disguise_as_object(&mut self, owner: ObjectSlot, target: Option<ObjectSlot>) {
         SimContext::stealth_disguise_as_object(self, owner, target)
     }
-        fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
+    fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
         SimContext::set_stealth_detector_enabled(self, owner, enabled)
     }
-        fn with_contain(
+    fn with_contain(
         &mut self,
         container: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
         SimContext::with_contain(self, container, f)
     }
-        fn with_behavior_named(
+    fn with_behavior_named(
         &mut self,
         owner: ObjectSlot,
         name: &str,
@@ -5725,10 +5540,8 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::with_behavior_named(self, owner, name, f)
     }
-        fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
-        SimContext::pathfinder_reseat_unit(self, owner)
-    }
-        fn contain_object_wants(
+    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) { SimContext::pathfinder_reseat_unit(self, owner) }
+    fn contain_object_wants(
         &mut self,
         container: ObjectSlot,
         obj: ObjectId,
@@ -5736,7 +5549,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::contain_object_wants(self, container, obj, wants)
     }
-        fn order_ai_exit(
+    fn order_ai_exit(
         &mut self,
         rider: ObjectSlot,
         container: ObjectSlot,
@@ -5744,22 +5557,20 @@ impl SimApi for SimContext {
     ) {
         SimContext::order_ai_exit(self, rider, container, cmd_source)
     }
-        fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real) {
+    fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real) {
         SimContext::contain_process_damage_to_contained(self, container, percent_damage)
     }
-        fn exit_object_via_door(&mut self, container: ObjectSlot, obj: ObjectSlot, door: ExitDoorType) {
+    fn exit_object_via_door(&mut self, container: ObjectSlot, obj: ObjectSlot, door: ExitDoorType) {
         SimContext::exit_object_via_door(self, container, obj, door)
     }
-        fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) {
+    fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) {
         SimContext::set_object_team(self, owner, new_team)
     }
-        fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) {
+    fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) {
         SimContext::set_physics_allow_to_fall(self, owner, allow)
     }
-        fn physics_clear_acceleration(&mut self, owner: ObjectSlot) {
-        SimContext::physics_clear_acceleration(self, owner)
-    }
-        fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {
+    fn physics_clear_acceleration(&mut self, owner: ObjectSlot) { SimContext::physics_clear_acceleration(self, owner) }
+    fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {
         SimContext::physics_scrub_velocity_2d(self, owner, desired_velocity)
     }
 
@@ -5778,41 +5589,37 @@ impl SimApi for SimContext {
     fn physics_apply_random_rotation(&mut self, owner: ObjectSlot) {
         physics_update::apply_random_rotation(self, owner);
     }
-        fn physics_set_roll_rate(&mut self, owner: ObjectSlot, rate: Real) {
+    fn physics_set_roll_rate(&mut self, owner: ObjectSlot, rate: Real) {
         SimContext::physics_set_roll_rate(self, owner, rate)
     }
-        fn set_locomotor_max_braking(&mut self, owner: ObjectSlot, max_braking: Real) {
+    fn set_locomotor_max_braking(&mut self, owner: ObjectSlot, max_braking: Real) {
         SimContext::set_locomotor_max_braking(self, owner, max_braking)
     }
-        fn physics_set_yaw_rate(&mut self, owner: ObjectSlot, rate: Real) {
+    fn physics_set_yaw_rate(&mut self, owner: ObjectSlot, rate: Real) {
         SimContext::physics_set_yaw_rate(self, owner, rate)
     }
-        fn pathfinder_create_wall(&mut self, owner: ObjectSlot) {
-        SimContext::pathfinder_create_wall(self, owner)
-    }
-        fn pathfinder_remove_wall(&mut self, owner: ObjectSlot) {
-        SimContext::pathfinder_remove_wall(self, owner)
-    }
-        fn record_cleared_garrisoned_building(&mut self, owner: ObjectSlot) {
+    fn pathfinder_create_wall(&mut self, owner: ObjectSlot) { SimContext::pathfinder_create_wall(self, owner) }
+    fn pathfinder_remove_wall(&mut self, owner: ObjectSlot) { SimContext::pathfinder_remove_wall(self, owner) }
+    fn record_cleared_garrisoned_building(&mut self, owner: ObjectSlot) {
         SimContext::record_cleared_garrisoned_building(self, owner)
     }
-        fn physics_set_pitch_rate(&mut self, owner: ObjectSlot, rate: Real) {
+    fn physics_set_pitch_rate(&mut self, owner: ObjectSlot, rate: Real) {
         SimContext::physics_set_pitch_rate(self, owner, rate)
     }
-        fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool) {
+    fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool) {
         SimContext::physics_set_is_in_free_fall(self, owner, in_free_fall)
     }
 
     fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
         self.call_ai(owner, &AiCall::CancelAllDozerTasks);
     }
-        fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_idle(self, owner, cmd_source)
     }
-        fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_hunt(self, owner, cmd_source)
     }
-        fn ai_move_to_position(
+    fn ai_move_to_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
@@ -5820,7 +5627,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_move_to_position(self, owner, pos, cmd_source)
     }
-        fn ai_follow_path(
+    fn ai_follow_path(
         &mut self,
         owner: ObjectSlot,
         path: &[Coord3D],
@@ -5829,7 +5636,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_follow_path(self, owner, path, ignore_obj, cmd_source)
     }
-        fn ai_follow_waypoint_path(
+    fn ai_follow_waypoint_path(
         &mut self,
         owner: ObjectSlot,
         waypoint: UnsignedInt,
@@ -5845,7 +5652,7 @@ impl SimApi for SimContext {
     fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
         let _ = self.call_ai(owner, &AiCall::SetDesiredSpeed(speed));
     }
-        fn ai_rappel_into(
+    fn ai_rappel_into(
         &mut self,
         owner: ObjectSlot,
         target: Option<ObjectId>,
@@ -5854,54 +5661,52 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_rappel_into(self, owner, target, pos, cmd_source)
     }
-        fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_hack_internet(self, owner, cmd_source)
     }
-        fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
+    fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
         SimContext::ai_set_attitude(self, owner, attitude)
     }
-        fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
+    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
         SimContext::object_take_clearable_last_attacker(self, owner)
     }
-        fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
+    fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
         SimContext::set_team_common_target(self, owner, target)
     }
-        fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot) {
+    fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot) {
         SimContext::ai_wake_up_and_attempt_to_target(self, owner)
     }
-        fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real) {
+    fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real) {
         SimContext::set_locomotor_max_lift(self, owner, max_lift)
     }
-        fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real) {
+    fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real) {
         SimContext::set_locomotor_max_turn_rate(self, owner, max_turn_rate)
     }
-        fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
+    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
         SimContext::set_locomotor_allow_invalid_position(self, owner, allow)
     }
-        fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
+    fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
         SimContext::set_locomotor_ultra_accurate(self, owner, ultra)
     }
-        fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real) {
+    fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real) {
         SimContext::set_locomotor_close_enough_dist(self, owner, dist)
     }
-        fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool) {
+    fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool) {
         SimContext::set_locomotor_close_enough_dist_3d(self, owner, is_3d)
     }
     #[cfg_attr(feature = "call-sites", track_caller)]
-        fn find_position_around(
+    fn find_position_around(
         &mut self,
         center: &Coord3D,
         options: &FindPositionOptions,
     ) -> Option<Coord3D> {
         SimContext::find_position_around(self, center, options)
     }
-        fn pathfinder_add_object(&mut self, owner: ObjectSlot) {
-        SimContext::pathfinder_add_object(self, owner)
-    }
-        fn pathfinder_adjust_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) -> Bool {
+    fn pathfinder_add_object(&mut self, owner: ObjectSlot) { SimContext::pathfinder_add_object(self, owner) }
+    fn pathfinder_adjust_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) -> Bool {
         SimContext::pathfinder_adjust_destination(self, owner, dest)
     }
-        fn ai_follow_exit_production_path(
+    fn ai_follow_exit_production_path(
         &mut self,
         owner: ObjectSlot,
         path: &[Coord3D],
@@ -5910,51 +5715,46 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_follow_exit_production_path(self, owner, path, ignore_obj, cmd_source)
     }
-        fn pathfinder_adjust_to_possible_destination(
+    fn pathfinder_adjust_to_possible_destination(
         &mut self,
         owner: ObjectSlot,
         dest: &mut Coord3D,
     ) -> Bool {
         SimContext::pathfinder_adjust_to_possible_destination(self, owner, dest)
     }
-        fn pathfinder_update_goal(
-        &mut self,
-        owner: ObjectSlot,
-        pos: &Coord3D,
-        layer: PathfindLayerEnum,
-    ) {
+    fn pathfinder_update_goal(&mut self, owner: ObjectSlot, pos: &Coord3D, layer: PathfindLayerEnum) {
         SimContext::pathfinder_update_goal(self, owner, pos, layer)
     }
 
     fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
         self.update_pathfind_position(owner);
     }
-        fn contain_react_to_turret_change(&mut self, owner: ObjectSlot) {
+    fn contain_react_to_turret_change(&mut self, owner: ObjectSlot) {
         SimContext::contain_react_to_turret_change(self, owner)
     }
-        fn ai_set_turret_enabled(&mut self, owner: ObjectSlot, turret: WhichTurretType, enabled: Bool) {
+    fn ai_set_turret_enabled(&mut self, owner: ObjectSlot, turret: WhichTurretType, enabled: Bool) {
         SimContext::ai_set_turret_enabled(self, owner, turret, enabled)
     }
-        fn ai_recenter_turret(&mut self, owner: ObjectSlot, turret: WhichTurretType) {
+    fn ai_recenter_turret(&mut self, owner: ObjectSlot, turret: WhichTurretType) {
         SimContext::ai_recenter_turret(self, owner, turret)
     }
-        fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
+    fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
         SimContext::apply_damage_scalar(self, owner, scalar)
     }
-        fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans {
+    fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans {
         SimContext::player_battle_plans_mut(self, player)
     }
-        fn record_battle_plan_selected(&mut self, owner: ObjectSlot) {
+    fn record_battle_plan_selected(&mut self, owner: ObjectSlot) {
         SimContext::record_battle_plan_selected(self, owner)
     }
-        fn with_special_power_module(
+    fn with_special_power_module(
         &mut self,
         module: ModuleSlot,
         f: &mut dyn FnMut(&mut dyn SpecialPowerFacet, &mut dyn SimApi, ModuleContext),
     ) {
         SimContext::with_special_power_module(self, module, f)
     }
-        fn initiate_special_power_update(
+    fn initiate_special_power_update(
         &mut self,
         update: ModuleSlot,
         caller: SpecialPowerCaller<'_>,
@@ -5965,10 +5765,10 @@ impl SimApi for SimContext {
     ) -> Option<Bool> {
         SimContext::initiate_special_power_update(self, update, caller, template_id, target_obj, target_pos, command_options)
     }
-        fn select_object(&mut self, owner: ObjectSlot, create_new: Bool, player_mask: UnsignedShort) {
+    fn select_object(&mut self, owner: ObjectSlot, create_new: Bool, player_mask: UnsignedShort) {
         SimContext::select_object(self, owner, create_new, player_mask)
     }
-        fn ai_get_healed(
+    fn ai_get_healed(
         &mut self,
         owner: ObjectSlot,
         heal_unit: ObjectSlot,
@@ -5976,7 +5776,7 @@ impl SimApi for SimContext {
     ) {
         SimContext::ai_get_healed(self, owner, heal_unit, cmd_source)
     }
-        fn request_assist_from(
+    fn request_assist_from(
         &mut self,
         assistant: ObjectSlot,
         requesting: ObjectSlot,
@@ -6004,38 +5804,30 @@ impl SimApi for SimContext {
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
         self.snap_closest_goal_on_map(owner, pos);
     }
-        fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real> {
-        SimContext::ai_formation_speed(self, owner)
-    }
-        fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
+    fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real> { SimContext::ai_formation_speed(self, owner) }
+    fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
         SimContext::ai_group_speed_and_center(self, owner)
     }
-        fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
-        SimContext::ai_group_recompute_speed(self, owner)
-    }
+    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) { SimContext::ai_group_recompute_speed(self, owner) }
 
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt> {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_waypoints.get(&team).copied()
     }
-        fn ai_set_team_waypoint(&mut self, owner: ObjectSlot, waypoint: Option<UnsignedInt>) {
+    fn ai_set_team_waypoint(&mut self, owner: ObjectSlot, waypoint: Option<UnsignedInt>) {
         SimContext::ai_set_team_waypoint(self, owner, waypoint)
     }
-        fn ai_team_as_group_center(&mut self, owner: ObjectSlot) -> (Coord3D, Int) {
+    fn ai_team_as_group_center(&mut self, owner: ObjectSlot) -> (Coord3D, Int) {
         SimContext::ai_team_as_group_center(self, owner)
     }
-        fn queue_for_path(&mut self, id: ObjectId) -> Bool { SimContext::queue_for_path(self, id) }
-        fn new_locomotor(&mut self, name: &str) -> Option<Locomotor> { SimContext::new_locomotor(self, name) }
-        fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
-        SimContext::contain_mark_all_detected(self, owner)
-    }
-        fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) {
-        SimContext::contain_order_all_to_idle(self, owner)
-    }
-        fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
+    fn queue_for_path(&mut self, id: ObjectId) -> Bool { SimContext::queue_for_path(self, id) }
+    fn new_locomotor(&mut self, name: &str) -> Option<Locomotor> { SimContext::new_locomotor(self, name) }
+    fn contain_mark_all_detected(&mut self, owner: ObjectSlot) { SimContext::contain_mark_all_detected(self, owner) }
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) { SimContext::contain_order_all_to_idle(self, owner) }
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
         SimContext::contain_order_all_to_hack_internet(self, owner)
     }
-        fn contain_order_all_to_exit(
+    fn contain_order_all_to_exit(
         &mut self,
         owner: ObjectSlot,
         cmd_source: CommandSourceType,
@@ -6047,10 +5839,10 @@ impl SimApi for SimContext {
     fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<crate::arena::DeferredSelfOp> {
         self.world.modules.drain_deferred_ops(module)
     }
-        fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_evacuate_instantly(self, owner, cmd_source)
     }
-        fn order_ai_exit_instantly(
+    fn order_ai_exit_instantly(
         &mut self,
         rider: ObjectSlot,
         container: ObjectSlot,
@@ -6058,17 +5850,15 @@ impl SimApi for SimContext {
     ) {
         SimContext::order_ai_exit_instantly(self, rider, container, cmd_source)
     }
-        fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
         SimContext::set_experience_and_level(self, owner, experience)
     }
-        fn ai_clear_goal_object(&mut self, owner: ObjectSlot) {
-        SimContext::ai_clear_goal_object(self, owner)
-    }
+    fn ai_clear_goal_object(&mut self, owner: ObjectSlot) { SimContext::ai_clear_goal_object(self, owner) }
 
     fn ai_construct(&mut self, owner: ObjectSlot) {
         self.ai_choose_locomotor_set(owner, LocomotorSetType::Normal);
     }
-        fn rebuild_hole_construct(
+    fn rebuild_hole_construct(
         &mut self,
         worker: ObjectSlot,
         what: ThingTemplateId,
@@ -6078,19 +5868,17 @@ impl SimApi for SimContext {
     ) -> Option<ObjectSlot> {
         SimContext::rebuild_hole_construct(self, worker, what, pos, angle, team)
     }
-        fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
+    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
         SimContext::ai_resume_construction(self, builder, target)
     }
-        fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
+    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
         SimContext::ai_transfer_attack(self, owner, from, to)
     }
-        fn ai_init_state_machine(&mut self, owner: ObjectSlot) {
-        SimContext::ai_init_state_machine(self, owner)
-    }
-        fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
+    fn ai_init_state_machine(&mut self, owner: ObjectSlot) { SimContext::ai_init_state_machine(self, owner) }
+    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
         SimContext::ai_locomotor_distance_to_goal(self, owner)
     }
-        fn ai_next_mood_target(
+    fn ai_next_mood_target(
         &mut self,
         owner: ObjectSlot,
         called_by_ai: Bool,
@@ -6098,7 +5886,7 @@ impl SimApi for SimContext {
     ) -> Option<ObjectSlot> {
         SimContext::ai_next_mood_target(self, owner, called_by_ai, called_during_idle)
     }
-        fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
+    fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
         SimContext::ai_choose_locomotor_set(self, owner, set_type)
     }
 
@@ -6117,23 +5905,19 @@ impl SimApi for SimContext {
     fn rng_client_int(&mut self, lo: Int, hi: Int) -> Int {
         self.world.rng.get_game_client_random_value(lo, hi)
     }
-        fn body_evaluate_visual_condition(&mut self, owner: ObjectSlot) {
+    fn body_evaluate_visual_condition(&mut self, owner: ObjectSlot) {
         SimContext::body_evaluate_visual_condition(self, owner)
     }
-        fn player_on_structure_construction_complete(
-        &mut self,
-        structure: ObjectSlot,
-        is_rebuild: Bool,
-    ) {
+    fn player_on_structure_construction_complete(&mut self, structure: ObjectSlot, is_rebuild: Bool) {
         SimContext::player_on_structure_construction_complete(self, structure, is_rebuild)
     }
-        fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId> {
+    fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId> {
         SimContext::object_template_id(self, owner)
     }
-        fn set_object_construction_percent(&mut self, owner: ObjectSlot, percent: Real) {
+    fn set_object_construction_percent(&mut self, owner: ObjectSlot, percent: Real) {
         SimContext::set_object_construction_percent(self, owner, percent)
     }
-        fn topple_object(
+    fn topple_object(
         &mut self,
         owner: ObjectSlot,
         direction: &Coord3D,
@@ -6142,19 +5926,17 @@ impl SimApi for SimContext {
     ) {
         SimContext::topple_object(self, owner, direction, speed, options)
     }
-        fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
-        SimContext::pathfinder_remove_object(self, owner)
-    }
+    fn pathfinder_remove_object(&mut self, owner: ObjectSlot) { SimContext::pathfinder_remove_object(self, owner) }
 
     fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
         self.reclassify_rubble_on_pathfind_map(owner);
     }
-        fn leave_ai_group(&mut self, owner: ObjectSlot) { SimContext::leave_ai_group(self, owner) }
-        fn stop_all_bone_fx(&mut self, owner: ObjectSlot) { SimContext::stop_all_bone_fx(self, owner) }
-        fn add_floating_money_text(&mut self, owner: ObjectSlot, pos: &Coord3D, amount: Int) {
+    fn leave_ai_group(&mut self, owner: ObjectSlot) { SimContext::leave_ai_group(self, owner) }
+    fn stop_all_bone_fx(&mut self, owner: ObjectSlot) { SimContext::stop_all_bone_fx(self, owner) }
+    fn add_floating_money_text(&mut self, owner: ObjectSlot, pos: &Coord3D, amount: Int) {
         SimContext::add_floating_money_text(self, owner, pos, amount)
     }
-        fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType> {
+    fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType> {
         SimContext::auto_deposit_boost_upgrade(self, name)
     }
 }
