@@ -62,11 +62,11 @@ fn setup_from_replay(retail: &Retail) -> Option<SkirmishSetup> {
 
 fn start() -> Option<TestApp> {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return None;
     };
     let Some(setup) = setup_from_replay(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return None;
     };
     Some(

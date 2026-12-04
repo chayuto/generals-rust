@@ -111,7 +111,7 @@ fn a_selected_unit_flashes_and_the_flash_dies_away() {
     use zh_app::app::Logic;
     use zh_common::types::ObjectId;
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = Renderer::new() else {
@@ -119,7 +119,7 @@ fn a_selected_unit_flashes_and_the_flash_dies_away() {
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let (mut app, _) = retail
@@ -177,7 +177,7 @@ fn script_timers_and_counters_are_drawn_and_hidden() {
     use zh_logic::scripts::script_types::action_type as at;
     use zh_logic::scripts::scripts::{Parameter, ParameterType};
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = Renderer::new() else {
@@ -185,7 +185,7 @@ fn script_timers_and_counters_are_drawn_and_hidden() {
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let (mut app, _) = retail
