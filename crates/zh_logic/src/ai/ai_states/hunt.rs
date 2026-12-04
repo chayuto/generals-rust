@@ -6,9 +6,8 @@
 //!
 //! Only one of the three states is entered at a time and each builds its
 //! machine anew, so one set of objects serves them all. Crate pickup is the
-//! state seam. No unit has an attack priority set here
-//! (`AIUpdateInterface::getAttackInfo` is not ported), so the priority branches
-//! of the hunt and area searches are not taken.
+//! state seam. The priority branches of the hunt and area searches read the unit's
+//! attack priority set through `ai_update::attack_info`.
 //!
 //! The squad state does not lock the AI's machine, so an order given by what a
 //! shot set off can delete its machine while it runs; the reference then reads
@@ -577,7 +576,7 @@ fn choose_victim(sim: &mut dyn SimApi, ctx: ModuleContext) -> Option<ObjectId> {
     if ai(sim, ctx).last_command_source == CommandSourceType::FromPlayer {
         difficulty = DIFFICULTY_HARD;
     }
-    // `ScriptEngine::getChooseVictimAlwaysUsesNormal` is not wired.
+    // `ScriptEngine::getChooseVictimAlwaysUsesNormal` has no caller in the reference.
     match difficulty {
         DIFFICULTY_EASY => {
             let live = live_squad(sim, ctx);

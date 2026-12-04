@@ -7,13 +7,14 @@
 //!
 //! The groups live in [`AiGroups`] (`SimWorld::ai_groups`); an object names its
 //! group in `ObjectRecord::ai_group` (`Object::m_group`). Orders reach a member
-//! through its AI module's command entry. What the groups ask of code that is not
-//! ported is behind [`crate::ai::seams::AiSeams`].
+//! through its AI module's command entry. What the groups ask of a world
+//! with no pathfinder, and the special power check of a group order, is behind
+//! [`crate::ai::seams::AiSeams`] (`docs/UNPORTED_INVENTORY.md`, item 16).
 //!
 //! The retail build (`RETAIL_COMPATIBLE_AIGROUP`) is followed: a group that loses
 //! its last member through `remove` destroys itself.
 //!
-//! Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here),
+//! `groupDoCommandButton*` is in `command_button_order.rs`. Not ported: `groupGoProne` (no such AI command here),
 //! `groupSetEmoticon` (client), and the surrender orders (not compiled in the
 //! reference). `getCommandButtonSourceObject` is in `command_button_target.rs`.
 

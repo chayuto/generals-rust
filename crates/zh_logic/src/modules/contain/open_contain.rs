@@ -1132,7 +1132,8 @@ pub fn process_damage_to_contained<C: ContainBehavior + ?Sized>(
     }
 }
 
-/// `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is unported).
+/// `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is
+/// `SimApi::ai_ignore_obstacle`).
 pub fn scatter_to_nearby_position(sim: &mut dyn SimApi, container: ObjectSlot, rider: ObjectSlot) {
     let Some((c_pos, min_radius, c_layer)) = sim.object(container).map(|o| {
         (

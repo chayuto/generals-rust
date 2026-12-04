@@ -5,10 +5,10 @@
 //! Golden test: `crates/zh_logic/tests/golden_wp54_c.rs`.
 //!
 //! The decal itself is drawing only: `RadiusDecal::xferRadiusDecal` writes
-//! nothing, so only its effect on the wake frame is kept. Decal templates are not
-//! ported; `create_radius_decal` takes the template name and radius that decide
-//! whether the reference decal is empty. Its callers, and the callers of
-//! `set_kill_when_no_longer_attacking`, are not ported yet.
+//! nothing, so only its effect on the wake frame is kept. `create_radius_decal`
+//! takes the template name and radius that decide whether the reference decal is
+//! empty. Its caller is the delivery decal of the object creation list's `DeliverPayload`
+//! (`ocl_runtime.rs`).
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

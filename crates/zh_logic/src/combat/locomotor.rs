@@ -3,7 +3,7 @@
 //! `golden_pkt143_locomotor` and `golden_s7_locomotor_movement`.
 //!
 //! The movement functions drive the object's `PhysicsBehavior` and transform through
-//! [`SimApi`]. What they ask of code that is not ported yet goes through
+//! [`SimApi`]. What they ask of the pathfinder and the terrain goes through
 //! [`LocomotorSeams`].
 
 use std::collections::BTreeMap;
@@ -602,7 +602,8 @@ fn donut_deadline(frame: UnsignedInt) -> UnsignedInt {
     (frame as Real + 2.5_f32 * LOGICFRAMES_PER_SECOND as Real) as UnsignedInt
 }
 
-/// What movement asks of code that is not ported yet.
+/// What movement asks of the pathfinder and the terrain where the world has no map;
+/// a test answers it from a tape.
 pub trait LocomotorSeams {
     /// `Pathfinder::validMovementTerrain` for a locomotor with these surfaces.
     fn valid_movement_terrain(

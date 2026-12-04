@@ -11,6 +11,12 @@ Usage:
 
 `--write` rebuilds the index and keeps the classes already given. A new marker is
 written as `unclassified`, which `--check` rejects until someone classifies it.
+
+`--check` also holds the ranked table of game-state gaps to the sources. A row that
+does not start with "Ported" or "Partly ported" says something is not ported, and it
+fails when that is contradicted: a module it names in backticks is registered in a
+module factory with a create function, or a C++ function it names in its C++ column
+is cited in a sentence of a source comment that does not itself say "not ported".
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
 DOC = "docs/UNPORTED_INVENTORY.md"
 BEGIN = "<!-- index:begin -->"
 END = "<!-- index:end -->"
-CLASSES = ("state", "client", "not-needed", "unknown")
+CLASSES = ("state", "client", "not-needed")
 KEY_LIMIT = 150
 
 PHRASE = re.compile(
@@ -44,6 +50,11 @@ STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"")
 COMMENT = re.compile(r"^\s*//[/!]?\s?(.*)$")
 INDEX_FILE = re.compile(r"^### `(.+)`$")
 INDEX_ROW = re.compile(r"^- ([a-z-]+): (.*)$")
+RANKED_HEADING = "## Game-state gaps, ranked"
+TICKED = re.compile(r"`([A-Za-z_][\w:]*)`")
+# A module registered with a create function: `"Name", ..., create_name`.
+REGISTERED = re.compile(r'"(\w+)"\s*,[^"]{0,500}?\bcreate_\w+')
+CLAIMS_PORTED = re.compile(r"^(?:Partly )?[Pp]orted\b")
 
 Key = Tuple[str, str]
 
@@ -101,6 +112,74 @@ def scan(repo_root: Path) -> "collections.Counter[Key]":
         for marker in markers_in(path.read_text(encoding="utf-8")):
             counts[(name, marker)] += 1
     return counts
+
+
+def ranked_rows(doc: str) -> List[Tuple[str, str, str]]:
+    """The (number, gap, C++) cells of each row of the ranked table."""
+    if RANKED_HEADING not in doc:
+        return []
+    section = doc.split(RANKED_HEADING, 1)[1].split("\n## ", 1)[0]
+    rows = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and cells[0].isdigit():
+            rows.append((cells[0], cells[1], cells[2]))
+    return rows
+
+
+def registered_modules(repo_root: Path) -> set:
+    """The names the module factories register with a create function."""
+    names = set()
+    for path in repo_root.glob("crates/*/src/modules/**/*.rs"):
+        names.update(REGISTERED.findall(path.read_text(encoding="utf-8")))
+    return names
+
+
+def cited_as_ported(repo_root: Path) -> List[str]:
+    """Every sentence of a source comment that cites code and does not say it is unported."""
+    out: List[str] = []
+    for path in repo_root.glob("crates/*/src/**/*.rs"):
+        block: List[str] = []
+
+        def flush() -> None:
+            text = " ".join(block)
+            block.clear()
+            for sentence in re.split(r"(?<=\.)\s+", text):
+                if "`" in sentence and not PHRASE.search(sentence):
+                    out.append(sentence)
+
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = COMMENT.match(line)
+            if match and match.group(1).strip():
+                block.append(match.group(1).strip())
+            else:
+                flush()
+        flush()
+    return out
+
+
+def stale_rows(doc: str, repo_root: Path) -> List[str]:
+    """Rows that say something is not ported when the sources say it is."""
+    rows = [r for r in ranked_rows(doc) if not CLAIMS_PORTED.match(r[1])]
+    if not rows:
+        return []
+    modules = registered_modules(repo_root)
+    sentences = cited_as_ported(repo_root)
+    out: List[str] = []
+    for number, gap, cpp in rows:
+        for name in sorted(set(TICKED.findall(gap + " " + cpp)) & modules):
+            out.append(f"ranked row {number} says `{name}` is not ported; a module factory registers it")
+        for token in sorted(set(TICKED.findall(cpp))):
+            last = token.split("::")[-1]
+            if len(last) < 8 or last in modules or "_" in last:
+                continue
+            cite = re.compile(r"`[\w:]*" + re.escape(last) + r"`")
+            hit = next((x for x in sentences if cite.search(x)), None)
+            if hit:
+                out.append(
+                    f"ranked row {number} says `{token}` is not ported; a comment cites it: {clip(hit)}"
+                )
+    return out
 
 
 def read_index(doc: str) -> Dict[Key, List[str]]:
@@ -178,10 +257,10 @@ def main(argv: List[str] | None = None) -> int:
         print(f"wrote {DOC}: {sum(counts.values())} markers")
         return 0
 
-    found = problems(counts, index)
+    found = stale_rows(doc, args.repo_root) + problems(counts, index)
     if found:
         print("\n".join(found[:40]))
-        print(f"FAIL: {len(found)} problems; run --write and classify in {DOC}")
+        print(f"FAIL: {len(found)} problems; run --write, classify and fix the rows in {DOC}")
         return 1
     totals = collections.Counter(c for classes in index.values() for c in classes)
     summary = ", ".join(f"{c} {totals[c]}" for c in CLASSES)

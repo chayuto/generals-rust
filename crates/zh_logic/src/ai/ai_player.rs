@@ -8,11 +8,9 @@
 //! `getPlayerStructureBounds`, `getPlayerSuperweaponValue`, and
 //! `computeSuperweaponTarget`.
 //!
-//! Not ported, each counted in `BuildContext::unported` where it is reached:
-//! `queueDozer` and science purchase. Not ported and not reached: team
-//! building queues (`doTeamBuilding`, `checkReadyTeams`, `checkQueuedTeams`,
-//! `queueUnits`, `selectTeamToBuild`, `startTraining`), `crc` and
-//! `loadPostProcess`.
+//! `queueDozer`, science purchase and the team building queues (`doTeamBuilding`,
+//! `checkReadyTeams`, `checkQueuedTeams`, `queueUnits`, `selectTeamToBuild`,
+//! `startTraining`) are in `ai_team_queue.rs` and `science_purchase.rs`.
 //!
 //! Golden tests: `crates/zh_logic/tests/golden_ai_new_map.rs`
 //! (`docs/golden_vectors/AiNewMap.json`, recorded from the running reference engine
