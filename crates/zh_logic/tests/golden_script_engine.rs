@@ -1330,6 +1330,15 @@ fn script_engine_matches_the_reference() {
             at::RADAR_FORCE_ENABLE,
             at::NAMED_DAMAGE,
             at::NAMED_SET_HELD,
+            // Ported after the vectors, with their own guards (`script_custom_color.rs`,
+            // `golden_script_kill.rs`); the reference harness never ran them.
+            at::NAMED_CUSTOM_COLOR,
+            at::UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE,
+            at::TEAM_FACE_NAMED,
+            at::RESUME_SUPPLY_TRUCKING,
+            at::DELETE_ALL_UNMANNED,
+            at::SET_CAVE_INDEX,
+            at::TEAM_AFFECT_OBJECT_PANEL_FLAGS,
         ])
         .collect();
     for a in PORTED_ACTIONS {
@@ -1526,7 +1535,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 279);
+    assert_eq!(PORTED_ACTIONS.len(), 285);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

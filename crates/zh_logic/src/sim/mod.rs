@@ -791,6 +791,17 @@ pub struct ObjectRecord {
     pub weapon_bonus_condition: UnsignedInt,
     /// `Object::m_isReceivingDifficultyBonus`.
     pub is_receiving_difficulty_bonus: Bool,
+    /// `Object::m_indicatorColor`: 0, or the colour a script gave the object in place of its
+    /// player's (`setCustomIndicatorColor`). Saved, in no CRC.
+    pub indicator_color: Int,
+    /// `Object::m_singleUseCommandUsed` (`markSingleUseCommandUsed`; nothing in the reference
+    /// calls it, so only a loaded save sets it). Saved from version 2 of the object.
+    pub single_use_command_used: Bool,
+    /// `Object::m_originalTeamName` when it is not the name of the team the object is on.
+    /// `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of
+    /// `PropagandaCenterBehavior`, which has no port) does not, so `None` stands for the name of
+    /// the current team and `Some` is a name read from a save. A team change clears it.
+    pub original_team_name: Option<String>,
     pub experience_tracker: ExperienceTrackerState,
     pub weapon_set: WeaponSet,
     /// A barrel count to answer in place of `Drawable::getBarrelCount`'s models; 0 for none.
@@ -921,6 +932,9 @@ impl ObjectRecord {
             special_model_condition_until: 0,
             weapon_bonus_condition: 0,
             is_receiving_difficulty_bonus: FALSE,
+            indicator_color: 0,
+            single_use_command_used: FALSE,
+            original_team_name: None,
             experience_tracker: ExperienceTrackerState::default(),
             weapon_set: WeaponSet::new(),
             weapon_barrel_count: [0; WEAPONSLOT_COUNT],
@@ -3403,6 +3417,34 @@ impl SimContext {
                     add(p);
                 }
             }
+        }
+    }
+
+    /// `Object::setCustomIndicatorColor` (the drawable's `changedTeam` is the client's).
+    pub fn set_custom_indicator_color(&mut self, slot: ObjectSlot, color: Int) {
+        if let Some(obj) = self.world.objects.get_mut(slot) {
+            if obj.indicator_color != color {
+                obj.indicator_color = color;
+            }
+        }
+    }
+
+    /// `Object::removeCustomIndicatorColor`.
+    pub fn remove_custom_indicator_color(&mut self, slot: ObjectSlot) {
+        self.set_custom_indicator_color(slot, 0);
+    }
+
+    /// `Object::hasCustomIndicatorColor`.
+    pub fn has_custom_indicator_color(&self, slot: ObjectSlot) -> bool {
+        self.world.objects.get(slot).is_some_and(|o| o.indicator_color != 0)
+    }
+
+    /// `ScriptEngine::transferObjectName`'s colour: a name handed to a new object takes the old
+    /// object's custom indicator colour, or loses any of its own.
+    pub fn copy_custom_indicator_color(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        match self.world.objects.get(from).map(|o| o.indicator_color) {
+            Some(color) if color != 0 => self.set_custom_indicator_color(to, color),
+            _ => self.remove_custom_indicator_color(to),
         }
     }
 
@@ -10939,6 +10981,10 @@ impl SimApi for SimContext {
     }
 
     fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
+        // `Object::setTeam` names the new team as the original one.
+        if let Some(obj) = self.world.objects.get_mut(owner) {
+            obj.original_team_name = None;
+        }
         // The object leaves its old team's list, then
         // `Player::becomingTeamMember(obj, false)` while that team still controls it:
         // a brown-out change from the lost power no longer reaches the object.

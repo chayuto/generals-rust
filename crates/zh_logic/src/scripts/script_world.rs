@@ -766,6 +766,46 @@ impl LiveWorld<'_> {
                     self.sim.clear_status(slot, ObjectStatusType::Repulsor);
                 }
             }
+            C::DeleteAllUnmanned => {
+                let slots: Vec<_> = self.sim.world.objects.world_iter().collect();
+                for slot in slots {
+                    let unmanned = self.sim.object(slot).is_some_and(|o| {
+                        o.is_disabled_by_type(DisabledType::Unmanned) != FALSE
+                    });
+                    if unmanned {
+                        self.sim.destroy_object(slot);
+                    }
+                }
+            }
+            C::CaveIndex(id, index) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                // `findCave`: the first behaviour module that is a cave.
+                let modules: Vec<_> = self
+                    .sim
+                    .object(slot)
+                    .map(|o| o.behaviors.iter().map(|(m, _)| *m).collect())
+                    .unwrap_or_default();
+                for module in modules {
+                    let done = self
+                        .sim
+                        .dispatch_module(module, |m, sim, ctx| {
+                            m.as_cave_mut().map(|c| c.try_to_set_cave_index(sim, ctx, index))
+                        })
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    if done {
+                        break;
+                    }
+                }
+            }
+            C::IndicatorColor(id, color) => {
+                if let Some(slot) = self.slot(id) {
+                    self.sim.set_custom_indicator_color(slot, color);
+                }
+            }
             C::BoobyTrap(template, id) => {
                 let (Some(slot), Some(template)) = (
                     self.slot(id),
@@ -1856,8 +1896,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn copy_indicator_color(&mut self, _from: ObjectId, _to: ObjectId) {
-        self.missing("Object::setCustomIndicatorColor");
+    fn copy_indicator_color(&mut self, from: ObjectId, to: ObjectId) {
+        if let (Some(from), Some(to)) = (self.slot(from), self.slot(to)) {
+            self.sim.copy_custom_indicator_color(from, to);
+        }
     }
 
     fn destroy_object(&mut self, id: ObjectId) {
