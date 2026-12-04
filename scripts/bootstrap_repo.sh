@@ -72,6 +72,7 @@ python3 scripts/progress.py --self-test
 python3 scripts/check_retail_skips.py --self-test
 python3 scripts/check_retail_skips.py
 python3 scripts/list_w3d_emitters.py --self-test
+python3 tests/cpp_harness/gen_render_ref.py --self-test
 python3 scripts/check_vendor.py
 python3 scripts/lint_determinism.py
 python3 scripts/port_map.py --check
