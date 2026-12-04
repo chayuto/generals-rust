@@ -2068,6 +2068,9 @@ pub trait SimApi: SimView {
     fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real);
     fn exit_object_via_door(&mut self, container: ObjectSlot, obj: ObjectSlot, door: ExitDoorType);
     fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId);
+    /// `obj->getTeam()->setActive()`: queues the activation of the team `owner` is on, for
+    /// the team factory to apply ([`SimWorld::pending_team_activations`]).
+    fn activate_object_team(&mut self, owner: ObjectSlot);
     fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool);
     fn physics_clear_acceleration(&mut self, owner: ObjectSlot);
     fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real);
@@ -2724,6 +2727,11 @@ pub struct SimWorld {
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
+    /// `Team::setActive` calls made where the team factory is out of reach (an AI state's
+    /// `obj->getTeam()->setActive()`), in order: `flush_pending_team_member_moves` applies
+    /// them, at the latest when the AI players update in the same frame, so none is
+    /// pending at a CRC or a save.
+    pub pending_team_activations: Vec<TeamId>,
     /// The members a destroyed team still held (`~Team` gives each `setTeam(nullptr)`), with
     /// the team: the frame hands them no team once the player lists are done
     /// ([`SimContext::detach_destroyed_team_members`]).
@@ -4650,6 +4658,7 @@ impl SimApi for SimContext {
         SimContext::exit_object_via_door(self, container, obj, door)
     }
     fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) { SimContext::set_object_team(self, owner, new_team) }
+    fn activate_object_team(&mut self, owner: ObjectSlot) { SimContext::activate_object_team(self, owner) }
     fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) { SimContext::set_physics_allow_to_fall(self, owner, allow) }
     fn physics_clear_acceleration(&mut self, owner: ObjectSlot) { SimContext::physics_clear_acceleration(self, owner) }
     fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {
