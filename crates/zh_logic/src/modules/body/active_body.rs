@@ -827,6 +827,12 @@ impl BodyFacet for ActiveBody {
                     self.sync_sidecar_to_sim(sim, ctx);
                     // Unmanned, so units can easily check the ability to take control.
                     sim.set_disabled(ctx.owner_slot, DisabledType::Unmanned);
+                    // `setDisabled` clears the veterancy, which reaches this body (it is
+                    // executing) as a queued op; the reference applies it on the spot, before
+                    // the fear-sound check below reads the previous health.
+                    for op in sim.take_deferred_ops(ctx.mod_slot) {
+                        self.apply_deferred_op(op, sim, ctx);
+                    }
                     sim.deselect_object(
                         ctx.owner_slot,
                         crate::combat::damage::PLAYERMASK_ALL,
