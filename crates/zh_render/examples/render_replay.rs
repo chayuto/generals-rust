@@ -5,6 +5,11 @@
 //!
 //! Reads the installed game in place (`ZH_DIR`, `ZH_USER_DIR` as `zh-sim` does). Renders offscreen
 //! only: no window is created. The PNG shows retail content, so write it outside the repository.
+//!
+//! Pixel comparison with the reference renderer: `ZH_CAMERA_FILE=<ref.cam>` takes the camera that
+//! `tests/cpp_harness/gen_render_ref.py shot` recorded, with width and height set to its tactical
+//! view (1024 614); `ZH_NO_OBJECTS=1` leaves only terrain, water and roads. Then
+//! `gen_render_ref.py compare <ref.png> <port.png> --crop 1024x614` gives the numbers.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -325,8 +330,8 @@ fn main() -> Result<(), String> {
         map_layers.water_polygons.len(),
         map_layers.water_polygons.iter().filter(|p| p.is_river).count()
     );
-    let boxes = box_instances(&layers);
-    let objects = layers.objects.clone();
+    let mut boxes = box_instances(&layers);
+    let mut objects = layers.objects.clone();
     let positions = layers.focus.clone();
     let hidden = layers.hidden;
     let road_focus = map_layers.road_focus;
@@ -462,7 +467,36 @@ fn main() -> Result<(), String> {
     if let (Ok(_), Some(p)) = (std::env::var("ZH_FOCUS_ROAD"), road_focus) {
         target = p;
     }
-    let camera = default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
+    let mut camera =
+        default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);
+    let mut near = 10.0;
+    let mut clear = [0.05, 0.07, 0.12];
+    // `ZH_CAMERA_FILE=<file>`: the reference renderer's camera, as `gen_render_ref.py shot` writes
+    // it (the 3x4 transform rows, the view plane min and max, near, far), and a black clear like
+    // the reference's, for a pixel comparison. Pass the tactical view's size as width and height.
+    if let Ok(file) = std::env::var("ZH_CAMERA_FILE") {
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+        let v: Vec<f32> = text
+            .split_whitespace()
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        if v.len() != 18 {
+            return Err(format!("{file}: {} numbers, not 18", v.len()));
+        }
+        for (r, row) in camera.transform.iter_mut().enumerate() {
+            row.copy_from_slice(&v[4 * r..4 * r + 4]);
+        }
+        camera.view_min = [v[12], v[13]];
+        camera.view_max = [v[14], v[15]];
+        near = v[16];
+        camera.far_clip = v[17];
+        clear = [0.0, 0.0, 0.0];
+    }
+    // `ZH_NO_OBJECTS=1`: terrain, water and roads only, no models or boxes.
+    if std::env::var("ZH_NO_OBJECTS").is_ok() {
+        objects.clear();
+        boxes.clear();
+    }
     let t1 = Instant::now();
     let renderer = Renderer::new().ok_or("no GPU adapter")?;
     let scene = Scene {
@@ -471,10 +505,10 @@ fn main() -> Result<(), String> {
         boxes: &boxes,
         objects: &objects,
         textures: &textures,
-        view_proj: view_projection(&camera, 10.0),
+        view_proj: view_projection(&camera, near),
         width,
         height,
-        clear: [0.05, 0.07, 0.12],
+        clear,
     };
     let extras = frame_extras(&layers);
     if let Some(t) = &layers.shroud {

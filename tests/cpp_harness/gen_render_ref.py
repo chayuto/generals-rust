@@ -20,6 +20,7 @@ directory: they show retail content and are never committed.
 over a threshold, per-region numbers and mean colours) as JSON, and can write a difference image.
 
 usage: gen_render_ref.py shot <scratch dir> <replay> <frame> [--target x,y,z] [--from x,y,z]
+                              [--set Key=Value ...]   (scratch `Options.ini` lines)
        gen_render_ref.py compare <reference.png> <port.png> [--diff out.png] [--threshold T]
                                  [--grid CxR] [--crop WxH]
        gen_render_ref.py --self-test
@@ -128,22 +129,30 @@ def new_apps(before: set, now: set) -> set:
     return now - before
 
 
-def prepare_home(home: pathlib.Path, replay: str) -> None:
+def options_text(extra=()) -> str:
+    """The scratch options, with `Key = Value` lines from `--set Key=Value` appended (a later
+    line wins)."""
+    return OPTIONS + "".join(f"{k.strip()} = {v.strip()}\n" for k, v in
+                             (e.split("=", 1) for e in extra))
+
+
+def prepare_home(home: pathlib.Path, replay: str, extra=()) -> None:
     user = home / USER_DIR
     (user / "Replays").mkdir(parents=True, exist_ok=True)
     shutil.copy(REPLAYS / replay, user / "Replays" / replay)
     # Every instance number reads its own options file; give each the same.
     for name in ["Options.ini"] + [f"Options_Instance{i:02d}.ini" for i in range(2, 10)]:
-        (user / name).write_text(OPTIONS)
+        (user / name).write_text(options_text(extra))
     # A present file stops the engine writing its own GameData overrides.
     (user / "SagePatch.ini").write_text("; empty: vanilla GameData\n")
 
 
-def shot(scratch: pathlib.Path, replay: str, frame: int, target=None, source=None) -> dict:
+def shot(scratch: pathlib.Path, replay: str, frame: int, target=None, source=None,
+         extra=()) -> dict:
     home = scratch / "home"
     if home.exists():
         shutil.rmtree(home)
-    prepare_home(home, replay)
+    prepare_home(home, replay, extra)
     argv = ["lldb", "--batch"]
     for command in lldb_commands(frame, target, source):
         argv += ["-o", command]
@@ -354,6 +363,7 @@ def self_test() -> int:
     assert "zd.y = 0.5547002f" in pin and "zd.z = -0.8320503f" in pin and "zp.z = 9.0f" in pin
     assert commands.index(pin) < commands.index("breakpoint set -n W3DInGameUI::draw")
     assert not any("set3DCameraLookAt" in c for c in lldb_commands(150))
+    assert options_text(["UseCloudMap=no"]).endswith("UseCloudMap = no\n")
     assert CAMERA_PRINT.count("%.9g") == 18
     assert new_apps({"Finder"}, {"Finder", "GeneralsXZH"}) == {"GeneralsXZH"}
     assert new_apps({"Finder", "Terminal"}, {"Finder"}) == set()
@@ -371,7 +381,11 @@ def main() -> int:
     args = sys.argv[1:]
     if args == ["--self-test"]:
         return self_test()
-    opts = {}
+    opts, extra = {}, []
+    while "--set" in args:
+        at = args.index("--set")
+        extra.append(args[at + 1])
+        del args[at:at + 2]
     for key in ("--target", "--from", "--diff", "--threshold", "--grid", "--crop"):
         if key in args:
             at = args.index(key)
@@ -384,7 +398,7 @@ def main() -> int:
         source = triple(opts["--from"]) if "--from" in opts else None
         if (target is None) != (source is None):
             raise SystemExit("--target and --from go together")
-        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source)))
+        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source, extra)))
         return 0
     if len(args) == 3 and args[0] == "compare":
         w0, h0, ref = read_png(args[1])
