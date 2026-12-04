@@ -36,9 +36,10 @@ use crate::shell_menus::{Overlay, ScoreRow, ShellData, ShellEvent};
 use crate::skirmish::SkirmishSetup;
 use crate::{map_cache, render};
 
-/// Logic frames the program waits after the victory conditions decide, before the score screen
-/// (three seconds at the logic's 30 a second).
-pub const GAME_OVER_DELAY_FRAMES: u32 = 90;
+/// Logic frames the program waits after the victory conditions decide, before it ends the game
+/// itself, for a game whose scripts never do: the `MultiplayerScripts.scb` scripts raise the
+/// window and the end game timer well within it (thirty seconds at the logic's 30 a second).
+pub const GAME_OVER_DELAY_FRAMES: u32 = 900;
 
 /// The game and the menus.
 pub struct Program<'a> {
@@ -88,6 +89,11 @@ pub struct Program<'a> {
     movie_output: Option<zh_audio::AudioOutput>,
     /// The speech volume the movies follow (`AudioSettings`).
     speech_volume: f32,
+    /// The audio INI stores, until the first menu sound builds the manager from them.
+    menu_audio: Option<crate::sound::AudioData>,
+    /// The sound the menus play (`TheAudio->addAudioEvent` outside a game), opened on the first
+    /// event when sound is on.
+    pub menu_sound: Option<crate::sound::AppSound>,
 }
 
 /// The scene a menu frame is drawn over: nothing.
@@ -243,6 +249,14 @@ impl<'a> Program<'a> {
             movies: Some(movies),
             movie_output: None,
             speech_volume,
+            menu_audio: Some(crate::sound::AudioData {
+                settings: loader.stores.client.audio_settings.clone(),
+                misc: loader.stores.client.misc_audio.clone(),
+                events: loader.stores.client.audio_events.clone(),
+                track_names: loader.stores.client.track_names.clone(),
+                eva: loader.stores.client.eva_events.clone(),
+            }),
+            menu_sound: None,
             blank: Blank {
                 mesh: Default::default(),
                 atlas: Image {
@@ -340,6 +354,51 @@ impl<'a> Program<'a> {
         if !movies.is_busy() && self.movie_output.is_some() {
             movies.audio = None;
             self.movie_output = None;
+        }
+    }
+
+    /// `TheAudio->addAudioEvent( &AudioEventRTS( name ) )` from a menu: the event plays on the
+    /// menu sound, which opens on the first one (nothing plays with sound off).
+    fn play_menu_sound(&mut self, name: &str) {
+        if !self.retail.audio.enabled || name.is_empty() {
+            return;
+        }
+        if self.menu_sound.is_none() {
+            let Some(data) = self.menu_audio.take() else {
+                return;
+            };
+            let output = if self.retail.audio.null_output {
+                Ok(zh_audio::AudioOutput::null(44100))
+            } else {
+                zh_audio::AudioOutput::open()
+            };
+            match output {
+                Ok(output) => {
+                    self.menu_sound = Some(crate::sound::AppSound::new(
+                        data,
+                        std::sync::Arc::clone(&self.retail.fs),
+                        output,
+                        &self.retail.audio,
+                        1,
+                    ));
+                }
+                Err(e) => eprintln!("zh-app: no sound for the menus: {e}"),
+            }
+        }
+        if let Some(sound) = self.menu_sound.as_mut() {
+            sound
+                .manager
+                .add_audio_event(&zh_audio::AudioEventRTS::new(name));
+            // `TheAudio->update()`: the event starts now.
+            sound.manager.update(0.0, &|_| None);
+        }
+    }
+
+    /// One client frame of the menus' sound (a finished event frees its channel).
+    fn update_menu_sound(&mut self, dt: f32) {
+        if let Some(sound) = self.menu_sound.as_mut() {
+            sound.manager.update(dt * 1000.0, &|_| None);
+            sound.output.advance_null(dt);
         }
     }
 
@@ -448,6 +507,7 @@ impl<'a> Program<'a> {
     /// One client frame.
     pub fn tick(&mut self, dt: f32) -> Result<bool, String> {
         self.update_movies(dt);
+        self.update_menu_sound(dt);
         self.shell.update(dt);
         self.take_events();
         self.tick_briefing(dt);
@@ -493,6 +553,13 @@ impl<'a> Program<'a> {
                 }
                 return Ok(!self.quit);
             }
+            // A skirmish ends as a mission does: the multiplayer scripts' `VICTORY` and `DEFEAT`
+            // (raised by the victory conditions) put the window up and start the end game timer,
+            // which exits the game.
+            if game.logic.session.state.scripts.exit_requested {
+                self.end_game();
+                return Ok(!self.quit);
+            }
             if let Some(sim) = game.logic.sim() {
                 let over = sim.world.victory_conditions.is_local_allied_victory()
                     || sim.world.victory_conditions.is_local_defeat();
@@ -518,6 +585,7 @@ impl<'a> Program<'a> {
             self.seen.push(e.clone());
             match e {
                 ShellEvent::Quit => self.quit = true,
+                ShellEvent::PlaySound(name) => self.play_menu_sound(&name),
                 ShellEvent::StartSkirmish(setup) => {
                     if let Err(m) = self.start(setup) {
                         eprintln!("zh-app: {m}");
@@ -782,6 +850,33 @@ impl<'a> Program<'a> {
         }
     }
 
+    /// Starts one mission of a campaign as the menus do after the difficulty is chosen: the
+    /// campaign and mission become current and `StartCampaign` runs (the briefing comes up, or
+    /// the match starts at once for a challenge, played as the general whose campaign it is).
+    /// Returns false when the campaign or the mission is not in the INI files.
+    pub fn start_campaign_mission(
+        &mut self,
+        campaign: &str,
+        mission: &str,
+        difficulty: crate::campaign::Difficulty,
+    ) -> bool {
+        let data = &mut self.shell.data;
+        data.campaign.set_campaign_and_mission(campaign, mission);
+        data.campaign.difficulty = difficulty;
+        if let Some(g) = data
+            .generals
+            .iter()
+            .find(|g| g.persona.str_campaign.eq_ignore_ascii_case(campaign))
+        {
+            data.campaign.challenge_template = g.template;
+        }
+        if data.campaign.current_mission().is_none() {
+            return false;
+        }
+        self.begin_campaign_mission(false);
+        true
+    }
+
     /// Counts the briefing down once it is the top screen, and starts the mission after it.
     fn tick_briefing(&mut self, dt: f32) {
         let Some(left) = self.briefing_wait else {
@@ -879,6 +974,19 @@ impl<'a> Program<'a> {
                 .player(sim.world.players.local_player())
                 .map_or(0, |p| p.skill_points)
         });
+        // The general of a challenge mission, before the campaign moves on to the next one.
+        let general = {
+            let data = &self.shell.data;
+            data.campaign
+                .is_challenge()
+                .then(|| data.campaign.current_mission().map(|m| m.general_name.clone()))
+                .flatten()
+                .and_then(|name| {
+                    data.generals
+                        .iter()
+                        .position(|g| g.persona.str_bio_name.eq_ignore_ascii_case(&name))
+                })
+        };
         let campaign = &mut self.shell.data.campaign;
         campaign.victorious = victorious;
         campaign.rank_points = skill;
@@ -893,6 +1001,7 @@ impl<'a> Program<'a> {
         self.shell.data.score_campaign = Some(crate::campaign_menus::ScoreCampaign {
             victorious,
             finished,
+            general,
         });
         // `ScoreScreen`: the campaign's last victory shows its `FinalVictoryMovie`.
         if finished {
@@ -916,6 +1025,28 @@ impl<'a> Program<'a> {
                 .ui
                 .push(zh_logic::scripts::script_engine::ScriptUiCommand::SetVictorious(victorious));
             scripts.exit_requested = true;
+        }
+    }
+
+    /// Test hook: runs the scripts' `VICTORY` or `DEFEAT` action through the script engine, as
+    /// the mission's own scripts would when their conditions hold (`ScriptActions::doVictory`
+    /// and `doDefeat`): the windows close, the input locks, the victory or defeat window is asked
+    /// for and the end game timer starts, so the mission exits when the timer runs out
+    /// (`ScriptEngine::update`).
+    pub fn force_script_victory(&mut self, victorious: bool) {
+        use zh_logic::scripts::script_types::action_type as at;
+        if let Some(game) = self.game.as_mut() {
+            // A message box that holds the game (the tutorial's) is answered first, as a player
+            // would: the logic, and so the end game timer, stands still while it is up.
+            if let Some(bar) = game.control_bar.as_mut() {
+                bar.close_popup();
+            }
+            let mut action = zh_logic::scripts::ScriptAction {
+                action_type: if victorious { at::VICTORY } else { at::DEFEAT },
+                parms: Vec::new(),
+                has_warnings: 0,
+            };
+            game.logic.session.state.execute_script_action(&mut action);
         }
     }
 

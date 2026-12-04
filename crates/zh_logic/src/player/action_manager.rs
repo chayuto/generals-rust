@@ -130,6 +130,13 @@ fn power_ready(sim: &mut dyn SimApi, obj: ObjectSlot, power: SpecialPowerType) -
     percent >= 1.0
 }
 
+/// [`power_ready`] for a reader that cannot change the world: the module's percent
+/// ready from `special_power_percent_ready_peek`.
+fn power_ready_peek(sim: &dyn SimView, obj: ObjectSlot, power: SpecialPowerType) -> bool {
+    sim.find_special_power_module_of_type(obj, power)
+        .is_some_and(|module| sim.special_power_percent_ready_peek(module) >= 1.0)
+}
+
 /// The source requirements of `canDoSpecialPower` and `canDoSpecialPowerAtLocation`:
 /// `Object::hasSpecialPower` of the type, then the module of the template with id
 /// `template_id` fully charged.
@@ -193,7 +200,7 @@ pub fn can_repair_object(
 
 /// `canResumeConstructionOf`.
 pub fn can_resume_construction_of(
-    sim: &mut dyn SimApi,
+    sim: &dyn SimView,
     obj: ObjectSlot,
     target: Option<ObjectSlot>,
     command: CommandSourceType,
@@ -231,7 +238,7 @@ pub fn can_resume_construction_of(
 /// the shroud, for a unit with a `SupplyTruckAIInterface` that carries
 /// `number_boxes`: what the resource gathering searches ask.
 pub fn can_transfer_supplies_at(
-    sim: &mut dyn SimApi,
+    sim: &dyn SimView,
     obj: ObjectSlot,
     number_boxes: Int,
     dest: ObjectSlot,
@@ -243,9 +250,7 @@ pub fn can_transfer_supplies_at(
     {
         return false;
     }
-    let mut role = SupplyRole::None;
-    sim.with_dock(dest, &mut |dock, _, _| role = dock.supply_role());
-    match role {
+    match sim.dock_supply_role(dest) {
         SupplyRole::Warehouse(boxes) => {
             boxes != 0 && sim.player_relationship(dest, obj) != Relationship::Enemies
         }
@@ -255,14 +260,12 @@ pub fn can_transfer_supplies_at(
 }
 
 /// `canTransferSuppliesAt`, with the truck read from `obj`'s AI.
-pub fn can_transfer_supplies(sim: &mut dyn SimApi, obj: ObjectSlot, dest: ObjectSlot) -> bool {
-    let mut truck = None;
-    sim.with_supply_truck(obj, &mut |t, _, ctx| truck = Some((t.number_boxes(), ctx)));
-    let Some((boxes, ctx)) = truck else {
+pub fn can_transfer_supplies(sim: &dyn SimView, obj: ObjectSlot, dest: ObjectSlot) -> bool {
+    let Some((boxes, ai)) = supply_truck_ai_update::truck_boxes(sim, obj) else {
         return false;
     };
     can_transfer_supplies_at(sim, obj, boxes, dest)
-        && supply_truck_ai_update::is_available(sim, ctx)
+        && supply_truck_ai_update::available(sim, ai, obj)
         // Only a dock wholly under shroud refuses; a fogged one does not.
         && shroud_for_human(sim, obj, dest) != Some(ObjectShroud::Shrouded)
 }
@@ -270,7 +273,7 @@ pub fn can_transfer_supplies(sim: &mut dyn SimApi, obj: ObjectSlot, dest: Object
 /// `canDockAt`: supplies dock, and so do vehicles and infantry at a
 /// `RailedTransportDockUpdate`. A supply role or that module implies a dock
 /// interface.
-pub fn can_dock_at(sim: &mut dyn SimApi, obj: ObjectSlot, dest: ObjectSlot) -> bool {
+pub fn can_dock_at(sim: &dyn SimView, obj: ObjectSlot, dest: ObjectSlot) -> bool {
     if can_transfer_supplies(sim, obj, dest) {
         return true;
     }
@@ -337,6 +340,24 @@ pub fn can_enter_object(
     command: CommandSourceType,
     mode: CanEnterType,
 ) -> bool {
+    // The airfield question starts a dispatch to the parking module and puts it back.
+    let landing = kind(sim, obj, KindOfType::Aircraft)
+        && kind(sim, target, KindOfType::FsAirfield)
+        && can_land_at_airfield(sim, obj, target);
+    can_enter_object_view(sim, obj, target, command, mode, landing)
+}
+
+/// [`can_enter_object`] for a reader that cannot change the world. An aircraft that
+/// would land on an airfield asks the parking module, which needs the changeable
+/// world: `landing` is that answer, and a reader without it passes `FALSE`.
+pub fn can_enter_object_view(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+    mode: CanEnterType,
+    landing: bool,
+) -> bool {
     if obj == target
         || effectively_dead(sim, target)
         || shrouded_for_action(sim, obj, target, command)
@@ -360,7 +381,7 @@ pub fn can_enter_object(
         return true;
     }
     if kind(sim, obj, KindOfType::Aircraft) && kind(sim, target, KindOfType::FsAirfield) {
-        return can_land_at_airfield(sim, obj, target);
+        return landing;
     }
     // A unit that collides to some end (a hijacker, a saboteur, a crate maker).
     if sim.would_like_to_collide(obj, target) {
@@ -369,10 +390,7 @@ pub fn can_enter_object(
     if sim.object_has_contain(target) == FALSE {
         return false;
     }
-    let mut heals = false;
-    sim.with_contain(target, &mut |contain, _, _| {
-        heals = contain.as_contain().is_some_and(|c| c.is_heal_contain() != FALSE);
-    });
+    let heals = sim.contain_is_heal(target) != FALSE;
     if heals && sim.object_health(obj) == sim.object_max_health(obj) {
         return false;
     }
@@ -421,9 +439,9 @@ fn can_land_at_airfield(sim: &mut dyn SimApi, obj: ObjectSlot, airfield: ObjectS
     allowed
 }
 
-/// `getCanAttackObject`.
+/// `getCanAttackObject`. It only reads the world, so the client asks it for the attack cursor.
 pub fn get_can_attack_object(
-    sim: &mut dyn SimApi,
+    sim: &dyn SimView,
     obj: ObjectSlot,
     target: ObjectSlot,
     command: CommandSourceType,
@@ -543,18 +561,45 @@ pub fn can_capture_building(
     target: ObjectSlot,
     command: CommandSourceType,
 ) -> bool {
-    use SpecialPowerType::{BlackLotusCaptureBuilding, InfantryCaptureBuilding};
     if kind(sim, target, KindOfType::ImmuneToCapture) {
         return false;
     }
-    let infantry = sim.find_special_power_module_of_type(obj, InfantryCaptureBuilding);
-    let power = if infantry.is_some() {
+    let power = capture_power(sim, obj);
+    power_ready(sim, obj, power) && capture_targets(sim, obj, target, command)
+}
+
+/// [`can_capture_building`] for a reader that cannot change the world.
+pub fn can_capture_building_peek(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    !kind(sim, target, KindOfType::ImmuneToCapture)
+        && power_ready_peek(sim, obj, capture_power(sim, obj))
+        && capture_targets(sim, obj, target, command)
+}
+
+fn capture_power(sim: &dyn SimView, obj: ObjectSlot) -> SpecialPowerType {
+    use SpecialPowerType::{BlackLotusCaptureBuilding, InfantryCaptureBuilding};
+    if sim
+        .find_special_power_module_of_type(obj, InfantryCaptureBuilding)
+        .is_some()
+    {
         InfantryCaptureBuilding
     } else {
         BlackLotusCaptureBuilding
-    };
-    if !power_ready(sim, obj, power)
-        || effectively_dead(sim, target)
+    }
+}
+
+/// What `canCaptureBuilding` asks of the building once the unit's power is ready.
+fn capture_targets(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    if effectively_dead(sim, target)
         || !kind(sim, target, KindOfType::Structure)
         || under_construction(sim, target)
         || status(sim, target, ObjectStatusType::Sold)
@@ -591,6 +636,29 @@ pub fn can_disable_vehicle_via_hacking(
     if check_source && !power_ready(sim, obj, SpecialPowerType::BlackLotusDisableVehicleHack) {
         return false;
     }
+    disable_vehicle_targets(sim, obj, target, command)
+}
+
+/// [`can_disable_vehicle_via_hacking`] for a reader that cannot change the world.
+pub fn can_disable_vehicle_via_hacking_peek(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+    check_source: bool,
+) -> bool {
+    if check_source && !power_ready_peek(sim, obj, SpecialPowerType::BlackLotusDisableVehicleHack) {
+        return false;
+    }
+    disable_vehicle_targets(sim, obj, target, command)
+}
+
+fn disable_vehicle_targets(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
     !effectively_dead(sim, target)
         && !kind(sim, target, KindOfType::Aircraft)
         && !status(sim, target, ObjectStatusType::AirborneTarget)
@@ -609,7 +677,27 @@ pub fn can_steal_cash_via_hacking(
     command: CommandSourceType,
 ) -> bool {
     power_ready(sim, obj, SpecialPowerType::BlackLotusStealCashHack)
-        && !effectively_dead(sim, target)
+        && steal_cash_targets(sim, obj, target, command)
+}
+
+/// [`can_steal_cash_via_hacking`] for a reader that cannot change the world.
+pub fn can_steal_cash_via_hacking_peek(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    power_ready_peek(sim, obj, SpecialPowerType::BlackLotusStealCashHack)
+        && steal_cash_targets(sim, obj, target, command)
+}
+
+fn steal_cash_targets(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    !effectively_dead(sim, target)
         && !under_construction(sim, target)
         && !shrouded_for_action(sim, obj, target, command)
         && sim.player_relationship(obj, target) == Relationship::Enemies
@@ -627,8 +715,28 @@ pub fn can_disable_building_via_hacking(
     target: ObjectSlot,
     command: CommandSourceType,
 ) -> bool {
-    if !power_ready(sim, obj, SpecialPowerType::HackerDisableBuilding)
-        || effectively_dead(sim, target)
+    power_ready(sim, obj, SpecialPowerType::HackerDisableBuilding)
+        && disable_building_targets(sim, obj, target, command)
+}
+
+/// [`can_disable_building_via_hacking`] for a reader that cannot change the world.
+pub fn can_disable_building_via_hacking_peek(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    power_ready_peek(sim, obj, SpecialPowerType::HackerDisableBuilding)
+        && disable_building_targets(sim, obj, target, command)
+}
+
+fn disable_building_targets(
+    sim: &dyn SimView,
+    obj: ObjectSlot,
+    target: ObjectSlot,
+    command: CommandSourceType,
+) -> bool {
+    if effectively_dead(sim, target)
         || shrouded_for_action(sim, obj, target, command)
         || sim.player_relationship(obj, target) != Relationship::Enemies
         || !kind(sim, target, KindOfType::Structure)

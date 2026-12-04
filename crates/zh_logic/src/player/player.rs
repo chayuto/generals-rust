@@ -668,6 +668,14 @@ impl Player {
         }
     }
 
+    /// The ready frame of the player's timer for a shared power, without starting one.
+    pub fn special_power_timer_ready_frame(&self, template_id: UnsignedInt) -> Option<UnsignedInt> {
+        self.special_power_timers
+            .iter()
+            .find(|t| t.template_id == template_id)
+            .map(|t| t.ready_frame)
+    }
+
     fn special_power_timer(
         &mut self,
         template_id: UnsignedInt,

@@ -5,7 +5,7 @@
 //! roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
 //! (`RTS3DScene::renderOneObject` with the shroud status), the water areas
 //! (`WaterRenderObjClass::renderWater`), the particles (`W3DParticleSystemManager`) and the
-//! shroud texture of the local player (`W3DShroud`). Boxes stand for objects without a model.
+//! shroud texture of the local player (`W3DShroud`). Boxes stand for the objects when no models are loaded at all.
 //!
 //! What belongs to the map alone (roads, water outlines) is built once, in [`MapLayers`]; the rest
 //! is built from the simulation by [`build_frame_layers`] each frame. The example
@@ -216,6 +216,9 @@ pub struct ShroudFrame {
 #[derive(Clone, Debug, Default)]
 pub struct FrameLayers {
     pub boxes: Vec<FrameBox>,
+    /// The objects whose model is named and did not load, as `Template (model)`: nothing is drawn
+    /// for them. Objects with no model to draw (`W3DDefaultDraw`) are not listed.
+    pub unmodelled: Vec<(ObjectId, String)>,
     /// Roads, decals, models and water, in that order.
     pub objects: Vec<ObjectDraw>,
     pub batches: Vec<ParticleBatch>,
@@ -281,6 +284,8 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
     let mut out = FrameLayers::default();
     let mut decals: Vec<Decal> = Vec::new();
     let mut focus_color: Option<i32> = None;
+    // The particle emitters of the models, with the object they belong to.
+    let mut emitters: Vec<(u32, crate::w3d_emitter::EmitterInstance)> = Vec::new();
     for raw in 1..world.next_object_id {
         let id = ObjectId(raw);
         let Some(rec) = world
@@ -358,6 +363,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             }
             volume_caster = template.get_shadow_type() & SHADOW_VOLUME != 0;
         }
+        let have_models = assets.is_some();
         let mut drawn = match assets.as_deref_mut() {
             Some(a) => {
                 let _t = crate::prof::scope("  object_draws");
@@ -370,8 +376,11 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         }
         if volume_caster {
             if drawn.is_empty() {
-                // Stand-in for a box without a model: a multiplicative blob the size of its
-                // footprint, under the decal pipeline.
+                // Without models loaded at all: a multiplicative blob the size of the
+                // footprint, under the decal pipeline, as the stand-in of the box.
+                if have_models {
+                    // No model, no shadow volume.
+                } else {
                 let g = &rec.geometry;
                 decals.push(Decal {
                     position: [p.x, p.y],
@@ -383,6 +392,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                     texture: "shadow.tga".into(),
                     kind: DecalKind::Multiplicative,
                 });
+                }
             } else if src.map.sun_position[2] > 0.0 {
                 // `W3DVolumetricShadow`: the volume of each model of the drawable, down to the
                 // lowest ground of the map.
@@ -394,10 +404,18 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             }
         }
         for d in &mut drawn {
+            emitters.extend(d.emitters.drain(..).map(|e| (id.0 as u32, e)));
             d.shrouded = shown == DrawShroud::Partial;
             d.fogged = shown == DrawShroud::Ghost;
         }
-        if drawn.is_empty() {
+        if drawn.is_empty() && have_models {
+            // The reference draws nothing for a drawable without a model: `W3DDefaultDraw` has
+            // none, and a missing asset is only asserted on. The list keeps the missing ones.
+            for model in src.client.missing_models(sim, id, assets.as_deref_mut().expect("models")) {
+                out.unmodelled
+                    .push((id, format!("{} ({model})", template.get_name())));
+            }
+        } else if drawn.is_empty() {
             let g = &rec.geometry;
             let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0)); // determinism-ok: client drawing, not logic; a literal bound
             out.boxes.push(FrameBox {
@@ -465,6 +483,15 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         .effects
         .map(|e| gather_batches(&e.particles))
         .unwrap_or_default();
+    // The model emitters, a function of the time (see `w3d_emitter`): the logic frame at 30 a
+    // second.
+    let time = src.frame as f32 / 30.0; // determinism-ok: client drawing, not logic
+    for (n, (object, mut e)) in emitters.into_iter().enumerate() {
+        e.seed ^= object.wrapping_mul(0x9E37_79B9);
+        if let Some(b) = e.batch(time, 0x4000_0000 + n as u32) {
+            out.batches.push(b);
+        }
+    }
     // The shroud of the local player.
     let settings = ShroudSettings::from_global(&sim.rules.global_data);
     out.fog_light = settings.fogged_light_fraction();

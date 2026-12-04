@@ -504,6 +504,14 @@ pub fn test_base_port() -> u16 {
 mod tests {
     use super::*;
 
+    /// The loopback tests share one base port, and a broadcast from one reaches the
+    /// others' instances, so they take turns.
+    static PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(()); // determinism-ok: orders tests, holds no game state
+
+    fn ports() -> std::sync::MutexGuard<'static, ()> {
+        PORTS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn pump(a: &mut dyn NetTransport, b: &mut dyn NetTransport) -> Option<TransportMessage> {
         for _ in 0..200 {
             a.do_send(0);
@@ -518,6 +526,7 @@ mod tests {
 
     #[test]
     fn a_packet_arrives_from_the_logical_address_of_its_sender() {
+        let _turn = ports();
         let base = test_base_port();
         let mut a = LoopbackTransport::open(0, base, LOBBY_PORT).unwrap();
         let mut b = LoopbackTransport::open(1, base, LOBBY_PORT).unwrap();
@@ -529,6 +538,7 @@ mod tests {
 
     #[test]
     fn a_broadcast_reaches_the_other_instances_and_never_the_sender() {
+        let _turn = ports();
         let base = test_base_port();
         let mut a = LoopbackTransport::open(2, base, LOBBY_PORT).unwrap();
         let mut b = LoopbackTransport::open(3, base, LOBBY_PORT).unwrap();
@@ -570,6 +580,7 @@ mod tests {
 
     #[test]
     fn an_address_outside_the_fabric_is_refused() {
+        let _turn = ports();
         let base = test_base_port();
         let mut a = LoopbackTransport::open(7, base, NETWORK_BASE_PORT_NUMBER).unwrap();
         assert!(!a.queue_send(0xC0A8_0001, NETWORK_BASE_PORT_NUMBER, b"x"));

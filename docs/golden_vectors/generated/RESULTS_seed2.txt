@@ -1,0 +1,101 @@
+game    map                   players  frames  sides                                                                                                                             result
+g2_000  dark night            2        27000   GLAToxinGeneral/M,America/M                                                                                                       match
+g2_001  tournamenta           3        36000   GLADemolitionGeneral/E,ChinaNukeGeneral/M,AmericaAirForceGeneral/M                                                                match
+g2_002  mountain guns         2        27000   AmericaSuperWeaponGeneral/H,AmericaLaserGeneral/M                                                                                 match
+g2_003  leipzig lowlands      2        11000   China/H,GLA/E                                                                                                                     match
+g2_004  tournament tundra     2        27000   ChinaInfantryGeneral/M,GLAStealthGeneral/H                                                                                        match
+g2_005  flash effect          2        27000   ChinaTankGeneral/E,GLA/M                                                                                                          match
+g2_006  tournament desert     2        11000   AmericaLaserGeneral/M,GLAToxinGeneral/H                                                                                           match
+g2_007  defcon6               3        27000   ChinaInfantryGeneral/H,America/E,GLADemolitionGeneral/H                                                                           match
+g2_008  bitter winter         2        11000   AmericaSuperWeaponGeneral/E,ChinaTankGeneral/M                                                                                    match
+g2_009  golden oasis          4        11000   China/H,ChinaNukeGeneral/E,GLAStealthGeneral/E,AmericaAirForceGeneral/H                                                           match
+g2_010  rocky rampage         4        36000   AmericaAirForceGeneral/E,ChinaTankGeneral/E,GLA/H,GLAStealthGeneral/E                                                             match
+g2_011  alpine assault        2        27000   China/H,America/H                                                                                                                 match
+g2_012  manic aggression      2        18000   AmericaLaserGeneral/H,ChinaNukeGeneral/M                                                                                          match
+g2_013  mountainfox           3        18000   GLADemolitionGeneral/H,GLAToxinGeneral/M,AmericaSuperWeaponGeneral/M                                                              match
+g2_014  tournament island     3        18000   ChinaInfantryGeneral/E,ChinaNukeGeneral/H,GLADemolitionGeneral/E                                                                  match
+g2_015  winding river         2        45000   China/E,GLA/M                                                                                                                     match
+g2_016  fortress avalanche    7        11000   ChinaTankGeneral/H,AmericaLaserGeneral/M,GLAToxinGeneral/H,America/E,AmericaSuperWeaponGeneral/H,ChinaInfantryGeneral/E           match
+g2_017  tournament plains     2        45000   GLA/H                                                                                                                             match
+g2_018  barrenbadlands        2        18000   ChinaInfantryGeneral/M                                                                                                            match
+g2_019  lone eagle            3        45000   GLAStealthGeneral/H,America/M                                                                                                     match
+g2_020  victory valley        3        11000   AmericaSuperWeaponGeneral/M,GLAToxinGeneral/E,ChinaNukeGeneral/H                                                                  match
+g2_021  tournament lake       2        18000   GLADemolitionGeneral/H,China/H                                                                                                    match
+g2_022  cairo commandos       3        27000   AmericaLaserGeneral/H,ChinaTankGeneral/E,GLAToxinGeneral/M                                                                        match
+g2_023  desert fury           2        45000   AmericaAirForceGeneral/M,GLADemolitionGeneral/H                                                                                   match
+g2_024  wasteland warlords    2        45000   America/M,ChinaInfantryGeneral/E                                                                                                  match
+g2_025  seaside mutiny        2        36000   AmericaLaserGeneral/E,GLA/E                                                                                                       match
+g2_026  bombardment beach     2        11000   ChinaNukeGeneral/E,GLAStealthGeneral/E                                                                                            match
+g2_027  homeland alliance     2        36000   AmericaSuperWeaponGeneral/M,China/E                                                                                               match
+g2_028  iron dragon           2        18000   GLAStealthGeneral/M,ChinaNukeGeneral/M                                                                                            match
+g2_029  tournamentb           4        11000   America/M,China/M,AmericaLaserGeneral/E,GLAToxinGeneral/M                                                                         match
+g2_030  northamerica          2        11000   GLADemolitionGeneral/M,AmericaSuperWeaponGeneral/H                                                                                match
+g2_031  eastern everglades    3        36000   GLA/M,ChinaInfantryGeneral/M                                                                                                      match
+g2_032  green pastures        6        18000   ChinaTankGeneral/H,ChinaNukeGeneral/H,AmericaLaserGeneral/M,GLAToxinGeneral/M,GLADemolitionGeneral/H,AmericaSuperWeaponGeneral/E  match
+g2_033  fallen empire         2        36000   ChinaTankGeneral/E                                                                                                                match
+g2_034  flash fire            2        11000   GLAStealthGeneral/M,GLA/E                                                                                                         match
+g2_035  tournament city       5        36000   AmericaAirForceGeneral/H,America/M,China/E,ChinaNukeGeneral/H,China/M                                                             first difference at frame 4200 (seed,aigroups)
+g2_036  tournament urban      4        45000   ChinaTankGeneral/M,GLADemolitionGeneral/H,AmericaAirForceGeneral/H,GLA/E                                                          match
+g2_037  destruction station   5        18000   America/E,AmericaLaserGeneral/M,ChinaInfantryGeneral/M,GLAToxinGeneral/H                                                          match
+g2_038  tournament continent  4        36000   AmericaSuperWeaponGeneral/E,GLA/E,GLAToxinGeneral/M,ChinaTankGeneral/E                                                            match
+g2_039  overland              2        11000   GLADemolitionGeneral/E,ChinaNukeGeneral/M                                                                                         match
+g2_040  hostile dawn          5        36000   America/E,ChinaInfantryGeneral/E,AmericaLaserGeneral/E,AmericaAirForceGeneral/E,China/H                                           match
+g2_041  forgottenforestzh     2        11000   GLAStealthGeneral/E,AmericaSuperWeaponGeneral/H                                                                                   match
+g2_042  final crusade         2        11000   ChinaInfantryGeneral/H                                                                                                            match
+g2_043  rogue agent           2        27000   AmericaSuperWeaponGeneral/H,ChinaNukeGeneral/E                                                                                    match
+g2_044  winter wolf           2        36000   GLA/H,America/H                                                                                                                   match
+g2_045  floodedplains         4        45000   AmericaLaserGeneral/E,China/M,GLADemolitionGeneral/M,AmericaAirForceGeneral/E                                                     match
+g2_046  thefrontline          2        11000   ChinaTankGeneral/E                                                                                                                match
+g2_047  red rock              2        18000   GLA/H                                                                                                                             match
+g2_048  dark mountain         3        36000   AmericaAirForceGeneral/H,ChinaNukeGeneral/H,AmericaSuperWeaponGeneral/M                                                           match
+g2_049  lights out            4        11000   GLAToxinGeneral/H,ChinaTankGeneral/H,China/H,ChinaInfantryGeneral/H                                                               match
+g2_050  free fire zone        6        27000   GLADemolitionGeneral/E,America/E,GLA/E,AmericaSuperWeaponGeneral/M,GLADemolitionGeneral/E                                         match
+g2_051  silent river          2        45000   America/M,AmericaAirForceGeneral/H                                                                                                match
+g2_052  heartland shield      2        36000   GLAToxinGeneral/E                                                                                                                 match
+g2_053  whiteout              3        11000   ChinaInfantryGeneral/H,ChinaNukeGeneral/H                                                                                         match
+g2_054  bear town beatdown    4        27000   China/M,AmericaLaserGeneral/H,AmericaSuperWeaponGeneral/E                                                                         match
+g2_055  killing fields        2        27000   GLA/M,ChinaInfantryGeneral/E                                                                                                      match
+g2_056  dogsofwar             2        18000   AmericaAirForceGeneral/E,GLAToxinGeneral/E                                                                                        match
+g2_057  sand serpent          2        27000   GLAStealthGeneral/M,ChinaTankGeneral/M                                                                                            match
+g2_058  twilight flame        7        27000   China/M,America/E,ChinaNukeGeneral/E,GLADemolitionGeneral/E,ChinaInfantryGeneral/M,China/M,GLA/H                                  match
+g2_059  dust devil            2        27000   GLAStealthGeneral/M,America/M                                                                                                     match
+g2_060  death valley          5        11000   AmericaLaserGeneral/E,AmericaAirForceGeneral/E,GLADemolitionGeneral/H,AmericaSuperWeaponGeneral/M,ChinaNukeGeneral/E              match
+g2_061  el scorcho            4        11000   GLAToxinGeneral/M,ChinaTankGeneral/H,AmericaAirForceGeneral/E,AmericaLaserGeneral/H                                               match
+g2_062  rogue agent           2        27000   GLAToxinGeneral/E,America/H                                                                                                       match
+g2_063  dark night            3        27000   ChinaTankGeneral/M,GLADemolitionGeneral/H,ChinaInfantryGeneral/H                                                                  match
+g2_064  bear town beatdown    4        11000   GLAStealthGeneral/E,ChinaNukeGeneral/E,China/H,AmericaSuperWeaponGeneral/H                                                        match
+g2_065  dust devil            2        18000   GLA/E,AmericaAirForceGeneral/E                                                                                                    match
+g2_066  tournament island     2        18000   ChinaTankGeneral/M,ChinaInfantryGeneral/H                                                                                         match
+g2_067  desert fury           2        18000   AmericaLaserGeneral/E,GLAToxinGeneral/M                                                                                           match
+g2_068  manic aggression      3        45000   GLA/H,ChinaNukeGeneral/H                                                                                                          match
+g2_069  death valley          6        18000   China/M,GLADemolitionGeneral/E,GLAStealthGeneral/H,America/E,AmericaSuperWeaponGeneral/E,AmericaAirForceGeneral/H                 match
+g2_070  rocky rampage         2        18000   GLAStealthGeneral/E,ChinaInfantryGeneral/M                                                                                        match
+g2_071  tournament city       6        45000   GLAToxinGeneral/H,GLADemolitionGeneral/M,ChinaTankGeneral/E,America/E,China/E,ChinaNukeGeneral/E                                  match
+g2_072  wasteland warlords    2        36000   AmericaLaserGeneral/H,GLA/E                                                                                                       match
+g2_073  green pastures        2        11000   ChinaTankGeneral/E,GLADemolitionGeneral/E                                                                                         match
+g2_074  winding river         2        11000   GLAToxinGeneral/M,GLA/E                                                                                                           match
+g2_075  sand serpent          2        11000   ChinaNukeGeneral/M,America/E                                                                                                      match
+g2_076  iron dragon           2        27000   GLAStealthGeneral/E,AmericaLaserGeneral/H                                                                                         match
+g2_077  forgottenforestzh     2        45000   ChinaInfantryGeneral/M,China/M                                                                                                    match
+g2_078  floodedplains         3        36000   AmericaAirForceGeneral/M,AmericaSuperWeaponGeneral/E,AmericaSuperWeaponGeneral/M                                                  match
+g2_079  destruction station   8        11000   AmericaAirForceGeneral/H,ChinaTankGeneral/M,ChinaNukeGeneral/M,America/H,GLADemolitionGeneral/E,China/M,AmericaLaserGeneral/H     match
+g2_080  overland              3        36000   GLAToxinGeneral/H,GLA/E,GLAStealthGeneral/E                                                                                       match
+g2_081  mountain guns         4        45000   ChinaInfantryGeneral/H,GLADemolitionGeneral/M,GLAStealthGeneral/H,AmericaLaserGeneral/H                                           match
+g2_082  dogsofwar             2        45000   China/H                                                                                                                           match
+g2_083  whiteout              6        36000   GLA/H,America/M,ChinaNukeGeneral/H,AmericaAirForceGeneral/M,AmericaSuperWeaponGeneral/M                                           match
+g2_084  northamerica          2        36000   China/M,AmericaAirForceGeneral/E                                                                                                  match
+g2_085  flash effect          2        36000   GLADemolitionGeneral/E,AmericaLaserGeneral/M                                                                                      match
+g2_086  seaside mutiny        2        27000   ChinaTankGeneral/E,GLAStealthGeneral/E                                                                                            match
+g2_087  fortress avalanche    5        36000   ChinaNukeGeneral/H,America/M,GLA/H,GLAToxinGeneral/E,AmericaSuperWeaponGeneral/H                                                  match
+g2_088  victory valley        4        11000   ChinaInfantryGeneral/H,AmericaLaserGeneral/H,ChinaTankGeneral/M,GLAStealthGeneral/E                                               match
+g2_089  dark mountain         2        11000   AmericaSuperWeaponGeneral/H,GLADemolitionGeneral/E                                                                                match
+g2_090  el scorcho            3        11000   AmericaAirForceGeneral/E,America/M,ChinaInfantryGeneral/H                                                                         match
+g2_091  homeland alliance     3        36000   GLA/M,ChinaNukeGeneral/M,GLAToxinGeneral/M                                                                                        match
+g2_092  winter wolf           2        11000   China/H,China/H                                                                                                                   match
+g2_093  heartland shield      2        11000   GLADemolitionGeneral/H,ChinaInfantryGeneral/H                                                                                     match
+g2_094  defcon6               2        18000   ChinaNukeGeneral/M,GLAToxinGeneral/E                                                                                              match
+g2_095  twilight flame        2        11000   AmericaLaserGeneral/H,AmericaSuperWeaponGeneral/E                                                                                 match
+g2_096  free fire zone        3        27000   GLAStealthGeneral/M,AmericaAirForceGeneral/H,ChinaTankGeneral/H                                                                   match
+g2_097  bombardment beach     2        11000   GLA/M,America/E                                                                                                                   match
+g2_098  tournamenta           2        45000   GLA/E,ChinaTankGeneral/E                                                                                                          match
+g2_099  killing fields        2        18000   GLADemolitionGeneral/E,America/H                                                                                                  match

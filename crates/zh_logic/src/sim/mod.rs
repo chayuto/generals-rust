@@ -1266,6 +1266,25 @@ pub trait SimView {
     /// `owner->getShroudedStatus(player_index)`, as far as `ActionManager` tells
     /// the values apart.
     fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud;
+    /// The state of a resident module for a reader that does not change it
+    /// (`resident_state_mut` of `SimApi`).
+    fn resident_state(&self, module: ModuleSlot) -> Option<&dyn std::any::Any>;
+    /// `DockUpdateInterface::getSupplyRole`-style answer of the owner's dock;
+    /// `SupplyRole::None` without one.
+    fn dock_supply_role(&self, owner: ObjectSlot) -> crate::modules::module::SupplyRole;
+    /// `ContainModuleInterface::isHealContain` of the container; `FALSE` without one.
+    fn contain_is_heal(&self, container: ObjectSlot) -> Bool;
+    /// `SpecialPowerModuleInterface::getPercentReady` for a reader that must not
+    /// change anything. The reference starts the player's timer of a shared power
+    /// when it is read for the first time, which the world does on the changing
+    /// path; this answers what that read would return, with no timer started.
+    fn special_power_percent_ready_peek(&self, module: ModuleSlot) -> Real;
+    /// The ready frame of a shared power's player timer; `now` when none was started.
+    fn shared_special_power_ready_frame_peek(
+        &self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt;
     /// `Object::findSpecialPowerModuleInterface`.
     fn find_special_power_module_of_type(
         &self,
@@ -2068,6 +2087,9 @@ pub trait SimApi: SimView {
     fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real);
     fn exit_object_via_door(&mut self, container: ObjectSlot, obj: ObjectSlot, door: ExitDoorType);
     fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId);
+    /// `obj->getTeam()->setActive()`: queues the activation of the team `owner` is on, for
+    /// the team factory to apply ([`SimWorld::pending_team_activations`]).
+    fn activate_object_team(&mut self, owner: ObjectSlot);
     fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool);
     fn physics_clear_acceleration(&mut self, owner: ObjectSlot);
     fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real);
@@ -2724,6 +2746,11 @@ pub struct SimWorld {
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
+    /// `Team::setActive` calls made where the team factory is out of reach (an AI state's
+    /// `obj->getTeam()->setActive()`), in order: `flush_pending_team_member_moves` applies
+    /// them, at the latest when the AI players update in the same frame, so none is
+    /// pending at a CRC or a save.
+    pub pending_team_activations: Vec<TeamId>,
     /// The members a destroyed team still held (`~Team` gives each `setTeam(nullptr)`), with
     /// the team: the frame hands them no team once the player lists are done
     /// ([`SimContext::detach_destroyed_team_members`]).
@@ -3606,6 +3633,42 @@ impl SimView for SimContext {
         power: SpecialPowerType,
     ) -> Option<ModuleSlot> {
         SimContext::find_special_power_module_of_type(self, owner, power)
+    }
+    fn resident_state(&self, module: ModuleSlot) -> Option<&dyn std::any::Any> {
+        self.world.modules.payload(module)?.as_any()
+    }
+    fn dock_supply_role(&self, owner: ObjectSlot) -> crate::modules::module::SupplyRole {
+        self.dock_slot(owner)
+            .and_then(|ds| self.world.modules.payload(ds))
+            .and_then(|m| m.as_dock())
+            .map_or(crate::modules::module::SupplyRole::None, |d| d.supply_role())
+    }
+    fn contain_is_heal(&self, container: ObjectSlot) -> Bool {
+        self.world
+            .objects
+            .get(container)
+            .and_then(|o| o.contain_slot)
+            .and_then(|cs| self.world.modules.payload(cs))
+            .and_then(|m| m.as_contain())
+            .map_or(FALSE, |c| c.is_heal_contain())
+    }
+    fn special_power_percent_ready_peek(&self, module: ModuleSlot) -> Real {
+        let ctx = self.world.modules.meta(module).context(module);
+        self.world
+            .modules
+            .payload(module)
+            .and_then(|m| m.as_special_power())
+            .map_or(0.0, |sp| sp.percent_ready_peek(self, ctx))
+    }
+    fn shared_special_power_ready_frame_peek(
+        &self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt {
+        let now = self.world.frame;
+        self.player_of_team(team_id)
+            .and_then(|p| p.special_power_timer_ready_frame(template_id))
+            .unwrap_or(now)
     }
 
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
@@ -4650,6 +4713,7 @@ impl SimApi for SimContext {
         SimContext::exit_object_via_door(self, container, obj, door)
     }
     fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) { SimContext::set_object_team(self, owner, new_team) }
+    fn activate_object_team(&mut self, owner: ObjectSlot) { SimContext::activate_object_team(self, owner) }
     fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) { SimContext::set_physics_allow_to_fall(self, owner, allow) }
     fn physics_clear_acceleration(&mut self, owner: ObjectSlot) { SimContext::physics_clear_acceleration(self, owner) }
     fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {

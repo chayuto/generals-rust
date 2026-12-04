@@ -202,6 +202,9 @@ fn load_head(
         *layer =
             PathfindLayerEnum::from_i32(Int::from_le_bytes(raw)).ok_or(XferError::InvalidData)?;
     }
+    // The height above the terrain is measured from `m_layer` (a unit on a bridge from
+    // the bridge); the port keeps a copy of it with the transform.
+    object.thing.set_height_layer(object.layer);
     let mut selectable: Bool = 0;
     x.xfer_bool(&mut selectable)?;
     object.selectable = Some(selectable);
@@ -277,6 +280,15 @@ fn load_tail(
     }
     file_set.xfer(&mut x.clone())?;
     object.weapon_set.xfer(x)?;
+    // `Weapon::xfer` takes the template its saved name finds (`Weapon.cpp` 3466 to 3476):
+    // a weapon the new object was made with keeps the file's template, so a weapon set
+    // upgraded before the save keeps its upgraded weapons.
+    for weapon in object.weapon_set.weapons.iter_mut().flatten() {
+        if weapon.template.name != weapon.template_name {
+            let found = sim.rules.weapon_store.find_weapon_template(&weapon.template_name);
+            weapon.template = found.ok_or(XferError::InvalidData)?.clone();
+        }
+    }
     let kept: Vec<usize> = object
         .weapon_set
         .weapons
@@ -691,6 +703,17 @@ fn reverse_tower_lists(sim: &mut SimContext, list: &[(String, String, Option<Mod
                 tower.inside_list.reverse();
             }
         });
+    }
+}
+
+/// Turns each propaganda tower's list back to the file's order: the port's own file,
+/// loaded to play on as it was saved, keeps the order the saved game held.
+pub fn keep_saved_tower_order(sim: &mut SimContext, loaded: &LoadedLogic) {
+    for expected in &loaded.file {
+        if let Some(slot) = sim.world.objects.slot_by_id(expected.id) {
+            let classes = module_list(sim, slot);
+            reverse_tower_lists(sim, &classes);
+        }
     }
 }
 

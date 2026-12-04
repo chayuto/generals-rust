@@ -135,6 +135,7 @@ impl SimWorld {
             trigger_areas_changed_frame: 0,
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
+            pending_team_activations: Vec::new(),
             detached_team_members: Vec::new(),
             teams_entered_exited: Vec::new(),
             drawable_captions: BTreeMap::new(),

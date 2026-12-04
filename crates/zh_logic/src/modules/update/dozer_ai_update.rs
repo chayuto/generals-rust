@@ -46,7 +46,7 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::player::radar::RadarEventType;
 use crate::sim::{
-    is_locally_controlled, radar_create_event_at, FindPositionOptions, SimApi, PRIVATE_STATUS_OFF_MAP,
+    is_locally_controlled, radar_create_event_at, FindPositionOptions, SimApi, SimView, PRIVATE_STATUS_OFF_MAP,
 };
 use crate::spatial::partition_query::DistanceCalculationType;
 use zh_common::core::state_machine::{StateReturnType, INVALID_STATE_ID};
@@ -392,11 +392,9 @@ fn bored_range(sim: &mut dyn SimApi, ctx: ModuleContext) -> Real {
 }
 
 /// The current task and the target of the build task of the dozer AI of `object`.
-pub fn dozer_task_of(sim: &mut dyn SimApi, object: ObjectSlot) -> Option<(Int, ObjectId)> {
+pub fn dozer_task_of(sim: &dyn SimView, object: ObjectSlot) -> Option<(Int, ObjectId)> {
     let module = sim.object(object)?.ai_slot?;
-    let state = sim
-        .resident_state_mut(module)?
-        .downcast_mut::<AiUpdate>()?;
+    let state = sim.resident_state(module)?.downcast_ref::<AiUpdate>()?;
     let brain = match &state.derived {
         DerivedAi::Dozer(d) => &d.brain,
         DerivedAi::Worker(w) => &w.brain,

@@ -29,7 +29,7 @@ use crate::ai::ai_state_machine as machine;
 use crate::ai::ai_states::movement;
 use crate::ai::seams::AiActionQuery;
 use crate::player::action_manager::ai_may_act_on;
-use crate::arena::{ModuleContext, ObjectSlot};
+use crate::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use crate::modules::module::{BehaviorModule, CommandSourceType, ExitDoorType, ModuleData};
 use crate::modules::module_data::module_data;
 use crate::modules::module_data::parse::{
@@ -49,7 +49,7 @@ use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use crate::combat::locomotor_set::LocomotorSetType;
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{FindPositionOptions, SimApi};
+use crate::sim::{FindPositionOptions, SimApi, SimView};
 use zh_common::core::state_machine::{StateId, StateReturnType};
 use zh_common::ini::{IniError, IniReader};
 use zh_common::ini::LOGICFRAMES_PER_SECOND;
@@ -351,10 +351,22 @@ pub fn note_passengers_waiting(sim: &mut dyn SimApi, container: ObjectSlot, wait
 }
 
 /// `ChinookAIUpdate::isAvailableForSupplying`.
-pub fn is_available_for_supplying(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
-    let owner = ctx.owner_slot;
+pub fn is_available_for_supplying(sim: &dyn SimView, ctx: ModuleContext) -> bool {
+    available_for_supplying(sim, ctx.mod_slot, ctx.owner_slot)
+}
+
+/// [`is_available_for_supplying`] of the AI module `mod_slot` of `owner`.
+pub fn available_for_supplying(sim: &dyn SimView, mod_slot: ModuleSlot, owner: ObjectSlot) -> bool {
+    let waiting = match sim
+        .resident_state(mod_slot)
+        .and_then(|state| state.downcast_ref::<AiUpdate>())
+        .map(|ai| &ai.derived)
+    {
+        Some(DerivedAi::Chinook(chinook)) => chinook.passengers_waiting,
+        _ => panic!("a module without the chinook states"),
+    };
     sim.object_has_contain(owner) != FALSE
-        && !chinook(sim, ctx).passengers_waiting
+        && !waiting
         && sim.contain_count(owner) == 0
         && sim.contain_is_special_overlord_style(owner) == FALSE
 }
@@ -1087,6 +1099,8 @@ pub fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> 
             if sim.object_has_contain(ctx.owner_slot) != FALSE {
                 sim.contain_remove_all(ctx.owner_slot, FALSE);
             }
+            // `obj->getTeam()->setActive()` (`ChinookAIUpdate.cpp:130`).
+            sim.activate_object_team(ctx.owner_slot);
             StateReturnType::Success
         }
         s::MOVE_TO_AND_EVAC_AND_EXIT_INIT => {

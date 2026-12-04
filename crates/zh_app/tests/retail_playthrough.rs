@@ -204,6 +204,7 @@ fn build(app: &mut TestApp, sub: &str) -> Result<ObjectId, String> {
             in_replay: false,
         };
         let build = PendingBuild { template_id: pending.template_id, is_line_build: false };
+        let angle = host.place_angle();
         let mut found = None;
         'scan: for y in (100..440).step_by(10) {
             for x in (100..1180).step_by(10) {
@@ -213,7 +214,8 @@ fn build(app: &mut TestApp, sub: &str) -> Result<ObjectId, String> {
                 else {
                     continue;
                 };
-                if host.place_is_location_legal(builder, build, pos, 0.0) == LegalBuildCode::Ok {
+                // The ghost sits at the building's own placement angle, as the click will place it.
+                if host.place_is_location_legal(builder, build, pos, angle) == LegalBuildCode::Ok {
                     found = Some((x, y));
                     break 'scan;
                 }
@@ -221,6 +223,8 @@ fn build(app: &mut TestApp, sub: &str) -> Result<ObjectId, String> {
         }
         found.ok_or("no legal place in view")?
     };
+    app.input(InputEvent::MouseMove { x: spot.0, y: spot.1 });
+    tick(app, 2);
     click(app, spot.0, spot.1);
     if app.ui.pending_build.is_some() {
         return Err("the placement did not end".into());

@@ -20,7 +20,7 @@ use zh_common::xfer::game_state_map::GameStateMapLoad;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
 use crate::gamelogic::load_logic::{
-    keep_saved_contained_frames, load_logic, post_process_ai_as, verify_objects, LoadedLogic,
+    keep_saved_contained_frames, keep_saved_tower_order, load_logic, post_process_ai_as, verify_objects, LoadedLogic,
     ModuleFailure,
 };
 use crate::gamelogic::save_extra::{load_extra, EXTRA_BLOCK};
@@ -538,6 +538,9 @@ fn finish_objects(
         keep_saved_contained_frames(sim, logic);
     }
     verify_objects(sim, &env, logic);
+    if exact {
+        keep_saved_tower_order(sim, logic);
+    }
     post_process_ai_as(sim, exact);
     Ok(())
 }

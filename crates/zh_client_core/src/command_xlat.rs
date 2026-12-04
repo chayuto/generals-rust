@@ -70,6 +70,8 @@ pub enum ActionType {
     StealCashViaHacking,
     DisableBuildingViaHacking,
     SetRallyPoint,
+    CombatDropInto,
+    MakeDefector,
 }
 
 /// `InGameUI::SelectionRules`: one of the selected can do it, or all of them.
@@ -115,6 +117,8 @@ pub trait CommandHost {
     fn ui_is_attack_move_mode(&self) -> bool {
         false
     }
+    /// `TheInGameUI->toggleAttackMoveToMode()`.
+    fn ui_toggle_attack_move_mode(&mut self) {}
     fn ui_set_force_move_mode(&mut self, _on: bool) {}
     fn ui_set_prefer_selection_mode(&mut self, _on: bool) {}
     /// `TheTerrainLogic != nullptr`.
@@ -268,6 +272,13 @@ impl Target {
 impl CommandTranslator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A translator that has seen a selection group made (or not): what a query on a selection
+    /// that is already there needs.
+    pub fn with_team_exists(mut self, exists: bool) -> Self {
+        self.team_exists = exists;
+        self
     }
 
     /// `m_teamExists`: a selection group was created and not destroyed since.
@@ -940,6 +951,7 @@ impl ClientTranslator for CommandTranslator {
             T::MsgMetaEndPreferSelection => ctx.host.ui_set_prefer_selection_mode(false),
             T::MsgMetaBeginForceattack => ctx.host.ui_set_force_attack_mode(true),
             T::MsgMetaEndForceattack => ctx.host.ui_set_force_attack_mode(false),
+            T::MsgMetaToggleAttackmove => ctx.host.ui_toggle_attack_move_mode(),
             T::MsgCreateSelectedGroup => {
                 if ctx.host.ui_selected_drawables().iter().any(|&id| {
                     ctx.host

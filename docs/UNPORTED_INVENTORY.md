@@ -179,10 +179,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 - client: comment: A push button never does: its image draw function draws nothing without an image, and the images of the command buttons come from the control bar's co
 
-### `crates/zh_app/src/host.rs`
-
-- client: comment: The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is not ported to the client side yet): any enemy, with at least o
-
 ### `crates/zh_app/src/input_chain.rs`
 
 - client: comment: Left out: the window translator (10), which the app replaces with its own control bar routing (`App::input`).
@@ -242,8 +238,8 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_client_core/src/frame_scene.rs`
 
-- client: comment: Stand-in for a box without a model: a multiplicative blob the size of its footprint, under the decal pipeline.
 - client: comment: The layers: the terrain (not here, it is the mesh), the roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
+- client: comment: Without models loaded at all: a multiplicative blob the size of the footprint, under the decal pipeline, as the stand-in of the box.
 
 ### `crates/zh_client_core/src/fx_nuggets.rs`
 

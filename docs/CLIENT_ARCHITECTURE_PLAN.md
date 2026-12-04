@@ -224,6 +224,8 @@ Multiplayer in *Zero Hour* uses **deterministic lockstep**: all peers simulate t
 
 **Stage 4 status, campaigns and the Generals Challenge:** the main menu's single player panel plays the three faction campaigns and the challenge. `zh_app::campaign` is `CampaignManager` (the `Campaign` INI blocks, the mission chain from `FirstMission` by `NextMission`, `setCampaign`/`gotoNextMission`, the difficulty, the rank points and the victory flag the scripts set) and keeps the position in `CampaignProgress.dat` in the user directory, in the layout of `CampaignManager::xfer` version 5 (the challenge game's slot list that version 4 saves is rebuilt from the general's template instead). The USA, GLA, China and Challenge buttons set the campaign and bring up the difficulty panel (`ButtonEasy`, `ButtonMedium`, `ButtonHard`, `ButtonDiffBack`, with the reference's transition groups); a difficulty then starts the first mission, or opens `ChallengeMenu.wnd` for the challenge. `campaign_menus` has the challenge screen (twelve general buttons, enabled by `StartsEnabled`, their bio, Play and Back; Play sets the general's campaign and player template) and the briefing (`SinglePlayerLoadScreen.wnd`, the objective lines and location from the game text, or the campaign's name and the mission's number where the retail INI has none; a click, a key or six seconds start the mission). A mission loads from its map with no game info, as a single player game (`Retail::start_mission`), at the campaign's difficulty (`SimWorld::global_difficulty`, read for the computer players that have no AI of their own and for the script engine); a challenge match has one human slot in the chosen general's template and the opponents of the map. The mission ends when its scripts' `Victory`, `Defeat` or end game timer ask to exit; the score screen then shows Continue as `GUI:SaveAndContinue` (the position is saved, the next mission is current), `GUI:EndCampaign` after the last, or `GUI:Retry` after a loss, and the quit menu's restart reloads the mission. `script_ui::ScriptClient` carries the scripts' camera actions (move, setup, zoom, pitch, rotate, look toward, reset and the final-zoom and final-pitch modifiers, eased over the seconds they name) to the tactical view, and `DISABLE_INPUT` and `ENABLE_INPUT` lock the player's input; `zh_logic` hands them over as `ScriptUiCommand::Action` with their parameters (`CLIENT_CAMERA_ACTIONS`), takes the audio, option, shake and panel actions as handled (`CLIENT_VISUAL_ACTIONS`), and ports `NAMED_DAMAGE`, `NAMED_SET_HELD`, `MOVIE_PLAY_FULLSCREEN`, `MOVIE_PLAY_RADAR`, `ENABLE_SCORING`, `DISABLE_SCORING`, `PLAYER_EXCLUDE_FROM_SCORE_SCREEN`, `PLAYER_AFFECT_RECEIVING_EXPERIENCE` and `RADAR_FORCE_ENABLE` (`PlayerStateChange`). Tests: `campaign` unit tests (the chain order, the reset on an unknown campaign, the progress file round trip and layout), `script_ui` unit tests, and with retail data `crates/zh_app/tests/retail_campaign.rs`: the eight campaigns list their missions in order; from the main menu the single player panel, the USA campaign and the normal difficulty lead to the briefing and the first mission, whose scripts run 2,500 client frames (the opening cinematic moves the camera 24 times and gives the input back at logic frame 2456); the scripts' victory shows the score screen with the second mission current and the position saved, Continue brings up the briefing and mission, and a defeat offers the same mission again; the challenge screen starts a match as the first general (a local player with units survives 600 frames) and a win offers the next opponent of the ladder. `ZH_CAMPAIGN_SCAN=all ZH_CAMPAIGN_FRAMES=3000` runs the first mission of every campaign and lists what the port could not do. Not done: the intro and final movies (`.bik`; nothing is shown where a movie plays: `MOVIE_PLAY_FULLSCREEN` and `MOVIE_PLAY_RADAR` end at once, so a script that waits for the video's end goes on), the map picture and typed-out text of the briefing, the challenge load screen and the win and loss pages with the general's portrait, the unlocking of challenge generals and the battle honors after a campaign, the full saved game, the campaign difficulty in `Options.ini`, the camera following a unit, shakers and blur, the path of `MOVE_CAMERA_ALONG_WAYPOINT_PATH`, and these script actions the first missions still reach: `IDLE_ALL_UNITS`, `PLAYER_SET_RANKLEVELLIMIT`, `PLAYER_SET_RANKLEVEL`, `NAMED_SET_SPECIAL_POWER_COUNTDOWN`, `NAMED_STOP_SPECIAL_POWER_COUNTDOWN`, `UNIT_AFFECT_OBJECT_PANEL_FLAGS`, `TEAM_WANDER_IN_PLACE`, `TEAM_PANIC`, `TEAM_FACE_WAYPOINT`, `SCRIPTING_OVERRIDE_HULK_LIFETIME`, `NAMED_SET_REPULSOR`, `NAMED_GARRISON_SPECIFIC_BUILDING`, `SET_TRAIN_HELD`, `NAMED_SET_UNMANNED_STATUS`, `NAMED_SET_STOPPING_DISTANCE`, `CAMERA_TETHER_NAMED`, `CAMERA_STOP_TETHER_NAMED` and `INGAME_POPUP_MESSAGE`.
 
+**Campaign smoke status (every mission in the app):** `crates/zh_app/tests/retail_campaign_smoke.rs` starts each mission of the 17 campaigns the INI files list (USA, China and GLA with five missions each, the nine challenge generals with seven or eight each, the training mission, the three single-mission demo campaigns and the missing `CampEADemo`) through `Program::start_campaign_mission`, the code the difficulty buttons reach (`StartCampaign`: briefing, then `launch_mission`; a challenge goes straight to the match as its general). The whole client runs offscreen at 400x300 with the sound mixing to a null output: the briefing is drawn, 3,000 ticks are played, a frame is drawn at tick 20 and every 500 ticks, and the control bar must have come up. Then the end path is run with `Program::force_script_victory`, which does what the `VICTORY` action does (windows closed, input locked, `ShowVictory`, `SetVictorious(true)`, the end game timer of 120 frames): the game exits when the timer ends, the score screen is on top, `CampaignProgress.dat` is saved with the next mission current, and Continue brings up the next briefing (or match). One `SMOKE` line per mission gives the map, logic frames, logic fps, briefing, interface, frames drawn, near-black share and colour count of the last frame, the end path and either `OK`, `PANIC <message at file:line>` or `FAULT`. `ZH_SMOKE=all` runs every mission (about 13 minutes on the reference Mac), the default runs the first mission of each campaign for 600 frames; `ZH_SMOKE_ONLY`, `ZH_SMOKE_MISSION`, `ZH_SMOKE_FRAMES` and `ZH_SMOKE_OUT=DIR` (PNGs of the first and last frame and the briefing) narrow or keep pictures. Result: of the 85 missions, the 84 that have a map play 3,000 ticks with no panic, the interface up and the score screen, the save and the next mission after a win; the logic runs at 110 to 2,800 frames a second (the USA missions are the slowest). The first full run found one fault, in the test's own hook: the tutorial's message box holds the game, so a win did not end it until the box was answered; the hook now answers it, as a player would. The one mission without a map in the install is the demo campaign's `CampEADemo` (the reference cannot start it either). `usa` mission 1 and the first demo campaign's copy of it stop short of 3,000 logic frames (2,323) because a full screen movie holds the logic; the tutorial holds it for its message boxes (1,741 frames). Frames viewed (briefing, USA 1 and 4, China 3, challenge 5, training): terrain, objects, the control bar and the messages draw. Visible and not faults: a hovered object's health bar sits at the screen centre in a frame nobody moved the mouse in. Not checked: sound quality (the null output only runs the code), the win and loss pages with the general's portrait, and a win decided by the mission's own scripts rather than forced.
+
 **Stage 6 Exit Gate (`v2.0.0`):** Two or more pure-Rust `generals-zh` instances discover each other on LAN (or connect via Direct-IP), transfer maps, play a full match in deterministic lockstep with live CRC verification, and ship with **zero C++**.
 
 ## 8. Playability
@@ -242,6 +244,84 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   supply center and war factory from the bar, train rangers and tanks, box-select the army,
   press attack-move and click the enemy base, quick save (F9) and quick load (F10) back to the exact
   frame, and play on.
+- A person's skirmish through the interface alone, proven by `crates/zh_app/tests/retail_human_skirmish.rs`
+  (`Program::input` with `InputEvent`s at pixels taken from the camera and the bar's window
+  rectangles, one assertion on the logic per step): click the dozer; open its build menu; Escape
+  drops the ghost without opening the quit menu; an illegal spot is refused and the ghost stays; a
+  legal click starts a power plant and then a barracks under construction, the dozer goes to the site
+  and finishes them; select the barracks and queue three rangers (three in the logic's queue, the
+  money paid); a drag box selects exactly the new units and no structure; Ctrl+1 makes a control
+  group and 1 recalls it; a click on the bar's background orders nothing in the world; `A` and a
+  click is an attack-move and the group walks toward it; a left click on bare ground moves (default
+  scheme) and a right click does with the alternate scheme, and a right click on an enemy structure
+  attacks it; the arrow keys and the screen edge scroll the camera and order nothing; Escape opens the
+  quit menu, the game waits, Escape closes it. `ZH_HUMAN_OUT=DIR` keeps a PNG at the ghost, the
+  illegal ghost, the build queue and the drag box. What this test found and fixed: the control bar's
+  hot keys did not exist (`HotKeyManager`: the letter after the `&` of a command button's label is
+  the key of its slot, the first slot to ask keeps it; the press goes to the bar as a click, a hidden
+  or disabled button does nothing); `MSG_META_TOGGLE_ATTACKMOVE` was dropped (the attack-move button
+  and the key did not enter the mode: `CommandTranslator` now toggles it, and a bar message outside the
+  network range goes into the stream the translators read); a control group could be made but not
+  recalled (`Player::getHotkeySquad` was not wired to the logic's squads); the placement ghost was
+  not drawn at all (a green or red footprint of the building at the cursor stands in for the
+  reference's translucent tinted model; the model with an opacity and a tint is still to do, and the
+  drag of a wall's or a line's second end and the ghost's rotation are not drawn either). Not covered
+  by the test: line builds and the rotation drag, a research or science purchase, rally points,
+  sell and repair, waypoint mode, the shortcut column, and the hot keys of the other buttons than
+  attack-move (the table is filled for all of them).
+  **Update, the interface paths a player uses.** The same test now also drives, through
+  `Program::input` only: a rally point (the bar's button, then a click on ground a man can walk to;
+  the barracks' exit holds the point and the next unit walks to it), researching an upgrade at the
+  barracks (queued, paid, finished for the player), repairing a hurt structure with the dozer (a click
+  orders `MSG_DO_REPAIR` and the health rises), selling a structure (`MSG_SELL`, the sale runs, the
+  structure goes and the refund is paid), waypoint mode (Alt, which is how `CommandMap.ini` binds
+  `BEGIN_WAYPOINTS`, then two clicks: two `MSG_ADD_WAYPOINT` and the group stands at the second), the
+  promotion panel (the general's button opens it, a science with a shortcut power is bought, the points
+  are spent) and that power used from the shortcut column with a target click. The placement ghost is
+  now the building's own model (`zh_client_core::placement_ghost`: the template's default state, the
+  global data's `ObjectPlacementOpacity`, alpha blended without depth writes, added red
+  `IllegalBuildColor` where `isLocationLegalToBuild` refuses; one per tile of a line build from
+  `build_tiled_locations`, the port of `buildTiledLocations`), at the cursor or at the anchor while
+  the angle is dragged, turned to the template's `PlacementViewAngle` and then to the drag
+  (`AppHost::place_angle`: it was always 0 before, so a dragged angle never reached the order; the test
+  checks the order's angle is the drag's). What it found and fixed: a left click on a friendly
+  object always selected it (the selection translator's `evaluateContextCommand(EVALUATE_ONLY)` answered
+  invalid), so a dozer could not be sent to repair, and `can_selected_do_action` answered only the rally
+  point (it now asks `canRepairObject`, `canGetRepairedAt` and `canGetHealedAt` of the action manager);
+  a rally point on a cliff is refused as in the reference (the test picks walkable ground). Not done: no
+  skirmish faction's dozer has a wall button (`Command_ConstructAmericaWall` and `ChinaConcreteWall`
+  are in no skirmish command set), so a line build is covered only by its ghost tiles in the
+  code. **Update, every action of the selection and line builds.** `canSelectedObjectsDoAction` now
+  answers every action: resuming a construction, docking, entering (also the combat drop), capture,
+  hijack, car bomb, sabotage, the three hacks and the defector, besides repair and the two heals.
+  The action manager's questions that needed `&mut` were `&mut` only for the take-and-restore
+  access to a module: they now read through new `SimView` methods (`resident_state`,
+  `dock_supply_role`, `contain_is_heal`, `special_power_percent_ready_peek`,
+  `shared_special_power_ready_frame_peek`), so `can_resume_construction_of`,
+  `can_transfer_supplies(_at)`, `can_dock_at` and `can_enter_object_view` take `&dyn SimView` and
+  the simulation calls the same code. The one read that does change something in the reference,
+  the first read of a shared power's timer (it starts the player's timer), keeps its changing form
+  for the simulation and has a read-only twin for the client (`power_ready_peek`, the
+  `can_capture_building_peek` and `..._via_hacking_peek` forms): the answer is the one the first
+  read gives. An aircraft asked to land on an airfield needs the parking module's dispatch, so the
+  client's answer is no there. `HackKind` buttons are found in the first selected object's command
+  set (`handleCaptureBuildingCommand`, `handleHackCommand`), and `UiState::hint` keeps the command
+  hint the cursor is over. Fixed on the way: a unit inside a container could be picked and stayed
+  selected (`Drawable::updateHiddenStatus` deselects a hidden drawable), and the control bar had no
+  container data, so a transport's Evacuate button was always disabled. Line builds:
+  `build_object_line_now`, and `buildObjectNow` for a line template (made at once with the order's
+  builder as producer, the reference's `else` branch), carry out `MSG_DOZER_CONSTRUCT_LINE`
+  (`zh_logic/tests/line_build_sim.rs`, a synthetic world). The reference leaves such a structure's
+  `UNDER_CONSTRUCTION` status set, and so does the port. No retail object's command set holds a
+  line template's button (`Command_ConstructAmericaWall`, `ConstructChinaConcreteWall` and
+  `ConstructGLABurningBarricade` are in none), so the orders come from scripts and campaign command
+  sets. The interface test now garrisons a civilian building, boards a Humvee and unloads it with the
+  bar's button, resumes the construction of a half built power plant, docks a China supply truck at a
+  warehouse and hijacks a vehicle with a GLA hijacker, each asserted in the logic and by the cursor's
+  hint. Not done: capturing with infantry (`a_person_captures_a_building_with_infantry_with_the_mouse`,
+  ignored: a Ranger's capture power reads 0 percent ready even after the player is granted
+  `Upgrade_InfantryCaptureBuilding`, so the order is never offered), sabotage and the hacks through the
+  interface, and the inventory panel of a container (`isDisplayedOnControlBar`).
 - The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
   movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
   score screen, Continue, and the next briefing and mission.
@@ -296,8 +376,52 @@ built per frame when the whole map is in view.
 - Client frame rate mid-game: now over 30 fps by the measurements above, but only measured offscreen; the window path has not been timed.
 - The human lost the long skirmish idle, as expected; no test plays a full human win to the end
   of a 4-player game through the victory conditions.
-- The campaign runs end by a forced win, not by the mission's own scripts finishing; no mission
-  past the first was played beyond 600 frames.
+- The campaign runs end by a forced win (the real `VICTORY` or `DEFEAT` script action run through the
+  script engine, `GameStart::execute_script_action`, not the mission's own scripts deciding); `retail_campaign_smoke` plays every mission of every
+  campaign 3,000 frames and ends it this way (see the campaign smoke status).
 - A general's power is covered by `retail_control_bar.rs` (buy a science, click the shortcut
   button) but is not part of the long scripted game.
 - Window runs were limited to a 12-second start of the main menu with the intro, muted.
+
+**Placeholder boxes and end windows (status):** an object whose template names no model to draw
+(the map's `Amb_*` ambient sound markers, `W3DDefaultDraw`, which draws nothing in the reference)
+is no longer drawn as a grey box, and has no shadow blob either; the box and the blob stay only
+for a run with no models loaded at all. `FrameLayers::unmodelled` lists the objects whose named
+model fails to load, and `retail_unmodelled.rs` asserts the list is empty for a 4-player skirmish
+on `tournament desert` and `tournament island` and for the opening of the first mission of every
+campaign. Deliberate exception: a model that loads as a collision box (`CINEExplBox`) has no mesh
+to draw. **W3D emitters (status):** `zh_client_core::w3d_emitter` ports the emitter render object
+(`W3D_CHUNK_EMITTER`, `part_ldr.cpp`, `part_emt.cpp`, `part_buf.cpp`): an emitter in a model (a
+sub-object of an HLod at its bone, or a lone emitter model at the root) becomes an `EmitterInstance`
+in `ObjectDraw::emitters`, and `build_frame_layers` turns each into a `ParticleBatch` for the
+existing particle pass, with the reference's emission interval and burst size, lifetime, creation
+and velocity volumes, outward and base velocity, acceleration, and the colour, opacity and size
+keys with their random offsets, blended as the shader bytes say. The state is a function of the
+frame time, not a particle buffer, so an emitter has been running since frame 0, `MaxEmissions`
+and `FutureStartTime` are not applied, particles ride the emitter's transform, and rotation,
+frame and blur keys and line mode are not ported. `scripts/list_w3d_emitters.py` lists the retail
+models with an emitter: only `EXLeafFall` and `EXDrtExp01`, and no object template names either
+(`WaterSpray`'s `EXHydrant` has no W3D file in the archives: it is listed as unmodelled in the
+reference too). Tested by `w3d_emitter_retail.rs` and the offscreen `zh_render` test
+`w3d_emitter_view.rs`. The scripts' `VICTORY`, `DEFEAT` and
+`LOCALDEFEAT` put up `Victorious.wnd`, `Defeat.wnd`, `LocalDefeat.wnd` or, for an observer or a
+player already shown the local defeat window, `ObserverQuit.wnd` (`end_window_ui`), lock the input,
+and `closeWindows` and the close window timer take them away; the end game timer ends the mission
+117 frames later and the score screen follows (`retail_end_windows.rs`). A Generals Challenge
+mission ends on the win and loss page of the score screen: the defeated (after a win) or victorious
+(after a loss) general's portrait, header and remarks, and his win or loss sound
+(`AudioEventRTS(general->getWinSound())`, played on a menu sound that `Program` opens on the first
+`ShellEvent::PlaySound`; `retail_challenge_end.rs`). The score screen hides the chat windows and,
+in a campaign, the academy's advice list and title (`initSkirmish`, `finishSinglePlayerInit`).
+**A skirmish ends through the victory conditions (status):** the conditions decide
+(`VICTORY_NOBUILDINGS`), the scripts of `MultiplayerScripts.scb` raise `VICTORY` or `DEFEAT`
+(the multiplayer victory conditions themselves show no window in the reference), the window comes
+up, the end game timer exits the game and the score screen follows. `Program` used to cut the game
+90 frames after the conditions decided, before the scripts' timers got to the window; it now ends
+the game on the scripts' exit as a mission does, and keeps its own timer only as a 900-frame
+fallback. `retail_skirmish_end.rs` plays a 2-player game (the human idle, a hard computer player)
+once to a defeat and once to a victory with no script action forced; to keep it short it razes the
+losing side's objects through the logic's damage path (unresistable damage; a GLA command centre's
+hole counts as a structure, so it is razed again) instead of waiting for a natural end. Not done: a
+natural full-length game to the end, the academy advice itself, the autosave line of a won campaign
+mission.

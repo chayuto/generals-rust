@@ -15,7 +15,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use crate::ai::ai_state_machine::state_id;
-use crate::arena::{ModuleContext, ObjectSlot};
+use crate::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use crate::modules::module::{BehaviorModule, CommandSourceType, ModuleData, SupplyTruckAiFacet};
 use crate::modules::module_data::module_data;
 use crate::modules::module_data::parse::{audio, duration, int, real};
@@ -226,13 +226,32 @@ fn is_idle(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     ai(sim, ctx).is_idle() != FALSE
 }
 
-fn is_chinook(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
-    matches!(ai(sim, ctx).derived, DerivedAi::Chinook(_))
+/// `isAvailableForSupplying`.
+pub(crate) fn is_available(sim: &dyn SimView, ctx: ModuleContext) -> bool {
+    available(sim, ctx.mod_slot, ctx.owner_slot)
 }
 
-/// `isAvailableForSupplying`.
-pub(crate) fn is_available(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
-    !is_chinook(sim, ctx) || chinook_ai_update::is_available_for_supplying(sim, ctx)
+/// [`is_available`] of the AI module `mod_slot` of `owner`.
+pub fn available(sim: &dyn SimView, mod_slot: ModuleSlot, owner: ObjectSlot) -> bool {
+    let chinook = sim
+        .resident_state(mod_slot)
+        .and_then(|state| state.downcast_ref::<AiUpdate>())
+        .is_some_and(|ai| matches!(ai.derived, DerivedAi::Chinook(_)));
+    !chinook || chinook_ai_update::available_for_supplying(sim, mod_slot, owner)
+}
+
+/// `getSupplyTruckAIInterface()->getNumberBoxes()` of the unit's AI, read only, with the
+/// AI module's slot; `None` without a supply truck machine.
+pub fn truck_boxes(sim: &dyn SimView, owner: ObjectSlot) -> Option<(Int, ModuleSlot)> {
+    let slot = sim.object(owner)?.ai_slot?;
+    let ai = sim.resident_state(slot)?.downcast_ref::<AiUpdate>()?;
+    let boxes = match &ai.derived {
+        DerivedAi::SupplyTruck(t) => t.number_boxes(),
+        DerivedAi::Worker(w) => w.supply.number_boxes(),
+        DerivedAi::Chinook(c) => c.supply.number_boxes(),
+        _ => return None,
+    };
+    Some((boxes, slot))
 }
 
 fn gatherer(sim: &mut dyn SimApi, ctx: ModuleContext) -> Gatherer {
