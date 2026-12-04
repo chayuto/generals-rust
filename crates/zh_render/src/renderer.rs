@@ -15,13 +15,39 @@ use zh_client_core::terrain_mesh::TerrainMesh;
 /// sun and an ambient term, applied to the vertex normals.
 const MODEL_SHADER: &str = r#"
 // `shroud` is the uv offset (xy) and scale (zw) of a world position, `params.x` is 1 when a shroud
-// texture is bound, `params.y` the fogged light fraction.
-struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
+// texture is bound, `params.y` the fogged light fraction. The rest is the terrain's (`noise`: the
+// cloud's uv offset, then 1 when the light map and the clouds are on).
+struct Uniforms {
+    view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32>, shadow: vec4<f32>,
+    noise: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var shroud_tex: texture_2d<f32>;
 @group(0) @binding(4) var shroud_samp: sampler;
+@group(0) @binding(5) var light_map: texture_2d<f32>;
+@group(0) @binding(6) var light_samp: sampler;
+@group(0) @binding(7) var cloud_map: texture_2d<f32>;
+@group(0) @binding(8) var cloud_samp: sampler;
+
+// `roadnoise2.pso` (`RoadShaderPixelShader`): a road is its texture times its vertex colour times
+// the cloud map times the light map, both mapped over the world as on the terrain.
+fn noise_at(world: vec2<f32>) -> vec3<f32> {
+    let uv = world * (1.0 / 315.0);
+    var c = vec3<f32>(1.0);
+    if (u.noise.z > 0.5) { c = c * textureSampleLevel(light_map, light_samp, uv, 0.0).rgb; }
+    if (u.noise.w > 0.5) {
+        c = c * textureSampleLevel(cloud_map, cloud_samp, uv + u.noise.xy, 0.0).rgb;
+    }
+    return c;
+}
+
+// `flags.z` 2: unlit, with the terrain's light and cloud maps (a road).
+fn road_noise(i_world: vec2<f32>, flag: f32) -> vec3<f32> {
+    if (flag > 1.5) { return noise_at(i_world); }
+    return vec3<f32>(1.0);
+}
 
 // `ShroudTextureShader::set`: the world position through the shroud's texture transform, sampled
 // bilinearly and clamped.
@@ -36,7 +62,8 @@ struct VsIn {
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) color: vec4<f32>,
-    // Shrouded (1 or 0), light scale, lit by the sun (1 or 0).
+    // Shrouded (1 or 0), light scale, lit by the sun (1, or 0 unlit, or 2 unlit with the
+    // terrain's light and cloud maps).
     @location(4) flags: vec3<f32>,
 };
 struct VsOut {
@@ -54,7 +81,7 @@ fn vs_main(v: VsIn) -> VsOut {
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
     let sun = normalize(vec3<f32>(-0.4, -0.5, 0.75));
     let sunlit = min(0.55 + 0.6 * abs(dot(normalize(v.normal), sun)), 1.15);
-    o.light = select(1.0, sunlit, v.flags.z > 0.5) * v.flags.y;
+    o.light = select(1.0, sunlit, v.flags.z > 0.5 && v.flags.z < 1.5) * v.flags.y;
     o.uv = v.uv;
     o.color = v.color;
     o.world = v.pos.xy;
@@ -65,7 +92,7 @@ fn vs_main(v: VsIn) -> VsOut {
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let t = textureSample(tex, samp, i.uv);
-    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x);
+    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x) * road_noise(i.world, i.flags.z);
     return vec4<f32>(t.rgb * i.color.rgb * i.light * sh, t.a * i.color.a);
 }
 
@@ -1333,7 +1360,11 @@ impl Renderer {
                             verts.extend_from_slice(&[
                                 if obj.shrouded { 1.0 } else { 0.0 },
                                 if obj.fogged { extras.fog_light } else { 1.0 },
-                                if obj.unlit { 0.0 } else { 1.0 },
+                                match (obj.unlit, obj.terrain_noise) {
+                                    (false, _) => 1.0,
+                                    (true, false) => 0.0,
+                                    (true, true) => 2.0,
+                                },
                             ]);
                         }
                         idx.push(*slot);

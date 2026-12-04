@@ -78,6 +78,9 @@ pub struct ObjectDraw {
     pub fogged: bool,
     /// Vertex colours only, no sun (terrain-lit decals such as roads and shadows).
     pub unlit: bool,
+    /// Multiplied by the terrain's light map and cloud map, as `RoadShaderPixelShader` does
+    /// (roads; only with `unlit`).
+    pub terrain_noise: bool,
     /// The particle emitters of the model, at their bones (drawn by the particle pass).
     pub emitters: Vec<EmitterInstance>,
 }

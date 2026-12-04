@@ -527,6 +527,7 @@ fn main() -> Result<(), String> {
     // `ZH_FOCUS_ROAD=1`: look at the middle of the first road layer.
     if let (Ok(_), Some(p)) = (std::env::var("ZH_FOCUS_ROAD"), road_focus) {
         target = p;
+        eprintln!("road focus at {:.0},{:.0},{:.0}", p[0], p[1], p[2]);
     }
     let mut camera =
         default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);

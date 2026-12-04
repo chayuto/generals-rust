@@ -1066,6 +1066,7 @@ pub fn road_draw(layer: &RoadLayer) -> ObjectDraw {
         house_color: 0,
         shrouded: true,
         unlit: true,
+        terrain_noise: true,
         ..ObjectDraw::default()
     }
 }
