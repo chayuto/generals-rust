@@ -21,6 +21,7 @@ over a threshold, per-region numbers and mean colours) as JSON, and can write a 
 
 usage: gen_render_ref.py shot <scratch dir> <replay> <frame> [--target x,y,z] [--from x,y,z]
                               [--set Key=Value ...]   (scratch `Options.ini` lines)
+                              [--probe <lldb command> ...]   (before `run`; output in shot.log)
        gen_render_ref.py compare <reference.png> <port.png> [--diff out.png] [--threshold T]
                                  [--grid CxR] [--crop WxH]
        gen_render_ref.py --self-test
@@ -87,9 +88,12 @@ CAMERA_PRINT = (
 )
 
 
-def lldb_commands(frame: int, target=None, source=None) -> list:
+def lldb_commands(frame: int, target=None, source=None, probes=()) -> list:
+    # `--probe` commands go in before `run` (for example an auto-continuing breakpoint that
+    # prints a value on every call); the first stop deletes every breakpoint.
     commands = [
         f"breakpoint set -n W3DDisplay::draw -c \"TheGameLogic->m_frame >= {frame}\"",
+        *probes,
         "run",
         "breakpoint delete -f",
     ]
@@ -153,13 +157,13 @@ def prepare_home(home: pathlib.Path, replay: str, extra=()) -> None:
 
 
 def shot(scratch: pathlib.Path, replay: str, frame: int, target=None, source=None,
-         extra=()) -> dict:
+         extra=(), probes=()) -> dict:
     home = scratch / "home"
     if home.exists():
         shutil.rmtree(home)
     prepare_home(home, replay, extra)
     argv = ["lldb", "--batch"]
-    for command in lldb_commands(frame, target, source):
+    for command in lldb_commands(frame, target, source, probes):
         argv += ["-o", command]
     argv += ["-k", "bt 15", "-k", "kill", "-k", "quit", "--", str(BINARY), *engine_args(replay)]
     log = scratch / "shot.log"
@@ -391,10 +395,14 @@ def main() -> int:
     args = sys.argv[1:]
     if args == ["--self-test"]:
         return self_test()
-    opts, extra = {}, []
+    opts, extra, probes = {}, [], []
     while "--set" in args:
         at = args.index("--set")
         extra.append(args[at + 1])
+        del args[at:at + 2]
+    while "--probe" in args:
+        at = args.index("--probe")
+        probes.append(args[at + 1])
         del args[at:at + 2]
     for key in ("--target", "--from", "--diff", "--threshold", "--grid", "--crop"):
         if key in args:
@@ -408,7 +416,7 @@ def main() -> int:
         source = triple(opts["--from"]) if "--from" in opts else None
         if (target is None) != (source is None):
             raise SystemExit("--target and --from go together")
-        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source, extra)))
+        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source, extra, probes)))
         return 0
     if len(args) == 3 and args[0] == "compare":
         w0, h0, ref = read_png(args[1])

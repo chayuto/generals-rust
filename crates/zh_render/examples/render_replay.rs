@@ -180,6 +180,7 @@ fn main() -> Result<(), String> {
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
     let options = reader.options.clone();
+    let occupied = options.slots.iter().filter(|s| s.is_human() || s.is_ai()).count();
     let mut parms = start_parms(&fs, &loader, options, &game_dir, &user_dir)
         .ok_or("the replay's map is not installed")?;
     parms.model_bones = Some(load_model_bones(&fs, &loader, &game_dir));
@@ -194,6 +195,11 @@ fn main() -> Result<(), String> {
             .map(|f| f.as_bytes().to_vec())
     });
     let mut client = LiveClient::new();
+    client.load_draws = zh_client_core::live_client::load_screen_draws(occupied);
+    // `ZH_LOAD_DRAWS=n`: another count of load screen draws (the animation clock's lead).
+    if let Some(n) = std::env::var("ZH_LOAD_DRAWS").ok().and_then(|v| v.parse().ok()) {
+        client.load_draws = n;
+    }
     // The effects: the logic's weapon fire reaches the client through this sink.
     let events = EventQueue::new();
     if std::env::var("ZH_NO_SINK").is_err() {

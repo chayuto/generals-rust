@@ -178,6 +178,24 @@ pub struct LiveClient {
     pub interpolation: Option<f32>,
     /// `GameClientRandomValue`'s stream, apart from the simulation's.
     rng: PrngState,
+    /// The load screen's draws after the map's objects are made (see [`load_screen_draws`]):
+    /// each moves the W3D clock a logic step, so the animations of the map's objects are that
+    /// many steps along when the game starts.
+    pub load_draws: UnsignedInt,
+    /// Whether [`LiveClient::update`] has run: the drawables of its first call are the map's.
+    started: bool,
+}
+
+/// The draws of the load screen between the end of `startNewGame`'s object loop and the game:
+/// `updateLoadProgress` once for every occupied slot (`placeNetworkBuildingsForPlayer`), then
+/// `POST_INITIAL_NETWORK_BUILDINGS`, `POST_PRELOAD_ASSETS`, `POST_STARTING_CAMERA`,
+/// `POST_STARTING_CAMERA_2` and `END` (`GameLogic.cpp`); every `LoadScreen::update` draws, and
+/// `W3DDisplay::draw` adds `MSEC_PER_LOGICFRAME_REAL` to `WW3D`'s logic time. The loop's own
+/// draws (every 500 ms of wall time) are not counted. In the reference on
+/// `macos_2p_vanilla_map.rep` (two slots) a map object's animation is 7 steps along at the first
+/// frame.
+pub fn load_screen_draws(occupied_slots: usize) -> UnsignedInt {
+    occupied_slots as UnsignedInt + 5
 }
 
 impl LiveClient {
@@ -327,7 +345,19 @@ impl LiveClient {
         self.trail.observe(sim, frame);
         let world = &sim.world;
         let rules = &sim.rules;
-        let now_ms = (frame as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
+        // `WW3D::Get_Logic_Time_Milliseconds` at this frame's draw. The map's drawables set
+        // their animations at the load screen (time 0); later ones in the logic step before this
+        // frame, at the last frame's draw time.
+        let clock = |f: UnsignedInt| {
+            ((f + self.load_draws) as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt
+        };
+        let now_ms = clock(frame);
+        let made_ms = if self.started {
+            clock(frame.saturating_sub(1))
+        } else {
+            0
+        };
+        self.started = true;
         let mut alive = BTreeSet::new();
         for raw in 1..world.next_object_id {
             let id = ObjectId(raw);
@@ -356,6 +386,14 @@ impl LiveClient {
                         .validate_for_time_and_weather(spec, false, false);
                     module.state.in_logic_update = false;
                 }
+                self.drawables.sync_conditions(
+                    id,
+                    &specs,
+                    &rec.model_condition,
+                    env,
+                    &mut self.rng,
+                    made_ms,
+                );
             }
             let inputs = DrawInputs {
                 should_animate: true,
