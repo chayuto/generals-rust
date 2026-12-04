@@ -160,10 +160,16 @@ fn refill_mirrors(sim: &mut SimContext, parts: &mut SaveParts<'_>) {
     }
     world.team_attack_priorities.clear();
     world.team_guard_targets.clear();
+    world.team_waypoints.clear();
     let players = world.players.clone();
     for team in team_ids(parts.teams) {
         sync_team_to_sim_world(world, &players, parts.teams, team);
         if let Some(loaded) = parts.teams.team(team) {
+            // `m_currentWaypoint`: the members on a path as a team read it each frame,
+            // and end their path where it is none.
+            if loaded.current_waypoint != 0 {
+                world.team_waypoints.insert(team, loaded.current_waypoint);
+            }
             let stored = loaded.common_attack_target;
             if let Some(target) = world.team_common_targets.get_mut(&team) {
                 *target = stored;
