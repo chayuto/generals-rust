@@ -555,6 +555,10 @@ pub struct TeamPrototype {
     pub attack_priority_name: String,
     /// `m_dlinkhead_TeamInstanceList`, newest first.
     pub instances: Vec<Team>,
+    /// The team ids in the order a load read them. `TeamPrototype::xfer` makes each team
+    /// the map did not make at the head of the list, so the loaded list can be in another
+    /// order; the port's exact load puts this one back.
+    pub xfer_instance_ids: Vec<TeamId>,
 }
 
 impl TeamPrototype {
@@ -599,6 +603,34 @@ impl TeamFactory {
 
     pub fn prototype_mut(&mut self, id: TeamPrototypeId) -> Option<&mut TeamPrototype> {
         self.prototypes.get_mut(&id)
+    }
+
+    /// A listed prototype named `name` with one team of id `id`, owned by player 0.
+    #[cfg(test)]
+    pub(crate) fn add_bare_team_for_test(&mut self, name: &str, id: TeamId) {
+        self.unique_prototype_id = self.unique_prototype_id.wrapping_add(1);
+        let prototype = self.unique_prototype_id;
+        let template = TeamTemplateInfo::default();
+        let team = Team::new(prototype, id, &template);
+        // A key of its own per prototype, as a real name key would be.
+        self.by_name.insert(NameKeyType(prototype as i32), prototype);
+        self.prototypes.insert(
+            prototype,
+            TeamPrototype {
+                id: prototype,
+                name: name.to_owned(),
+                owner: 0,
+                singleton: true,
+                production_condition_always_false: false,
+                production_condition_script: None,
+                retrieved_generic_scripts: false,
+                generic_scripts: [None; MAX_GENERIC_SCRIPTS],
+                template,
+                attack_priority_name: String::new(),
+                instances: vec![team],
+                xfer_instance_ids: Vec::new(),
+            },
+        );
     }
 
     /// Prototype ids of `m_prototypes`, in its order.
@@ -769,6 +801,7 @@ impl TeamFactory {
                 template,
                 attack_priority_name: String::new(),
                 instances: Vec::new(),
+                xfer_instance_ids: Vec::new(),
             },
         );
         if let Some(p) = players.player_mut(player) {
@@ -1260,9 +1293,13 @@ impl TeamFactory {
                 team.xfer(xfer, world)?;
             }
         } else {
+            proto.xfer_instance_ids.clear();
             for _ in 0..count {
                 let mut team_id = TeamId::INVALID;
                 xfer_team_id(xfer, &mut team_id)?;
+                if let Some(proto) = self.prototypes.get_mut(&id) {
+                    proto.xfer_instance_ids.push(team_id);
+                }
                 if self.team(team_id).is_none() {
                     let made = self
                         .create_team_on_prototype(id)
@@ -1277,6 +1314,24 @@ impl TeamFactory {
             }
         }
         Ok(())
+    }
+
+    /// Puts each prototype's teams back in the order the file listed them, and forgets
+    /// that order. `exact` false only forgets it (the reference's load).
+    pub fn restore_saved_instance_order(&mut self, exact: bool) {
+        for proto in self.prototypes.values_mut() {
+            let saved = std::mem::take(&mut proto.xfer_instance_ids);
+            let same = saved.len() == proto.instances.len()
+                && saved.iter().all(|id| proto.instances.iter().any(|t| t.id == *id));
+            if exact && same {
+                let mut teams = std::mem::take(&mut proto.instances);
+                for id in saved {
+                    if let Some(at) = teams.iter().position(|t| t.id == id) {
+                        proto.instances.push(teams.remove(at));
+                    }
+                }
+            }
+        }
     }
 
     /// `TeamFactory::loadPostProcess`: the counters move past the ids in use.

@@ -203,18 +203,19 @@ impl GameScripts {
 
     /// The state of every made copy of a prototype's generic scripts, for the port's
     /// extra save block: the copies are made when first asked, so a loaded game would
-    /// make them again from the engine's scripts, which have not run.
+    /// make them again from the engine's scripts, which have not run. A loaded game
+    /// whose copies are not made yet (saved again before its first frame) gives the
+    /// state it loaded.
     pub fn generic_state(&self) -> Vec<(TeamPrototypeId, Vec<Option<(u8, u32)>>)> {
-        self.generic
-            .iter()
-            .map(|(&id, copies)| {
-                let state = copies
-                    .iter()
-                    .map(|c| c.as_ref().map(|s| (s.is_active as u8, s.frame_to_evaluate_at)))
-                    .collect();
-                (id, state)
-            })
-            .collect()
+        let mut state = self.generic_pending.clone();
+        for (&id, copies) in &self.generic {
+            let made = copies
+                .iter()
+                .map(|c| c.as_ref().map(|s| (s.is_active as u8, s.frame_to_evaluate_at)))
+                .collect();
+            state.insert(id, made);
+        }
+        state.into_iter().collect()
     }
 
     /// Sets what [`Self::generic_state`] gave, as the copies are made.

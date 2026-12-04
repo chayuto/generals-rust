@@ -308,9 +308,10 @@ fn without_logic(file: &[u8]) -> Vec<u8> {
     [&file[..start], &file[at + payload.len()..]].concat()
 }
 
-/// What making the objects adds to the players as the file has them: warehouses
-/// and centres under the ids from the saved counter on, and upgrades granted to
-/// the neutral player.
+/// What making the objects adds to the players as the file has them: in the
+/// reference's load, warehouses and centres under the ids from the saved counter on,
+/// and upgrades granted to the neutral player. These files carry the port's
+/// `CHUNK_ZhExtra`, whose exact load puts the players back as the file had them.
 fn check_players_kept(name: &str, saved: &PlayerList, after: &PlayerList, counter: i32) {
     let mut added = 0;
     for i in 0..saved.player_count() {
@@ -331,8 +332,12 @@ fn check_players_kept(name: &str, saved: &PlayerList, after: &PlayerList, counte
             assert_eq!(i, 0, "{name}: upgrades added to player {i}");
         }
     }
-    assert!(added > 0, "{name}: no warehouse listed again");
-    eprintln!("{name}: {added} resource entries added");
+    assert_eq!(added, 0, "{name}: warehouses listed again in an exact load");
+    for i in 0..saved.player_count() {
+        let names = |p: &Player| p.upgrades.iter().map(|u| u.name.clone()).collect::<Vec<_>>();
+        let (was, is) = (saved.player(i).expect("player"), after.player(i).expect("player"));
+        assert_eq!(names(is), names(was), "{name}: upgrades of player {i}");
+    }
 }
 
 fn check(name: &str, file: &[u8], as_loaded: &PlayerList, target: &mut Started<'_>) {
