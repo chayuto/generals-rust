@@ -217,6 +217,8 @@ pub struct ModelDrawSpec {
     pub transitions: Vec<TransitionSpec>,
     /// `AttachToBoneInAnotherModule`, lower case.
     pub attach_to_drawable_bone: String,
+    /// `W3DSupplyDraw`'s `SupplyBonePrefix` as written; empty for the other draw modules.
+    pub supply_bone_prefix: String,
 }
 
 impl ModelDrawSpec {
@@ -234,6 +236,10 @@ impl ModelDrawSpec {
                 .parse_from_ini(ini, &MODEL_CONDITION_NAMES),
             "AttachToBoneInAnotherModule" => {
                 spec.attach_to_drawable_bone = ini.next_ascii_string()?.to_ascii_lowercase();
+                Ok(())
+            }
+            "SupplyBonePrefix" => {
+                spec.supply_bone_prefix = ini.next_ascii_string()?;
                 Ok(())
             }
             _ => Ok(()),

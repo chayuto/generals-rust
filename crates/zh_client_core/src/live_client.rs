@@ -28,6 +28,7 @@ use zh_common::random_value::PrngState;
 use zh_common::math::Coord3D;
 use zh_common::types::{ObjectId, Real, UnsignedInt};
 use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_logic::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use zh_logic::object::model_bones::draw_specs;
 use zh_logic::modules::module_factory::BeaconClientUpdateModuleData;
 use zh_logic::object::model_draw::{ModelDrawSpec, TurretSpec};
@@ -44,7 +45,7 @@ use crate::drawable::DrawableArena;
 use crate::model_assets::ModelAssets;
 use crate::model_draw::{DrawInputs, RenderEnv, RenderKind, MSEC_PER_LOGICFRAME_REAL};
 use crate::model_scene::{
-    draw_posed, pose_model, root_transform, BoneControl, ObjectDraw, Playing,
+    draw_posed_hiding, pose_model, root_transform, BoneControl, ModelPose, ObjectDraw, Playing,
 };
 use crate::pose::Matrix3D;
 use crate::pose_trail::{Pose, PoseTrail};
@@ -88,6 +89,44 @@ pub fn turret_angles(sim: &SimContext, rec: &ObjectRecord, turret: usize) -> (Re
         .and_then(|a| a.downcast_ref::<AiUpdate>())
         .and_then(|ai| ai.turrets.get(turret)?.as_deref())
         .map_or((0.0, 0.0), |t| (t.get_turret_angle(), t.get_turret_pitch()))
+}
+
+/// `W3DSupplyDraw::updateDrawModuleSupplyStatus` as a `SupplyWarehouseDockUpdate` leaves it: it
+/// reports `(startingBoxes, boxesStored)` when the object is made and at every change, so the
+/// boxes `<prefix>NN` past `ceil(total * stored / starting)` are hidden. `total` is the count of
+/// the model's bones `<prefix>01`, `<prefix>02`, ... (`getPristineBonePositions`). The trucks
+/// have no `W3DSupplyDraw` in the retail data, so only the warehouse is read.
+fn supply_boxes_hidden(
+    sim: &SimContext,
+    rec: &ObjectRecord,
+    prefix: &str,
+    pose: &ModelPose,
+) -> Vec<String> {
+    let Some(dock) = sim
+        .world
+        .objects
+        .slot_by_id(rec.id)
+        .and_then(|slot| sim.dock_slot(slot))
+        .and_then(|ds| sim.world.modules.payload(ds))
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<SupplyWarehouseDockUpdate>())
+    else {
+        return Vec::new();
+    };
+    let mut total = 0;
+    while pose
+        .bone_names
+        .iter()
+        .any(|b| b.eq_ignore_ascii_case(&format!("{prefix}{:02}", total + 1)))
+    {
+        total += 1;
+    }
+    crate::derived_draw::SupplyDraw::default()
+        .update(prefix, dock.data.starting_boxes, dock.boxes_stored, || total)
+        .into_iter()
+        .filter(|h| h.hide)
+        .map(|h| h.name)
+        .collect()
 }
 
 /// `Drawable::Drawable`'s loop over the template's `ClientUpdate` entries: the modules the client
@@ -467,7 +506,12 @@ impl LiveClient {
                 &controls,
             );
             if let Some(pose) = pose {
-                let mut d = draw_posed(assets, &pose, scale, house_color);
+                let hidden = if spec.supply_bone_prefix.is_empty() {
+                    Vec::new()
+                } else {
+                    supply_boxes_hidden(sim, rec, &spec.supply_bone_prefix, &pose)
+                };
+                let mut d = draw_posed_hiding(assets, &pose, scale, house_color, &hidden);
                 // `getSelectionColor`: the flash is added to the lights of the drawable.
                 if let Some(tint) = drawable.selection_color() {
                     crate::tint_envelope::tint_object_draw(&mut d, tint);
