@@ -14,6 +14,7 @@ mod pathfind_map;
 mod player_commands;
 mod player_update;
 mod production;
+mod module_dispatch;
 mod players_teams;
 mod veterancy_upgrades;
 mod special_powers;
@@ -52,8 +53,6 @@ use crate::gamelogic::global_data::{
     BodyDamageType, GlobalData, WeaponBonusConditionType,
 };
 use crate::modules::module_factory::ModuleParseContext;
-use crate::modules::update::deletion_update::DeletionUpdate;
-use crate::modules::update::ocl_update::OclUpdate;
 use crate::modules::update::physics_update::{self, PhysicsState};
 use crate::modules::{
     AttitudeType, BehaviorModule, BridgeTowerType, CommandSourceType, ExitDoorType, ObjectEnterExitType,
@@ -3560,17 +3559,6 @@ impl SimContext {
         }
     }
 
-    /// `Object::findModule` by module name.
-    pub(crate) fn module_by_name(&mut self, owner: ObjectSlot, name: &str) -> Option<ModuleSlot> {
-        let key = self.rules.name_keys.name_to_key(name);
-        self.behavior_slots(owner).into_iter().find(|&ms| {
-            self.world
-                .modules
-                .payload(ms)
-                .is_some_and(|p| p.module_name_key() == key)
-        })
-    }
-
     /// The bit change of `Object::setStatus`. A change of `UnderConstruction`
     /// clears the mines under the object and re-files it (it changes what the
     /// object can see).
@@ -3650,22 +3638,6 @@ impl SimContext {
         }
     }
 
-    fn behavior_slots(&self, owner: ObjectSlot) -> Vec<ModuleSlot> {
-        self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors.iter().map(|&(ms, _)| ms).collect()
-        })
-    }
-
-    /// `Object::getDockUpdateInterface`: the first behavior with a dock facet. A dock
-    /// whose module is executing is not found.
-    pub fn dock_slot(&self, owner: ObjectSlot) -> Option<ModuleSlot> {
-        self.world.objects.get(owner)?.behaviors.iter().find_map(|&(ms, mask)| {
-            (mask.contains(FacetMask::DOCK_UPDATE)
-                && self.world.modules.payload(ms)?.as_dock().is_some())
-            .then_some(ms)
-        })
-    }
-
     /// Dispatches `f` on `mod_slot` via Take-and-Restore, draining any re-entrant [`DeferredSelfOp`]s
     /// and refreshing [`ModuleSidecar`] before restoring ownership to `world.modules`.
     #[track_caller]
@@ -3732,45 +3704,6 @@ impl SimContext {
         Ok(out)
     }
 
-    /// Counts a refused re-entrant dispatch (diagnostics, outside the game state).
-    fn note_refused_dispatch(
-        &mut self,
-        hook: Option<&'static str>,
-        mod_slot: ModuleSlot,
-        site: &'static std::panic::Location<'static>,
-    ) {
-        let names = &self.rules.name_keys;
-        let stack = &self.world.dispatch_stack;
-        let module = stack
-            .iter()
-            .rev()
-            .find(|(slot, _)| *slot == mod_slot)
-            .map_or("?", |&(_, key)| names.key_to_name(key))
-            .to_owned();
-        let caller = stack
-            .last()
-            .map_or("?", |&(_, key)| names.key_to_name(key))
-            .to_owned();
-        let site = match hook {
-            Some(hook) => hook.to_owned(),
-            None => format!("{}:{}", site.file(), site.line()),
-        };
-        *self
-            .world
-            .refused_dispatches
-            .entry((site, module, caller))
-            .or_insert(0) += 1;
-    }
-
-    /// The context of `mod_slot` if it is a flight deck, which is a resident AI and
-    /// so is not moved out of the arena to be called.
-    fn flight_deck_context(&self, mod_slot: ModuleSlot) -> Option<ModuleContext> {
-        let ai = self.world.modules.payload(mod_slot)?.as_any()?;
-        let ai = ai.downcast_ref::<crate::modules::update::ai_update::AiUpdate>()?;
-        matches!(ai.derived, crate::modules::update::ai_update::DerivedAi::FlightDeck(_))
-            .then(|| self.world.modules.meta(mod_slot).context(mod_slot))
-    }
-
     /// Calls the parking place in `mod_slot`; `None` when it cannot be asked.
     #[track_caller]
     fn dispatch_parking<R>(
@@ -3787,40 +3720,6 @@ impl SimContext {
         })
         .ok()
         .flatten()
-    }
-
-    /// `Object::reactToTransformChange`: re-file the owner in the partition, tell its
-    /// contain module that it moved, and on a change of position update `OFF_MAP`.
-    fn react_to_transform_change(&mut self, owner: ObjectSlot, old_pos: &Coord3D, old_angle: Real) {
-        const THRESH: Real = TRANSFORM_THRESHOLD;
-        let Some(obj) = self.world.objects.get(owner) else {
-            return;
-        };
-        let pos = obj.thing.get_position();
-        let moved = zh_common::math::gm_fabsf(pos.x - old_pos.x) > THRESH
-            || zh_common::math::gm_fabsf(pos.y - old_pos.y) > THRESH
-            || zh_common::math::gm_fabsf(pos.z - old_pos.z) > THRESH;
-        let turned = zh_common::math::gm_fabsf(obj.thing.get_orientation() - old_angle) > THRESH;
-        if !moved && !turned {
-            return;
-        }
-        let contain_slot = obj.contain_slot;
-        let id = obj.id;
-        self.world.partition.make_dirty(id);
-        if let Some(cs) = contain_slot {
-            if !self.world.modules.is_executing(cs) {
-                let _ = self.dispatch_module(cs, |m, sim, ctx| {
-                    if let Some(c) = m.as_contain_mut() {
-                        c.contain_react_to_transform_change(sim, ctx);
-                    }
-                });
-            }
-        }
-        if moved {
-            self.update_trigger_areas(owner);
-            self.update_off_map(owner);
-            self.update_pathfind_position_after_move(owner);
-        }
     }
 
     pub fn destroy_object_now(&mut self, slot: ObjectSlot) {
@@ -4399,31 +4298,11 @@ impl SimView for SimContext {
         fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
         SimContext::find_closest_team_object_of_kind(self, center, radius, kind, team_id)
     }
-
-    fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
-        self.behavior_slots(owner).into_iter().find_map(|ms| {
-            self.world
-                .modules
-                .payload(ms)?
-                .as_any()?
-                .downcast_ref::<crate::modules::update::lifetime_update::LifetimeUpdate>()
-                .map(|m| m.die_frame)
-        })
+        fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
+        SimContext::lifetime_die_frame(self, owner)
     }
-
-    fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
-        Bool::from(self.world.objects.get(owner).is_some_and(|o| {
-            o.thing
-                .template_override()
-                .get_final(&self.rules.thing_factory)
-                .is_some_and(|t| {
-                    t.get_behavior_module_info()
-                        .nuggets()
-                        .iter()
-                        .chain(t.get_client_update_module_info().nuggets())
-                        .any(|n| n.name == name)
-                })
-        }))
+        fn object_has_template_module(&self, owner: ObjectSlot, name: &str) -> Bool {
+        SimContext::object_has_template_module(self, owner, name)
     }
         fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId> {
         SimContext::command_set_button(self, set_name, index)
@@ -4463,22 +4342,11 @@ impl SimView for SimContext {
     fn terrain(&self) -> &dyn ThingTerrainAccess {
         self.terrain.as_ref()
     }
-
-    fn get_wake_frame(&self, slot: ModuleSlot) -> UpdateSleepTime {
-        if !self.world.modules.is_alive(slot) {
-            return UpdateSleepTime::FOREVER;
-        }
-        self.world
-            .modules
-            .schedule(slot)
-            .get_wake_frame(self.world.frame)
+        fn get_wake_frame(&self, slot: ModuleSlot) -> UpdateSleepTime {
+        SimContext::get_wake_frame(self, slot)
     }
-
-    fn module_schedule(&self, slot: ModuleSlot) -> Option<crate::scheduler::UpdateModuleScheduleState> {
-        if !self.world.modules.is_alive(slot) {
-            return None;
-        }
-        Some(*self.world.modules.schedule(slot))
+        fn module_schedule(&self, slot: ModuleSlot) -> Option<crate::scheduler::UpdateModuleScheduleState> {
+        SimContext::module_schedule(self, slot)
     }
         fn get_subdual_damage_heal_rate(&self, owner: ObjectSlot) -> UnsignedInt {
         SimContext::get_subdual_damage_heal_rate(self, owner)
@@ -4535,17 +4403,8 @@ impl SimView for SimContext {
         fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
         SimContext::closest_would_ignite_object(self, owner, range)
     }
-
-    fn has_module_by_name_key(&self, owner: ObjectSlot, mod_name_key: NameKeyType) -> bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return false;
-        };
-        obj.behaviors.iter().any(|&(ms, _)| {
-            self.world
-                .modules
-                .payload(ms)
-                .is_some_and(|p| p.module_name_key() == mod_name_key)
-        })
+        fn has_module_by_name_key(&self, owner: ObjectSlot, mod_name_key: NameKeyType) -> bool {
+        SimContext::has_module_by_name_key(self, owner, mod_name_key)
     }
 
     fn player_money(&self, team_id: TeamId) -> UnsignedInt {
@@ -4601,13 +4460,7 @@ impl SimView for SimContext {
         fn object_body_damage_state(&self, owner: ObjectSlot) -> BodyDamageType {
         SimContext::object_body_damage_state(self, owner)
     }
-
-    fn dock_is_open(&self, owner: ObjectSlot) -> Bool {
-        self.dock_slot(owner)
-            .and_then(|ds| self.world.modules.payload(ds))
-            .and_then(|p| p.as_dock())
-            .map_or(TRUE, |d| d.is_dock_open())
-    }
+        fn dock_is_open(&self, owner: ObjectSlot) -> Bool { SimContext::dock_is_open(self, owner) }
         fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool {
         SimContext::stealth_is_temporary_grant(self, owner)
     }
@@ -4716,22 +4569,8 @@ impl SimView for SimContext {
         fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_able_to_attack(self, owner)
     }
-
-    fn object_has_client_update(&self, owner: ObjectSlot, name: &str) -> Bool {
-        if self.object_has_drawable(owner) == FALSE {
-            return FALSE;
-        }
-        let found = self.world.objects.get(owner).and_then(|o| {
-            o.thing
-                .template_override()
-                .get_final(&self.rules.thing_factory)
-        });
-        Bool::from(found.is_some_and(|t| {
-            t.get_client_update_module_info()
-                .nuggets()
-                .iter()
-                .any(|n| n.name == name)
-        }))
+        fn object_has_client_update(&self, owner: ObjectSlot, name: &str) -> Bool {
+        SimContext::object_has_client_update(self, owner, name)
     }
         fn find_special_power_module(
         &self,
@@ -4828,13 +4667,8 @@ impl SimView for SimContext {
     fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
         self.bridge_list()?.attack_points(bridge_id)
     }
-
-    fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
-        self.world
-            .bridge_passable
-            .get(&bridge_id)
-            .copied()
-            .unwrap_or(TRUE)
+        fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
+        SimContext::bridge_is_passable(self, bridge_id)
     }
 
     fn neutral_team_id(&self) -> TeamId {
@@ -4982,14 +4816,8 @@ impl SimView for SimContext {
     fn bridge_scaffold_motion(&self, owner: ObjectSlot) -> Option<ScaffoldTargetMotion> {
         self.bridge_scaffold_motion_of(owner)
     }
-
-    fn bridge_tower_id(&self, owner: ObjectSlot, tower_type: BridgeTowerType) -> Option<ObjectId> {
-        let bs = self.world.objects.get(owner)?.bridge_slot?;
-        self.world
-            .modules
-            .payload(bs)
-            .and_then(|p| p.as_bridge())
-            .map(|b| b.get_tower_id(tower_type))
+        fn bridge_tower_id(&self, owner: ObjectSlot, tower_type: BridgeTowerType) -> Option<ObjectId> {
+        SimContext::bridge_tower_id(self, owner, tower_type)
     }
         fn contain_is_special_overlord_style(&self, owner: ObjectSlot) -> Bool {
         SimContext::contain_is_special_overlord_style(self, owner)
@@ -5032,22 +4860,8 @@ impl SimView for SimContext {
         fn ai_ignored_obstacle_id(&self, owner: ObjectSlot) -> ObjectId {
         SimContext::ai_ignored_obstacle_id(self, owner)
     }
-
-    fn carrier_deck_height(&self, owner: ObjectSlot) -> Real {
-        let Some(obj) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| self.world.objects.slot_by_id(o.producer_id))
-            .and_then(|producer| self.world.objects.get(producer))
-        else {
-            return 0.0;
-        };
-        obj.behaviors
-            .iter()
-            .filter_map(|&(ms, _)| self.world.modules.payload(ms))
-            .find_map(|m| m.as_parking_place())
-            .map_or(0.0, |pp| pp.get_landing_deck_height_offset())
+        fn carrier_deck_height(&self, owner: ObjectSlot) -> Real {
+        SimContext::carrier_deck_height(self, owner)
     }
 
     fn has_ai(&self, owner: ObjectSlot) -> Bool {
@@ -5125,34 +4939,14 @@ impl SimView for SimContext {
     fn pristine_bone_transforms(&self, owner: ObjectSlot, bone_prefix: &str) -> Vec<Matrix3D> {
         self.pristine_bone_transforms_indexed(owner, bone_prefix, 0, 1)
     }
-
-    fn pristine_bone_transforms_indexed(
+        fn pristine_bone_transforms_indexed(
         &self,
         owner: ObjectSlot,
         bone_prefix: &str,
         start_index: Int,
         max_bones: usize,
     ) -> Vec<Matrix3D> {
-        let Some(object) = self.world.objects.get(owner) else {
-            return Vec::new();
-        };
-        let forced = object
-            .thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .and_then(|t| {
-                self.world
-                    .pristine_bones
-                    .get(&(t.get_name().to_owned(), bone_prefix.to_owned()))
-            });
-        if let Some(bones) = forced {
-            // The entry lists the bones from index 1 (or the bare name).
-            let from = start_index.saturating_sub(1).max(0) as usize;
-            return bones.iter().skip(from).take(max_bones).copied().collect();
-        }
-        crate::object::model_bones::object_bones(&self.rules, object).map_or_else(Vec::new, |b| {
-            b.pristine_bone_transforms(bone_prefix, start_index, max_bones)
-        })
+        SimContext::pristine_bone_transforms_indexed(self, owner, bone_prefix, start_index, max_bones)
     }
         fn garrison_fire_point_bones(
         &self,
@@ -5261,13 +5055,8 @@ impl SimView for SimContext {
         fn cur_locomotor(&self, owner: ObjectSlot) -> Option<&Locomotor> {
         SimContext::cur_locomotor(self, owner)
     }
-
-    fn module_owner_id(&self, module: ModuleSlot) -> Option<ObjectId> {
-        if !self.world.modules.is_alive(module) {
-            return None;
-        }
-        let slot = self.world.modules.meta(module).owner_slot;
-        self.world.objects.id_of(slot)
+        fn module_owner_id(&self, module: ModuleSlot) -> Option<ObjectId> {
+        SimContext::module_owner_id(self, module)
     }
         fn ai_goal_of(&self, owner: ObjectSlot) -> (Option<ObjectId>, Coord3D) {
         SimContext::ai_goal_of(self, owner)
@@ -5541,39 +5330,20 @@ impl SimApi for SimContext {
     fn set_module_sidecar(&mut self, slot: ModuleSlot, sidecar: ModuleSidecar) {
         self.world.modules.set_sidecar(slot, sidecar);
     }
-
-    fn awaken_module(&mut self, slot: ModuleSlot, when: UnsignedInt) -> bool {
-        if !self.world.modules.is_alive(slot) {
-            return false;
-        }
-        let owner_slot = self.world.modules.meta(slot).owner_slot;
-        let in_world = self.world.objects.is_in_world_list(owner_slot);
-        self.world.sleepy_updates.awaken_module(
-            &mut self.world.modules,
-            slot,
-            in_world,
-            self.world.frame,
-            when,
-        )
+        fn awaken_module(&mut self, slot: ModuleSlot, when: UnsignedInt) -> bool {
+        SimContext::awaken_module(self, slot, when)
     }
 
     fn set_wake_frame(&mut self, slot: ModuleSlot, sleep: UpdateSleepTime) {
         let when = self.world.frame.saturating_add(sleep.0);
         let _ = self.awaken_module(slot, when);
     }
-
-    fn set_module_schedule(
+        fn set_module_schedule(
         &mut self,
         slot: ModuleSlot,
         schedule: crate::scheduler::UpdateModuleScheduleState,
     ) {
-        if self.world.modules.is_alive(slot) {
-            self.world.sleepy_updates.restore_module_schedule(
-                &mut self.world.modules,
-                slot,
-                schedule.next_call_frame(),
-            );
-        }
+        SimContext::set_module_schedule(self, slot, schedule)
     }
 
     fn spawn_object(
@@ -5621,22 +5391,13 @@ impl SimApi for SimContext {
         fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
         SimContext::set_body_aflame(self, owner, setting)
     }
-
-    fn lend_module(
+        fn lend_module(
         &mut self,
         slot: ModuleSlot,
         module: Box<dyn BehaviorModule>,
         f: &mut dyn FnMut(&mut dyn SimApi),
     ) -> Option<Box<dyn BehaviorModule>> {
-        if !self.world.modules.is_executing(slot) {
-            f(self);
-            return Some(module);
-        }
-        let generation = self.world.modules.meta(slot).generation;
-        self.world.modules.restore_payload(slot, generation, module);
-        f(self);
-        let taken = self.world.modules.take_payload(slot).ok();
-        taken.map(|(module, _, _)| module)
+        SimContext::lend_module(self, slot, module, f)
     }
         fn body_internal_change_health(&mut self, owner: ObjectSlot, delta: Real) {
         SimContext::body_internal_change_health(self, owner, delta)
@@ -5668,58 +5429,8 @@ impl SimApi for SimContext {
     ) {
         SimContext::dispatch_on_body_damage_state_change(self, owner, dmg, old_state, new_state)
     }
-
-    fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
-        // `Object::onDie` first sets off a booby trap on the dying object.
-        self.detonate_booby_trap(owner, None);
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::DIE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            if let Some(ctx) = self.flight_deck_context(ms) {
-                crate::modules::behavior::flight_deck_behavior::kill_all_parked_units(self, ctx);
-                continue;
-            }
-            if self.world.modules.is_executing(ms) {
-                // The module killed its own owner: deliver `onDie` once it returns.
-                let _ = self.world.modules.push_deferred_op(
-                    ms,
-                    DeferredSelfOp::Die {
-                        damage_type: dmg.input.damage_type.as_i32() as u8,
-                        death_type: dmg.input.death_type.as_i32() as u8,
-                        source_id: dmg.input.source_id,
-                        amount: dmg.input.amount,
-                        kill: dmg.input.kill,
-                        actual_damage_dealt: dmg.output.actual_damage_dealt,
-                        actual_damage_clipped: dmg.output.actual_damage_clipped,
-                    },
-                );
-                continue;
-            }
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(d) = m.as_die_mut() {
-                    d.on_die(sim, ctx, dmg);
-                }
-            });
-        }
-        // An object that was spawned tells its spawner that it has died.
-        if let Some((slave_id, producer_id)) = self
-            .world
-            .objects
-            .get(owner)
-            .map(|o| (o.id, o.producer_id))
-        {
-            if let Some(spawner) = self.find_object(producer_id) {
-                self.notify_spawn_slave_died(spawner, slave_id, dmg);
-            }
-        }
-        self.handle_partition_cell_maintenance(owner);
-        self.radar_object_died(owner, dmg);
-        self.reconstruction_lost(owner);
+        fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
+        SimContext::dispatch_on_die(self, owner, dmg)
     }
 
     fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
@@ -5767,22 +5478,8 @@ impl SimApi for SimContext {
     fn production_set_hold_door_open(&mut self, owner: ObjectSlot, door: ExitDoorType, hold: Bool) {
         self.hold_production_door(owner, door, hold);
     }
-
-    fn dispatch_on_build_complete(&mut self, owner: ObjectSlot) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::CREATE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(c) = m.as_create_mut() {
-                    c.on_build_complete(sim, ctx);
-                }
-            });
-        }
+        fn dispatch_on_build_complete(&mut self, owner: ObjectSlot) {
+        SimContext::dispatch_on_build_complete(self, owner)
     }
 
     fn notify_object_killed(&mut self, victim: ObjectSlot, killer: ObjectId, _dmg: &DamageInfo) {
@@ -6243,36 +5940,13 @@ impl SimApi for SimContext {
         fn disable_internet_center_spy_vision(&mut self, victim: ObjectSlot, until_frame: UnsignedInt) {
         SimContext::disable_internet_center_spy_vision(self, victim, until_frame)
     }
-
-    fn set_deletion_lifetime(
+        fn set_deletion_lifetime(
         &mut self,
         owner: ObjectSlot,
         min_frames: UnsignedInt,
         max_frames: UnsignedInt,
     ) {
-        let Some(del_key) = self.rules.name_keys.lookup_key("DeletionUpdate") else {
-            return;
-        };
-        let slot = self.world.objects.get(owner).and_then(|obj| {
-            obj.behaviors.iter().find_map(|&(ms, _)| {
-                let name_key = self
-                    .world
-                    .modules
-                    .payload(ms)
-                    .map(|m| m.module_name_key());
-                (name_key == Some(del_key)).then_some(ms)
-            })
-        });
-        if let Some(ms) = slot {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(del) = m
-                    .as_any_mut()
-                    .and_then(|a| a.downcast_mut::<DeletionUpdate>())
-                {
-                    del.set_lifetime_range(sim, ctx, min_frames, max_frames);
-                }
-            });
-        }
+        SimContext::set_deletion_lifetime(self, owner, min_frames, max_frames)
     }
         fn grant_stealth(&mut self, owner: ObjectSlot) { SimContext::grant_stealth(self, owner) }
         fn set_passengers_allowed_to_fire(&mut self, owner: ObjectSlot, allowed: Bool) {
@@ -6302,93 +5976,35 @@ impl SimApi for SimContext {
     fn retract_power_plant(&mut self, owner: ObjectSlot) {
         self.extend_rods(owner, FALSE);
     }
-
-    fn set_dock_open(&mut self, owner: ObjectSlot, open: Bool) {
-        let Some(ds) = self.dock_slot(owner) else {
-            return;
-        };
-        let _ = self.dispatch_module(ds, |m, _, _| {
-            if let Some(d) = m.as_dock_mut() {
-                d.set_dock_open(open);
-            }
-        });
+        fn set_dock_open(&mut self, owner: ObjectSlot, open: Bool) {
+        SimContext::set_dock_open(self, owner, open)
     }
-
-    fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool) {
-        let Some(ds) = self.dock_slot(owner) else {
-            return;
-        };
-        let _ = self.dispatch_module(ds, |m, sim, ctx| {
-            if let Some(d) = m.as_dock_mut() {
-                d.set_dock_crippled(sim, ctx, crippled);
-            }
-        });
+        fn set_dock_crippled(&mut self, owner: ObjectSlot, crippled: Bool) {
+        SimContext::set_dock_crippled(self, owner, crippled)
     }
-
-    fn with_parking_place(
+        fn with_parking_place(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn ParkingPlaceFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
-        let Some(ps) = self.world.objects.get(owner).and_then(|o| o.parking_slot) else {
-            return FALSE;
-        };
-        Bool::from(self.dispatch_parking(ps, |parking, sim, ctx| f(parking, sim, ctx)).is_some())
+        SimContext::with_parking_place(self, owner, f)
     }
-
-    fn with_dock(
+        fn with_dock(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn DockFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
-        let Some(ds) = self.dock_slot(owner) else {
-            return FALSE;
-        };
-        self.dispatch_module(ds, |m, sim, ctx| match m.as_dock_mut() {
-            Some(dock) => {
-                f(dock, sim, ctx);
-                TRUE
-            }
-            None => FALSE,
-        })
-        .unwrap_or(FALSE)
+        SimContext::with_dock(self, owner, f)
     }
-
-    fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
-        let Some(index) = self.controlling_player(team_id) else {
-            return Vec::new();
-        };
-        let world = &mut self.world;
-        let Some(player) = world.players.player_mut(index) else {
-            return Vec::new();
-        };
-        let list = if warehouses != FALSE {
-            &mut player.supply_warehouses
-        } else {
-            &mut player.supply_centers
-        };
-        list.retain(|&id| world.objects.slot_by_id(id).is_some());
-        list.clone()
+        fn live_supply_docks(&mut self, team_id: TeamId, warehouses: Bool) -> Vec<ObjectId> {
+        SimContext::live_supply_docks(self, team_id, warehouses)
     }
-
-    fn with_supply_truck(
+        fn with_supply_truck(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn SupplyTruckAiFacet, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
-        let Some(ai) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return FALSE;
-        };
-        self.dispatch_module(ai, |m, sim, ctx| {
-            match m.as_ai_mut().and_then(|ai| ai.supply_truck()) {
-                Some(truck) => {
-                    f(truck, sim, ctx);
-                    TRUE
-                }
-                None => FALSE,
-            }
-        })
-        .unwrap_or(FALSE)
+        SimContext::with_supply_truck(self, owner, f)
     }
         fn add_money_earned(&mut self, team_id: TeamId, amount: Int) {
         SimContext::add_money_earned(self, team_id, amount)
@@ -6629,44 +6245,14 @@ impl SimApi for SimContext {
             }
         }
     }
-
-    fn dispatch_on_collide(
+        fn dispatch_on_collide(
         &mut self,
         owner: ObjectSlot,
         other: Option<ObjectSlot>,
         loc: Option<&Coord3D>,
         normal: Option<&Coord3D>,
     ) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::COLLIDE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            // Tested before each module, in case a collide module sets it.
-            if self.world.objects.get(owner).is_some_and(|o| {
-                o.status.test(ObjectStatusType::NoCollisions.as_i32()) != FALSE
-            }) {
-                break;
-            }
-            // `PhysicsBehavior` keeps its members on the object, so it also answers
-            // from inside its own update (the landing collision). A
-            // `RailroadBehavior` has those members too but overrides `onCollide`
-            // (and ignores the landing collision, which has no other object).
-            if physics_update::physics(self, owner).is_some_and(|p| p.mod_slot == ms)
-                && self.world.objects.get(owner).is_some_and(|o| o.railroad.is_none())
-            {
-                physics_update::on_collide(self, owner, other, loc, normal);
-                continue;
-            }
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(c) = m.as_collide_mut() {
-                    c.on_collide(sim, ctx, other, loc, normal);
-                }
-            });
-        }
+        SimContext::dispatch_on_collide(self, owner, other, loc, normal)
     }
 
     fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
@@ -6752,19 +6338,8 @@ impl SimApi for SimContext {
         fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         SimContext::set_demoralized(self, owner, frames)
     }
-
-    fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.supply_dropzone_resets.push(id);
-        }
-        // `findUpdateModule("OCLUpdate")->resetTimer()`.
-        if let Some(ms) = self.module_by_name(owner, "OCLUpdate") {
-            let _ = self.dispatch_module(ms, |m, sim, _| {
-                if let Some(ocl) = m.as_any_mut().and_then(|a| a.downcast_mut::<OclUpdate>()) {
-                    ocl.reset_timer(sim);
-                }
-            });
-        }
+        fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
+        SimContext::reset_supply_dropzone_timer(self, owner)
     }
         fn eject_pilot_dying(&mut self, owner: ObjectSlot) { SimContext::eject_pilot_dying(self, owner) }
         fn update_upgrade_modules(&mut self, owner: ObjectSlot) {
@@ -6959,60 +6534,27 @@ impl SimApi for SimContext {
         fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
         SimContext::set_body_indestructible(self, owner, indestructible)
     }
-
-    fn with_bridge_scaffold(
+        fn with_bridge_scaffold(
         &mut self,
         owner: ObjectSlot,
         f: &mut dyn FnMut(&mut dyn BridgeScaffoldFacet),
     ) {
-        self.with_scaffold_facet(owner, f);
+        SimContext::with_bridge_scaffold(self, owner, f)
     }
 
     fn restore_bridge_record(&mut self, pos: &Coord3D, id: ObjectId, towers: [ObjectId; 4]) {
         self.restore_bridge_links(pos, id, towers);
     }
-
-    fn reserve_parking_space(
+        fn reserve_parking_space(
         &mut self,
         airfield: ObjectSlot,
         aircraft_id: ObjectId,
         offset: Real,
     ) -> Option<ParkingPlaceInfo> {
-        let ps = self.world.objects.get(airfield).and_then(|o| o.parking_slot)?;
-        let airfield_id = self
-            .world
-            .objects
-            .id_of(airfield)
-            .unwrap_or(ObjectId::INVALID);
-        let mut info = ParkingPlaceInfo::default();
-        let reserved = self
-            .dispatch_parking(ps, |pp, sim, ctx| {
-                pp.reserve_space(sim, ctx, aircraft_id, offset, Some(&mut info))
-            })
-            .unwrap_or(FALSE);
-        if reserved != FALSE {
-            self.world
-                .parking_reservations
-                .insert(aircraft_id, airfield_id);
-            Some(info)
-        } else {
-            None
-        }
+        SimContext::reserve_parking_space(self, airfield, aircraft_id, offset)
     }
-
-    fn release_parking_space(&mut self, airfield: ObjectSlot, aircraft_id: ObjectId) {
-        self.world.parking_reservations.remove(&aircraft_id);
-        let Some(ps) = self.world.objects.get(airfield).and_then(|o| o.parking_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(ps) {
-            let _ = self
-                .world
-                .modules
-                .push_deferred_op(ps, DeferredSelfOp::ParkingRelease(aircraft_id));
-            return;
-        }
-        let _ = self.dispatch_parking(ps, |pp, sim, ctx| pp.release_space(sim, ctx, aircraft_id));
+        fn release_parking_space(&mut self, airfield: ObjectSlot, aircraft_id: ObjectId) {
+        SimContext::release_parking_space(self, airfield, aircraft_id)
     }
         fn notify_spawn_slave_died(
         &mut self,
@@ -7200,26 +6742,13 @@ impl SimApi for SimContext {
     ) -> Bool {
         SimContext::with_contain(self, container, f)
     }
-
-    fn with_behavior_named(
+        fn with_behavior_named(
         &mut self,
         owner: ObjectSlot,
         name: &str,
         f: &mut dyn FnMut(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext),
     ) -> Bool {
-        let Some(key) = self.rules.name_keys.lookup_key(name) else {
-            return FALSE;
-        };
-        let found = self.behavior_slots(owner).into_iter().find(|&ms| {
-            self.world
-                .modules
-                .payload(ms)
-                .is_some_and(|p| p.module_name_key() == key)
-        });
-        let Some(ms) = found else {
-            return FALSE;
-        };
-        Bool::from(self.dispatch_module(ms, |m, sim, ctx| f(m, sim, ctx)).is_ok())
+        SimContext::with_behavior_named(self, owner, name, f)
     }
         fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
         SimContext::pathfinder_reseat_unit(self, owner)
