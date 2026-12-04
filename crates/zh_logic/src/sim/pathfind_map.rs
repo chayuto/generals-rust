@@ -11,7 +11,7 @@
 use zh_common::math::{Coord3D, ICoord2D, Region3D};
 use zh_common::types::{Int, ObjectId, Real, Relationship, FALSE};
 
-use super::{partition_object, SimApi, SimContext, SimView};
+use super::{partition_object, SimApi, SimContext};
 use crate::spatial::partition_query::{DistanceCalculationType, QueryCenter};
 use crate::arena::ObjectSlot;
 use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};

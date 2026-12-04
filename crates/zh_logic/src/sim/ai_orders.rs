@@ -14,6 +14,7 @@ use crate::combat::locomotor_set::LocomotorSetType;
 use crate::combat::WhichTurretType;
 use crate::modules::module::AiUpdateFacet;
 use crate::modules::module::SpawnBehaviorFacet;
+use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::ai_update::{AiCall, AiCommandParms, AiCommandType, ProjectileCall};
 use crate::modules::update::physics_update::{self};
 use crate::modules::update::prone_update::ProneUpdate;
@@ -1993,6 +1994,29 @@ impl SimContext {
     pub(super) fn leave_ai_group(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             crate::ai::ai_group::leave_group(self, id);
+        }
+    }
+
+    /// `AIUpdateInterface::setAttitude`.
+    pub(crate) fn write_ai_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
+        let Some(obj) = self.world.objects.get_mut(owner) else {
+            return;
+        };
+        obj.ai_attitude = attitude;
+        let Some(ai_ms) = obj.ai_slot else {
+            return;
+        };
+        if let Some(ai) = self
+            .resident_state_mut(ai_ms)
+            .and_then(|state| state.downcast_mut::<AiUpdate>())
+        {
+            ai.attitude = attitude;
+        } else if !self.world.modules.is_executing(ai_ms) {
+            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+                if let Some(ai) = m.as_ai_mut() {
+                    ai.set_attitude(attitude);
+                }
+            });
         }
     }
 }
