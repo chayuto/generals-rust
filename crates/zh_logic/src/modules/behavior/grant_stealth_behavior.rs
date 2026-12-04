@@ -102,6 +102,14 @@ impl GrantStealthBehavior {
             return;
         }
         sim.receive_stealth_grant(target, TRUE, 0);
+        // `draw->flashAsSelected()` of an object with a stealth update.
+        if let Some(id) = sim
+            .object(target)
+            .filter(|o| o.stealth_slot.is_some())
+            .map(|o| o.id)
+        {
+            sim.client().on_drawable_flash(id, None);
+        }
     }
 }
 

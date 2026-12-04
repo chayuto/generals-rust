@@ -508,6 +508,9 @@ pub trait ClientSink: Send {
         _expiration_frame: UnsignedInt,
     ) {
     }
+    /// `Drawable::flashAsSelected`: the drawable of `id` flashes, in `color` (red, green and blue
+    /// from 0 to 1) or, with none, the way a selection flashes.
+    fn on_drawable_flash(&mut self, _id: ObjectId, _color: Option<[Real; 3]>) {}
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -9724,6 +9727,10 @@ impl SimApi for SimContext {
         });
         if kick_out {
             self.contain_remove_all(owner, TRUE);
+        }
+        // `Object::defect`: the new recruit flashes (the first of the flashes the helper cues).
+        if let Some(id) = self.world.objects.id_of(owner) {
+            self.client.on_drawable_flash(id, None);
         }
         self.defect_parked_and_mines(owner, new_team, detection_frames);
     }

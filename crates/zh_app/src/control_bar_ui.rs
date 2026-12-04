@@ -381,6 +381,16 @@ impl ControlBarUi {
         self
     }
 
+    /// `InGameUI::message` of a label of the string table, with the one name it takes (the
+    /// player of `GUI:BeaconPlaced`) filled in.
+    pub fn in_game_message(&mut self, label: &str, name: Option<&str>, frame: u32) {
+        let text = match name {
+            Some(n) => self.text.text.format_one(label, "%ls", n),
+            None => self.text.text.fetch(label),
+        };
+        self.in_game_ui.message(&text, frame);
+    }
+
     /// The named timer part of the in game UI for one frame: the scripts' timer actions since the
     /// last call (`addNamedTimer` with `TheGameText->fetch` of the label, `removeNamedTimer`,
     /// `showNamedTimerDisplay`), then each line from its counter (`counter` is

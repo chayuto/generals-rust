@@ -356,6 +356,10 @@ pub struct App<L: Logic> {
     pub view: TacticalView,
     /// The scripts' camera and input lock.
     pub script_client: crate::script_ui::ScriptClient,
+    /// Drawables the logic asked to flash (`Drawable::flashAsSelected`), for the next client frame.
+    pending_flashes: Vec<(zh_common::types::ObjectId, Option<[f32; 3]>)>,
+    /// How many of `SimWorld::beacon_events` have been shown.
+    beacon_events_seen: usize,
     /// How many of the script client's popups have been shown.
     popups_shown: usize,
     pub ui: UiState,
@@ -425,6 +429,8 @@ impl<L: Logic> App<L> {
             pacer,
             view,
             script_client: crate::script_ui::ScriptClient::default(),
+            beacon_events_seen: 0,
+            pending_flashes: Vec::new(),
             popups_shown: 0,
             ui: UiState::default(),
             input: InputChain::new(w, h),
@@ -781,11 +787,18 @@ impl<L: Logic> App<L> {
     /// `SelectionFlashHouseColor` is on, saturated by `SelectionFlashSaturationFactor`.
     fn flash_new_selection(&mut self) {
         let ids = std::mem::take(&mut self.ui.newly_selected);
+        let asked = std::mem::take(&mut self.pending_flashes);
         let Some(sim) = self.logic.sim() else {
             return;
         };
+        // A flash with a colour plays that colour; without one it is the selection's.
+        let ids: Vec<(zh_common::types::ObjectId, Option<[f32; 3]>)> = ids
+            .into_iter()
+            .map(|id| (id, None))
+            .chain(asked)
+            .collect();
         let global = &sim.rules.global_data;
-        for id in ids {
+        for (id, given) in ids {
             let Some(rec) = sim
                 .world
                 .objects
@@ -801,7 +814,7 @@ impl<L: Logic> App<L> {
                 global.selection_flash_house_color != zh_common::types::FALSE,
                 global.selection_flash_saturation_factor,
             );
-            self.client.flash_as_selected(id, peak);
+            self.client.flash_as_selected(id, given.unwrap_or(peak));
         }
     }
 
@@ -841,6 +854,37 @@ impl<L: Logic> App<L> {
         self.sound_commands_seen = self.sent.len();
     }
 
+    /// What `GameLogic::onPlaceBeacon` told the client since the last call: the in game messages
+    /// (`GUI:TooManyBeacons`, `GUI:BeaconPlacementFailed`, `GUI:BeaconPlaced` with the player's
+    /// name). The sounds, the radar event and the EVA line are not played.
+    fn show_beacon_events(&mut self) {
+        use zh_logic::sim::BeaconEvent;
+        let frame = self.logic.frame();
+        let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) else {
+            return;
+        };
+        let events = &sim.world.beacon_events;
+        let from = self.beacon_events_seen.min(events.len());
+        self.beacon_events_seen = events.len();
+        for event in &events[from..] {
+            match event {
+                BeaconEvent::TooMany { .. } => bar.in_game_message("GUI:TooManyBeacons", None, frame),
+                BeaconEvent::PlacementFailed { .. } => {
+                    bar.in_game_message("GUI:BeaconPlacementFailed", None, frame)
+                }
+                BeaconEvent::Placed { player, .. } => {
+                    let name = sim
+                        .world
+                        .players
+                        .player(*player)
+                        .map(|p| String::from_utf16_lossy(&p.display_name))
+                        .unwrap_or_default();
+                    bar.in_game_message("GUI:BeaconPlaced", Some(&name), frame)
+                }
+            }
+        }
+    }
+
     /// The scripts' camera moves and input lock, then the move in progress by `dt` seconds.
     fn run_script_client(&mut self, dt: f32) {
         if let Some(sv) = self.logic.script_ui() {
@@ -874,6 +918,7 @@ impl<L: Logic> App<L> {
             };
             bar.run_named_timers(timers, frame, &counter);
         }
+        self.show_beacon_events();
         // `InGameUI::popupMessage` for each message the scripts asked for since.
         if let Some(bar) = self.control_bar.as_mut() {
             while let Some(p) = self.script_client.popups.get(self.popups_shown) {
@@ -900,6 +945,9 @@ impl<L: Logic> App<L> {
             let _t = zh_client_core::prof::scope("  effects");
             effects.update(sim, &self.client, &mut models.assets, frame);
             // A flood wave reached the end of its path: `TheRadar->refreshTerrain`.
+            for (id, color) in std::mem::take(&mut effects.flashes) {
+                self.pending_flashes.push((id, color));
+            }
             if std::mem::take(&mut effects.radar_refresh) {
                 if let Some(radar) = self.radar.as_mut() {
                     radar.refresh_terrain(sim, self.scene.as_ref());

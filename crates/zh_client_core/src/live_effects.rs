@@ -73,6 +73,11 @@ pub enum ClientEvent {
     },
     /// `on_wave_guide`.
     WaveGuide { guide: ObjectId, event: WaveEvent },
+    /// `on_drawable_flash`.
+    Flash {
+        id: ObjectId,
+        color: Option<[Real; 3]>,
+    },
 }
 
 /// A [`zh_logic::sim::WaveGuideEvent`] kept past the call.
@@ -115,6 +120,10 @@ pub struct EventQueue(Arc<Mutex<Vec<ClientEvent>>>); // determinism-ok: client-s
 struct EventSink(EventQueue);
 
 impl ClientSink for EventSink {
+    fn on_drawable_flash(&mut self, id: ObjectId, color: Option<[Real; 3]>) {
+        self.push(ClientEvent::Flash { id, color });
+    }
+
     fn on_wave_guide(&mut self, guide: ObjectId, event: &zh_logic::sim::WaveGuideEvent<'_>) {
         use zh_logic::sim::WaveGuideEvent as W;
         let event = match event {
@@ -270,6 +279,9 @@ pub struct LiveEffects {
     /// A wave reached the end of its path: the radar's terrain is to be read again
     /// (`TheRadar->refreshTerrain`). The app takes it with `std::mem::take`.
     pub radar_refresh: bool,
+    /// The drawables the logic asked to flash (`Drawable::flashAsSelected`), until the app takes
+    /// them with `std::mem::take`.
+    pub flashes: Vec<(ObjectId, Option<[Real; 3]>)>,
 }
 
 /// The ground and the shroud as the particle systems ask for them.
@@ -411,6 +423,7 @@ impl LiveEffects {
             flood: crate::flood_water::FloodWater::default(),
             wave_sprays: BTreeMap::new(),
             radar_refresh: false,
+            flashes: Vec::new(),
         }
     }
 
@@ -548,8 +561,12 @@ impl LiveEffects {
                 is_detonation,
             } = event
             else {
-                if let ClientEvent::WaveGuide { guide, event } = event {
-                    self.wave_event(sim, frame, guide, event);
+                match event {
+                    ClientEvent::WaveGuide { guide, event } => {
+                        self.wave_event(sim, frame, guide, event)
+                    }
+                    ClientEvent::Flash { id, color } => self.flashes.push((id, color)),
+                    ClientEvent::WeaponFire { .. } => {}
                 }
                 continue;
             };
@@ -807,6 +824,27 @@ impl LiveEffects {
 mod tests {
     use super::*;
     use zh_common::ini::{IniLoadType, IniReader};
+
+    #[test]
+    fn a_drawable_flash_the_logic_asks_for_reaches_the_queue_with_its_colour() {
+        let queue = EventQueue::new();
+        let mut sink = queue.sink();
+        sink.on_drawable_flash(ObjectId(7), None);
+        sink.on_drawable_flash(ObjectId(8), Some([1.0, 1.0, 1.0]));
+        assert_eq!(
+            queue.drain(),
+            vec![
+                ClientEvent::Flash {
+                    id: ObjectId(7),
+                    color: None
+                },
+                ClientEvent::Flash {
+                    id: ObjectId(8),
+                    color: Some([1.0, 1.0, 1.0])
+                },
+            ]
+        );
+    }
 
     #[test]
     fn particle_sys_bones_of_a_state_are_read_and_copied_from_the_default() {

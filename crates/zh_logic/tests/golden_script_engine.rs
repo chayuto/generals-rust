@@ -1535,7 +1535,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 285);
+    assert_eq!(PORTED_ACTIONS.len(), 288);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

@@ -447,8 +447,8 @@ impl SimCommands<'_> {
                 .push(BeaconEvent::PlacementFailed { player, pos });
             return;
         };
-        // `Player::countObjectsByThingTemplate( 1, &thing, false, &count )`: under construction
-        // objects are left out.
+        // `Player::countObjectsByThingTemplate( 1, &thing, false, &count )`: objects under
+        // construction do not count.
         let count = sim
             .player_object_slots(player)
             .into_iter()
