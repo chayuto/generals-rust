@@ -5261,6 +5261,7 @@ impl SimContext {
                 mut current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(body_slot)
@@ -5299,6 +5300,7 @@ impl SimContext {
                             current_subdual_damage,
                             subdued,
                             last_damage_ts,
+                            last_damage_source,
                             last_healing_ts,
                             armor_set_bits,
                         },
@@ -5344,6 +5346,7 @@ impl SimContext {
                                 current_subdual_damage,
                                 subdued,
                                 last_damage_ts,
+                                last_damage_source,
                                 last_healing_ts,
                                 armor_set_bits,
                             },
@@ -7047,7 +7050,15 @@ impl SimView for SimContext {
 
     fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
         let bs = self.world.objects.get(owner)?.body_slot?;
-        let body = self.world.modules.payload(bs)?.as_body()?;
+        let Some(body) = self.world.modules.payload(bs).and_then(|p| p.as_body()) else {
+            // The body is out of its slot while it dispatches its own death.
+            return match self.world.modules.sidecar(bs) {
+                ModuleSidecar::Body { last_damage_source, last_damage_ts, .. } => {
+                    Some((last_damage_source, last_damage_ts))
+                }
+                _ => None,
+            };
+        };
         let source = body.get_last_damage_info()?.input.source_id;
         Some((source, body.get_last_damage_timestamp()?))
     }
@@ -8341,6 +8352,10 @@ impl SimContext {
                         let Some(o) = self.world.objects.get(other) else {
                             return false;
                         };
+                        // Riders are taken to be out of the (never built) partition.
+                        if o.contained_by.is_some() {
+                            return false;
+                        }
                         let opos = o.thing.get_position();
                         let dx = opos.x - pos.x;
                         let dy = opos.y - pos.y;
@@ -8363,12 +8378,11 @@ impl SimContext {
                 if Some(other) == options.ignore_object || Some(other) == options.source_to_path_to_dest {
                     continue;
                 }
+                // A rider of an enclosing container left the partition when it went in;
+                // a parachute's rider did not, and blocks the spot (generated game g1_015).
                 let Some(o) = self.world.objects.get(other) else {
                     continue;
                 };
-                if o.contained_by.is_some() {
-                    continue;
-                }
                 if let Some(rel_slot) = options.relationship_object {
                     let rel = self.player_relationship(rel_slot, other);
                     let is_unit = o
@@ -9894,6 +9908,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 mut armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -9921,6 +9936,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
@@ -9982,6 +9998,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -10021,6 +10038,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
@@ -11060,6 +11078,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -11085,6 +11104,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
@@ -16784,5 +16804,51 @@ mod tests {
         sim.update_partition();
         assert!(sim.world.objects.get(hulk).is_some_and(ObjectRecord::is_destroyed));
         assert_eq!(sim.find_position_around(&center, &opts), None);
+    }
+
+    /// `PartitionManager::tryPosition` has no test for containment: a rider still in the
+    /// partition (a parachute's, `ParachuteContain::isEnclosingContainerFor` is FALSE)
+    /// blocks the spot, as a tank dropped by a parachute blocks a salvage crate in
+    /// generated game g1_015. An enclosed rider left the partition and does not.
+    #[test]
+    fn find_position_around_is_blocked_by_a_rider_still_in_the_partition() {
+        for (registered, want_blocked) in [(TRUE, true), (FALSE, false)] {
+            let mut sim = SimContext::new();
+            sim.init_partition(
+                20.0,
+                Region3D {
+                    lo: Coord3D::new(0.0, 0.0, 0.0),
+                    hi: Coord3D::new(200.0, 200.0, 100.0),
+                },
+            );
+            let center = Coord3D::new(100.0, 100.0, 0.0);
+            let opts = FindPositionOptions {
+                flags: FPF_NONE,
+                min_radius: 0.0,
+                max_radius: 0.0,
+                start_angle: Some(0.0),
+                ..FindPositionOptions::default()
+            };
+            let geom = GeometryInfo::new(GeometryType::Sphere, TRUE, 10.0, 10.0, 10.0);
+            let status = ObjectStatusMaskType::new();
+            let chute = sim.spawn_object_with_status(
+                ThingTemplateId(1),
+                TeamId(1),
+                Coord3D::new(10.0, 10.0, 0.0),
+                0.0,
+                status.clone(),
+            );
+            let rider =
+                sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), center, 0.0, status);
+            SimApi::set_geometry_info(&mut sim, rider, &geom);
+            SimApi::set_contained_by(&mut sim, rider, Some(chute));
+            SimApi::set_in_partition(&mut sim, rider, registered);
+            sim.update_partition();
+            assert_eq!(
+                sim.find_position_around(&center, &opts).is_none(),
+                want_blocked,
+                "rider in the partition: {registered}"
+            );
+        }
     }
 }

@@ -168,6 +168,9 @@ pub enum ModuleSidecar {
         current_subdual_damage: Real,
         subdued: Bool,
         last_damage_ts: UnsignedInt,
+        /// `m_lastDamageInfo.in.m_sourceID`, which `CreateObjectDie` reads while the body
+        /// dispatches its own death.
+        last_damage_source: ObjectId,
         last_healing_ts: UnsignedInt,
         armor_set_bits: u8,
     },
