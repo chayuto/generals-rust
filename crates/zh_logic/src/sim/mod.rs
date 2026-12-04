@@ -13010,6 +13010,7 @@ impl SimApi for SimContext {
         self.world
             .selected_objects
             .push((id, create_new, player_mask, local));
+        crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
     }
 
     fn ai_get_healed(
