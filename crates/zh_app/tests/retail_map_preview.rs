@@ -143,5 +143,23 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
         changed > area / 4,
         "the picture drew over {changed} of {area} pixels"
     );
+
+    // The mouse over a marker shows its tooltip (`MapSelectorTooltip`).
+    p.shell.data.previews.insert(win, view.clone());
+    let (mx, my) = view
+        .tech
+        .first()
+        .map(|&(x, y)| (x, y, "TOOLTIP:TechBuilding"))
+        .or_else(|| view.supply.first().map(|&(x, y)| (x, y, "TOOLTIP:SupplyDock")))
+        .map(|(x, y, _)| (wx + x + 7, wy + y + 7))
+        .expect("the map has a marker");
+    p.input(InputEvent::MouseMove { x: mx, y: my });
+    frames(&mut p, 30);
+    let _ = pixels(&mut p, &renderer);
+    let tip = p.shell.tooltip_shown().expect("a tooltip over the marker");
+    assert!(!tip.is_empty() && !tip.starts_with("TOOLTIP:"), "{tip}");
+    p.input(InputEvent::MouseMove { x: wx + 1, y: wy + 1 });
+    frames(&mut p, 5);
+    assert_ne!(p.shell.tooltip_shown(), Some(tip));
     let _ = std::fs::remove_dir_all(&dir);
 }

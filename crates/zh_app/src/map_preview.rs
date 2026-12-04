@@ -20,7 +20,7 @@
 //! The `UnknownMap` image stands in for a picture that is missing, and fills the window when no
 //! map is chosen.
 //!
-//! Not done: the tooltip over a marker (`MapSelectorTooltip`).
+//! The tooltip over a marker is [`marker_tooltip`] (`MapSelectorTooltip`).
 
 use zh_client_core::window::WindowManager;
 
@@ -51,6 +51,30 @@ pub struct PreviewView {
 
 /// `SUPPLY_TECH_SIZE`: the edge of a marker in pixels.
 pub const SUPPLY_TECH_SIZE: i32 = 15;
+
+/// `MapSelectorTooltip`: the label of the tooltip of the marker the mouse is over, if any. The
+/// markers are `SUPPLY_TECH_SIZE` squares at `view`'s offsets from `window` (the window's screen
+/// position); the edges are exclusive, tech buildings are tried first, and the first supply
+/// marker hit wins.
+pub fn marker_tooltip(
+    view: &PreviewView,
+    window: (i32, i32),
+    mouse: (i32, i32),
+) -> Option<&'static str> {
+    let over = |&(mx, my): &(i32, i32)| {
+        mouse.0 > window.0 + mx
+            && mouse.0 < window.0 + mx + SUPPLY_TECH_SIZE
+            && mouse.1 > window.1 + my
+            && mouse.1 < window.1 + my + SUPPLY_TECH_SIZE
+    };
+    if view.tech.iter().any(over) {
+        Some("TOOLTIP:TechBuilding")
+    } else if view.supply.iter().any(over) {
+        Some("TOOLTIP:SupplyDock")
+    } else {
+        None
+    }
+}
 
 /// `positionAdditionalImages`: where the tech and supply markers go in a window of `size`
 /// showing `map`, as the top left corners relative to the window. The reference builds each list
@@ -216,6 +240,26 @@ mod tests {
             tech: tech.to_vec(),
             supply: supply.to_vec(),
         }
+    }
+
+    #[test]
+    fn a_marker_has_a_tooltip_inside_its_edges_tech_before_supply() {
+        let mut view = PreviewView {
+            window: "MapWindow".into(),
+            map: "Synthetic".into(),
+            extent: (1000.0, 1000.0),
+            tech: vec![(10, 10)],
+            supply: vec![(10, 10), (60, 20)],
+            no_map: false,
+        };
+        // The window is at (100, 50): the tech marker covers x 110..125, y 60..75, edges out.
+        assert_eq!(marker_tooltip(&view, (100, 50), (115, 65)), Some("TOOLTIP:TechBuilding"));
+        assert_eq!(marker_tooltip(&view, (100, 50), (110, 65)), None);
+        assert_eq!(marker_tooltip(&view, (100, 50), (125, 65)), None);
+        assert_eq!(marker_tooltip(&view, (100, 50), (170, 80)), Some("TOOLTIP:SupplyDock"));
+        assert_eq!(marker_tooltip(&view, (100, 50), (150, 150)), None);
+        view.tech.clear();
+        assert_eq!(marker_tooltip(&view, (100, 50), (115, 65)), Some("TOOLTIP:SupplyDock"));
     }
 
     #[test]
