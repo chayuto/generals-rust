@@ -536,7 +536,7 @@ fn save_and_continue(
     let fs = mount_game_archives(&OsDiskFileHost, dirs.0);
     let full = *reference.keys().next_back().expect("checkpoints");
     // `ZH_GEN_SAVE_FRAMES=a,b,c` and `ZH_GEN_SAVE_UNTIL=n` shorten a run being debugged.
-    let env_number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
+    let env_number = |name: &str| -> Option<u32> { std::env::var(name).ok().and_then(|v| v.parse().ok()) };
     let last = env_number("ZH_GEN_SAVE_UNTIL").unwrap_or(full);
     let frames: Vec<u32> = match std::env::var("ZH_GEN_SAVE_FRAMES") {
         Ok(list) => list.split(',').filter_map(|n| n.parse().ok()).collect(),
