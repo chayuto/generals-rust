@@ -14,6 +14,7 @@ mod pathfind_map;
 mod player_commands;
 mod player_update;
 mod production;
+mod ai_orders;
 mod containers;
 mod partition_queries;
 mod shroud_vision;
@@ -59,13 +60,10 @@ use crate::modules::{
 use crate::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use crate::ai::seams::{NoPathServices, PathServices, SharedAiSeams};
-use crate::modules::module::AiUpdateFacet;
 use crate::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use crate::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
 use crate::modules::update::special_ability_update::{AbilityFeedback, SpecialAbilityUpdateModuleData};
 use crate::rules::command_button::{CommandButtonId, CommandStore, ControlBarOverrideKey};
-use crate::modules::module::SpawnBehaviorFacet;
-use crate::modules::update::prone_update::ProneUpdate;
 use crate::object::experience_tracker::{ExperienceParentAccess, ExperienceTrackerState};
 use crate::object::thing::{make_align_to_normal_matrix, Thing, ThingTerrainAccess};
 use crate::object::thing_factory::ThingFactory;
@@ -3667,35 +3665,6 @@ impl SimContext {
         self.world.players.player(self.player_index_for_team(team_id))
     }
 
-    /// The test's answers for this object's weapons, if it gave any.
-    fn scripted_attack_ability(&self, owner: ObjectSlot) -> Option<AttackAbility> {
-        let id = self.world.objects.id_of(owner)?;
-        self.world.attack_abilities.get(&id).copied()
-    }
-
-    /// `aiDoCommand` for a caller outside the world (`AIGroup`). `false` for an
-    /// object without a resident AI module.
-    pub(crate) fn deliver_ai_command(&mut self, owner: ObjectSlot, parms: AiCommandParms) -> bool {
-        self.call_ai(owner, &AiCall::Command(parms))
-    }
-
-    /// `AIUpdateInterface::joinTeam` from the AI player ready-team transition.
-    pub fn ai_join_team(&mut self, owner: ObjectSlot) {
-        let _ = self.call_ai(owner, &AiCall::JoinTeam);
-    }
-
-    /// `AIUpdateInterface::aiDock` from `AIPlayer::onUnitProduced` / `queueSupplyTruck`.
-    pub fn ai_dock(
-        &mut self,
-        owner: ObjectSlot,
-        target_id: ObjectId,
-        cmd_source: CommandSourceType,
-    ) {
-        let mut parms = AiCommandParms::new(AiCommandType::Dock, cmd_source);
-        parms.obj = Some(target_id);
-        let _ = self.deliver_ai_command(owner, parms);
-    }
-
     /// The first lines of `Object::setTeam`: `team`, or the neutral player's default team
     /// (player 0) if `team`'s controlling player is not `isPlayerActive`.
     fn team_unless_player_inactive(&self, team: TeamId) -> TeamId {
@@ -3778,129 +3747,6 @@ impl SimContext {
             let _ = self.dispatch_module(ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_attitude(attitude);
-                }
-            });
-        }
-    }
-
-    /// Delivers `call` to the owner's AI if that is a resident module with a
-    /// command entry. `false` for module stand-ins.
-    pub(crate) fn call_ai(&mut self, owner: ObjectSlot, call: &AiCall) -> bool {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return false;
-        };
-        let Some(entry) = self
-            .world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.ai_call_entry())
-        else {
-            return false;
-        };
-        let ctx = self.world.modules.meta(ms).context(ms);
-        entry(self, ctx, call);
-        true
-    }
-
-    /// The projectile entry of a resident AI module; `None` when the module in `ms`
-    /// is not one.
-    fn call_ai_projectile(&mut self, ms: ModuleSlot, call: &ProjectileCall<'_>) -> Option<Bool> {
-        let entry = self
-            .world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.ai_projectile_entry())?;
-        let ctx = self.world.modules.meta(ms).context(ms);
-        Some(entry(self, ctx, call))
-    }
-
-    /// [`Self::call_ai`] with a command.
-    fn command_ai(
-        &mut self,
-        owner: ObjectSlot,
-        cmd: AiCommandType,
-        cmd_source: CommandSourceType,
-        fill: impl FnOnce(&SimContext, &mut AiCommandParms),
-    ) -> bool {
-        let mut parms = AiCommandParms::new(cmd, cmd_source);
-        fill(self, &mut parms);
-        self.call_ai(owner, &AiCall::Command(parms))
-    }
-
-    /// Records an order and sends it to a resident AI. `false`, and nothing
-    /// done, for an object with a stand-in record in place of an AI module.
-    fn resident_order(
-        &mut self,
-        owner: ObjectSlot,
-        order: &str,
-        cmd: AiCommandType,
-        cmd_source: CommandSourceType,
-        fill: impl FnOnce(&SimContext, &mut AiCommandParms),
-    ) -> bool {
-        let Some((obj_id, ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return false;
-        };
-        let resident = self
-            .world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.ai_call_entry())
-            .is_some();
-        if !resident {
-            return false;
-        }
-        self.world.ai_commands.push((obj_id, order.to_owned()));
-        self.command_ai(owner, cmd, cmd_source, fill)
-    }
-
-    /// Sends an order to the owner's AI module, which is where the AI port reacts to it.
-    #[track_caller]
-    fn order_ai(
-        &mut self,
-        owner: ObjectSlot,
-        order: &str,
-        f: impl FnOnce(&mut dyn AiUpdateFacet, &mut dyn SimApi, ModuleContext),
-    ) {
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world.ai_commands.push((obj_id, order.to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    f(ai, sim, ctx);
-                }
-            });
-        }
-    }
-
-    /// Runs `f` on the spawn behavior of an object whose spawns are its weapons.
-    #[track_caller]
-    fn with_weapon_slaves(
-        &mut self,
-        owner: ObjectSlot,
-        f: impl FnOnce(&mut dyn SpawnBehaviorFacet, &mut dyn SimApi),
-    ) {
-        if self.object_is_kind_of(owner, KindOfType::SpawnsAreTheWeapons) == FALSE {
-            return;
-        }
-        let Some(ss) = self.world.objects.get(owner).and_then(|o| o.spawn_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
-                if let Some(s) = m.as_spawn_behavior_mut() {
-                    f(s, sim);
                 }
             });
         }
@@ -5722,62 +5568,17 @@ impl SimView for SimContext {
         fn contain_apparent_controlling_player(&self, container: ObjectSlot, observer: Int) -> Option<Int> {
         SimContext::contain_apparent_controlling_player(self, container, observer)
     }
-
-    fn ai_is_idle(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or(TRUE, |ai| ai.is_idle())
+        fn ai_is_idle(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_idle(self, owner) }
+        fn ai_is_busy(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_busy(self, owner) }
+        fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
+        SimContext::spawn_may_self_task_ai(self, owner, max_self_taskers_ratio)
     }
-
-    fn ai_is_busy(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or(FALSE, |ai| ai.is_busy())
+        fn ai_is_moving(&self, owner: ObjectSlot) -> Bool { SimContext::ai_is_moving(self, owner) }
+        fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
+        SimContext::ai_current_state_id(self, owner)
     }
-
-    fn spawn_may_self_task_ai(&self, owner: ObjectSlot, max_self_taskers_ratio: Real) -> Option<Bool> {
-        let ms = self.world.objects.get(owner)?.spawn_slot?;
-        let spawn = self.world.modules.payload(ms)?.as_spawn_behavior()?;
-        let ctx = self.world.modules.meta(ms).context(ms);
-        Some(spawn.may_spawn_self_task_ai(self, ctx, max_self_taskers_ratio))
-    }
-
-    fn ai_is_moving(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or(FALSE, |ai| ai.is_moving())
-    }
-
-    fn ai_current_state_id(&self, owner: ObjectSlot) -> Int {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or(-1, |ai| ai.current_state_id())
-    }
-
-    fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .and_then(|ai| ai.attack_priority(self, victim))
+        fn ai_attack_priority(&self, owner: ObjectSlot, victim: ObjectSlot) -> Option<Int> {
+        SimContext::ai_attack_priority(self, owner, victim)
     }
 
     fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot> {
@@ -5801,45 +5602,17 @@ impl SimView for SimContext {
             .and_then(|m| m.as_special_power_update())
             .map_or(FALSE, |f| f.is_active())
     }
-
-    fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(object)
-            .and_then(|o| o.countermeasures_slot)
-            .and_then(|slot| self.world.modules.payload(slot))
-            .and_then(|m| m.as_countermeasures())
-            .map_or(FALSE, |f| f.is_active())
+        fn has_countermeasures(&self, object: ObjectSlot) -> Bool {
+        SimContext::has_countermeasures(self, object)
     }
-
-    fn object_jet_ai(&self, owner: ObjectSlot) -> Option<JetAiState> {
-        let obj = self.world.objects.get(owner)?;
-        obj.behaviors.iter().find_map(|&(ms, _)| {
-            self.world.modules.payload(ms)?.as_ai()?.jet_ai()
-        })
+        fn object_jet_ai(&self, owner: ObjectSlot) -> Option<JetAiState> {
+        SimContext::object_jet_ai(self, owner)
     }
-
-    fn ai_turret_for_cur_weapon(&self, owner: ObjectSlot) -> WhichTurretType {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return WhichTurretType::Invalid;
-        };
-        let Some(ai) = self.world.modules.payload(ms).and_then(|m| m.as_ai()) else {
-            return WhichTurretType::Invalid;
-        };
-        let ctx = self.world.modules.meta(ms).context(ms);
-        ai.which_turret_for_cur_weapon(self, ctx)
+        fn ai_turret_for_cur_weapon(&self, owner: ObjectSlot) -> WhichTurretType {
+        SimContext::ai_turret_for_cur_weapon(self, owner)
     }
-
-    fn ai_turret_in_natural_position(&self, owner: ObjectSlot, turret: WhichTurretType) -> Bool {
-        let under_construction = self.world.objects.get(owner).is_some_and(|o| {
-            o.status.test(ObjectStatusType::UnderConstruction as i32) != FALSE
-        });
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms)?.as_ai())
-            .map_or(FALSE, |ai| ai.turret_natural_position(turret, under_construction))
+        fn ai_turret_in_natural_position(&self, owner: ObjectSlot, turret: WhichTurretType) -> Bool {
+        SimContext::ai_turret_in_natural_position(self, owner, turret)
     }
 
     fn player_battle_plans(&self, player: Int) -> Option<&PlayerBattlePlans> {
@@ -5857,11 +5630,8 @@ impl SimView for SimContext {
         let placed = update.find_special_object_with_producer_id(self, producer).is_some();
         Some((update.special_object_count(), max, placed))
     }
-
-    fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
-        let answers = self.world.action_permissions.as_ref()?;
-        let ids = self.world.objects.id_of(actor).zip(self.world.objects.id_of(target));
-        Some(Bool::from(ids.is_some_and(|(a, t)| answers.contains(&(a, t, query)))))
+        fn scripted_action_answer(&self, actor: ObjectSlot, target: ObjectSlot, query: ActionQuery) -> Option<Bool> {
+        SimContext::scripted_action_answer(self, actor, target, query)
     }
         fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
         SimContext::is_clear_line_of_sight(self, owner, other)
@@ -6379,24 +6149,9 @@ impl SimView for SimContext {
         fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_above_terrain(self, owner)
     }
-
-    fn object_has_ai(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(FALSE, |o| Bool::from(o.ai_slot.is_some()))
-    }
-
-    fn object_ai_goal_object(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
-        let obj = self.world.objects.get(owner)?;
-        // The AI holds the goal as an id. The record field is only written for an
-        // object whose goal is set up without an order.
-        obj.ai_slot
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .and_then(|ai| ai.goal_of().0)
-            .and_then(|id| self.find_object(id))
-            .or(obj.ai_goal_object)
+        fn object_has_ai(&self, owner: ObjectSlot) -> Bool { SimContext::object_has_ai(self, owner) }
+        fn object_ai_goal_object(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
+        SimContext::object_ai_goal_object(self, owner)
     }
         fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
         SimContext::find_objects_in_range(self, center, radius)
@@ -6413,11 +6168,8 @@ impl SimView for SimContext {
             .and_then(|m| m.as_body())
             .map_or(0.0, |body| body.estimate_damage(self, context, damage))
     }
-
-    fn spawn_slave_count(&self, owner: ObjectSlot) -> Option<Int> {
-        let ms = self.world.objects.get(owner)?.spawn_slot?;
-        let spawn = self.world.modules.payload(ms)?.as_spawn_behavior()?;
-        Some(spawn.get_slave_count())
+        fn spawn_slave_count(&self, owner: ObjectSlot) -> Option<Int> {
+        SimContext::spawn_slave_count(self, owner)
     }
 
     fn consecutive_shots_at_target(&self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Int {
@@ -6439,17 +6191,8 @@ impl SimView for SimContext {
     ) -> Vec<ObjectSlot> {
         SimContext::find_potential_collisions(self, pos, geom, angle, use_2d)
     }
-
-    fn ai_is_clearing_mines(&self, owner: ObjectSlot) -> Bool {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return FALSE;
-        };
-        let ctx = self.world.modules.meta(ms).context(ms);
-        self.world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.as_ai())
-            .map_or(FALSE, |ai| ai.is_clearing_mines(self, ctx))
+        fn ai_is_clearing_mines(&self, owner: ObjectSlot) -> Bool {
+        SimContext::ai_is_clearing_mines(self, owner)
     }
 
     fn find_objects_in_range_of(&self, owner: ObjectSlot, radius: Real) -> Vec<ObjectSlot> {
@@ -6480,14 +6223,8 @@ impl SimView for SimContext {
     fn draw_icon_ui(&self) -> Bool {
         self.world.draw_icon_ui
     }
-
-    fn horde_member_state(&self, owner: ObjectSlot) -> Option<Bool> {
-        let obj = self.world.objects.get(owner)?;
-        obj.behaviors
-            .iter()
-            .filter(|&&(_, mask)| mask.contains(FacetMask::HORDE_UPDATE))
-            .find_map(|&(ms, _)| self.world.modules.payload(ms)?.as_horde())
-            .map(|horde| horde.is_true_horde_member())
+        fn horde_member_state(&self, owner: ObjectSlot) -> Option<Bool> {
+        SimContext::horde_member_state(self, owner)
     }
 
     fn ai_cur_locomotor_preferred_height(&self, owner: ObjectSlot) -> Option<Real> {
@@ -6496,11 +6233,8 @@ impl SimView for SimContext {
         fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
         SimContext::closest_object_to_position(self, pos, radius, rule, filter)
     }
-
-    fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult> {
-        let ms = self.world.objects.get(owner)?.spawn_slot?;
-        let spawn = self.world.modules.payload(ms)?.as_spawn_behavior()?;
-        Some(spawn.get_can_any_slaves_use_weapon_against_target(self, attack_type, victim, pos, cmd_source))
+        fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult> {
+        SimContext::spawn_slaves_use_weapon_against_target(self, owner, attack_type, victim, pos, cmd_source)
     }
 
     fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool {
@@ -6688,15 +6422,8 @@ impl SimView for SimContext {
         };
         info().unwrap_or(FALSE)
     }
-
-    fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
-        let team = self.world.objects.get(owner)?.team_id;
-        let world = &self.world;
-        world
-            .team_common_targets
-            .get(&team)
-            .or_else(|| world.team_guard_targets.get(&team))
-            .copied()
+        fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
+        SimContext::team_stored_target(self, owner)
     }
         fn cave_tracker(&self, cave_index: Int) -> Option<&TunnelTrackerState> {
         SimContext::cave_tracker(self, cave_index)
@@ -6747,35 +6474,14 @@ impl SimView for SimContext {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_common_targets.get(&team).copied()
     }
-
-    fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
-        self.world
-            .attack_priorities
-            .iter()
-            .find(|set| !name.is_empty() && set.name == name)
+        fn attack_priority_set(&self, name: &str) -> Option<&crate::ai::ai::AttackPriorityInfo> {
+        SimContext::attack_priority_set(self, name)
     }
-
-    fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
-        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
-            return FALSE;
-        };
-        // `DIFFICULTY_EASY` is 0.
-        Bool::from(
-            self.player_is_human(team) == FALSE
-                && self
-                    .world
-                    .ai_players
-                    .get(&self.player_index_for_team(team))
-                    .is_some_and(|ai| ai.difficulty != 0),
-        )
+        fn team_keeps_common_target(&self, owner: ObjectSlot) -> Bool {
+        SimContext::team_keeps_common_target(self, owner)
     }
-
-    fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
-        let team = self.world.objects.get(owner).map(|o| o.team_id);
-        Bool::from(
-            team.and_then(|t| self.player_of_member(t))
-                .is_some_and(|p| p.units_should_hunt),
-        )
+        fn player_units_should_hunt(&self, owner: ObjectSlot) -> Bool {
+        SimContext::player_units_should_hunt(self, owner)
     }
 
     fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
@@ -6803,37 +6509,11 @@ impl SimView for SimContext {
             0
         }
     }
-
-    fn ai_is_in_dead_state(&self, owner: ObjectSlot) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return FALSE;
-        };
-        if obj.ai_slot.is_none() {
-            return FALSE;
-        }
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|p| p.as_ai()) {
-                if ai.is_ai_in_dead_state() != FALSE {
-                    return TRUE;
-                }
-            }
-        }
-        obj.ai_dead
+        fn ai_is_in_dead_state(&self, owner: ObjectSlot) -> Bool {
+        SimContext::ai_is_in_dead_state(self, owner)
     }
-
-    fn object_ai_enter_target(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
-        let obj = self.world.objects.get(owner)?;
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|p| p.as_ai()) {
-                if let Some(id) = ai.enter_target_id() {
-                    return self.world.objects.slot_by_id(id);
-                }
-                if let Some(tgt) = ai.get_enter_target() {
-                    return Some(tgt);
-                }
-            }
-        }
-        obj.ai_enter_target
+        fn object_ai_enter_target(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
+        SimContext::object_ai_enter_target(self, owner)
     }
         fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
         SimContext::object_height_above_terrain(self, owner)
@@ -7010,15 +6690,8 @@ impl SimView for SimContext {
         fn contain_items_for_mass(&self, owner: ObjectSlot) -> Vec<ObjectId> {
         SimContext::contain_items_for_mass(self, owner)
     }
-
-    fn ai_ignored_obstacle_id(&self, owner: ObjectSlot) -> ObjectId {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or(ObjectId::INVALID, |ai| ai.get_ignored_obstacle_id())
+        fn ai_ignored_obstacle_id(&self, owner: ObjectSlot) -> ObjectId {
+        SimContext::ai_ignored_obstacle_id(self, owner)
     }
 
     fn carrier_deck_height(&self, owner: ObjectSlot) -> Real {
@@ -7041,67 +6714,15 @@ impl SimView for SimContext {
     fn has_ai(&self, owner: ObjectSlot) -> Bool {
         Bool::from(self.world.objects.get(owner).is_some_and(|o| o.ai_slot.is_some()))
     }
-
-    fn ai_free_to_exit(&self, owner: ObjectSlot) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return TRUE;
-        };
-        if obj.ai_free_to_exit == FALSE {
-            return FALSE;
-        }
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|m| m.as_ai()) {
-                let ctx = self.world.modules.meta(ai_ms).context(ai_ms);
-                return ai.is_free_to_exit(self, ctx);
-            }
-        }
-        TRUE
+        fn ai_free_to_exit(&self, owner: ObjectSlot) -> Bool { SimContext::ai_free_to_exit(self, owner) }
+        fn ai_current_victim(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
+        SimContext::ai_current_victim(self, owner)
     }
-
-    fn ai_current_victim(&self, owner: ObjectSlot) -> Option<ObjectSlot> {
-        let obj = self.world.objects.get(owner)?;
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|m| m.as_ai()) {
-                if let Some(id) = ai.current_victim_id() {
-                    return self.world.objects.slot_by_id(id);
-                }
-                if let Some(v) = ai.get_current_victim() {
-                    return Some(v);
-                }
-            }
-        }
-        obj.ai_current_victim
+        fn ai_current_victim_pos(&self, owner: ObjectSlot) -> Option<Coord3D> {
+        SimContext::ai_current_victim_pos(self, owner)
     }
-
-    fn ai_current_victim_pos(&self, owner: ObjectSlot) -> Option<Coord3D> {
-        let obj = self.world.objects.get(owner)?;
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|m| m.as_ai()) {
-                // `getCurrentVictimPos`: attacking with no victim means a spot.
-                if let Some(id) = ai.current_victim_id() {
-                    let attacking = obj.status.test(ObjectStatusType::IsAttacking.as_i32()) != FALSE;
-                    return (attacking && id == ObjectId::INVALID).then(|| ai.goal_of().1);
-                }
-                if let Some(pos) = ai.get_current_victim_pos() {
-                    return Some(pos);
-                }
-            }
-        }
-        obj.ai_current_victim_pos
-    }
-
-    fn ai_has_cur_locomotor(&self, owner: ObjectSlot) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return FALSE;
-        };
-        if let Some(ai_ms) = obj.ai_slot {
-            if let Some(ai) = self.world.modules.payload(ai_ms).and_then(|m| m.as_ai()) {
-                if ai.has_cur_locomotor() != FALSE {
-                    return TRUE;
-                }
-            }
-        }
-        obj.ai_has_locomotor
+        fn ai_has_cur_locomotor(&self, owner: ObjectSlot) -> Bool {
+        SimContext::ai_has_cur_locomotor(self, owner)
     }
         fn valid_movement_terrain(&self, layer: PathfindLayerEnum, rider: ObjectSlot, pos: &Coord3D) -> Bool {
         SimContext::valid_movement_terrain(self, layer, rider, pos)
@@ -7143,11 +6764,8 @@ impl SimView for SimContext {
         let (cell_x, cell_y, center) = self.pathfind_goal_cell(owner, pos);
         self.adjust_coord_to_cell(cell_x, cell_y, center, pos, PathfindLayerEnum::Ground);
     }
-
-    fn ai_context(&self, owner: ObjectSlot) -> Option<ModuleContext> {
-        let ms = self.world.objects.get(owner)?.ai_slot?;
-        self.world.modules.payload(ms)?.resident()?;
-        Some(self.world.modules.meta(ms).context(ms))
+        fn ai_context(&self, owner: ObjectSlot) -> Option<ModuleContext> {
+        SimContext::ai_context(self, owner)
     }
 
     fn ai_path_view(&self, owner: ObjectSlot) -> Option<crate::pathfinder::AdjustUnit> {
@@ -7161,40 +6779,8 @@ impl SimView for SimContext {
     fn tall_buildings(&self) -> &dyn crate::pathfinder::TallBuildings {
         self
     }
-
-    fn ai_is_doing_ground_movement(&self, owner: ObjectSlot) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return FALSE;
-        };
-        // `JetAIUpdate` overrides the question: never.
-        if self.object_jet_ai(owner).is_some() {
-            return FALSE;
-        }
-        if obj.is_disabled_by_type(DisabledType::Unmanned) != FALSE
-            && self.object_is_kind_of(owner, KindOfType::ProducedAtHelipad) != FALSE
-        {
-            return TRUE;
-        }
-        let air = crate::rules::combat_types::LocomotorSurfaceType::Air.as_i32();
-        let valid_surfaces = self.locomotor_set_surfaces(owner);
-        if valid_surfaces == air {
-            return FALSE;
-        }
-        let Some(loco) = self.cur_locomotor(owner) else {
-            return FALSE;
-        };
-        if loco.get_legal_surfaces() & air != 0
-            || obj.is_disabled_by_type(DisabledType::Held) != FALSE
-        {
-            return FALSE;
-        }
-        let allowed_to_fall =
-            crate::modules::update::physics_update::physics(self, owner).is_some_and(|p| {
-                p.flag(crate::modules::update::physics_update::ALLOW_TO_FALL)
-            });
-        // The height is read (and cached) first, as in the reference.
-        let above = self.object_is_above_terrain(owner) != FALSE;
-        Bool::from(!(above && allowed_to_fall))
+        fn ai_is_doing_ground_movement(&self, owner: ObjectSlot) -> Bool {
+        SimContext::ai_is_doing_ground_movement(self, owner)
     }
 
     fn pristine_bone_transforms(&self, owner: ObjectSlot, bone_prefix: &str) -> Vec<Matrix3D> {
@@ -7292,11 +6878,8 @@ impl SimView for SimContext {
     fn thing_template_exists(&self, name: &str) -> Bool {
         Bool::from(self.rules.thing_factory.find_template_id(name).is_some())
     }
-
-    fn spawn_closest_slave(&self, owner: ObjectSlot, pos: &Coord3D) -> Option<Option<ObjectSlot>> {
-        let ss = self.world.objects.get(owner)?.spawn_slot?;
-        let spawn = self.world.modules.payload(ss)?.as_spawn_behavior()?;
-        Some(spawn.get_closest_slave(self, pos))
+        fn spawn_closest_slave(&self, owner: ObjectSlot, pos: &Coord3D) -> Option<Option<ObjectSlot>> {
+        SimContext::spawn_closest_slave(self, owner, pos)
     }
         fn contain_closest_rider(
         &self,
@@ -7305,15 +6888,8 @@ impl SimView for SimContext {
     ) -> Option<Option<ObjectSlot>> {
         SimContext::contain_closest_rider(self, owner, pos)
     }
-
-    fn slaved_is_self_tasking(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.slaved_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_slaved_update())
-            .map_or(FALSE, |s| s.is_self_tasking())
+        fn slaved_is_self_tasking(&self, owner: ObjectSlot) -> Bool {
+        SimContext::slaved_is_self_tasking(self, owner)
     }
 
     fn ai_path_destination(&self, owner: ObjectSlot) -> Option<Coord3D> {
@@ -7355,14 +6931,8 @@ impl SimView for SimContext {
     fn shared_ai_seams(&self) -> SharedAiSeams {
         self.ai_seams.clone()
     }
-
-    fn cur_locomotor(&self, owner: ObjectSlot) -> Option<&Locomotor> {
-        let obj = self.world.objects.get(owner)?;
-        obj.ai_slot
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .and_then(|ai| ai.cur_locomotor())
-            .or(obj.ai_locomotor.as_deref())
+        fn cur_locomotor(&self, owner: ObjectSlot) -> Option<&Locomotor> {
+        SimContext::cur_locomotor(self, owner)
     }
 
     fn module_owner_id(&self, module: ModuleSlot) -> Option<ObjectId> {
@@ -7372,15 +6942,8 @@ impl SimView for SimContext {
         let slot = self.world.modules.meta(module).owner_slot;
         self.world.objects.id_of(slot)
     }
-
-    fn ai_goal_of(&self, owner: ObjectSlot) -> (Option<ObjectId>, Coord3D) {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_ai())
-            .map_or((None, Coord3D::default()), |ai| ai.goal_of())
+        fn ai_goal_of(&self, owner: ObjectSlot) -> (Option<ObjectId>, Coord3D) {
+        SimContext::ai_goal_of(self, owner)
     }
         fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
         SimContext::would_like_to_collide(self, crate_slot, other)
@@ -7416,12 +6979,8 @@ impl SimView for SimContext {
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
         self.world.team_members.get(&team).cloned().unwrap_or_default()
     }
-
-    fn ai_last_command_source(&self, owner: ObjectSlot) -> CommandSourceType {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(CommandSourceType::FromAi, |o| o.ai_last_command_source)
+        fn ai_last_command_source(&self, owner: ObjectSlot) -> CommandSourceType {
+        SimContext::ai_last_command_source(self, owner)
     }
 
     fn controlling_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
@@ -7597,69 +7156,26 @@ impl SimApi for SimContext {
             &mut self.world.attach_bone_offsets,
         ))
     }
-
-    fn ai_busy(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiBusy", AiCommandType::Busy, cmd_source, |_, _| {}) {
-            return;
-        }
-        self.order_ai(owner, "aiBusy", |ai, sim, ctx| ai.ai_busy(sim, ctx, cmd_source));
+        fn ai_busy(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_busy(self, owner, cmd_source)
     }
-
-    fn ai_move_to_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiMoveToObject", AiCommandType::MoveToObject, cmd_source, |s, p| p.obj = s.world.objects.id_of(target)) {
-            return;
-        }
-        self.order_ai(owner, "aiMoveToObject", |ai, sim, ctx| {
-            ai.ai_move_to_object(sim, ctx, target, cmd_source)
-        });
+        fn ai_move_to_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_move_to_object(self, owner, target, cmd_source)
     }
-
-    fn ai_attack_object(&mut self, owner: ObjectSlot, target: ObjectSlot, max_shots: Int, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiAttackObject", AiCommandType::AttackObject, cmd_source, |s, p| {
-            p.obj = s.world.objects.id_of(target);
-            p.int_value = max_shots;
-        }) {
-            return;
-        }
-        self.order_ai(owner, "aiAttackObject", |ai, sim, ctx| {
-            ai.ai_attack_object(sim, ctx, target, max_shots, cmd_source)
-        });
+        fn ai_attack_object(&mut self, owner: ObjectSlot, target: ObjectSlot, max_shots: Int, cmd_source: CommandSourceType) {
+        SimContext::ai_attack_object(self, owner, target, max_shots, cmd_source)
     }
-
-    fn ai_face_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiFaceObject", AiCommandType::FaceObject, cmd_source, |s, p| p.obj = s.world.objects.id_of(target)) {
-            return;
-        }
-        self.order_ai(owner, "aiFaceObject", |ai, sim, ctx| {
-            ai.ai_face_object(sim, ctx, target, cmd_source)
-        });
+        fn ai_face_object(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_face_object(self, owner, target, cmd_source)
     }
-
-    fn ai_face_position(&mut self, owner: ObjectSlot, pos: &Coord3D, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiFacePosition", AiCommandType::FacePosition, cmd_source, |_, p| p.pos = *pos) {
-            return;
-        }
-        self.order_ai(owner, "aiFacePosition", |ai, sim, ctx| {
-            ai.ai_face_position(sim, ctx, pos, cmd_source)
-        });
+        fn ai_face_position(&mut self, owner: ObjectSlot, pos: &Coord3D, cmd_source: CommandSourceType) {
+        SimContext::ai_face_position(self, owner, pos, cmd_source)
     }
-
-    fn ai_enter(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiEnter", AiCommandType::Enter, cmd_source, |s, p| p.obj = s.world.objects.id_of(target)) {
-            return;
-        }
-        self.order_ai(owner, "aiEnter", |ai, sim, ctx| ai.ai_enter(sim, ctx, target, cmd_source));
+        fn ai_enter(&mut self, owner: ObjectSlot, target: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_enter(self, owner, target, cmd_source)
     }
-
-    fn ai_ignore_obstacle(&mut self, owner: ObjectSlot, obstacle: ObjectId) {
-        let Some(ai_ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(ai_ms, |m, _, _| {
-            if let Some(ai) = m.as_ai_mut() {
-                ai.ignore_obstacle(obstacle);
-            }
-        });
+        fn ai_ignore_obstacle(&mut self, owner: ObjectSlot, obstacle: ObjectId) {
+        SimContext::ai_ignore_obstacle(self, owner, obstacle)
     }
         fn exit_special_ability(&mut self, module: ModuleSlot, cleanup: Bool) {
         SimContext::exit_special_ability(self, module, cleanup)
@@ -7782,18 +7298,8 @@ impl SimApi for SimContext {
     fn random_offset_within_footprint(&mut self, geometry: &GeometryInfo, offset: &mut Coord3D) {
         geometry.make_random_offset_within_footprint(offset, &mut self.world.rng);
     }
-
-    fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
-        for ms in self.behavior_slots(owner) {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
-                m.as_command_button_hunt_mut()
-                    .map(|f| f.set_command_button(sim, ctx, button_name))
-                    .is_some()
-            });
-            if found == Ok(true) {
-                break;
-            }
-        }
+        fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
+        SimContext::set_command_button_hunt(self, owner, button_name)
     }
 
     fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus) {
@@ -9148,16 +8654,8 @@ impl SimApi for SimContext {
             obj.command_set_override = command_set.to_owned();
         }
     }
-
-    fn set_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
-        // `LocomotorSetUpgrade` calls `setLocomotorUpgrade(true)`.
-        let upgraded = Bool::from(set_type == LocomotorSetType::NormalUpgraded);
-        if self.call_ai(owner, &AiCall::SetLocomotorUpgrade(upgraded)) {
-            return;
-        }
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.cur_locomotor_set = set_type;
-        }
+        fn set_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
+        SimContext::set_locomotor_set(self, owner, set_type)
     }
         fn set_vision_range(&mut self, owner: ObjectSlot, range: Real) {
         SimContext::set_vision_range(self, owner, range)
@@ -10273,25 +9771,8 @@ impl SimApi for SimContext {
         }
         self.react_to_transform_change(owner, &old_pos, old_angle);
     }
-
-    fn ai_process_collision(&mut self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return FALSE;
-        };
-        if let Some(entry) = self
-            .world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.ai_collision_entry())
-        {
-            let ctx = self.world.modules.meta(ms).context(ms);
-            return entry(self, ctx, other);
-        }
-        self.dispatch_module(ms, |m, sim, ctx| {
-            m.as_ai_mut()
-                .map_or(FALSE, |ai| ai.process_collision(sim, ctx, other))
-        })
-        .unwrap_or(FALSE)
+        fn ai_process_collision(&mut self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
+        SimContext::ai_process_collision(self, owner, other)
     }
 
     fn projectile_handle_collision(
@@ -10616,34 +10097,13 @@ impl SimApi for SimContext {
         }
         let _ = self.dispatch_parking(ps, |pp, sim, ctx| pp.release_space(sim, ctx, aircraft_id));
     }
-
-    fn notify_spawn_slave_died(
+        fn notify_spawn_slave_died(
         &mut self,
         master: ObjectSlot,
         slave_id: ObjectId,
         dmg: &DamageInfo,
     ) {
-        let Some(ss) = self.world.objects.get(master).and_then(|o| o.spawn_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(ss) {
-            let _ = self
-                .world
-                .modules
-                .push_deferred_op(
-                    ss,
-                    DeferredSelfOp::SpawnNotifySlaveDied {
-                        slave_id,
-                        source_id: dmg.input.source_id,
-                    },
-                );
-            return;
-        }
-        let _ = self.dispatch_module(ss, |m, sim, ctx| {
-            if let Some(sb) = m.as_spawn_behavior_mut() {
-                sb.on_spawn_death(sim, ctx, slave_id, Some(dmg));
-            }
-        });
+        SimContext::notify_spawn_slave_died(self, master, slave_id, dmg)
     }
 
     fn start_rebuild_hole(
@@ -10672,37 +10132,10 @@ impl SimApi for SimContext {
     fn record_mine_detonation(&mut self, mine_id: ObjectId, trigger_id: ObjectId) {
         self.world.mine_detonations.push((mine_id, trigger_id));
     }
-
-    fn order_passenger(&mut self, passenger_id: ObjectId, order: &str) {
-        self.world
-            .passenger_orders
-            .push((passenger_id, order.to_owned()));
+        fn order_passenger(&mut self, passenger_id: ObjectId, order: &str) {
+        SimContext::order_passenger(self, passenger_id, order)
     }
-
-    fn ai_mark_as_dead(&mut self, owner: ObjectSlot) {
-        if self.call_ai(owner, &AiCall::MarkAsDead) {
-            if let Some(obj) = self.world.objects.get_mut(owner) {
-                obj.ai_dead = TRUE;
-            }
-            return;
-        }
-        let ai_slot = match self.world.objects.get_mut(owner) {
-            Some(obj) if obj.ai_slot.is_some() => {
-                obj.ai_dead = TRUE;
-                obj.ai_slot
-            }
-            _ => return,
-        };
-        if let Some(ms) = ai_slot {
-            if !self.world.modules.is_executing(ms) {
-                let _ = self.dispatch_module(ms, |m, _, _| {
-                    if let Some(ai) = m.as_ai_mut() {
-                        ai.mark_as_dead();
-                    }
-                });
-            }
-        }
-    }
+        fn ai_mark_as_dead(&mut self, owner: ObjectSlot) { SimContext::ai_mark_as_dead(self, owner) }
 
     fn deselect_object(
         &mut self,
@@ -10734,36 +10167,10 @@ impl SimApi for SimContext {
             dmg,
         )
     }
-
-    fn apply_fling_physics(&mut self, owner: ObjectSlot, force: &Coord3D, orientation: Real) {
-        if physics_update::physics(self, owner).is_none() {
-            return;
-        }
-        self.set_physics_allow_to_fall(owner, TRUE);
-        physics_update::apply_force(self, owner, force);
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.extra_bounciness = -1.0;
-            p.extra_friction = -3.0_f32 * (1.0_f32 / 30.0_f32);
-            p.set_flag(physics_update::ALLOW_BOUNCE, TRUE);
-        }
-        physics_update::set_angles(self, owner, orientation, 0.0, 0.0);
+        fn apply_fling_physics(&mut self, owner: ObjectSlot, force: &Coord3D, orientation: Real) {
+        SimContext::apply_fling_physics(self, owner, force, orientation)
     }
-
-    fn notify_slaver_die(&mut self, owner: ObjectSlot) {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return;
-        };
-        let slaved_slot = obj.slaved_slot;
-        if let Some(ss) = slaved_slot {
-            if !self.world.modules.is_executing(ss) {
-                let _ = self.dispatch_module(ss, |m, sim, ctx| {
-                    if let Some(su) = m.as_slaved_update_mut() {
-                        su.on_slaver_die(sim, ctx, None);
-                    }
-                });
-            }
-        }
-    }
+        fn notify_slaver_die(&mut self, owner: ObjectSlot) { SimContext::notify_slaver_die(self, owner) }
 
     fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         let Some(obj) = self.world.objects.get(owner) else {
@@ -10838,17 +10245,8 @@ impl SimApi for SimContext {
         fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {
         SimContext::contain_recalc_apparent_controlling_player(self, container)
     }
-
-    fn spawn_all_slaves_stealthed(&mut self, owner: ObjectSlot) -> Option<Bool> {
-        let ss = self.world.objects.get(owner)?.spawn_slot?;
-        if self.world.modules.is_executing(ss) {
-            return None;
-        }
-        self.dispatch_module(ss, |m, sim, _| {
-            m.as_spawn_behavior().map(|s| s.are_all_slaves_stealthed(sim))
-        })
-        .ok()
-        .flatten()
+        fn spawn_all_slaves_stealthed(&mut self, owner: ObjectSlot) -> Option<Bool> {
+        SimContext::spawn_all_slaves_stealthed(self, owner)
     }
 
     fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool {
@@ -10864,18 +10262,8 @@ impl SimApi for SimContext {
         })
         .unwrap_or(FALSE)
     }
-
-    fn spawn_give_slaves_stealth_upgrade(&mut self, owner: ObjectSlot, grant_stealth: Bool) {
-        let Some(ss) = self.world.objects.get(owner).and_then(|o| o.spawn_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
-                if let Some(s) = m.as_spawn_behavior_mut() {
-                    s.give_slaves_stealth_upgrade(sim, grant_stealth);
-                }
-            });
-        }
+        fn spawn_give_slaves_stealth_upgrade(&mut self, owner: ObjectSlot, grant_stealth: Bool) {
+        SimContext::spawn_give_slaves_stealth_upgrade(self, owner, grant_stealth)
     }
 
     fn new_object_from_template(&mut self, name: &str, team: TeamId) -> Option<ObjectSlot> {
@@ -10894,31 +10282,11 @@ impl SimApi for SimContext {
     ) {
         SimContext::exit_object_by_budding(self, owner, new_obj, bud_host)
     }
-
-    fn slaved_on_enslave(&mut self, slave: ObjectSlot, slaver: ObjectSlot) {
-        let Some(ss) = self.world.objects.get(slave).and_then(|o| o.slaved_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
-                if let Some(su) = m.as_slaved_update_mut() {
-                    su.on_enslave(sim, ctx, Some(slaver));
-                }
-            });
-        }
+        fn slaved_on_enslave(&mut self, slave: ObjectSlot, slaver: ObjectSlot) {
+        SimContext::slaved_on_enslave(self, slave, slaver)
     }
-
-    fn slaved_on_slaver_damage(&mut self, slave: ObjectSlot, dmg: &DamageInfo) {
-        let Some(ss) = self.world.objects.get(slave).and_then(|o| o.slaved_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
-                if let Some(su) = m.as_slaved_update_mut() {
-                    su.on_slaver_damage(sim, ctx, dmg);
-                }
-            });
-        }
+        fn slaved_on_slaver_damage(&mut self, slave: ObjectSlot, dmg: &DamageInfo) {
+        SimContext::slaved_on_slaver_damage(self, slave, dmg)
     }
 
     fn set_initial_health(&mut self, owner: ObjectSlot, initial_percent: Int) {
@@ -10933,55 +10301,32 @@ impl SimApi for SimContext {
             });
         }
     }
-
-    fn ai_force_attack_object(
+        fn ai_force_attack_object(
         &mut self,
         owner: ObjectSlot,
         victim: ObjectSlot,
         max_shots_to_fire: Int,
         cmd_source: CommandSourceType,
     ) {
-        if self.resident_order(owner, "aiForceAttackObject", AiCommandType::ForceAttackObject, cmd_source, |s, p| {
-            p.obj = s.world.objects.id_of(victim);
-            p.int_value = max_shots_to_fire;
-        }) {
-            return;
-        }
-        self.order_ai(owner, "aiForceAttackObject", |ai, sim, ctx| {
-            ai.ai_force_attack_object(sim, ctx, victim, max_shots_to_fire, cmd_source);
-        });
+        SimContext::ai_force_attack_object(self, owner, victim, max_shots_to_fire, cmd_source)
     }
-
-    fn ai_attack_position(
+        fn ai_attack_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
         max_shots_to_fire: Int,
         cmd_source: CommandSourceType,
     ) {
-        if self.resident_order(owner, "aiAttackPosition", AiCommandType::AttackPosition, cmd_source, |_, p| {
-            p.pos = *pos;
-            p.int_value = max_shots_to_fire;
-        }) {
-            return;
-        }
-        let pos = *pos;
-        self.order_ai(owner, "aiAttackPosition", |ai, sim, ctx| {
-            ai.ai_attack_position(sim, ctx, &pos, max_shots_to_fire, cmd_source);
-        });
+        SimContext::ai_attack_position(self, owner, pos, max_shots_to_fire, cmd_source)
     }
-
-    fn ai_attack_move_to_position(
+        fn ai_attack_move_to_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
         max_shots_to_fire: Int,
         cmd_source: CommandSourceType,
     ) {
-        let _ = self.resident_order(owner, "aiAttackMoveToPosition", AiCommandType::AttackMoveToPosition, cmd_source, |_, p| {
-            p.pos = *pos;
-            p.int_value = max_shots_to_fire;
-        });
+        SimContext::ai_attack_move_to_position(self, owner, pos, max_shots_to_fire, cmd_source)
     }
 
     fn ai_set_allowed_to_chase(&mut self, owner: ObjectSlot, allow: Bool) {
@@ -10991,69 +10336,13 @@ impl SimApi for SimContext {
     fn ai_begin_assault(&mut self, owner: ObjectSlot, designated_target: Option<ObjectId>) {
         let _ = self.call_ai(owner, &AiCall::BeginAssault(designated_target));
     }
-
-    fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, _cmd_source: CommandSourceType) {
-        if self.world.objects.get(owner).is_none_or(|o| o.ai_slot.is_none()) {
-            return;
-        }
-        self.order_ai(owner, "aiGoProne", |_, _, _| {});
-        // `AIUpdateInterface::isAllowedToRespondToAiCommands` drops commands to the dead
-        // (its sleeping mood test is left to the AI port); `privateGoProne` then only
-        // forwards to the `ProneUpdate`.
-        if self
-            .world
-            .objects
-            .get(owner)
-            .is_some_and(|o| o.is_effectively_dead() != FALSE)
-        {
-            return;
-        }
-        let Some(ms) = self.module_by_name(owner, "ProneUpdate") else {
-            return;
-        };
-        if !self.world.modules.is_executing(ms) {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(prone) = m
-                    .as_any_mut()
-                    .and_then(|a| a.downcast_mut::<ProneUpdate>())
-                {
-                    prone.go_prone(sim, ctx, dmg);
-                }
-            });
-        }
+        fn ai_go_prone(&mut self, owner: ObjectSlot, dmg: &DamageInfo, _cmd_source: CommandSourceType) {
+        SimContext::ai_go_prone(self, owner, dmg, _cmd_source)
     }
-
-    fn set_locomotor_use_precise_z_pos(&mut self, owner: ObjectSlot, precise: Bool) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        if let Some(loco) = obj.ai_locomotor.as_mut() {
-            loco.set_use_precise_z_pos(precise);
-        }
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_use_precise_z_pos(precise);
-                }
-            });
-        }
+        fn set_locomotor_use_precise_z_pos(&mut self, owner: ObjectSlot, precise: Bool) {
+        SimContext::set_locomotor_use_precise_z_pos(self, owner, precise)
     }
-
-    fn spawn_reveal_slaves(&mut self, owner: ObjectSlot) {
-        let Some(ss) = self.world.objects.get(owner).and_then(|o| o.spawn_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
-                if let Some(s) = m.as_spawn_behavior_mut() {
-                    s.reveal_slaves(sim);
-                }
-            });
-        }
-    }
+        fn spawn_reveal_slaves(&mut self, owner: ObjectSlot) { SimContext::spawn_reveal_slaves(self, owner) }
 
     fn stealth_disguise_as_object(&mut self, owner: ObjectSlot, target: Option<ObjectSlot>) {
         let Some(ss) = self.world.objects.get(owner).and_then(|o| o.stealth_slot) else {
@@ -11108,17 +10397,8 @@ impl SimApi for SimContext {
         };
         Bool::from(self.dispatch_module(ms, |m, sim, ctx| f(m, sim, ctx)).is_ok())
     }
-
-    fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
-        let Some((pos, layer)) = self.world.objects.get(owner).map(|o| {
-            let pos = *o.thing.get_position();
-            (pos, SimView::get_layer_for_destination(self, &pos))
-        }) else {
-            return;
-        };
-        self.remove_unit_from_pathfind_map(owner);
-        self.update_pathfind_position(owner);
-        SimApi::pathfinder_update_goal(self, owner, &pos, layer);
+        fn pathfinder_reseat_unit(&mut self, owner: ObjectSlot) {
+        SimContext::pathfinder_reseat_unit(self, owner)
     }
         fn contain_object_wants(
         &mut self,
@@ -11128,37 +10408,13 @@ impl SimApi for SimContext {
     ) {
         SimContext::contain_object_wants(self, container, obj, wants)
     }
-
-    fn order_ai_exit(
+        fn order_ai_exit(
         &mut self,
         rider: ObjectSlot,
         container: ObjectSlot,
         cmd_source: CommandSourceType,
     ) {
-        let rider_id = self.world.objects.id_of(rider).unwrap_or(ObjectId::INVALID);
-        let container_id = self
-            .world
-            .objects
-            .id_of(container)
-            .unwrap_or(ObjectId::INVALID);
-        self.world
-            .ai_exit_orders
-            .push((rider_id, container_id, cmd_source));
-        // A resident AI takes the order through its command entry.
-        if self.command_ai(rider, AiCommandType::Exit, cmd_source, |s, p| {
-            p.obj = s.world.objects.id_of(container)
-        }) {
-            return;
-        }
-        if let Some(ai_ms) = self.world.objects.get(rider).and_then(|o| o.ai_slot) {
-            if !self.world.modules.is_executing(ai_ms) {
-                let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                    if let Some(ai) = m.as_ai_mut() {
-                        ai.ai_exit(sim, ctx, container, cmd_source);
-                    }
-                });
-            }
-        }
+        SimContext::order_ai_exit(self, rider, container, cmd_source)
     }
         fn contain_process_damage_to_contained(&mut self, container: ObjectSlot, percent_damage: Real) {
         SimContext::contain_process_damage_to_contained(self, container, percent_damage)
@@ -11176,23 +10432,14 @@ impl SimApi for SimContext {
         };
         self.capture_object(owner, team);
     }
-
-    fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.set_flag(physics_update::ALLOW_TO_FALL, allow);
-        }
+        fn set_physics_allow_to_fall(&mut self, owner: ObjectSlot, allow: Bool) {
+        SimContext::set_physics_allow_to_fall(self, owner, allow)
     }
-
-    fn physics_clear_acceleration(&mut self, owner: ObjectSlot) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.accel = Coord3D::default();
-        }
+        fn physics_clear_acceleration(&mut self, owner: ObjectSlot) {
+        SimContext::physics_clear_acceleration(self, owner)
     }
-
-    fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.scrub_velocity_2d(desired_velocity);
-        }
+        fn physics_scrub_velocity_2d(&mut self, owner: ObjectSlot, desired_velocity: Real) {
+        SimContext::physics_scrub_velocity_2d(self, owner, desired_velocity)
     }
 
     fn physics_apply_force(&mut self, owner: ObjectSlot, force: &Coord3D) {
@@ -11210,214 +10457,64 @@ impl SimApi for SimContext {
     fn physics_apply_random_rotation(&mut self, owner: ObjectSlot) {
         physics_update::apply_random_rotation(self, owner);
     }
-
-    fn physics_set_roll_rate(&mut self, owner: ObjectSlot, rate: Real) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.set_roll_rate(rate);
-        }
+        fn physics_set_roll_rate(&mut self, owner: ObjectSlot, rate: Real) {
+        SimContext::physics_set_roll_rate(self, owner, rate)
     }
-
-    fn set_locomotor_max_braking(&mut self, owner: ObjectSlot, max_braking: Real) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_max_braking = max_braking;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_max_braking(max_braking);
-                }
-            });
-        }
+        fn set_locomotor_max_braking(&mut self, owner: ObjectSlot, max_braking: Real) {
+        SimContext::set_locomotor_max_braking(self, owner, max_braking)
     }
-
-    fn physics_set_yaw_rate(&mut self, owner: ObjectSlot, rate: Real) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.set_yaw_rate(rate);
-        }
+        fn physics_set_yaw_rate(&mut self, owner: ObjectSlot, rate: Real) {
+        SimContext::physics_set_yaw_rate(self, owner, rate)
     }
-
-    fn pathfinder_create_wall(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.pathfind_walls.insert(id);
-        }
-        self.classify_pathfind_wall(owner, true);
+        fn pathfinder_create_wall(&mut self, owner: ObjectSlot) {
+        SimContext::pathfinder_create_wall(self, owner)
     }
-
-    fn pathfinder_remove_wall(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.pathfind_walls.remove(&id);
-        }
-        self.classify_pathfind_wall(owner, false);
+        fn pathfinder_remove_wall(&mut self, owner: ObjectSlot) {
+        SimContext::pathfinder_remove_wall(self, owner)
     }
         fn record_cleared_garrisoned_building(&mut self, owner: ObjectSlot) {
         SimContext::record_cleared_garrisoned_building(self, owner)
     }
-
-    fn physics_set_pitch_rate(&mut self, owner: ObjectSlot, rate: Real) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.set_pitch_rate(rate);
-        }
+        fn physics_set_pitch_rate(&mut self, owner: ObjectSlot, rate: Real) {
+        SimContext::physics_set_pitch_rate(self, owner, rate)
     }
-
-    fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool) {
-        if let Some(p) = physics_update::physics_mut(self, owner) {
-            p.set_flag(physics_update::IS_IN_FREEFALL, in_free_fall);
-        }
+        fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool) {
+        SimContext::physics_set_is_in_free_fall(self, owner, in_free_fall)
     }
 
     fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
         self.call_ai(owner, &AiCall::CancelAllDozerTasks);
     }
-
-    fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiIdle", AiCommandType::Idle, cmd_source, |_, _| {}) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world.ai_commands.push((obj_id, "aiIdle".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.ai_idle(sim, ctx, cmd_source);
-                }
-            });
-        }
-        // `AIUpdateInterface::privateIdle`: re-enter `AI_IDLE` (one PRNG draw), then idle
-        // everything this object contains. `isAllowedToRespondToAiCommands` drops commands to
-        // the dead first.
-        let ready = self.world.objects.get(owner).is_some_and(|o| {
-            o.ai_state_machine_ready != FALSE
-                && o.is_effectively_dead() == FALSE
-                && o.thing
-                    .is_kind_of(&self.rules.thing_factory, KindOfType::Projectile)
-                    == FALSE
-        });
-        if ready {
-            let _ = self.rng_logic_int(0, AI_IDLE_COUNTDOWN_DELAY);
-            for id in self.contain_items(owner) {
-                if let Some(rider) = self.find_object(id) {
-                    self.ai_idle(rider, cmd_source);
-                }
-            }
-        }
+        fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_idle(self, owner, cmd_source)
     }
-
-    fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiHunt", AiCommandType::Hunt, cmd_source, |_, _| {}) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world.ai_commands.push((obj_id, "aiHunt".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.ai_hunt(sim, ctx, cmd_source);
-                }
-            });
-        }
+        fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_hunt(self, owner, cmd_source)
     }
-
-    fn ai_move_to_position(
+        fn ai_move_to_position(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
         cmd_source: CommandSourceType,
     ) {
-        if self.resident_order(owner, "aiMoveToPosition", AiCommandType::MoveToPosition, cmd_source, |_, p| p.pos = *pos) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "aiMoveToPosition".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.ai_move_to_position(sim, ctx, pos, cmd_source);
-                }
-            });
-        }
+        SimContext::ai_move_to_position(self, owner, pos, cmd_source)
     }
-
-    fn ai_follow_path(
+        fn ai_follow_path(
         &mut self,
         owner: ObjectSlot,
         path: &[Coord3D],
         ignore_obj: Option<ObjectSlot>,
         cmd_source: CommandSourceType,
     ) {
-        if self.resident_order(owner, "aiFollowPath", AiCommandType::FollowPath, cmd_source, |s, p| {
-            p.coords = path.to_vec();
-            p.obj = ignore_obj.and_then(|o| s.world.objects.id_of(o));
-        }) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "aiFollowPath".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.ai_follow_path(sim, ctx, path, ignore_obj, cmd_source);
-                }
-            });
-        }
+        SimContext::ai_follow_path(self, owner, path, ignore_obj, cmd_source)
     }
-
-    fn ai_follow_waypoint_path(
+        fn ai_follow_waypoint_path(
         &mut self,
         owner: ObjectSlot,
         waypoint: UnsignedInt,
         cmd_source: CommandSourceType,
     ) {
-        let Some(name) = self
-            .terrain
-            .terrain_logic()
-            .and_then(|t| t.waypoint_by_id(waypoint))
-            .map(|w| w.name.clone())
-        else {
-            return;
-        };
-        let _ = self.resident_order(
-            owner,
-            "aiFollowWaypointPath",
-            AiCommandType::FollowWaypointPath,
-            cmd_source,
-            |_, p| p.waypoint = Some((waypoint, name)),
-        );
+        SimContext::ai_follow_waypoint_path(self, owner, waypoint, cmd_source)
     }
 
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
@@ -11427,225 +10524,47 @@ impl SimApi for SimContext {
     fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
         let _ = self.call_ai(owner, &AiCall::SetDesiredSpeed(speed));
     }
-
-    fn ai_rappel_into(
+        fn ai_rappel_into(
         &mut self,
         owner: ObjectSlot,
         target: Option<ObjectId>,
         pos: &Coord3D,
         cmd_source: CommandSourceType,
     ) {
-        let pos = *pos;
-        self.resident_order(owner, "aiRappelInto", AiCommandType::RappelInto, cmd_source, |_, p| {
-            p.obj = target;
-            p.pos = pos;
-        });
+        SimContext::ai_rappel_into(self, owner, target, pos, cmd_source)
     }
-
-    fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
-        if self.resident_order(owner, "aiHackInternet", AiCommandType::HackInternet, cmd_source, |_, _| {}) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "aiHackInternet".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.ai_hack_internet(sim, ctx, cmd_source);
-                }
-            });
-        }
+        fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_hack_internet(self, owner, cmd_source)
     }
-
-    fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.ai_attitude = attitude;
-        let obj_id = obj.id;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "setAttitude".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_attitude(attitude);
-                }
-            });
-        }
+        fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
+        SimContext::ai_set_attitude(self, owner, attitude)
     }
-
-    fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
-        let Some(body_slot) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return ObjectId::INVALID;
-        };
-        let Some(body) = self
-            .world
-            .modules
-            .payload_mut(body_slot)
-            .and_then(|m| m.as_body_mut())
-        else {
-            return ObjectId::INVALID;
-        };
-        let attacker = body.get_clearable_last_attacker();
-        if attacker != ObjectId::INVALID {
-            body.clear_last_attacker();
-        }
-        attacker
+        fn object_take_clearable_last_attacker(&mut self, owner: ObjectSlot) -> ObjectId {
+        SimContext::object_take_clearable_last_attacker(self, owner)
     }
-
-    fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
-        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
-            return;
-        };
-        if let Some(stored) = self.world.team_common_targets.get_mut(&team) {
-            *stored = target;
-        } else {
-            self.world.team_guard_targets.insert(team, target);
-        }
+        fn set_team_common_target(&mut self, owner: ObjectSlot, target: ObjectId) {
+        SimContext::set_team_common_target(self, owner, target)
     }
-
-    fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot) {
-        if self.call_ai(owner, &AiCall::WakeUpAndAttemptToTarget) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "wakeUpAndAttemptToTarget".to_owned()));
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.wake_up_and_attempt_to_target(sim, ctx);
-                }
-            });
-        }
+        fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot) {
+        SimContext::ai_wake_up_and_attempt_to_target(self, owner)
     }
-
-    fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_max_lift = max_lift;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_max_lift(max_lift);
-                }
-            });
-        }
+        fn set_locomotor_max_lift(&mut self, owner: ObjectSlot, max_lift: Real) {
+        SimContext::set_locomotor_max_lift(self, owner, max_lift)
     }
-
-    fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_max_turn_rate = max_turn_rate;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_max_turn_rate(max_turn_rate);
-                }
-            });
-        }
+        fn set_locomotor_max_turn_rate(&mut self, owner: ObjectSlot, max_turn_rate: Real) {
+        SimContext::set_locomotor_max_turn_rate(self, owner, max_turn_rate)
     }
-
-    fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        if let Some(loco) = obj.ai_locomotor.as_mut() {
-            loco.set_allow_invalid_position(allow);
-        }
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_allow_invalid_position(allow);
-                }
-            });
-        }
+        fn set_locomotor_allow_invalid_position(&mut self, owner: ObjectSlot, allow: Bool) {
+        SimContext::set_locomotor_allow_invalid_position(self, owner, allow)
     }
-
-    fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_ultra_accurate = ultra;
-        if let Some(loco) = obj.ai_locomotor.as_mut() {
-            loco.set_ultra_accurate(ultra);
-        }
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_ultra_accurate(ultra);
-                }
-            });
-        }
+        fn set_locomotor_ultra_accurate(&mut self, owner: ObjectSlot, ultra: Bool) {
+        SimContext::set_locomotor_ultra_accurate(self, owner, ultra)
     }
-
-    fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_close_enough_dist = dist;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_close_enough_dist(dist);
-                }
-            });
-        }
+        fn set_locomotor_close_enough_dist(&mut self, owner: ObjectSlot, dist: Real) {
+        SimContext::set_locomotor_close_enough_dist(self, owner, dist)
     }
-
-    fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.loco_close_enough_dist_3d = is_3d;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_close_enough_dist_3d(is_3d);
-                }
-            });
-        }
+        fn set_locomotor_close_enough_dist_3d(&mut self, owner: ObjectSlot, is_3d: Bool) {
+        SimContext::set_locomotor_close_enough_dist_3d(self, owner, is_3d)
     }
     #[cfg_attr(feature = "call-sites", track_caller)]
         fn find_position_around(
@@ -11655,105 +10574,35 @@ impl SimApi for SimContext {
     ) -> Option<Coord3D> {
         SimContext::find_position_around(self, center, options)
     }
-
-    fn pathfinder_add_object(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.pathfind_map_objects.insert(id);
-        }
-        self.classify_on_pathfind_map(owner, true);
+        fn pathfinder_add_object(&mut self, owner: ObjectSlot) {
+        SimContext::pathfinder_add_object(self, owner)
     }
-
-    fn pathfinder_adjust_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) -> Bool {
-        if let Some(found) = self.adjust_destination_on_map(owner, dest) {
-            return Bool::from(found);
-        }
-        if self.object_is_kind_of(owner, KindOfType::Projectile) != FALSE {
-            return TRUE;
-        }
-        let layer = self.get_layer_for_destination(dest);
-        let (cell_x, cell_y, center) = self.pathfind_goal_cell(owner, dest);
-        // Without a map: no spiral search, unit footprints or zones.
-        if self.pathfind_cell_type(layer, cell_x, cell_y) != PathfindCellType::Clear {
-            return FALSE;
-        }
-        self.adjust_coord_to_cell(cell_x, cell_y, center, dest, layer);
-        TRUE
+        fn pathfinder_adjust_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) -> Bool {
+        SimContext::pathfinder_adjust_destination(self, owner, dest)
     }
-
-    fn ai_follow_exit_production_path(
+        fn ai_follow_exit_production_path(
         &mut self,
         owner: ObjectSlot,
         path: &[Coord3D],
         ignore_obj: Option<ObjectSlot>,
         cmd_source: CommandSourceType,
     ) {
-        // A resident AI takes the order; the record below is kept for both.
-        let mut parms = AiCommandParms::new(AiCommandType::FollowExitProductionPath, cmd_source);
-        parms.coords = path.to_vec();
-        parms.obj = ignore_obj.and_then(|o| self.world.objects.id_of(o));
-        let airfield_busy = ignore_obj
-            .and_then(|o| self.world.objects.get(o))
-            .and_then(|o| o.parking_slot)
-            .is_some_and(|ps| self.world.modules.is_executing(ps));
-        if airfield_busy && self.object_jet_ai(owner).is_some() {
-            self.world.pending_jet_exit = Some((owner, parms));
-        } else {
-            self.call_ai(owner, &AiCall::Command(parms));
-        }
-        let Some(obj_id) = self.world.objects.id_of(owner) else {
-            return;
-        };
-        let ignore = ignore_obj
-            .and_then(|slot| self.world.objects.id_of(slot))
-            .unwrap_or(ObjectId::INVALID);
-        self.world
-            .ai_commands
-            .push((obj_id, "aiFollowExitProductionPath".to_owned()));
-        self.world.exit_path_orders.push(ExitPathOrder {
-            object: obj_id,
-            path: path.to_vec(),
-            ignore,
-            cmd_source,
-        });
+        SimContext::ai_follow_exit_production_path(self, owner, path, ignore_obj, cmd_source)
     }
-
-    fn pathfinder_adjust_to_possible_destination(
+        fn pathfinder_adjust_to_possible_destination(
         &mut self,
         owner: ObjectSlot,
         dest: &mut Coord3D,
     ) -> Bool {
-        if let Some(found) = self.adjust_to_possible_destination_on_map(owner, dest) {
-            return Bool::from(found);
-        }
-        let layer = self.get_layer_for_destination(dest);
-        if self.valid_movement_terrain(layer, owner, dest) != FALSE {
-            return TRUE;
-        }
-        let opts = FindPositionOptions {
-            flags: FPF_IGNORE_ALL_OBJECTS,
-            min_radius: 0.0,
-            max_radius: 40.0,
-            start_angle: Some(0.0),
-            ..FindPositionOptions::default()
-        };
-        if let Some(found) = self.find_position_around(dest, &opts) {
-            *dest = found;
-            TRUE
-        } else {
-            FALSE
-        }
+        SimContext::pathfinder_adjust_to_possible_destination(self, owner, dest)
     }
-
-    fn pathfinder_update_goal(
+        fn pathfinder_update_goal(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,
         layer: PathfindLayerEnum,
     ) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.pathfind_goals.insert(id, (*pos, layer));
-        }
-        self.update_goal_on_map(owner, pos, layer);
+        SimContext::pathfinder_update_goal(self, owner, pos, layer)
     }
 
     fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
@@ -11762,33 +10611,11 @@ impl SimApi for SimContext {
         fn contain_react_to_turret_change(&mut self, owner: ObjectSlot) {
         SimContext::contain_react_to_turret_change(self, owner)
     }
-
-    fn ai_set_turret_enabled(&mut self, owner: ObjectSlot, turret: WhichTurretType, enabled: Bool) {
-        if self.call_ai(owner, &AiCall::SetTurretEnabled(turret, enabled)) {
-            return;
-        }
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(ms, |m, _, _| {
-            if let Some(ai) = m.as_ai_mut() {
-                ai.set_turret_enabled(turret, enabled);
-            }
-        });
+        fn ai_set_turret_enabled(&mut self, owner: ObjectSlot, turret: WhichTurretType, enabled: Bool) {
+        SimContext::ai_set_turret_enabled(self, owner, turret, enabled)
     }
-
-    fn ai_recenter_turret(&mut self, owner: ObjectSlot, turret: WhichTurretType) {
-        if self.call_ai(owner, &AiCall::RecenterTurret(turret)) {
-            return;
-        }
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(ms, |m, _, _| {
-            if let Some(ai) = m.as_ai_mut() {
-                ai.recenter_turret(turret);
-            }
-        });
+        fn ai_recenter_turret(&mut self, owner: ObjectSlot, turret: WhichTurretType) {
+        SimContext::ai_recenter_turret(self, owner, turret)
     }
 
     fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
@@ -11879,63 +10706,21 @@ impl SimApi for SimContext {
             .push((id, create_new, player_mask, local));
         crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
     }
-
-    fn ai_get_healed(
+        fn ai_get_healed(
         &mut self,
         owner: ObjectSlot,
         heal_unit: ObjectSlot,
         cmd_source: CommandSourceType,
     ) {
-        if self.resident_order(owner, "aiGetHealed", AiCommandType::GetHealed, cmd_source, |s, p| p.obj = s.world.objects.id_of(heal_unit)) {
-            return;
-        }
-        let Some((obj_id, ai_ms)) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.ai_slot.map(|ms| (o.id, ms)))
-        else {
-            return;
-        };
-        self.world
-            .ai_commands
-            .push((obj_id, "aiGetHealed".to_owned()));
-        let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-            if let Some(ai) = m.as_ai_mut() {
-                ai.ai_get_healed(sim, ctx, heal_unit, cmd_source);
-            }
-        });
+        SimContext::ai_get_healed(self, owner, heal_unit, cmd_source)
     }
-
-    fn request_assist_from(
+        fn request_assist_from(
         &mut self,
         assistant: ObjectSlot,
         requesting: ObjectSlot,
         victim: ObjectSlot,
     ) -> Bool {
-        let key = self.rules.name_keys.lookup_key("AssistedTargetingUpdate");
-        let module = self.world.objects.get(assistant).and_then(|o| {
-            o.behaviors.iter().map(|&(ms, _)| ms).find(|&ms| {
-                self.world
-                    .modules
-                    .payload(ms)
-                    .is_some_and(|p| Some(p.module_name_key()) == key)
-            })
-        });
-        let Some(module) = module else {
-            return FALSE;
-        };
-        self.dispatch_module(module, |m, sim, ctx| {
-            let Some(assist) = m.as_assisted_targeting_mut() else {
-                return FALSE;
-            };
-            if assist.is_free_to_assist(sim, ctx) == FALSE {
-                return FALSE;
-            }
-            assist.assist_attack(sim, ctx, requesting, victim);
-            TRUE
-        })
-        .unwrap_or(FALSE)
+        SimContext::request_assist_from(self, assistant, requesting, victim)
     }
 
     fn take_pathfinder(&mut self) -> Option<Box<crate::pathfinder::Pathfinder>> {
@@ -11957,66 +10742,28 @@ impl SimApi for SimContext {
     fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
         self.snap_closest_goal_on_map(owner, pos);
     }
-
-    fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real> {
-        let object = self.world.objects.get(owner)?;
-        if object.formation_id == crate::ai::ai_group::NO_FORMATION_ID {
-            return None;
-        }
-        let group = object.ai_group?;
-        Some(crate::ai::ai_group::speed(self, group))
+        fn ai_formation_speed(&mut self, owner: ObjectSlot) -> Option<Real> {
+        SimContext::ai_formation_speed(self, owner)
     }
-
-    fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
-        let group = self.world.objects.get(owner)?.ai_group?;
-        let speed = crate::ai::ai_group::speed(self, group);
-        Some((speed, crate::ai::ai_group::center(self, group).1))
+        fn ai_group_speed_and_center(&mut self, owner: ObjectSlot) -> Option<(Real, Coord3D)> {
+        SimContext::ai_group_speed_and_center(self, owner)
     }
-
-    fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
-        if let Some(group) = self.world.objects.get(owner).and_then(|o| o.ai_group) {
-            crate::ai::ai_group::recompute_speed(self, group);
-        }
+        fn ai_group_recompute_speed(&mut self, owner: ObjectSlot) {
+        SimContext::ai_group_recompute_speed(self, owner)
     }
 
     fn ai_team_waypoint(&mut self, owner: ObjectSlot) -> Option<UnsignedInt> {
         let team = self.world.objects.get(owner)?.team_id;
         self.world.team_waypoints.get(&team).copied()
     }
-
-    fn ai_set_team_waypoint(&mut self, owner: ObjectSlot, waypoint: Option<UnsignedInt>) {
-        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
-            return;
-        };
-        match waypoint {
-            Some(id) => self.world.team_waypoints.insert(team, id),
-            None => self.world.team_waypoints.remove(&team),
-        };
+        fn ai_set_team_waypoint(&mut self, owner: ObjectSlot, waypoint: Option<UnsignedInt>) {
+        SimContext::ai_set_team_waypoint(self, owner, waypoint)
     }
-
-    fn ai_team_as_group_center(&mut self, owner: ObjectSlot) -> (Coord3D, Int) {
-        let team = self.world.objects.get(owner).map(|o| o.team_id);
-        let members: Vec<ObjectId> = team
-            .and_then(|team| self.world.team_members.get(&team))
-            .into_iter()
-            .flatten()
-            .filter_map(|&slot| self.world.objects.get(slot).map(|o| o.id))
-            .collect();
-        crate::ai::ai_group::team_group_center(self, &members)
+        fn ai_team_as_group_center(&mut self, owner: ObjectSlot) -> (Coord3D, Int) {
+        SimContext::ai_team_as_group_center(self, owner)
     }
-
-    fn queue_for_path(&mut self, id: ObjectId) -> Bool {
-        match self.world.pathfinder.as_deref_mut() {
-            Some(pathfinder) => Bool::from(pathfinder.queue_for_path(id)),
-            None => self.paths.queue_for_path(id),
-        }
-    }
-
-    fn new_locomotor(&mut self, name: &str) -> Option<Locomotor> {
-        let frame = self.world.frame;
-        let template = self.rules.locomotor_store.find_by_name(name)?;
-        Some(Locomotor::new(template, &mut self.world.rng, frame))
-    }
+        fn queue_for_path(&mut self, id: ObjectId) -> Bool { SimContext::queue_for_path(self, id) }
+        fn new_locomotor(&mut self, name: &str) -> Option<Locomotor> { SimContext::new_locomotor(self, name) }
         fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
         SimContext::contain_mark_all_detected(self, owner)
     }
@@ -12038,22 +10785,16 @@ impl SimApi for SimContext {
     fn take_deferred_ops(&mut self, module: ModuleSlot) -> Vec<crate::arena::DeferredSelfOp> {
         self.world.modules.drain_deferred_ops(module)
     }
-
-    fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
-        self.command_ai(owner, AiCommandType::EvacuateInstantly, cmd_source, |_, p| {
-            p.int_value = TRUE as Int;
-        });
+        fn ai_evacuate_instantly(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
+        SimContext::ai_evacuate_instantly(self, owner, cmd_source)
     }
-
-    fn order_ai_exit_instantly(
+        fn order_ai_exit_instantly(
         &mut self,
         rider: ObjectSlot,
         container: ObjectSlot,
         cmd_source: CommandSourceType,
     ) {
-        self.command_ai(rider, AiCommandType::ExitInstantly, cmd_source, |s, p| {
-            p.obj = s.world.objects.id_of(container)
-        });
+        SimContext::order_ai_exit_instantly(self, rider, container, cmd_source)
     }
 
     fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
@@ -12082,14 +10823,8 @@ impl SimApi for SimContext {
             self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
         }
     }
-
-    fn ai_clear_goal_object(&mut self, owner: ObjectSlot) {
-        if self.call_ai(owner, &AiCall::SetGoalObject(None)) {
-            return;
-        }
-        if let Some(o) = self.world.objects.get_mut(owner) {
-            o.ai_goal_object = None;
-        }
+        fn ai_clear_goal_object(&mut self, owner: ObjectSlot) {
+        SimContext::ai_clear_goal_object(self, owner)
     }
 
     fn ai_construct(&mut self, owner: ObjectSlot) {
@@ -12106,118 +10841,28 @@ impl SimApi for SimContext {
     ) -> Option<ObjectSlot> {
         crate::player::build_assistant::dozer_construct(self, worker, what, pos, angle, team, true)
     }
-
-    fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
-        let mut parms = crate::modules::update::ai_update::AiCommandParms::new(
-            crate::modules::update::ai_update::AiCommandType::ResumeConstruction,
-            CommandSourceType::FromAi,
-        );
-        parms.obj = self.world.objects.id_of(target);
-        let _ = self.deliver_ai_command(builder, parms);
+        fn ai_resume_construction(&mut self, builder: ObjectSlot, target: ObjectSlot) {
+        SimContext::ai_resume_construction(self, builder, target)
     }
-
-    fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
-        let _ = self.call_ai(
-            owner,
-            &crate::modules::update::ai_update::AiCall::TransferAttack(from, to),
-        );
+        fn ai_transfer_attack(&mut self, owner: ObjectSlot, from: ObjectId, to: ObjectId) {
+        SimContext::ai_transfer_attack(self, owner, from, to)
     }
-
-    fn ai_init_state_machine(&mut self, owner: ObjectSlot) {
-        if self.world.objects.get(owner).is_none() {
-            return;
-        }
-        // `AIStateMachine` owns three attack-move / follow-waypoint states that each build an
-        // idle sub-machine, then enters its own default state: four `AIIdleState::onEnter`.
-        for _ in 0..4 {
-            let _ = self.rng_logic_int(0, AI_IDLE_COUNTDOWN_DELAY);
-        }
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.ai_state_machine_ready = TRUE;
-        }
+        fn ai_init_state_machine(&mut self, owner: ObjectSlot) {
+        SimContext::ai_init_state_machine(self, owner)
     }
-
-    fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
-            return 0.0;
-        };
-        let resident = self
-            .world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.ai_call_entry())
-            .is_some();
-        if !resident {
-            return 0.0;
-        }
-        let ctx = self.world.modules.meta(ms).context(ms);
-        crate::modules::update::ai_update::locomotor_distance_to_goal(self, ctx)
+        fn ai_locomotor_distance_to_goal(&mut self, owner: ObjectSlot) -> Real {
+        SimContext::ai_locomotor_distance_to_goal(self, owner)
     }
-
-    fn ai_next_mood_target(
+        fn ai_next_mood_target(
         &mut self,
         owner: ObjectSlot,
         called_by_ai: Bool,
         called_during_idle: Bool,
     ) -> Option<ObjectSlot> {
-        let ms = self.world.objects.get(owner)?.ai_slot?;
-        self.world.modules.payload(ms)?.ai_call_entry()?;
-        let ctx = self.world.modules.meta(ms).context(ms);
-        let id = crate::modules::update::ai_update::next_mood_target(
-            self,
-            ctx,
-            called_by_ai,
-            called_during_idle,
-        )?;
-        self.world.objects.slot_by_id(id)
+        SimContext::ai_next_mood_target(self, owner, called_by_ai, called_during_idle)
     }
-
-    fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
-        if self.call_ai(owner, &AiCall::ChooseLocomotorSet(set_type)) {
-            return;
-        }
-        let Some(obj) = self.world.objects.get(owner) else {
-            return;
-        };
-        if obj.ai_locomotor_set == Some(set_type) {
-            return;
-        }
-        let names: Vec<String> = obj
-            .thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .map_or_else(Vec::new, |t| t.get_locomotor_set(set_type).to_vec());
-        if names.is_empty() {
-            return;
-        }
-        let frame = self.world.frame;
-        let (layer, pos) = (obj.layer, *obj.thing.get_position());
-        let mut locomotors: Vec<Locomotor> = Vec::new();
-        for name in &names {
-            let Some(tmpl) = self.rules.locomotor_store.find_by_name(name) else {
-                continue;
-            };
-            locomotors.push(Locomotor::new(tmpl, &mut self.world.rng, frame));
-        }
-        // `chooseBestLocomotorForPosition`: the first that can move on the surfaces
-        // at the object's spot; without a pathfind map, the first entry.
-        let best = match self.pathfinder() {
-            Some(p) => {
-                let mask = p.locomotor_surfaces_at(layer, &pos);
-                locomotors
-                    .iter()
-                    .position(|l| l.get_legal_surfaces() & mask != 0)
-            }
-            None => (!locomotors.is_empty()).then_some(0),
-        };
-        let current: Option<Box<Locomotor>> =
-            best.map(|i| Box::new(locomotors.swap_remove(i)));
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.ai_has_locomotor = Bool::from(current.is_some());
-            obj.ai_locomotor = current;
-            obj.ai_locomotor_set = Some(set_type);
-            obj.cur_locomotor_set = set_type;
-        }
+        fn ai_choose_locomotor_set(&mut self, owner: ObjectSlot, set_type: LocomotorSetType) {
+        SimContext::ai_choose_locomotor_set(self, owner, set_type)
     }
 
     fn client(&mut self) -> &mut dyn ClientSink {
@@ -12303,23 +10948,14 @@ impl SimApi for SimContext {
             }
         });
     }
-
-    fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.pathfind_map_objects.remove(&id);
-        }
-        self.classify_on_pathfind_map(owner, false);
+        fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
+        SimContext::pathfinder_remove_object(self, owner)
     }
 
     fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
         self.reclassify_rubble_on_pathfind_map(owner);
     }
-
-    fn leave_ai_group(&mut self, owner: ObjectSlot) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            crate::ai::ai_group::leave_group(self, id);
-        }
-    }
+        fn leave_ai_group(&mut self, owner: ObjectSlot) { SimContext::leave_ai_group(self, owner) }
 
     fn stop_all_bone_fx(&mut self, owner: ObjectSlot) {
         let key = self.rules.name_keys.name_to_key("BoneFXUpdate");
