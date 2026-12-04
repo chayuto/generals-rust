@@ -29,7 +29,7 @@ use crate::sim::{SimApi, SimContext, SimView};
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 8;
+const VERSION: XferVersion = 9;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -338,6 +338,9 @@ pub fn save_extra(
     let (mut team, mut prototype) = team_counters;
     x.xfer_unsigned_int(&mut team)?;
     x.xfer_unsigned_int(&mut prototype)?;
+
+    // Which players the victory conditions have found defeated.
+    sim.world.victory_conditions.xfer_state(x)?;
     Ok(())
 }
 
@@ -565,6 +568,9 @@ pub fn load_extra(
     if version >= 8 {
         x.xfer_unsigned_int(&mut teams.unique_team_id)?;
         x.xfer_unsigned_int(&mut teams.unique_prototype_id)?;
+    }
+    if version >= 9 {
+        sim.world.victory_conditions.xfer_state(x)?;
     }
     Ok(())
 }
