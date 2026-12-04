@@ -17,8 +17,8 @@
 //! (`crate::map_cache::preview_markers`). The LAN options menu never calls
 //! `positionAdditionalImages`, so it shows none.
 //!
-//! The `UnknownMap` image stands in for a picture that is missing, and fills the window when no
-//! map is chosen.
+//! The `UnknownMap` image is drawn where a picture is missing, and fills the window when no map
+//! is chosen.
 //!
 //! The tooltip over a marker is [`marker_tooltip`] (`MapSelectorTooltip`).
 
