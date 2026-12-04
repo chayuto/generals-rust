@@ -224,7 +224,9 @@ The first batch, `--count 24 --seed 1` (`generated_orders/RESULTS.txt`), took ab
 minutes of stock time in pieces of six. Of the orders, 63 of 70 took effect. Seven did not.
 Two `garrison` games had no civilian building on the map. Two `garrison` orders into a
 `QuonsetHut01` and a `WoodTower` were never obeyed. One `build` order lost a superweapon
-general's barracks. The spy drone and two emergency repairs made no new object, so their
+general's barracks: the dozer found the spot illegal to build on and made nothing. The probe
+now follows a `build` too and moves a missing barracks to the next of `BARRACKS_SPOTS`;
+o1_020 was re-recorded with it (barracks built at 2200). The spy drone and two emergency repairs made no new object, so their
 effect is unconfirmed. On the port, 19 games matched to the end at first. The other five
 (o1_003 from frame 6500, o1_020 7700, o1_014 8100, o1_009 9200, o1_010 10400) had one
 cause: the replays' retail-shaped `MSG_ENABLE_RETALIATION_MODE` (player index, flag), read

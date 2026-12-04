@@ -76,6 +76,9 @@ GUI_DOZER_CONSTRUCT, GUI_UNIT_BUILD = 1, 3
 # probe frame.
 PHASE = {1: 30, 2: 2800, 3: 4600}
 PROBE = {1: 2700, 2: 4500}
+# Where the dozer puts the barracks, `(distance, degrees)` for `Start.spot`, in the order
+# tried: a spot the dozer finds illegal to build on (o1_020, defcon6) makes no structure.
+BARRACKS_SPOTS = [(210, -55), (210, -125), (260, -15), (170, -90), (290, -75)]
 
 # The order scripts: what each one orders. Every one runs over several maps, factions
 # and seeds (`make_games`).
@@ -345,6 +348,8 @@ class Plan:
         self.orders: list[str] = []
         self.notes: dict[str, str] = {}
         self.facts: dict = {}
+        self.barracks_order: int | None = None  # index in `orders`
+        self.barracks_tries = 0
 
     def add(self, frame: int, kind: str, *args) -> None:
         self.orders.append(order(frame, kind, self.p, *args))
@@ -364,8 +369,9 @@ class Plan:
             # second order waits until the slowest first structure is done (frame 900
             # left the tank general's power plant half built).
             self.select(f + 1500, [s.dozer])
-            self.add(f + 1501, "dozer_construct", ("i", barracks[4]), ("L", s.spot(210, -55)),
-                     ("r", 0.0))
+            self.barracks_order = len(self.orders)
+            self.add(f + 1501, "dozer_construct", ("i", barracks[4]),
+                     ("L", s.spot(*BARRACKS_SPOTS[0])), ("r", 0.0))
         if "train" in self.wants:
             self.facts["worker"] = s.worker[3]
             rally = s.spot(160, 0)
@@ -381,6 +387,21 @@ class Plan:
                 self.facts["power"] = s.power[1]
                 if s.power[3] != "-":
                     self.add(f + 60, "purchase_science", ("i", s.power[4]))
+
+    def move_barracks(self, rows: dict[int, tuple]) -> bool:
+        """After the first probe: when the barracks was ordered but never appeared (the
+        dozer finds the spot illegal to build on and drops the order), moves it to the
+        next spot of `BARRACKS_SPOTS` and says so; the probe is then run again."""
+        if self.barracks_order is None or owned(rows, self.p, self.s.barracks[3]):
+            return False
+        self.barracks_tries += 1
+        if self.barracks_tries >= len(BARRACKS_SPOTS):
+            return False
+        frame = int(self.orders[self.barracks_order].split()[0])
+        spot = self.s.spot(*BARRACKS_SPOTS[self.barracks_tries])
+        self.orders[self.barracks_order] = order(
+            frame, "dozer_construct", self.p, ("i", self.s.barracks[4]), ("L", spot), ("r", 0.0))
+        return True
 
     def phase2(self, rows: dict[int, tuple]) -> None:
         s, f = self.s, PHASE[2]
@@ -481,7 +502,8 @@ class Plan:
 def needs_probe(plan: Plan, phase: int) -> bool:
     w = plan.wants
     if phase == 1:
-        return bool(w & {"infantry", "sell", "groups"})
+        # `build` alone probes too, to move a barracks the dozer could not place.
+        return bool(w & {"build", "infantry", "sell", "groups"})
     return bool(w & {"garrison", "attack_move", "attack_object", "power"})
 
 
@@ -658,7 +680,10 @@ def play(stock: Stock, game: gg.Game) -> str:
     plan = Plan(game, stock.start_dump(game, []))
     plan.phase1()
     if needs_probe(plan, 1):
-        plan.phase2(stock.probe(game, plan.orders, PROBE[1]))
+        rows = stock.probe(game, plan.orders, PROBE[1])
+        while plan.move_barracks(rows):
+            rows = stock.probe(game, plan.orders, PROBE[1])
+        plan.phase2(rows)
     if needs_probe(plan, 2):
         plan.phase3(stock.probe(game, plan.orders, PROBE[2]))
     rows, stopped, frames = stock.record(game, plan.orders)
@@ -814,6 +839,15 @@ def self_test() -> None:
            13: ("AmericaBarracks", 2, 0, 0, 1, 280.0, -50.0),
            11: ("AmericaVehicleDozer", 2, 0, 0, 1, 150.0, 100.0),
            14: ("AmericaVehicleDozer", 2, 0, 0, 1, 160.0, 100.0)}
+    assert not plan.move_barracks(who)
+    lost = Plan(game, start)
+    lost.phase1()
+    before = lost.orders[lost.barracks_order]
+    assert lost.move_barracks({k: v for k, v in who.items() if k != 13})
+    after = lost.orders[lost.barracks_order]
+    assert before.split()[:4] == after.split()[:4] and before != after, (before, after)
+    assert after.split()[4] == "L" + ",".join(
+        f"{v:g}" for v in start.spot(*BARRACKS_SPOTS[1])), after
     plan.phase2(who)
     who.update({30 + n: ("AmericaInfantryRanger", 2, 0, 0, 1, 380.0, -100.0) for n in range(6)})
     plan.phase3(who)
