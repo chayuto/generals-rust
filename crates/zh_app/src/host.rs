@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 
 use zh_client_core::command_xlat::{
-    ActionType, CanAttackResult, CommandEvaluateType, CommandHost, IssuedOrder, SelectionRule,
+    ActionType, CanAttackResult, CommandEvaluateType, CommandHost, HackKind, IssuedOrder, SelectionRule,
 };
 use zh_client_core::gui_command_xlat::{combat_drop_order, fire_weapon_order, special_power_order};
 use zh_client_core::select_xlat::GuiCommandView;
@@ -522,15 +522,17 @@ impl SelectionHost for AppHost<'_> {
 }
 
 impl AppHost<'_> {
-    /// The `TheActionManager` checks of `canSelectedObjectsDoAction` that read the simulation
-    /// only: repairing a structure with a dozer, repairing and healing at a pad. The other actions
-    /// (resuming a construction, docking, entering, capturing, hijacking, sabotage and hacking)
-    /// are not asked yet and answer no.
+    /// The `TheActionManager` checks of `InGameUI::canSelectedObjectsDoAction`, asked of the
+    /// simulation without changing it: every one reads through `SimView`. The reference's reads
+    /// that change something are the first read of a shared power's timer, which starts it, and
+    /// the parking module's question to a landing aircraft; the first answers as it would (the
+    /// power is ready), and an aircraft's landing is not asked from here and answers no.
     fn selected_can_act_on(
         &self,
         action: ActionType,
         target: Option<ObjectId>,
         rule: SelectionRule,
+        additional_checking: bool,
     ) -> bool {
         use zh_logic::modules::module::CommandSourceType;
         use zh_logic::player::action_manager as am;
@@ -560,14 +562,92 @@ impl AppHost<'_> {
                         && (benefactor == ObjectId::INVALID || benefactor == *id)
                 }
                 ActionType::GetRepairedAt => am::can_get_repaired_at(sim, slot, target_slot, from),
-                ActionType::GetHealedAt => am::can_get_healed_at(sim, slot, target_slot, from),
-                _ => false,
+                ActionType::GetHealedAt => {
+                    // A container that only heals is not a transport.
+                    am::can_get_healed_at(sim, slot, target_slot, from)
+                        && sim.contain_is_heal(target_slot) == 0
+                }
+                ActionType::ResumeConstruction => {
+                    am::can_resume_construction_of(sim, slot, Some(target_slot), from) != 0
+                }
+                ActionType::DockAt => am::can_dock_at(sim, slot, target_slot),
+                ActionType::EnterObject | ActionType::CombatDropInto => {
+                    let mode = if action == ActionType::CombatDropInto {
+                        am::CanEnterType::CombatDropInto
+                    } else if additional_checking {
+                        am::CanEnterType::CheckCapacity
+                    } else {
+                        am::CanEnterType::DontCheckCapacity
+                    };
+                    am::can_enter_object_view(sim, slot, target_slot, from, mode, false)
+                }
+                ActionType::HijackVehicle => am::can_hijack_vehicle(sim, slot, target_slot, from),
+                ActionType::SabotageBuilding => {
+                    am::can_sabotage_building(sim, slot, target_slot, from)
+                }
+                ActionType::ConvertObjectToCarbomb => {
+                    am::can_convert_object_to_car_bomb(sim, slot, target_slot, from)
+                }
+                ActionType::CaptureBuilding => {
+                    am::can_capture_building_peek(sim, slot, target_slot, from)
+                }
+                ActionType::DisableVehicleViaHacking => {
+                    am::can_disable_vehicle_via_hacking_peek(sim, slot, target_slot, from, true)
+                }
+                ActionType::StealCashViaHacking => {
+                    am::can_steal_cash_via_hacking_peek(sim, slot, target_slot, from)
+                }
+                ActionType::DisableBuildingViaHacking => {
+                    am::can_disable_building_via_hacking_peek(sim, slot, target_slot, from)
+                }
+                ActionType::MakeDefector => {
+                    am::can_make_object_defector(sim, slot, target_slot, from)
+                }
+                ActionType::SetRallyPoint => false,
             }
         };
         match rule {
             SelectionRule::Any => self.ui.selected.iter().any(can),
             SelectionRule::All => self.ui.selected.iter().all(can),
         }
+    }
+
+    /// The button of the first selected object's command set whose special power is `kind`
+    /// (`handleCaptureBuildingCommand` and `handleHackCommand`).
+    fn hack_button(&self, kind: HackKind) -> Option<&CommandButton> {
+        use zh_logic::rules::special_power_types::SpecialPowerType as P;
+        let want = match kind {
+            HackKind::BlackLotusCaptureBuilding => P::BlackLotusCaptureBuilding,
+            HackKind::InfantryCaptureBuilding => P::InfantryCaptureBuilding,
+            HackKind::BlackLotusDisableVehicle => P::BlackLotusDisableVehicleHack,
+            HackKind::BlackLotusStealCash => P::BlackLotusStealCashHack,
+            HackKind::HackerDisableBuilding => P::HackerDisableBuilding,
+        };
+        let sim = self.sim?;
+        let rec = self.record(*self.ui.selected.iter().next()?)?;
+        let template = rec.thing.get_template(&sim.rules.thing_factory);
+        let set = if rec.command_set_override.is_empty() {
+            template.friend_get_command_set_string()
+        } else {
+            rec.command_set_override.as_str()
+        };
+        let store = &sim.rules.command_store;
+        store
+            .find_command_set(set)?
+            .buttons
+            .iter()
+            .flatten()
+            .filter_map(|&b| store.button(b))
+            .find(|b| {
+                b.command == GuiCommandType::SpecialPower
+                    && b.special_power_id
+                        .and_then(|id| {
+                            sim.rules
+                                .special_power_store
+                                .find_special_power_template_by_id(id)
+                        })
+                        .is_some_and(|t| t.special_power_type() == want)
+            })
     }
 }
 
@@ -706,7 +786,7 @@ impl CommandHost for AppHost<'_> {
         action: ActionType,
         target: Option<ObjectId>,
         rule: SelectionRule,
-        _special: bool,
+        special: bool,
     ) -> bool {
         // `InGameUI::canSelectedObjectsDoAction`: no object under the cursor for a rally point,
         // one for every other action.
@@ -715,7 +795,7 @@ impl CommandHost for AppHost<'_> {
             return false;
         }
         if action != ActionType::SetRallyPoint {
-            return self.selected_can_act_on(action, target, rule);
+            return self.selected_can_act_on(action, target, rule, special);
         }
         // `ACTIONTYPE_SET_RALLY_POINT` wants a locally controlled `KINDOF_AUTO_RALLYPOINT` object.
         let can = |id: &ObjectId| {
@@ -728,6 +808,32 @@ impl CommandHost for AppHost<'_> {
             SelectionRule::Any => self.ui.selected.iter().any(can),
             SelectionRule::All => self.ui.selected.iter().all(can),
         }
+    }
+    fn hack_power_available(&self, kind: HackKind) -> bool {
+        self.hack_button(kind).is_some()
+    }
+    fn issue_hack_power(
+        &mut self,
+        kind: HackKind,
+        target: DrawableId,
+        pos: Coord3D,
+        ty: CommandEvaluateType,
+    ) -> IssuedOrder {
+        // `issueSpecialPowerCommand` of the button found in the command set.
+        let Some((power, options)) = self
+            .hack_button(kind)
+            .and_then(|b| Some((b.special_power_id?, b.options)))
+        else {
+            return IssuedOrder::default();
+        };
+        special_power_order(
+            power as Int,
+            options,
+            ty,
+            Some(ObjectId(target.0)),
+            pos,
+            ObjectId::INVALID,
+        )
     }
     fn gui_weapon(&self) -> (Int, Int) {
         self.gui_button()

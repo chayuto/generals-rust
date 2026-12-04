@@ -70,6 +70,8 @@ pub enum ActionType {
     StealCashViaHacking,
     DisableBuildingViaHacking,
     SetRallyPoint,
+    CombatDropInto,
+    MakeDefector,
 }
 
 /// `InGameUI::SelectionRules`: one of the selected can do it, or all of them.
