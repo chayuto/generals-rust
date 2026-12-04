@@ -197,6 +197,10 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - client: comment: Each ignored action is still taken as handled, so it is not reported as unported.
 - client: comment: The path's first waypoint stands in for the whole path.
 
+### `crates/zh_app/src/selection_ui.rs`
+
+- client: comment: A stand-in for the reference's translucent model under the cursor (`m_placeIcon`, tinted with `IllegalBuildColor`), which needs a model drawn with an
+
 ### `crates/zh_app/src/shell_menus.rs`
 
 - client: comment: The button flash style that shows each button of a panel is not ported either.

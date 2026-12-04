@@ -244,6 +244,31 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   supply center and war factory from the bar, train rangers and tanks, box-select the army,
   press attack-move and click the enemy base, quick save (F9) and quick load (F10) back to the exact
   frame, and play on.
+- A person's skirmish through the interface alone, proven by `crates/zh_app/tests/retail_human_skirmish.rs`
+  (`Program::input` with `InputEvent`s at pixels taken from the camera and the bar's window
+  rectangles, one assertion on the logic per step): click the dozer; open its build menu; Escape
+  drops the ghost without opening the quit menu; an illegal spot is refused and the ghost stays; a
+  legal click starts a power plant and then a barracks under construction, the dozer goes to the site
+  and finishes them; select the barracks and queue three rangers (three in the logic's queue, the
+  money paid); a drag box selects exactly the new units and no structure; Ctrl+1 makes a control
+  group and 1 recalls it; a click on the bar's background orders nothing in the world; `A` and a
+  click is an attack-move and the group walks toward it; a left click on bare ground moves (default
+  scheme) and a right click does with the alternate scheme, and a right click on an enemy structure
+  attacks it; the arrow keys and the screen edge scroll the camera and order nothing; Escape opens the
+  quit menu, the game waits, Escape closes it. `ZH_HUMAN_OUT=DIR` keeps a PNG at the ghost, the
+  illegal ghost, the build queue and the drag box. What this test found and fixed: the control bar's
+  hot keys did not exist (`HotKeyManager`: the letter after the `&` of a command button's label is
+  the key of its slot, the first slot to ask keeps it; the press goes to the bar as a click, a hidden
+  or disabled button does nothing); `MSG_META_TOGGLE_ATTACKMOVE` was dropped (the attack-move button
+  and the key did not enter the mode: `CommandTranslator` now toggles it, and a bar message outside the
+  network range goes into the stream the translators read); a control group could be made but not
+  recalled (`Player::getHotkeySquad` was not wired to the logic's squads); the placement ghost was
+  not drawn at all (a green or red footprint of the building at the cursor stands in for the
+  reference's translucent tinted model; the model with an opacity and a tint is still to do, and the
+  drag of a wall's or a line's second end and the ghost's rotation are not drawn either). Not covered
+  by the test: line builds and the rotation drag, a research or science purchase, rally points,
+  sell and repair, waypoint mode, the shortcut column, and the hot keys of the other buttons than
+  attack-move (the table is filled for all of them).
 - The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
   movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
   score screen, Continue, and the next briefing and mission.

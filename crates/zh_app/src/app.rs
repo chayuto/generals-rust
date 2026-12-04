@@ -721,6 +721,15 @@ impl<L: Logic> App<L> {
         };
         let mut bar_messages = bar_messages;
         bar_messages.append(&mut self.radar_messages);
+        // A message of the bar that is not a command (`MSG_META_TOGGLE_ATTACKMOVE` of the attack
+        // move button) is appended to `TheMessageStream`: the translators take it from there.
+        let (commands_of_bar, metas): (Vec<_>, Vec<_>) = bar_messages.into_iter().partition(|m| {
+            zh_net::session::is_message_type_within_network_range(m.message_type() as i32)
+        });
+        let bar_messages = commands_of_bar;
+        for m in metas {
+            self.input.stream.list.append_message(m);
+        }
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
         self.ui.observer_look = self
@@ -739,6 +748,22 @@ impl<L: Logic> App<L> {
             };
             self.input.propagate(&mut host, self.local_player)
         };
+        // `HotKeyManager::executeHotKey`: the buttons of the bar the keys pressed (the click's
+        // sound with them); what they make goes to the stream and the logic like a click's.
+        let presses = std::mem::take(&mut self.ui.hot_key_presses);
+        let mut hot_key_commands = Vec::new();
+        if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            for slot in presses {
+                self.sound_clicks += 1;
+                for m in bar.press_slot(sim, &mut self.ui, slot) {
+                    if zh_net::session::is_message_type_within_network_range(m.message_type() as i32) {
+                        hot_key_commands.push(m);
+                    } else {
+                        self.input.stream.list.append_message(m);
+                    }
+                }
+            }
+        }
         // The space bar: `TheTacticalView->userLookAt(TheRadar->getLastEventLoc())`.
         if std::mem::take(&mut self.ui.view_last_radar_event) {
             if let Some(sim) = self.logic.sim() {
@@ -760,6 +785,7 @@ impl<L: Logic> App<L> {
         let frame = self.logic.frame();
         let mut commands = commands;
         commands.extend(network_commands(&bar_messages, self.local_player));
+        commands.extend(network_commands(&hot_key_commands, self.local_player));
         report.commands = commands.len();
         self.sent
             .extend(commands.iter().cloned().map(|c| (frame, c)));

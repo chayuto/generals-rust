@@ -103,6 +103,14 @@ impl GuiHost for BarGui<'_> {
     }
 }
 
+/// `HotKeyManager::searchHotKey`: the character after the first `&` of a label's text, in lower
+/// case (the manager lower-cases the key it stores and looks up).
+fn hot_key_of(text: &str) -> Option<String> {
+    let at = text.find('&')?;
+    let c = text[at + 1..].chars().next()?;
+    Some(c.to_lowercase().collect())
+}
+
 /// The windows of the layout the bar works on, found once by name.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct BarWindows {
@@ -193,6 +201,10 @@ pub struct ControlBarUi {
     pub(crate) tip_since: u32,
     /// What each command button's tooltip says, from the last update.
     pub(crate) tips: [Option<Tip>; MAX_COMMANDS_PER_SET],
+    /// `HotKeyManager::m_hotKeyMap`: the letter after the `&` of a command button's label to the
+    /// slot's window. The first window to ask has the key (`addHotKey` keeps the first), and
+    /// the map stays until the game is over.
+    pub(crate) hot_keys: BTreeMap<String, usize>,
     /// The money text the window was last given.
     pub(crate) money_text: String,
     /// `TheInGameUI`'s message list and military caption, which the bar draws with the other
@@ -353,6 +365,7 @@ impl ControlBarUi {
             tip_target: None,
             tip_since: 0,
             tips: Default::default(),
+            hot_keys: BTreeMap::new(),
             money_text: String::new(),
             in_game_ui: Default::default(),
             messages_seen: 0,
@@ -709,6 +722,16 @@ impl ControlBarUi {
             }
         }
         self.apply(sim);
+        ui.hot_keys = self
+            .hot_keys
+            .iter()
+            .map(|(k, &slot)| {
+                let ok = self
+                    .command_button_state(slot)
+                    .is_some_and(|(shown, enabled)| shown && enabled);
+                (k.clone(), (slot, ok))
+            })
+            .collect();
         self.portrait = ui.selected.first().and_then(|&id| {
             let rec = sim.world.objects.slot_by_id(id).and_then(|s| sim.world.objects.get(s))?;
             let t = rec.thing.get_template(&sim.rules.thing_factory);
@@ -812,6 +835,14 @@ impl ControlBarUi {
                 ..ButtonLook::default()
             };
             let shown = parents.command && !s.hidden && s.command.is_some();
+            // `ControlBar::setControlCommand`: `searchHotKey` of the label, `addHotKey`.
+            if let Some(b) = s.command.and_then(|b| store.button(b)) {
+                if let Some((label, _)) = self.art.labels(&b.name) {
+                    if let Some(key) = self.text.text.get(label).and_then(hot_key_of) {
+                        self.hot_keys.entry(key).or_insert(i);
+                    }
+                }
+            }
             self.tips[i] = s.command.and_then(|b| store.button(b)).map(|b| {
                 let (name_label, description_label) = self
                     .art
@@ -905,8 +936,28 @@ impl ControlBarUi {
         };
         self.mgr
             .win_process_mouse_event(&mut gui, msg, (x, y), (0, 0));
+        let selected = gui.selected;
+        self.windows_selected(sim, ui, selected)
+    }
+
+    /// The button of a command slot pressed by its hot key (`executeHotKey` sends `GBM_SELECTED`
+    /// from the window): what a click on it does.
+    pub fn press_slot(&mut self, sim: &SimContext, ui: &mut UiState, slot: usize) -> Vec<GameMessage> {
+        let Some(Some(window)) = self.windows.command.get(slot).copied() else {
+            return Vec::new();
+        };
+        self.windows_selected(sim, ui, vec![window])
+    }
+
+    /// `ControlBarSystem`: what the windows that said `GBM_SELECTED` make.
+    fn windows_selected(
+        &mut self,
+        sim: &SimContext,
+        ui: &mut UiState,
+        selected: Vec<WinId>,
+    ) -> Vec<GameMessage> {
         let mut out = Vec::new();
-        for window in gui.selected {
+        for window in selected {
             if self.observer_click(sim, window) {
                 continue;
             }
@@ -1407,5 +1458,15 @@ mod tests {
         for (d, seg) in SEGMENTS.iter().enumerate() {
             assert!(seg.iter().filter(|&&on| on).count() >= 2, "digit {d}");
         }
+    }
+
+    /// `HotKeyManager::searchHotKey`: the character after the `&`, lower case.
+    #[test]
+    fn the_hot_key_is_the_letter_after_the_ampersand() {
+        assert_eq!(super::hot_key_of("&Attack Move").as_deref(), Some("a"));
+        assert_eq!(super::hot_key_of("Guar&d").as_deref(), Some("d"));
+        assert_eq!(super::hot_key_of("Stop"), None);
+        assert_eq!(super::hot_key_of(""), None);
+        assert_eq!(super::hot_key_of("trailing &"), None);
     }
 }

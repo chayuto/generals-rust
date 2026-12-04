@@ -22,7 +22,7 @@ use zh_render::{
 };
 
 use crate::app::{App, Logic};
-use crate::selection_ui::selection_overlay;
+use crate::selection_ui::{placement_overlay, selection_overlay};
 
 /// Reads a file of the installed game by its archive path (`Art\Textures\x.tga`).
 pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
@@ -317,6 +317,7 @@ pub fn with_frame_over<L: Logic, R>(
     let boxes = box_instances(&layers);
     let t_ui = zh_client_core::prof::scope("overlay_ui");
     let mut overlay = selection_overlay(sim, ui, view);
+    overlay.extend(placement_overlay(sim, ui, view, input.mouse.position()));
     // The control bar under the selection feedback's rectangles, over the frame.
     let bar_textures;
     let mut radar_window = None;

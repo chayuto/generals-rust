@@ -25,7 +25,7 @@ use zh_logic::modules::module::CanMakeType;
 use zh_logic::player::build_assistant::{is_location_legal_to_build, legal_options, LegalBuildCode, PlacementQuery};
 use zh_logic::arena::ThingTemplateId;
 use zh_logic::sim::SimView;
-use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost};
+use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost, SquadMember};
 use zh_client_core::xlat::{ClientHost, UiHint};
 use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_common::math::{Coord2D, Coord3D, ICoord2D, IRegion2D};
@@ -67,6 +67,11 @@ pub struct UiState {
     pub prefer_selection: bool,
     pub waypoint_mode: bool,
     pub attack_move: bool,
+    /// `TheHotKeyManager`'s keys as the control bar's buttons made them, with whether the
+    /// button is shown and enabled now: `key -> (command button slot, can be pressed)`.
+    pub hot_keys: std::collections::BTreeMap<String, (usize, bool)>,
+    /// The slots of the hot keys pressed this frame (`executeHotKey`), for the bar to press.
+    pub hot_key_presses: Vec<usize>,
     pub prevent_left_click_deselection: bool,
     /// `TheGlobalData->m_useAlternateMouse`: left selects and right orders, where the classic
     /// scheme (the default) orders with the left button too.
@@ -454,6 +459,28 @@ impl SelectionHost for AppHost<'_> {
     fn drawable_list(&self) -> Vec<DrawableId> {
         self.records().map(|r| DrawableId(r.id.0)).collect()
     }
+    /// `localPlayer->getHotkeySquad(group)->getLiveObjects()`: the logic's hotkey squad (filled by
+    /// `MSG_CREATE_TEAMn`), the objects that still exist and can be selected.
+    fn hotkey_squad(&self, group: Int) -> Option<Vec<SquadMember>> {
+        let sim = self.sim?;
+        let squads = sim.world.player_squads.get(&self.local_player())?;
+        let mut squad = squads.hotkeys.get(usize::try_from(group).ok()?)?.clone();
+        let ids = zh_logic::player::squad::live_objects(&mut squad, sim);
+        Some(
+            ids.into_iter()
+                .filter_map(|id| {
+                    let d = self.view_of(id)?;
+                    Some(SquadMember {
+                        object: id,
+                        drawable: d.id,
+                        controlled_by_local: d.object.as_ref().is_some_and(|o| o.locally_controlled),
+                        structure: d.kinds & kind_bit(KindOfType::Structure) != 0,
+                        position: d.position,
+                    })
+                })
+                .collect(),
+        )
+    }
 }
 
 impl PlaceHost for AppHost<'_> {
@@ -561,6 +588,9 @@ impl CommandHost for AppHost<'_> {
     }
     fn ui_is_attack_move_mode(&self) -> bool {
         self.ui.attack_move
+    }
+    fn ui_toggle_attack_move_mode(&mut self) {
+        self.ui.attack_move = !self.ui.attack_move;
     }
     fn ui_set_force_move_mode(&mut self, on: bool) {
         self.ui.force_move = on;
@@ -713,6 +743,17 @@ impl CommandHost for AppHost<'_> {
 }
 
 impl ClientHost for AppHost<'_> {
+    /// `HotKeyManager::executeHotKey`: a hidden button does nothing, a disabled one answers with
+    /// a click sound and nothing else, an enabled one is pressed.
+    fn execute_hot_key(&mut self, key: &str) -> bool {
+        match self.ui.hot_keys.get(&key.to_ascii_lowercase()) {
+            Some(&(slot, true)) => {
+                self.ui.hot_key_presses.push(slot);
+                true
+            }
+            _ => false,
+        }
+    }
     fn is_in_replay_game(&self) -> bool {
         self.in_replay
     }
