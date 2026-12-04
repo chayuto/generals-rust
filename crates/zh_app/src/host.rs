@@ -85,6 +85,10 @@ pub struct UiState {
     pub drag_region: Option<IRegion2D>,
     /// `getMousedOverDrawableID`: the drawable under the cursor.
     pub hovered: Option<ObjectId>,
+    /// The command hint the cursor is over (`MSG_ENTER_HINT`, `MSG_DOCK_HINT`,
+    /// `MSG_DO_MOVETO_HINT`, ...): the cursor the player sees is chosen from it. Set each time
+    /// the context command is evaluated for a hint.
+    pub hint: Option<GameMessageType>,
     /// `InGameUI::m_pendingPlaceType` and `m_pendingPlaceSourceObjectID`: the structure a
     /// build button is placing, and the builder it was clicked for.
     pub pending_build: Option<PendingPlace>,
@@ -447,8 +451,10 @@ impl SelectionHost for AppHost<'_> {
         _force_attack: bool,
         _pick_type: UnsignedInt,
     ) -> Option<DrawableId> {
-        // The nearest object whose disc holds the pixel.
+        // The nearest object whose disc holds the pixel. A unit inside a container has its
+        // drawable hidden (`OpenContain::onContaining`), so it is not there to pick.
         self.records()
+            .filter(|rec| rec.contained_by.is_none())
             .filter_map(|rec| {
                 let (x, y, r) = self.screen_disc(rec)?;
                 let d2 = i64::from(x - pixel.x).pow(2) + i64::from(y - pixel.y).pow(2);
@@ -463,6 +469,7 @@ impl SelectionHost for AppHost<'_> {
             return self.view_pick_drawable(lo, false, 0).into_iter().collect();
         }
         self.records()
+            .filter(|rec| rec.contained_by.is_none())
             .filter(|rec| {
                 self.screen_disc(rec).is_some_and(|(x, y, _)| {
                     (lo.x..=hi.x).contains(&x) && (lo.y..=hi.y).contains(&y)
@@ -981,6 +988,7 @@ impl ClientHost for AppHost<'_> {
                 self.ui.hovered = (msg.message_type() == GameMessageType::MsgMouseoverDrawableHint)
                     .then(|| ObjectId(msg.get_argument(0).drawable_id.0));
             }
+            UiHint::Command => self.ui.hint = Some(msg.message_type()),
             _ => {}
         }
     }

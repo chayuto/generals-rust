@@ -291,10 +291,37 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   a rally point on a cliff is refused as in the reference (the test picks walkable ground). Not done: no
   skirmish faction's dozer has a wall button (`Command_ConstructAmericaWall` and `ChinaConcreteWall`
   are in no skirmish command set), so a line build is covered only by its ghost tiles in the
-  code; the logic does not carry out `MSG_DOZER_CONSTRUCT_LINE` (`buildObjectLineNow`, and
-  `buildObjectNow` for a line template, are unported). `canSelectedObjectsDoAction` still answers no for
-  resuming a construction, docking, entering, capture, hijack, sabotage and hacking, which need the
-  action manager's `&mut` queries.
+  code. **Update, every action of the selection and line builds.** `canSelectedObjectsDoAction` now
+  answers every action: resuming a construction, docking, entering (also the combat drop), capture,
+  hijack, car bomb, sabotage, the three hacks and the defector, besides repair and the two heals.
+  The action manager's questions that needed `&mut` were `&mut` only for the take-and-restore
+  access to a module: they now read through new `SimView` methods (`resident_state`,
+  `dock_supply_role`, `contain_is_heal`, `special_power_percent_ready_peek`,
+  `shared_special_power_ready_frame_peek`), so `can_resume_construction_of`,
+  `can_transfer_supplies(_at)`, `can_dock_at` and `can_enter_object_view` take `&dyn SimView` and
+  the simulation calls the same code. The one read that does change something in the reference,
+  the first read of a shared power's timer (it starts the player's timer), keeps its changing form
+  for the simulation and has a read-only twin for the client (`power_ready_peek`, the
+  `can_capture_building_peek` and `..._via_hacking_peek` forms): the answer is the one the first
+  read gives. An aircraft asked to land on an airfield needs the parking module's dispatch, so the
+  client's answer is no there. `HackKind` buttons are found in the first selected object's command
+  set (`handleCaptureBuildingCommand`, `handleHackCommand`), and `UiState::hint` keeps the command
+  hint the cursor is over. Fixed on the way: a unit inside a container could be picked and stayed
+  selected (`Drawable::updateHiddenStatus` deselects a hidden drawable), and the control bar had no
+  container data, so a transport's Evacuate button was always disabled. Line builds:
+  `build_object_line_now`, and `buildObjectNow` for a line template (made at once with the order's
+  builder as producer, the reference's `else` branch), carry out `MSG_DOZER_CONSTRUCT_LINE`
+  (`zh_logic/tests/line_build_sim.rs`, a synthetic world). The reference leaves such a structure's
+  `UNDER_CONSTRUCTION` status set, and so does the port. No retail object's command set holds a
+  line template's button (`Command_ConstructAmericaWall`, `ConstructChinaConcreteWall` and
+  `ConstructGLABurningBarricade` are in none), so the orders come from scripts and campaign command
+  sets. The interface test now garrisons a civilian building, boards a Humvee and unloads it with the
+  bar's button, resumes the construction of a half built power plant, docks a China supply truck at a
+  warehouse and hijacks a vehicle with a GLA hijacker, each asserted in the logic and by the cursor's
+  hint. Not done: capturing with infantry (`a_person_captures_a_building_with_infantry_with_the_mouse`,
+  ignored: a Ranger's capture power reads 0 percent ready even after the player is granted
+  `Upgrade_InfantryCaptureBuilding`, so the order is never offered), sabotage and the hacks through the
+  interface, and the inventory panel of a container (`isDisplayedOnControlBar`).
 - The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
   movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
   score screen, Continue, and the next briefing and mission.

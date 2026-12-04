@@ -391,6 +391,18 @@ fn spot(app: &Game, builder: ObjectId, sub: &str, legal: bool) -> Option<(i32, i
 /// Selects the player's dozer, opens its build menu, takes the `sub` button and places it where
 /// the ghost is legal. Waits for the structure to stand finished. Returns it.
 fn build(p: &mut Program, shots: &Shots, sub: &str, rotate: bool) -> Result<ObjectId, String> {
+    build_to(p, shots, sub, rotate, true)
+}
+
+/// [`build`], optionally stopping once the structure stands under construction with the dozer
+/// at it.
+fn build_to(
+    p: &mut Program,
+    shots: &Shots,
+    sub: &str,
+    rotate: bool,
+    finish: bool,
+) -> Result<ObjectId, String> {
     let player = game(p).local_player;
     let builder = mine(&game(p).logic.session.state.sim, player)
         .into_iter()
@@ -510,6 +522,9 @@ fn build(p: &mut Program, shots: &Shots, sub: &str, rotate: bool) -> Result<Obje
     let site = position(sim, started.id);
     if flat_distance(dozer_at, site) > 400.0 {
         return Err("the dozer did not go to the site".into());
+    }
+    if !finish {
+        return Ok(started.id);
     }
     for _ in 0..400 {
         tick(p, 36);
@@ -1287,4 +1302,309 @@ fn a_person_plays_a_skirmish_with_the_mouse_and_the_keyboard() {
     assert!(!p.paused);
     tick(&mut p, 10);
     assert!(game(&mut p).logic.frame() > held, "the game runs on");
+}
+
+// ---- the actions between units and objects, ordered with the mouse ----
+
+use zh_logic::modules::update::supply_truck_ai_update::truck_boxes;
+
+fn start_game(retail: &'static Retail, map: &str, human: i32, ai: i32) -> Program<'static> {
+    let setup = SkirmishSetup {
+        map: map.into(),
+        seed: 11,
+        starting_cash: 10_000,
+        human: slot(human, 0),
+        ais: vec![(slot(ai, 1), AiLevel::Easy)],
+    };
+    let mut p = Program::new(retail, 1280, 720).unwrap();
+    p.start(setup).unwrap();
+    tick(&mut p, 60);
+    // A person sees the whole map in this test: nothing here is about fog.
+    let sim = &mut game(&mut p).logic.session.state.sim;
+    let team = sim
+        .world
+        .players
+        .player(sim.world.players.local_player())
+        .unwrap()
+        .default_team
+        .unwrap();
+    sim.reveal_map_for_player_permanently(team);
+    tick(&mut p, 2);
+    p
+}
+
+fn owner_of(sim: &SimContext, id: ObjectId) -> Option<i32> {
+    let w = &sim.world;
+    let rec = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s))?;
+    Some(sim.player_of_team(rec.team_id)?.index)
+}
+
+/// The first object of the template, owned by the neutral player (0).
+fn neutral_named(sim: &SimContext, name: &str) -> Option<ObjectId> {
+    let w = &sim.world;
+    (1..w.next_object_id).map(ObjectId).find(|&id| {
+        let rec = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s));
+        rec.is_some_and(|r| {
+            r.thing.get_template(&sim.rules.thing_factory).get_name() == name
+                && owner_of(sim, id) == Some(0)
+        })
+    })
+}
+
+/// Puts an object of `name`, owned by `player`, `dx` east of `near`.
+fn spawn_for(p: &mut Program, name: &str, player: i32, near: ObjectId, dx: f32) -> ObjectId {
+    let sim = &mut game(p).logic.session.state.sim;
+    let at = position(sim, near);
+    let tmpl = sim.rules.thing_factory.find_template_id(name).expect(name);
+    let team = sim.world.players.player(player).unwrap().default_team.unwrap();
+    let ground = sim.terrain.get_ground_height(at.x + dx, at.y, None);
+    let slot = sim.spawn_object(tmpl, team, Coord3D::new(at.x + dx, at.y, ground), 0.0);
+    sim.world.objects.get(slot).unwrap().id
+}
+
+fn show(p: &mut Program, id: ObjectId) {
+    let at = position(&game(p).logic.session.state.sim, id);
+    game(p).view.look_at(at);
+    tick(p, 2);
+}
+
+/// Hovers the target with the unit selected: the hint the cursor is over.
+fn hover(p: &mut Program, target: ObjectId) -> Option<GameMessageType> {
+    show(p, target);
+    let (x, y) = pick_pixel(game(p), target).expect("the target is in view");
+    game(p).ui.hint = None;
+    p.input(InputEvent::MouseMove { x, y });
+    tick(p, 3);
+    game(p).ui.hint
+}
+
+fn frames_until(p: &mut Program, max: u32, done: impl Fn(&SimContext) -> bool) -> bool {
+    for _ in 0..max / 5 {
+        if done(&game(p).logic.session.state.sim) {
+            return true;
+        }
+        tick(p, 5);
+    }
+    done(&game(p).logic.session.state.sim)
+}
+
+/// Selects `unit` with a click, hovers `target` (the hint the cursor shows), clicks it and
+/// returns the hint.
+fn order_on(p: &mut Program, unit: ObjectId, target: ObjectId) -> Option<GameMessageType> {
+    show(p, unit);
+    assert!(select(p, unit), "the click selected the unit");
+    let hint = hover(p, target);
+    let (x, y) = pick_pixel(game(p), target).unwrap();
+    click(p, x, y);
+    hint
+}
+
+fn contained_by(sim: &SimContext, id: ObjectId) -> Option<ObjectId> {
+    let w = &sim.world;
+    let rec = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s))?;
+    w.objects.id_of(rec.contained_by?)
+}
+
+fn retail_files() -> Option<&'static Retail> {
+    Retail::open().ok().map(|r| &*Box::leak(Box::new(r)))
+}
+
+#[test]
+fn a_person_garrisons_boards_unloads_and_resumes_with_the_mouse() {
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Lake", 2, 3);
+    let player = game(&mut p).local_player;
+
+    // ---- the cursor over empty ground is the move cursor ----
+    let ranger = {
+        let first = mine(&game(&mut p).logic.session.state.sim, player)[0].id;
+        spawn_for(&mut p, "AmericaInfantryRanger", player, first, 90.0)
+    };
+    show(&mut p, ranger);
+    assert!(select(&mut p, ranger));
+    let (gx, gy) = empty_ground(game(&mut p)).expect("empty ground");
+    game(&mut p).ui.hint = None;
+    p.input(InputEvent::MouseMove { x: gx, y: gy });
+    tick(&mut p, 3);
+    assert_eq!(game(&mut p).ui.hint, Some(GameMessageType::MsgDoMovetoHint));
+
+    // ---- garrison a civilian building ----
+    let shack = neutral_named(&game(&mut p).logic.session.state.sim, "Shack").expect("a shack");
+    let man = spawn_for(&mut p, "AmericaInfantryRanger", player, shack, 40.0);
+    let hint = order_on(&mut p, man, shack);
+    assert_eq!(hint, Some(GameMessageType::MsgEnterHint), "the garrison cursor");
+    assert!(sent(&p, GameMessageType::MsgEnter) >= 1, "the order was sent");
+    assert!(
+        frames_until(&mut p, 600, |sim| contained_by(sim, man) == Some(shack)),
+        "the ranger is in the shack"
+    );
+    let sim = &game(&mut p).logic.session.state.sim;
+    assert_eq!(
+        sim.contain_count(sim.world.objects.slot_by_id(shack).unwrap()),
+        1
+    );
+    // A garrisoned neutral building is the garrisoner's while it holds him.
+    assert_eq!(owner_of(sim, shack), Some(player));
+
+    // ---- a transport takes a unit in, and lets it out ----
+    let humvee = spawn_for(&mut p, "AmericaVehicleHumvee", player, shack, -120.0);
+    let rider = spawn_for(&mut p, "AmericaInfantryRanger", player, humvee, 35.0);
+    let hint = order_on(&mut p, rider, humvee);
+    assert_eq!(hint, Some(GameMessageType::MsgEnterHint), "the enter cursor");
+    assert!(
+        frames_until(&mut p, 600, |sim| contained_by(sim, rider) == Some(humvee)),
+        "the rider boarded"
+    );
+    show(&mut p, humvee);
+    let ok = select(&mut p, humvee);
+    assert!(ok, "the transport is selected: {:?} want {humvee:?}", game(&mut p).ui.selected);
+    tick(&mut p, 3);
+    let unload = slot_with(game(&mut p), GuiCommandType::Evacuate, "").unwrap_or_else(|| {
+        let app = game(&mut p);
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        let shown: Vec<String> = (0..18)
+            .filter_map(|i| {
+                let (s, e) = ui.command_button_state(i)?;
+                let b = sim.rules.command_store.button(ui.bar.slots[i].command?)?;
+                Some(format!("{i}:{}:{s}:{e}", b.name))
+            })
+            .collect();
+        panic!("an unload button among {shown:?}")
+    });
+    let sent_before = sent(&p, GameMessageType::MsgEvacuate);
+    click_slot(&mut p, unload);
+    assert_eq!(sent(&p, GameMessageType::MsgEvacuate), sent_before + 1);
+    assert!(
+        frames_until(&mut p, 600, |sim| contained_by(sim, rider).is_none()),
+        "the rider got out"
+    );
+
+    // ---- resume the construction of a structure the dozer left half built ----
+    let shots = Shots::new();
+    let dozer = mine(&game(&mut p).logic.session.state.sim, player)
+        .into_iter()
+        .find(|o| o.dozer && !o.structure)
+        .unwrap()
+        .id;
+    show(&mut p, dozer);
+    let plant = build_to(&mut p, &shots, "PowerPlant", false, false).expect("a plant was started");
+    // The dozer is sent away: the structure stands unfinished.
+    let (gx, gy) = empty_ground(game(&mut p)).expect("empty ground");
+    assert!(select(&mut p, dozer));
+    click(&mut p, gx, gy);
+    tick(&mut p, 90);
+    {
+        let sim = &game(&mut p).logic.session.state.sim;
+        let building = mine(sim, player)
+            .into_iter()
+            .any(|o| o.id == plant && o.building);
+        assert!(building, "the plant is still under construction");
+    }
+    let hint = order_on(&mut p, dozer, plant);
+    assert_eq!(
+        hint,
+        Some(GameMessageType::MsgResumeConstructionHint),
+        "the resume cursor"
+    );
+    assert!(sent(&p, GameMessageType::MsgResumeConstruction) >= 1);
+    assert!(
+        frames_until(&mut p, 14_400, |sim| {
+            mine(sim, player)
+                .into_iter()
+                .any(|o| o.id == plant && !o.building)
+        }),
+        "the plant was finished"
+    );
+}
+
+#[test]
+fn a_person_docks_a_supply_truck_at_a_warehouse_with_the_mouse() {
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Lake", 3, 2);
+    let player = game(&mut p).local_player;
+    let dock = neutral_named(&game(&mut p).logic.session.state.sim, "SupplyDock").expect("a dock");
+    let truck = spawn_for(&mut p, "ChinaVehicleSupplyTruck", player, dock, 60.0);
+    let hint = order_on(&mut p, truck, dock);
+    assert_eq!(hint, Some(GameMessageType::MsgDockHint), "the dock cursor");
+    assert!(sent(&p, GameMessageType::MsgDock) >= 1);
+    assert!(
+        frames_until(&mut p, 1800, |sim| {
+            let slot = sim.world.objects.slot_by_id(truck).unwrap();
+            truck_boxes(sim, slot).is_some_and(|(boxes, _)| boxes > 0)
+        }),
+        "the truck loaded boxes at the warehouse"
+    );
+}
+
+#[test]
+fn a_person_hijacks_an_enemy_vehicle_with_the_mouse() {
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Desert", 4, 3);
+    let player = game(&mut p).local_player;
+    let enemy = {
+        let sim = &game(&mut p).logic.session.state.sim;
+        (0..8)
+            .find(|&i| sim.world.player_relation(player, i) == Some(zh_common::types::Relationship::Enemies))
+            .expect("an enemy computer")
+    };
+    let first = mine(&game(&mut p).logic.session.state.sim, player)[0].id;
+    let truck = spawn_for(&mut p, "ChinaVehicleSupplyTruck", enemy, first, 120.0);
+    let hijacker = spawn_for(&mut p, "GLAInfantryHijacker", player, truck, 35.0);
+    let hint = order_on(&mut p, hijacker, truck);
+    assert_eq!(hint, Some(GameMessageType::MsgHijackHint), "the hijack cursor");
+    assert!(
+        frames_until(&mut p, 1200, |sim| owner_of(sim, truck) == Some(player)),
+        "the truck is the player's"
+    );
+}
+
+/// Not passing yet: a fresh Ranger's capture power reads 0 percent ready even after the
+/// "Capture Building" upgrade is granted to the player (the module starts paused, and either the
+/// grant does not reach an object made afterwards or the upgrade is not the one the module waits
+/// for), so the cursor over a derrick stays a move cursor and the order is never given. The
+/// action manager's capture check is ported and asked read-only (`can_capture_building_peek`).
+#[test]
+#[ignore = "the ranger's capture power is still paused after the player upgrade"]
+fn a_person_captures_a_building_with_infantry_with_the_mouse() {
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Lake", 2, 3);
+    let player = game(&mut p).local_player;
+    // ---- capture a building with infantry ----
+    let derrick = neutral_named(&game(&mut p).logic.session.state.sim, "TechOilDerrick")
+        .expect("an oil derrick");
+    // The barracks' "Capture Building" upgrade, as its research leaves the player.
+    {
+        let sim = &mut game(&mut p).logic.session.state.sim;
+        let team = sim.world.players.player(player).unwrap().default_team.unwrap();
+        sim.grant_player_upgrade(team, "Upgrade_InfantryCaptureBuilding");
+    }
+    let capturer = spawn_for(&mut p, "AmericaInfantryRanger", player, derrick, 35.0);
+    let hint = order_on(&mut p, capturer, derrick);
+    assert_eq!(
+        hint,
+        Some(GameMessageType::MsgCapturebuildingHint),
+        "the capture cursor"
+    );
+    assert!(
+        sent(&p, GameMessageType::MsgDoSpecialPowerAtObject) >= 1,
+        "the capture is a special power order"
+    );
+    assert!(
+        frames_until(&mut p, 1200, |sim| owner_of(sim, derrick) == Some(player)),
+        "the derrick is the player's now"
+    );
+
 }

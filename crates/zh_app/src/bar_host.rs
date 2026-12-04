@@ -13,14 +13,14 @@
 //! Answered for the general (`general_ui`): sciences, the purchase-science command sets, special
 //! power readiness and the most ready object of a shortcut power.
 //!
-//! Not answered (the defaults of the traits stand): weapons, containers' inventory, rally points,
+//! Not answered (the defaults of the traits stand): weapons, the inventory panel of a container (`isDisplayedOnControlBar`), rally points,
 //! the upgrade store (a player or object upgrade button is shown and always affordable), the
 //! `isMoving` and dozer-task questions, and the voice responses.
 
 use std::collections::BTreeMap;
 
 use zh_client_core::control_bar::{
-    Buildable, ButtonId, CbButton, CbObject, CbProduction, CbProductionQueue, ControlBarHost,
+    Buildable, ButtonId, CbButton, CbContain, CbContained, CbObject, CbProduction, CbProductionQueue, ControlBarHost,
     PowerState, ThingId, UpgradeId, SCIENCE_INVALID,
 };
 use zh_client_core::control_bar_cmd::CommandUiHost;
@@ -425,6 +425,31 @@ impl BarHost<'_> {
         let ocl_total = ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(o.timer_started_frame));
         let has_ai = rec.ai_slot.is_some();
         let dozer = template.is_kind_of(KindOfType::Dozer) != 0;
+        // The `ContainModuleInterface` questions of the bar: what an evacuate button, the
+        // transport's slots and the garrison's occupants read.
+        let contain = sim
+            .world
+            .objects
+            .slot_by_id(id)
+            .filter(|&s| sim.object_has_contain(s) != 0)
+            .map(|s| CbContain {
+                contain_max: sim.contain_max(s),
+                contain_count: sim.contain_count(s) as Int,
+                garrisonable: sim.contain_is_garrisonable(s) != 0,
+                contained: sim
+                    .contain_items(s)
+                    .into_iter()
+                    .map(|inside| CbContained {
+                        id: inside,
+                        veterancy: sim
+                            .world
+                            .objects
+                            .slot_by_id(inside)
+                            .map_or(0, |o| sim.object_veterancy_level(o) as Int),
+                    })
+                    .collect(),
+                ..CbContain::default()
+            });
         Some(CbObject {
             id,
             drawable: Some(DrawableId(id.0)),
@@ -457,6 +482,7 @@ impl BarHost<'_> {
                 .get(&id)
                 .cloned()
                 .unwrap_or_default(),
+            contain,
             has_ocl_update: ocl.is_some(),
             ocl_remaining_frames: ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(now)),
             ocl_percent: ocl.map_or(0.0, |o| {

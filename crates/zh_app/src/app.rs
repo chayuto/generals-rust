@@ -1233,7 +1233,9 @@ impl<L: Logic> App<L> {
                 .objects
                 .slot_by_id(id)
                 .and_then(|s| sim.world.objects.get(s))
-                .map_or(true, |r| r.is_effectively_dead() != 0)
+                // A unit that went inside a container has its drawable hidden, and a hidden
+                // drawable is deselected (`Drawable::updateHiddenStatus`).
+                .map_or(true, |r| r.is_effectively_dead() != 0 || r.contained_by.is_some())
         };
         self.ui.selected.retain(|&id| !dead(id));
     }
