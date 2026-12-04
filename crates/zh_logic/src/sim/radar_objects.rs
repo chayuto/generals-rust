@@ -27,6 +27,7 @@ use crate::rules::combat_types::DamageType;
 use crate::player::radar::{Radar, RadarEventType, RadarObject, RadarPriorityType};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
+use crate::rules::special_power_types::SpecialPowerType;
 use crate::sim::{SimApi, SimContext, SimView};
 
 /// What a caller asks of `TheRadar` to raise an event.
@@ -51,6 +52,15 @@ pub enum RadarEventCall {
     Eva {
         object: ObjectSlot,
         message: &'static str,
+    },
+    /// `TheEva->setShouldPlay` of one of three lines by how the local player stands to
+    /// `team`'s controlling player (the superweapon lines): `own` for the local player,
+    /// `ally` when the player is not an enemy (neutral counts as an ally), else `enemy`.
+    EvaByRelation {
+        team: TeamId,
+        own: &'static str,
+        ally: &'static str,
+        enemy: &'static str,
     },
     /// What `StealthDetectorUpdate` tells the player once its radar event was made: the
     /// sound, the message and the unit's detection EVA line (`discovered` for the
@@ -189,6 +199,23 @@ impl SimContext {
                 });
                 TRUE
             }
+            RadarEventCall::EvaByRelation {
+                team,
+                own,
+                ally,
+                enemy,
+            } => {
+                let local = self.world.local_player_index;
+                let message = if self.controlling_player(team) == Some(local) {
+                    own
+                } else if self.player_to_team_relationship(local, team) != Relationship::Enemies {
+                    ally
+                } else {
+                    enemy
+                };
+                self.world.radar_feedback.push(RadarFeedback::Eva { message });
+                TRUE
+            }
             RadarEventCall::Eva { object, message } => {
                 if !is_locally_controlled(self, object) {
                     return FALSE;
@@ -264,6 +291,56 @@ impl SimContext {
             .iter()
             .chain(self.world.radar.object_list())
             .any(|r| r.object_id() == id.0)
+    }
+
+    /// The superweapon lines of `Player::onStructureConstructionComplete`
+    /// (`Player.cpp:1669-1714`): a structure with a particle cannon, a neutron missile or a scud
+    /// storm tells the local player, by whose it is, `EVA_SuperweaponDetected_*`. The lines are
+    /// independent tests, so a structure with two powers says both.
+    pub fn structure_superweapon_detected(&mut self, structure: ObjectSlot) {
+        let Some(team) = self.world.objects.get(structure).map(|o| o.team_id) else {
+            return;
+        };
+        use SpecialPowerType as P;
+        let lines: [(&[P], [&'static str; 3]); 3] = [
+            (
+                &[P::ParticleUplinkCannon, P::SupwParticleUplinkCannon, P::LazrParticleUplinkCannon],
+                [
+                    "SUPERWEAPONDETECTED_OWN_PARTICLECANNON",
+                    "SUPERWEAPONDETECTED_ALLY_PARTICLECANNON",
+                    "SUPERWEAPONDETECTED_ENEMY_PARTICLECANNON",
+                ],
+            ),
+            (
+                &[P::NeutronMissile, P::NukeNeutronMissile, P::SupwNeutronMissile],
+                [
+                    "SUPERWEAPONDETECTED_OWN_NUKE",
+                    "SUPERWEAPONDETECTED_ALLY_NUKE",
+                    "SUPERWEAPONDETECTED_ENEMY_NUKE",
+                ],
+            ),
+            (
+                &[P::ScudStorm],
+                [
+                    "SUPERWEAPONDETECTED_OWN_SCUDSTORM",
+                    "SUPERWEAPONDETECTED_ALLY_SCUDSTORM",
+                    "SUPERWEAPONDETECTED_ENEMY_SCUDSTORM",
+                ],
+            ),
+        ];
+        for (types, [own, ally, enemy]) in lines {
+            let has = types
+                .iter()
+                .any(|&t| self.find_special_power_module_of_type(structure, t).is_some());
+            if has {
+                self.radar_raise(RadarEventCall::EvaByRelation {
+                    team,
+                    own,
+                    ally,
+                    enemy,
+                });
+            }
+        }
     }
 
     /// `Object::isHero` (`Object.cpp:2127`): a contain with a hero inside, or `KINDOF_HERO`.

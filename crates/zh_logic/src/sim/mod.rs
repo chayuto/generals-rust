@@ -13898,6 +13898,7 @@ impl SimApi for SimContext {
                 }
             }
         }
+        self.structure_superweapon_detected(structure);
     }
 
     fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId> {

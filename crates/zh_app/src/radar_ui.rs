@@ -894,6 +894,18 @@ Object Grunt
     InitialHealth = 100
   End
 End
+Object Truck
+  KindOf = VEHICLE TRANSPORT
+  RadarPriority = UNIT
+  Body = ActiveBody Tag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = OpenContain Tag_Contain
+    ContainMax = 3
+    AllowInsideKindOf = INFANTRY
+  End
+End
 ";
 
     fn sim_with_rules() -> SimContext {
@@ -951,6 +963,46 @@ End
         let mut ui = radar_ui(&sim);
         ui.observe(&sim, 10);
         assert!(ui.reactions.is_empty());
+    }
+
+    #[test]
+    fn a_transport_with_a_hero_inside_is_a_hero_and_gets_the_reticle() {
+        // `Object::isHero` is true for a container with a hero inside (`Object.cpp:2127`), and
+        // `W3DRadar::drawIcons` marks the container's own radar object.
+        use zh_common::types::TeamId;
+        use zh_logic::sim::SimApi;
+        let mut sim = sim_with_rules();
+        let mine = TeamId(2);
+        sim.world.team_players.insert(mine, 1);
+        sim.world.player_default_teams.insert(1, mine);
+        sim.world.local_player_index = 1;
+        let spawn = |sim: &mut SimContext, name: &str, x: f32| {
+            let id = sim.rules.thing_factory.find_template_id(name).expect(name);
+            sim.spawn_object(id, mine, Coord3D::new(x, 640.0, 0.0), 0.0)
+        };
+        let loaded = spawn(&mut sim, "Truck", 640.0);
+        let empty = spawn(&mut sim, "Truck", 100.0);
+        let carries_grunt = spawn(&mut sim, "Truck", 200.0);
+        let (hero, grunt) = (spawn(&mut sim, "Footman", 640.0), spawn(&mut sim, "Grunt", 200.0));
+        sim.contain_add(loaded, hero);
+        sim.contain_add(carries_grunt, grunt);
+        assert!(sim.object_is_hero(loaded), "the hero inside makes the transport one");
+        assert!(!sim.object_is_hero(empty));
+        assert!(!sim.object_is_hero(carries_grunt), "an ordinary rider does not");
+        let mut ui = radar_ui(&sim);
+        ui.radar.map_extent = Region3D {
+            lo: Coord3D::new(0.0, 0.0, 0.0),
+            hi: Coord3D::new(1280.0, 1280.0, 40.0),
+        };
+        let rects = ui.hero_icon_rects(
+            &sim,
+            ICoord2D { x: 10, y: 20 },
+            ICoord2D { x: 256, y: 256 },
+            ICoord2D { x: 16, y: 16 },
+        );
+        // The transport's cell, as in the reticle test below (the rider shares it).
+        assert!(rects.contains(&[138 - 7, 146 - 8, 138 - 7 + 16, 146 - 8 + 16]), "{rects:?}");
+        assert!(rects.len() <= 2, "only the loaded transport and its hero: {rects:?}");
     }
 
     #[test]
