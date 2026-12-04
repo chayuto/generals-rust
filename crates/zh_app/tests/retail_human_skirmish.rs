@@ -1568,13 +1568,9 @@ fn a_person_hijacks_an_enemy_vehicle_with_the_mouse() {
     );
 }
 
-/// Not passing yet: a fresh Ranger's capture power reads 0 percent ready even after the
-/// "Capture Building" upgrade is granted to the player (the module starts paused, and either the
-/// grant does not reach an object made afterwards or the upgrade is not the one the module waits
-/// for), so the cursor over a derrick stays a move cursor and the order is never given. The
-/// action manager's capture check is ported and asked read-only (`can_capture_building_peek`).
+/// A Ranger captures a derrick once the barracks upgrade has reached the player and the power has
+/// charged (15 seconds from creation).
 #[test]
-#[ignore = "the ranger's capture power is still paused after the player upgrade"]
 fn a_person_captures_a_building_with_infantry_with_the_mouse() {
     let Some(retail) = retail_files() else {
         zh_common::retail_skip!("the game is not installed");
@@ -1592,6 +1588,23 @@ fn a_person_captures_a_building_with_infantry_with_the_mouse() {
         sim.grant_player_upgrade(team, "Upgrade_InfantryCaptureBuilding");
     }
     let capturer = spawn_for(&mut p, "AmericaInfantryRanger", player, derrick, 35.0);
+    // The power recharges from the unit's creation (`SpecialPowerModule` constructor, then
+    // `UnpauseSpecialPowerUpgrade` clears the pause without a ready frame): its reload time is
+    // 15000 ms, so a fresh Ranger can capture only after 450 frames.
+    assert!(
+        frames_until(&mut p, 600, |sim| {
+            use zh_logic::sim::SimView;
+            let Some(slot) = sim.world.objects.slot_by_id(capturer) else {
+                return false;
+            };
+            sim.find_special_power_module_of_type(
+                slot,
+                zh_logic::rules::special_power_types::SpecialPowerType::InfantryCaptureBuilding,
+            )
+            .is_some_and(|m| sim.special_power_percent_ready_peek(m) >= 1.0)
+        }),
+        "the capture power charges"
+    );
     let hint = order_on(&mut p, capturer, derrick);
     assert_eq!(
         hint,
