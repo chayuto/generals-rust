@@ -9,7 +9,8 @@ use crate::modules::module::{BehaviorModule, DieFacet, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::sim::SimApi;
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
-use zh_common::types::{Bool, NameKeyType, FALSE};
+use crate::rules::combat_types::DamageType;
+use zh_common::types::{Bool, NameKeyType, ObjectId, FALSE};
 
 /// Template configuration parsed for `CreateObjectDie`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,12 +125,49 @@ impl DieBehaviorImpl for CreateObjectDie {
         if self.base.is_die_applicable(sim, ctx, dmg) == FALSE {
             return;
         }
-        if let Some(ref ocl_name) = self.ocl_name {
-            let damage_dealer = sim.find_object(dmg.input.source_id);
-            sim.create_ocl(
-                ocl_name,
-                crate::object::ocl_runtime::OclCreateArgs::object(ctx.owner_slot, damage_dealer),
-            );
+        let Some(ref ocl_name) = self.ocl_name else {
+            return;
+        };
+        let damage_dealer = sim.find_object(dmg.input.source_id);
+        let Some(new_object) = sim.create_ocl(
+            ocl_name,
+            crate::object::ocl_runtime::OclCreateArgs::object(ctx.owner_slot, damage_dealer),
+        ) else {
+            return;
+        };
+        // `m_transferSelection` only moves the player's selection, which is not simulated.
+        if self.transfer_previous_health == FALSE {
+            return;
+        }
+        // If we're transferring previous health, we're transferring the last known health
+        // before we died: the sneak attack tunnel network is killed after its lifetime ends.
+        let old_object = ctx.owner_slot;
+        let subdual = sim.object_current_subdual_damage(old_object);
+        if subdual > 0.0 {
+            let mut info = DamageInfo::default();
+            info.input.amount = subdual;
+            info.input.damage_type = DamageType::SubdualUnresistable;
+            info.input.source_id = ObjectId::INVALID;
+            sim.attempt_damage(new_object, &mut info);
+        }
+        let amount = sim.object_max_health(old_object) - sim.object_previous_health(old_object);
+        if amount > 0.0 {
+            let mut info = DamageInfo::default();
+            info.input.amount = amount;
+            info.input.damage_type = DamageType::Unresistable;
+            // The body is out of its slot while it dispatches its death, and the damage
+            // that is killing it is its last damage info.
+            info.input.source_id = dmg.input.source_id;
+            sim.attempt_damage(new_object, &mut info);
+        }
+        // Transfer attackers.
+        let Some(new_id) = sim.object(new_object).map(|o| o.id) else {
+            return;
+        };
+        for slot in sim.world_object_slots() {
+            if sim.object_has_ai(slot) != FALSE {
+                sim.ai_transfer_attack(slot, ctx.owner_id, new_id);
+            }
         }
     }
 }

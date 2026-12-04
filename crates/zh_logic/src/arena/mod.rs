@@ -236,6 +236,13 @@ pub enum DeferredSelfOp {
         change_type: u8,
     },
     SetIndestructible(Bool),
+    /// `Body::onVeterancyLevelChanged` reaching a body that is itself executing (its own
+    /// damage disabled the owner as unmanned, which cleared the veterancy).
+    VeterancyChanged {
+        old_level: Int,
+        new_level: Int,
+        provide_feedback: Bool,
+    },
     ApplyDamageScalar(Real),
     SetCrushed {
         front: Option<Bool>,
