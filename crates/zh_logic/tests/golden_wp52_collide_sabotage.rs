@@ -20,7 +20,7 @@ use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::scheduler::SleepyUpdatePhase;
-use zh_logic::sim::{MockSimApi, SimApi, SimView};
+use zh_logic::sim::{SimApi, SimContext, SimView};
 use zh_common::types::NameKeyType;
 use zh_common::xfer::{Xfer, XferError};
 
@@ -31,25 +31,25 @@ impl ScienceTextLookup for NoopSciLookup {
     }
 }
 
-fn load_rules_ini(api: &mut MockSimApi, text: &str) {
+fn load_rules_ini(api: &mut SimContext, text: &str) {
     let bytes = text.as_bytes();
     let mut r = IniReader::new("rules.ini", bytes, IniLoadType::Overwrite);
     r.load_blocks(None, |block_name, reader| {
         if block_name.eq_ignore_ascii_case("Science") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
             let mut noop = NoopSciLookup;
-            api.ctx.rules.science_store.parse_science_definition(
+            api.rules.science_store.parse_science_definition(
                 reader,
-                &mut api.ctx.rules.name_keys,
+                &mut api.rules.name_keys,
                 &mut noop,
             )?;
             Ok(())
         } else if block_name.eq_ignore_ascii_case("SpecialPower") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
-            api.ctx.rules.special_power_store.parse_special_power_definition(
+            api.rules.special_power_store.parse_special_power_definition(
                 reader,
-                &api.ctx.rules.science_store,
-                &mut api.ctx.rules.name_keys,
+                &api.rules.science_store,
+                &mut api.rules.name_keys,
             )
         } else {
             Err(zh_common::ini::IniError::UnknownToken)
@@ -58,17 +58,16 @@ fn load_rules_ini(api: &mut MockSimApi, text: &str) {
     .expect("parse rules INI");
 }
 
-fn load_objects_only(api: &mut MockSimApi, text: &str) {
+fn load_objects_only(api: &mut SimContext, text: &str) {
     let mut r_obj = IniReader::new("mem.ini", text.as_bytes(), IniLoadType::Overwrite);
-    api.ctx
+    api
         .rules
         .load_thing_templates_from_ini(&mut r_obj)
         .expect("parse Object INI");
 }
 
-fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D) -> ObjectSlot {
+fn spawn(api: &mut SimContext, name: &str, team: TeamId, pos: Coord3D) -> ObjectSlot {
     let id = api
-        .ctx
         .rules
         .thing_factory
         .find_template_id(name)
@@ -76,7 +75,7 @@ fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D) -> Object
     api.spawn_object(id, team, pos, 0.0)
 }
 
-fn first_collide_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
+fn first_collide_module(api: &SimContext, slot: ObjectSlot) -> ModuleSlot {
     api.object(slot)
         .expect("object alive")
         .behaviors
@@ -86,7 +85,7 @@ fn first_collide_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
         .expect("missing Collide module")
 }
 
-fn sp_ready_frames(api: &mut MockSimApi, slot: ObjectSlot) -> Vec<UnsignedInt> {
+fn sp_ready_frames(api: &mut SimContext, slot: ObjectSlot) -> Vec<UnsignedInt> {
     let slots: Vec<ModuleSlot> = api
         .object(slot)
         .expect("object alive")
@@ -98,7 +97,7 @@ fn sp_ready_frames(api: &mut MockSimApi, slot: ObjectSlot) -> Vec<UnsignedInt> {
     slots
         .into_iter()
         .map(|ms| {
-            api.ctx
+            api
                 .dispatch_module(ms, |m, sim, ctx| {
                     m.as_special_power()
                         .expect("sp facet")
@@ -109,12 +108,11 @@ fn sp_ready_frames(api: &mut MockSimApi, slot: ObjectSlot) -> Vec<UnsignedInt> {
         .collect()
 }
 
-fn collide_would(api: &mut MockSimApi, ms: ModuleSlot, target: Option<ObjectSlot>) -> i32 {
+fn collide_would(api: &mut SimContext, ms: ModuleSlot, target: Option<ObjectSlot>) -> i32 {
     let Some(t) = target else {
         return 0;
     };
     let ok = api
-        .ctx
         .dispatch_module(ms, |m, sim, ctx| {
             m.as_collide()
                 .expect("collide facet")
@@ -124,8 +122,8 @@ fn collide_would(api: &mut MockSimApi, ms: ModuleSlot, target: Option<ObjectSlot
     i32::from(ok != FALSE)
 }
 
-fn collide_is_sabotage(api: &mut MockSimApi, ms: ModuleSlot) -> bool {
-    api.ctx
+fn collide_is_sabotage(api: &mut SimContext, ms: ModuleSlot) -> bool {
+    api
         .dispatch_module(ms, |m, _sim, _ctx| {
             m.as_collide()
                 .expect("collide facet")
@@ -136,13 +134,13 @@ fn collide_is_sabotage(api: &mut MockSimApi, ms: ModuleSlot) -> bool {
 }
 
 fn collide_exec(
-    api: &mut MockSimApi,
+    api: &mut SimContext,
     ms: ModuleSlot,
     target: Option<ObjectSlot>,
     loc: &Coord3D,
     normal: &Coord3D,
 ) {
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, ctx| {
             m.as_collide_mut()
                 .expect("collide facet")
@@ -151,10 +149,10 @@ fn collide_exec(
         .expect("dispatch on_collide");
 }
 
-fn snapshot_mod(api: &mut MockSimApi, ms: ModuleSlot) -> (u32, String) {
+fn snapshot_mod(api: &mut SimContext, ms: ModuleSlot) -> (u32, String) {
     let mut xc = XferCrc::new();
     let mut xs = XferSave::new();
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, _ctx| {
             m.crc(&mut xc);
             m.xfer(&mut xs, sim).expect("xfer save");
@@ -174,18 +172,18 @@ fn check_crc(actual: u32, expected: u32, label: &str, seed: u32) {
     );
 }
 
-fn is_destroyed_i32(api: &MockSimApi, slot: ObjectSlot) -> i32 {
+fn is_destroyed_i32(api: &SimContext, slot: ObjectSlot) -> i32 {
     i32::from(api.object(slot).map_or(true, |o| o.is_destroyed()))
 }
 
-fn is_hacked_i32(api: &MockSimApi, slot: ObjectSlot) -> i32 {
+fn is_hacked_i32(api: &SimContext, slot: ObjectSlot) -> i32 {
     i32::from(
         api.object(slot)
             .is_some_and(|o| o.is_disabled_by_type(DisabledType::Hacked) != FALSE),
     )
 }
 
-fn hacked_until(api: &MockSimApi, slot: ObjectSlot) -> UnsignedInt {
+fn hacked_until(api: &SimContext, slot: ObjectSlot) -> UnsignedInt {
     api.object(slot)
         .map_or(0, |o| o.disabled_till_frame[DisabledType::Hacked.as_i32() as usize])
 }
@@ -212,8 +210,8 @@ impl BehaviorModule for StubAiBehavior {
     }
 }
 
-fn attach_stub_ai(api: &mut MockSimApi, slot: ObjectSlot) {
-    api.ctx.world.attach_module(
+fn attach_stub_ai(api: &mut SimContext, slot: ObjectSlot) {
+    api.world.attach_module(
         slot,
         NameKeyType(902),
         ModuleDataId::INVALID,
@@ -224,7 +222,7 @@ fn attach_stub_ai(api: &mut MockSimApi, slot: ObjectSlot) {
 }
 
 fn spawn_sab_unit(
-    api: &mut MockSimApi,
+    api: &mut SimContext,
     tmpl: &str,
     team_b: TeamId,
     target: ObjectSlot,
@@ -251,12 +249,12 @@ fn wp52_collide_sabotage_golden_vectors() {
     let lines = extract_vector_lines(&json_text);
     assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
 
-    let mut api = MockSimApi::new();
-    api.ctx
+    let mut api = SimContext::new();
+    api
         .rules
         .fx_list_names
         .insert("FX_CollideExec".to_owned());
-    api.ctx
+    api
         .rules
         .ocl_names
         .insert("OCL_DropzoneTest".to_owned());
@@ -264,16 +262,16 @@ fn wp52_collide_sabotage_golden_vectors() {
     let team_a = TeamId(0); // Neutral
     let team_b = TeamId(1); // Player A (saboteurs/crates)
     let team_c = TeamId(2); // Player B (targets)
-    api.ctx.world.team_is_neutral.insert(team_a, TRUE);
-    api.ctx.world.team_is_neutral.insert(team_b, FALSE);
-    api.ctx.world.team_is_neutral.insert(team_c, FALSE);
-    api.ctx
+    api.world.team_is_neutral.insert(team_a, TRUE);
+    api.world.team_is_neutral.insert(team_b, FALSE);
+    api.world.team_is_neutral.insert(team_c, FALSE);
+    api
         .world.set_player_relation(0, 1, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(1, 0, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(0, 2, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(2, 0, Relationship::Neutral);
 
     load_rules_ini(
@@ -293,10 +291,9 @@ fn wp52_collide_sabotage_golden_vectors() {
     );
 
     let sci_col = api
-        .ctx
         .rules
         .science_store
-        .friend_lookup_science("SCI_WP52_COL", &mut api.ctx.rules.name_keys)
+        .friend_lookup_science("SCI_WP52_COL", &mut api.rules.name_keys)
         .expect("SCI_WP52_COL");
 
     load_objects_only(
@@ -470,14 +467,14 @@ fn wp52_collide_sabotage_golden_vectors() {
         let fac_kind_sel = get_u32(line, "fac_kind_sel").unwrap();
         let sw_kind_sel = get_u32(line, "sw_kind_sel").unwrap();
 
-        api.ctx.world.frame = frame0;
-        api.ctx.world.set_player_relation(1, 2, rel_bc);
-        api.ctx.world.set_player_relation(2, 1, rel_bc);
-        api.ctx.world.set_team_human(team_b, pb_human);
-        api.ctx.world.set_team_human(team_c, pc_human);
-        let owner = api.ctx.player_of_team_mut(team_b).expect("player");
+        api.world.frame = frame0;
+        api.world.set_player_relation(1, 2, rel_bc);
+        api.world.set_player_relation(2, 1, rel_bc);
+        api.world.set_team_human(team_b, pb_human);
+        api.world.set_team_human(team_c, pc_human);
+        let owner = api.player_of_team_mut(team_b).expect("player");
         owner.sciences.clear();
-        let sci_c = &mut api.ctx.player_of_team_mut(team_c).expect("player").sciences;
+        let sci_c = &mut api.player_of_team_mut(team_c).expect("player").sciences;
         sci_c.clear();
         if pc_has_sci {
             sci_c.push(sci_col);
@@ -627,7 +624,7 @@ fn wp52_collide_sabotage_golden_vectors() {
         }
 
         let cm_a = first_collide_module(&api, crate_slot);
-        api.ctx.world.triggered_fx_lists.clear();
+        api.world.triggered_fx_lists.clear();
         let a_would_ground = collide_would(&mut api, cm_a, None);
         let a_would_1 = collide_would(&mut api, cm_a, target_a);
         collide_exec(&mut api, cm_a, target_a, &col_loc, &col_norm);
@@ -641,7 +638,7 @@ fn wp52_collide_sabotage_golden_vectors() {
 
         if use_fx_a && a_dest_1 != 0 {
             assert!(
-                api.ctx
+                api
                     .world
                     .triggered_fx_lists
                     .iter()
@@ -653,7 +650,7 @@ fn wp52_collide_sabotage_golden_vectors() {
         let (a_crc, a_xfer) = snapshot_mod(&mut api, cm_a);
         let load_bytes = decode_hex_bytes(&a_xfer).expect("decode a_xfer");
         let mut xl = XferLoad::new(&load_bytes);
-        api.ctx
+        api
             .dispatch_module(cm_a, |m, sim, _ctx| {
                 m.xfer(&mut xl, sim).expect("xfer load");
             })
@@ -688,12 +685,12 @@ fn wp52_collide_sabotage_golden_vectors() {
             api.destroy_object(t);
         }
         api.destroy_object(decoy_a);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // =========================================================================
         // Part B: All 8 Sabotage* CrateCollide modules
         // =========================================================================
-        api.ctx.world.frame = frame0;
+        api.world.frame = frame0;
         let decoy_b = spawn(&mut api, "Col_DummyItem", team_c, col_loc);
         let t_cmd = spawn(&mut api, "Col_TargetCmdCenter", team_c, col_loc);
         let t_fake = spawn(&mut api, "Col_TargetFake", team_c, col_loc);
@@ -734,10 +731,10 @@ fn wp52_collide_sabotage_golden_vectors() {
         }
 
         let sab_frame = frame0 + 50;
-        api.ctx.world.frame = sab_frame;
-        let player_b = api.ctx.player_index(team_b);
-        let player_c = api.ctx.player_index(team_c);
-        api.ctx
+        api.world.frame = sab_frame;
+        let player_b = api.player_index(team_b);
+        let player_c = api.player_index(team_c);
+        api
             .world.players.player_mut(player_c).expect("player").energy
             .set_power_sabotaged_till_frame(0);
 
@@ -789,7 +786,6 @@ fn wp52_collide_sabotage_golden_vectors() {
         let fake_dest = is_destroyed_i32(&api, s_fake);
         let fake_t_dead = i32::from(api.object(t_fake).unwrap().is_effectively_dead() != FALSE);
         let fake_t_hp: Real = api
-            .ctx
             .dispatch_module(api.object(t_fake).unwrap().body_slot.unwrap(), |m, _, _| {
                 m.as_body().unwrap().get_health()
             })
@@ -893,7 +889,6 @@ fn wp52_collide_sabotage_golden_vectors() {
         collide_exec(&mut api, m_pow, Some(t_pow), &col_loc, &col_norm);
         let pow_dest = is_destroyed_i32(&api, s_pow);
         let pow_until = api
-            .ctx
             .world.players.player(player_c).map(|p| &p.energy)
             .map_or(0, |e| e.get_power_sabotaged_till_frame());
         let (pow_crc, pow_xfer) = snapshot_mod(&mut api, m_pow);
@@ -937,8 +932,8 @@ fn wp52_collide_sabotage_golden_vectors() {
         assert_eq!(sw_xfer, get_str(line, "sw_xfer").unwrap(), "seed {seed} sw_xfer");
 
         // 7. SabotageSupplyCenterCrateCollide
-        api.ctx.set_player_cash(player_b, pb_money0);
-        api.ctx.set_player_cash(player_c, pc_money0);
+        api.set_player_cash(player_b, pb_money0);
+        api.set_player_cash(player_c, pc_money0);
         let (s_sup, m_sup) = spawn_sab_unit(
             &mut api,
             &t_sup_name,
@@ -971,9 +966,9 @@ fn wp52_collide_sabotage_golden_vectors() {
         assert_eq!(sup_xfer, get_str(line, "sup_xfer").unwrap(), "seed {seed} sup_xfer");
 
         // 8. SabotageSupplyDropzoneCrateCollide
-        api.ctx.set_player_cash(player_b, pb_money0);
-        api.ctx.set_player_cash(player_c, pc_money0);
-        api.ctx.world.supply_dropzone_resets.clear();
+        api.set_player_cash(player_b, pb_money0);
+        api.set_player_cash(player_c, pc_money0);
+        api.world.supply_dropzone_resets.clear();
         let (s_drop, m_drop) = spawn_sab_unit(
             &mut api,
             &t_drop_name,
@@ -991,7 +986,7 @@ fn wp52_collide_sabotage_golden_vectors() {
         let drop_pb_money = api.player_money(team_b);
         let drop_pc_money = api.player_money(team_c);
         let drop_id = api.object(t_drop).map_or(ObjectId::INVALID, |o| o.id);
-        let drop_reset_recorded = api.ctx.world.supply_dropzone_resets.contains(&drop_id);
+        let drop_reset_recorded = api.world.supply_dropzone_resets.contains(&drop_id);
         let exp_drop = get_i32_vec(line, "drop").unwrap();
         assert_eq!(
             vec![
@@ -1041,6 +1036,6 @@ fn wp52_collide_sabotage_golden_vectors() {
         ] {
             api.destroy_object(slot);
         }
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
     }
 }

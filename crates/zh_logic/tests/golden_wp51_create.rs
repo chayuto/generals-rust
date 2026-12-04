@@ -90,7 +90,7 @@ fn test_wp51_create_1000_golden_vectors() {
             tag_key: NameKeyType(1),
             template_data_id: ModuleDataId::INVALID,
         };
-        cm.on_build_complete(&mut zh_logic::sim::MockSimApi::new(), dummy_ctx);
+        cm.on_build_complete(&mut zh_logic::sim::SimContext::new(), dummy_ctx);
         assert_eq!(cm.should_do_on_build_complete(), FALSE);
         let mut xs2 = XferSave::new();
         cm.xfer(&mut xs2).expect("base create save post-build");

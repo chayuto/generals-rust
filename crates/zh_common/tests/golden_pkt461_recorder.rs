@@ -376,8 +376,7 @@ fn fnv(s: &str) -> u64 {
 }
 
 fn replay_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    let dir = PathBuf::from(home).join("Library/Application Support/GeneralsX/GeneralsZH/Replays");
+    let dir = zh_common::install_dirs::user_dir().join("Replays");
     dir.is_dir().then_some(dir)
 }
 

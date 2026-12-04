@@ -484,7 +484,7 @@ mod tests {
     use super::*;
 
     fn host() -> Option<MovieHost> {
-        let dir = zh_video::retail_dir()?;
+        let dir = zh_common::install_dirs::retail_data_dir()?;
         let videos = [
             ("EALogoMovie", "EA_LOGO"),
             ("Sizzle", "sizzle_review"),

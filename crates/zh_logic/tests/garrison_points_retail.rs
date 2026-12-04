@@ -21,12 +21,9 @@ use zh_logic::sim::RulesRegistry;
 use zh_logic::terrain::TerrainLogic;
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()

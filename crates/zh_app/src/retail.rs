@@ -1,8 +1,8 @@
 //! Starting a game over the installed retail files: from a replay or from a skirmish setup.
 //!
 //! The installed game is read in place (`ZH_DIR`, default `~/Games/generalszh`; `ZH_USER_DIR`,
-//! default `~/Library/Application Support/GeneralsX/GeneralsZH`), as `zh-sim` and the render
-//! example read it. Nothing from it is written anywhere.
+//! default `~/Library/Application Support/GeneralsX/GeneralsZH` on macOS), found by
+//! `zh_common::install_dirs` as `zh-sim` and the render example find it. Nothing from it is written anywhere.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,12 +43,11 @@ pub struct Retail {
 
 /// `(game directory, user data directory)` when the game is installed there.
 pub fn install_dirs() -> Option<(String, String)> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    (Path::new(&game).join("INIZH.big").is_file() && Path::new(&user).is_dir())
-        .then_some((game, user))
+    let (game, user) = zh_common::install_dirs::installed_dirs()?;
+    Some((
+        game.to_string_lossy().into_owned(),
+        user.to_string_lossy().into_owned(),
+    ))
 }
 
 /// What the client reads from the INI files before the game takes the loader.

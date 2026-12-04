@@ -23,7 +23,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::upgrade::UpgradeMaskType;
-use zh_logic::sim::{MockSimApi, SimApi, SimContext, SimView};
+use zh_logic::sim::{SimApi, SimContext, SimView};
 
 const WP52_UPGRADE_JSON: &str = include_str!("../../../docs/golden_vectors/WP52_Upgrade.json");
 
@@ -139,7 +139,7 @@ fn test_wp52_upgrade_oracle_integrity_and_base_contract() {
     um2.xfer(&mut xl).expect("base UpgradeModule load");
     assert_eq!(um2.is_already_upgraded(), TRUE);
 
-    let mut dummy = MockSimApi::new();
+    let mut dummy = SimContext::new();
     let dummy_ctx = ModuleContext {
         mod_slot: ModuleSlot::INVALID,
         owner_slot: ObjectSlot::INVALID,

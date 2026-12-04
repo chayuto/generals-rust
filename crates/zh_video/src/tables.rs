@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn tables_load_from_the_install() {
-        let Some(dir) = crate::retail_dir() else {
+        let Some(dir) = zh_common::install_dirs::retail_data_dir() else {
             return;
         };
         let t = Tables::load(&dir).expect("tables");

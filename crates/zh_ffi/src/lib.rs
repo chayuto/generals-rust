@@ -4,7 +4,11 @@ pub mod armor_upgrade;
 pub mod default_production_exit;
 pub mod economy;
 pub mod engine_sim;
-mod engine_sim_generated;
+/// `SimView`/`SimApi` for `EngineSim`, written by `build.rs` from `scripts/gen_engine_sim.py`.
+#[allow(unused_imports, unused_variables)]
+mod engine_sim_generated {
+    include!(concat!(env!("OUT_DIR"), "/engine_sim_generated.rs"));
+}
 pub mod lifetime_update;
 pub mod model_condition_upgrade;
 pub mod power_plant_update;

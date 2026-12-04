@@ -452,12 +452,8 @@ fn count_headers(data: &[u8]) -> u64 {
 
 #[test]
 fn every_retail_file_parses_as_the_reference_reads_it() {
-    let root = std::env::var_os("CNC_GENERALS_ZH_PATH")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Games/generalszh"))
-        });
-    let Some(root) = root.filter(|r| r.join("W3DZH.big").is_file()) else {
+    let root = zh_common::install_dirs::game_dir();
+    let Some(root) = Some(root).filter(|r| r.join("W3DZH.big").is_file()) else {
         zh_common::retail_skip!("retail data absent");
         return;
     };

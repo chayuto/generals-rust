@@ -495,6 +495,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/window_script.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/xlat.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
+| `zh_common` | `crates/zh_common/src/install_dirs.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/math/gamemath.rs` | `implemented` |
@@ -504,7 +505,6 @@
 | `zh_ffi` | `crates/zh_ffi/src/default_production_exit.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/economy.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/engine_sim.rs` | `implemented` |
-| `zh_ffi` | `crates/zh_ffi/src/engine_sim_generated.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/lifetime_update.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/model_condition_upgrade.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/power_plant_update.rs` | `implemented` |

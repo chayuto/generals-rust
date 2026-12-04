@@ -3,6 +3,7 @@
 pub mod core;
 pub mod crc;
 pub mod golden_json;
+pub mod install_dirs;
 pub mod ini;
 pub mod io;
 pub mod math;
