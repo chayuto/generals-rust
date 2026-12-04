@@ -2857,8 +2857,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 5;
-        xfer.xfer_version(&mut version, 5)?;
+        let mut version: XferVersion = 6;
+        xfer.xfer_version(&mut version, 6)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2941,6 +2941,22 @@ impl AiUpdate {
                 (true, Some(machine)) => machine.xfer_hidden(xfer)?,
                 (false, None) => {}
                 _ => return Err(XferError::InvalidData),
+            }
+        }
+        if version >= 6 {
+            // `m_guardMode`, which the guard state gives its machine when it is entered.
+            xfer.xfer_int(&mut self.guard_mode)?;
+            // `DozerPrimaryIdleState`'s members, which the machine's `xfer` writes only
+            // while it is the current state; `m_idlePlayerNumber` outlives the state.
+            let brain = match &mut self.derived {
+                DerivedAi::Dozer(dozer) => Some(&mut dozer.brain),
+                DerivedAi::Worker(worker) => Some(&mut worker.brain),
+                _ => None,
+            };
+            if let Some(brain) = brain {
+                xfer.xfer_unsigned_int(&mut brain.idle.idle_too_long_timestamp)?;
+                xfer.xfer_int(&mut brain.idle.idle_player_number)?;
+                xfer.xfer_bool(&mut brain.idle.is_marked_as_idle)?;
             }
         }
         Ok(())

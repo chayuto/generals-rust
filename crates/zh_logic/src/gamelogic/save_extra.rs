@@ -23,13 +23,18 @@ use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
 use crate::player::team::TeamFactory;
+use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
 use crate::sim::{SimApi, SimContext, SimView};
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 9;
+/// The fields follow in the order `save_extra` writes them; each version appends.
+/// Version 10 added the player and computer player members no `xfer` writes and the
+/// frame an object was last made or destroyed, and the copies of the production conditions;
+/// version 11 each object's cached heights.
+const VERSION: XferVersion = 11;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -140,10 +145,74 @@ fn xfer_groups(x: &mut dyn Xfer, groups: &mut AiGroups) -> Result<(), XferError>
 }
 
 /// Writes the block.
+/// What the block keeps of the team factory, taken before the script engine borrows it.
+pub struct TeamExtra {
+    /// The next team and team prototype ids.
+    pub counters: (UnsignedInt, UnsignedInt),
+    /// Per prototype that holds a copy of its production condition
+    /// (`TeamPrototype::m_productionConditionScript`, which `TeamPrototype::xfer` leaves
+    /// out): its id, the copy's `m_frameToEvaluateAt`, and each condition's
+    /// `m_customData` and `m_customFrame`.
+    production: Vec<(UnsignedInt, UnsignedInt, Vec<(Int, UnsignedInt)>)>,
+}
+
+impl TeamExtra {
+    pub fn of(teams: &TeamFactory) -> Self {
+        let production = teams
+            .listed_prototypes()
+            .filter_map(|id| {
+                let script = teams.prototype(id)?.production_condition_script.as_ref()?;
+                let conditions = script
+                    .or_conditions
+                    .iter()
+                    .flat_map(|o| o.conditions.iter())
+                    .map(|c| (c.custom_data, c.custom_frame))
+                    .collect();
+                Some((id, script.frame_to_evaluate_at, conditions))
+            })
+            .collect();
+        Self {
+            counters: (teams.unique_team_id, teams.unique_prototype_id),
+            production,
+        }
+    }
+}
+
+/// Puts back each prototype's copy of its production condition: the copy is made as
+/// `TeamPrototype::evaluateProductionCondition` makes it, then given the saved state.
+fn restore_production_conditions(
+    sim: &mut SimContext,
+    scripts: &GameScripts,
+    teams: &mut TeamFactory,
+    saved: Vec<(UnsignedInt, UnsignedInt, Vec<(Int, UnsignedInt)>)>,
+) -> Result<(), XferError> {
+    let registry = script_template_registry(&mut sim.rules.name_keys);
+    for (id, frame, conditions) in saved {
+        let proto = teams.prototype_mut(id).ok_or(XferError::InvalidData)?;
+        let original = scripts
+            .engine
+            .find_script(&proto.template.production_condition)
+            .and_then(|r| scripts.engine.script(r))
+            .ok_or(XferError::InvalidData)?;
+        let mut copy = original.duplicate(&registry);
+        copy.frame_to_evaluate_at = frame;
+        let mut held = copy.or_conditions.iter_mut().flat_map(|o| o.conditions.iter_mut());
+        let mut saved = conditions.into_iter();
+        for (c, (data, at)) in held.by_ref().zip(saved.by_ref()) {
+            (c.custom_data, c.custom_frame) = (data, at);
+        }
+        if held.next().is_some() || saved.next().is_some() {
+            return Err(XferError::InvalidData);
+        }
+        proto.production_condition_script = Some(copy);
+    }
+    Ok(())
+}
+
 pub fn save_extra(
     sim: &mut SimContext,
     scripts: &GameScripts,
-    team_counters: (UnsignedInt, UnsignedInt),
+    team_extra: TeamExtra,
     x: &mut dyn Xfer,
 ) -> Result<(), XferError> {
     let mut version = VERSION;
@@ -335,12 +404,132 @@ pub fn save_extra(
 
     // The next team and team prototype ids. `TeamFactory::loadPostProcess` sets them one
     // past the highest in use, which is lower than they were when the newest were gone.
-    let (mut team, mut prototype) = team_counters;
+    let (mut team, mut prototype) = team_extra.counters;
     x.xfer_unsigned_int(&mut team)?;
     x.xfer_unsigned_int(&mut prototype)?;
 
     // Which players the victory conditions have found defeated.
     sim.world.victory_conditions.xfer_state(x)?;
+
+    // Version 10: what `Player::xfer`, `AIPlayer::xfer` and `AISkirmishPlayer::xfer`
+    // leave out, then the frame an object was last made or destroyed, as the logic and
+    // the script engine (`m_frameObjectCountChanged`) hold it. The load makes every
+    // object anew, which would make each counting condition count again.
+    xfer_player_state(sim, x)?;
+    let mut counted = sim.world.object_count_changed_frame;
+    x.xfer_unsigned_int(&mut counted)?;
+    let mut heard = scripts.engine.frame_object_count_changed;
+    x.xfer_unsigned_int(&mut heard)?;
+    // Then each prototype's copy of its production condition (`TeamExtra::production`):
+    // the count, and per copy the prototype id, the frame, the condition count and each
+    // condition's data and frame.
+    let mut production = team_extra.production;
+    xfer_production(x, &mut production)?;
+
+    // Version 11: each object's cached heights above the terrain and above the terrain
+    // or water and which are valid (`Thing::m_cacheFlags`); a valid one outlives a
+    // change of the ground.
+    xfer_altitude_caches(sim, x)
+}
+
+/// The count, then per object its id, flags, height above the terrain and height
+/// above the terrain or water.
+fn xfer_altitude_caches(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let objects = &mut sim.world.objects;
+    let slots: Vec<_> = objects.world_iter().collect();
+    let mut count = slots.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for at in 0..count as usize {
+        let saving = slots.get(at).copied().filter(|_| x.mode() != XferMode::Load);
+        let mut id = saving.and_then(|s| objects.id_of(s)).unwrap_or(ObjectId::INVALID);
+        x.xfer_object_id(&mut id)?;
+        let (mut flags, mut terrain, mut water) = saving
+            .and_then(|s| objects.get(s))
+            .map_or((0, 0.0, 0.0), |o| o.thing.altitude_cache());
+        x.xfer_int(&mut flags)?;
+        x.xfer_real(&mut terrain)?;
+        x.xfer_real(&mut water)?;
+        if x.mode() == XferMode::Load {
+            let slot = objects.slot_by_id(id);
+            if let Some(object) = slot.and_then(|s| objects.get_mut(s)) {
+                object.thing.restore_altitude_cache((flags, terrain, water));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn xfer_production(
+    x: &mut dyn Xfer,
+    production: &mut Vec<(UnsignedInt, UnsignedInt, Vec<(Int, UnsignedInt)>)>,
+) -> Result<(), XferError> {
+    let mut count = production.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    if x.mode() == XferMode::Load {
+        production.resize_with(count as usize, Default::default);
+    }
+    for (id, frame, conditions) in production.iter_mut() {
+        x.xfer_unsigned_int(id)?;
+        x.xfer_unsigned_int(frame)?;
+        let mut n = conditions.len() as UnsignedInt;
+        x.xfer_unsigned_int(&mut n)?;
+        if x.mode() == XferMode::Load {
+            conditions.resize(n as usize, (0, 0));
+        }
+        for (data, at) in conditions.iter_mut() {
+            x.xfer_int(data)?;
+            x.xfer_unsigned_int(at)?;
+        }
+    }
+    Ok(())
+}
+
+/// The player members no `xfer` writes: per player `m_attackedFrame` and
+/// `m_logicalRetaliationModeEnabled`, then per computer player `m_repairDozerOrigin`,
+/// `m_supplySourceAttackCheckFrame`, `m_attackedSupplyCenter` and, for a skirmish one,
+/// `m_frameToCheckEnemy` and the index of `m_currentEnemy` (-1 for none). Each list
+/// starts with its count and each entry with its player index.
+fn xfer_player_state(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let loading = x.mode() == XferMode::Load;
+    let players = &mut sim.world.players;
+    let mut count = players.player_count() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for at in 0..count as Int {
+        let mut index = at;
+        x.xfer_int(&mut index)?;
+        let mut frame = players.player(index).map_or(0, |p| p.attacked_frame);
+        let mut retaliate = players.player(index).map_or(FALSE, |p| p.logical_retaliation_mode);
+        x.xfer_unsigned_int(&mut frame)?;
+        x.xfer_bool(&mut retaliate)?;
+        if loading {
+            let player = players.player_mut(index).ok_or(XferError::InvalidData)?;
+            player.attacked_frame = frame;
+            player.logical_retaliation_mode = retaliate;
+        }
+    }
+    let ais = &mut sim.world.ai_players;
+    let mut count = ais.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    let indices: Vec<Int> = ais.keys().copied().collect();
+    for at in 0..count as usize {
+        let mut index = indices.get(at).copied().unwrap_or(-1);
+        x.xfer_int(&mut index)?;
+        let ai = ais.get_mut(&index).ok_or(XferError::InvalidData)?;
+        x.xfer_coord3d(&mut ai.repair_dozer_origin)?;
+        x.xfer_unsigned_int(&mut ai.supply_source_attack_check_frame)?;
+        x.xfer_object_id(&mut ai.attacked_supply_center)?;
+        let mut skirmish = Bool::from(ai.skirmish.is_some());
+        x.xfer_bool(&mut skirmish)?;
+        if (skirmish != FALSE) != ai.skirmish.is_some() {
+            return Err(XferError::InvalidData);
+        }
+        if let Some(s) = &mut ai.skirmish {
+            x.xfer_unsigned_int(&mut s.frame_to_check_enemy)?;
+            let mut enemy = s.current_enemy.unwrap_or(-1);
+            x.xfer_int(&mut enemy)?;
+            s.current_enemy = (enemy >= 0).then_some(enemy);
+        }
+    }
     Ok(())
 }
 
@@ -571,6 +760,17 @@ pub fn load_extra(
     }
     if version >= 9 {
         sim.world.victory_conditions.xfer_state(x)?;
+    }
+    if version >= 10 {
+        xfer_player_state(sim, x)?;
+        x.xfer_unsigned_int(&mut sim.world.object_count_changed_frame)?;
+        x.xfer_unsigned_int(&mut scripts.engine.frame_object_count_changed)?;
+        let mut production = Vec::new();
+        xfer_production(x, &mut production)?;
+        restore_production_conditions(sim, scripts, teams, production)?;
+    }
+    if version >= 11 {
+        xfer_altitude_caches(sim, x)?;
     }
     Ok(())
 }

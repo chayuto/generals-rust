@@ -87,6 +87,17 @@ struct ExitConditions {
     give_up_frame: UnsignedInt,
 }
 
+impl ExitConditions {
+    /// The members the attack state set when it was entered, which a load would leave
+    /// empty: the port's extra block holds them, either direction.
+    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        xfer.xfer_unsigned_int(&mut self.conditions)?;
+        xfer.xfer_coord3d(&mut self.center)?;
+        xfer.xfer_real(&mut self.radius_sqr)?;
+        xfer.xfer_unsigned_int(&mut self.give_up_frame)
+    }
+}
+
 /// An `AIGuardRetaliateMachine` and the members of its states.
 #[derive(Debug, Clone)]
 pub struct RetaliateMachine {
@@ -117,14 +128,18 @@ impl RetaliateMachine {
     /// again, and the two scan times of states that are not the current one): the port's
     /// extra block holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)?;
+        let mut version: XferVersion = 2;
+        xfer.xfer_version(&mut version, 2)?;
         let mut flags = Bool::from(self.has_attack) | Bool::from(self.has_enter) << 1;
         xfer.xfer_bool(&mut flags)?;
         self.has_attack = flags & 1 != 0;
         self.has_enter = flags & 2 != 0;
         xfer.xfer_unsigned_int(&mut self.idle_next_enemy_scan)?;
-        xfer.xfer_unsigned_int(&mut self.next_return_scan)
+        xfer.xfer_unsigned_int(&mut self.next_return_scan)?;
+        if version >= 2 {
+            self.exit.xfer(xfer)?;
+        }
+        Ok(())
     }
 }
 
