@@ -367,34 +367,21 @@ impl ActiveBody {
             .is_some_and(|t| t.is_kind_of(KindOfType::Projectile) != FALSE);
 
         if !is_projectile {
-            let (is_internet_center, contain_slot) = sim
-                .object(ctx.owner_slot)
-                .map(|o| {
-                    let ic = o
-                        .thing
-                        .template_override()
-                        .get_final(&sim.rules().thing_factory)
-                        .is_some_and(|t| t.is_kind_of(KindOfType::FsInternetCenter) != FALSE);
-                    (ic, o.contain_slot)
-                })
-                .unwrap_or((false, None));
+            let is_internet_center = sim.object(ctx.owner_slot).is_some_and(|o| {
+                o.thing
+                    .template_override()
+                    .get_final(&sim.rules().thing_factory)
+                    .is_some_and(|t| t.is_kind_of(KindOfType::FsInternetCenter) != FALSE)
+            });
 
             self.sync_sidecar_to_sim(sim, ctx);
             if is_now_subdued != FALSE {
                 sim.set_disabled(ctx.owner_slot, DisabledType::Subdued);
-                if let Some(cs) = contain_slot {
-                    let _ = sim.dispatch_on_die_stub_noop(cs, |c, s, cc| {
-                        c.order_all_passengers_to_idle(s, cc);
-                    });
-                }
+                sim.contain_order_all_to_idle(ctx.owner_slot);
             } else {
                 sim.clear_disabled(ctx.owner_slot, DisabledType::Subdued);
                 if is_internet_center {
-                    if let Some(cs) = contain_slot {
-                        let _ = sim.dispatch_on_die_stub_noop(cs, |c, s, cc| {
-                            c.order_all_passengers_to_hack_internet(s, cc);
-                        });
-                    }
+                    sim.contain_order_all_to_hack_internet(ctx.owner_slot);
                 }
             }
         } else if is_now_subdued != FALSE {
@@ -546,23 +533,6 @@ impl ActiveBody {
             self.sync_sidecar_to_sim(sim, ctx);
             self.run_bridge_callbacks(sim, ctx, |s| s.dispatch_on_die(owner, dmg));
         }
-    }
-}
-
-/// Extension helper avoiding exposing `ModuleArena` internals while calling into an optional
-/// sibling `ContainFacet` slot (`SimApi` already exposes `contain_slot`).
-trait SimContainForward {
-    fn dispatch_on_die_stub_noop<F>(&mut self, contain_slot: crate::arena::ModuleSlot, f: F)
-    where
-        F: FnOnce(&mut dyn crate::modules::module::ContainFacet, &mut dyn SimApi, ModuleContext);
-}
-
-impl<T: SimApi + ?Sized> SimContainForward for T {
-    fn dispatch_on_die_stub_noop<F>(&mut self, _contain_slot: crate::arena::ModuleSlot, _f: F)
-    where
-        F: FnOnce(&mut dyn crate::modules::module::ContainFacet, &mut dyn SimApi, ModuleContext),
-    {
-        // `ContainModule` lands in `WP-5.3`; passenger commands route via `SimApi` once ported.
     }
 }
 
