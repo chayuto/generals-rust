@@ -62,12 +62,20 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
     assert!(info.extent.0 > 0.0 && info.extent.1 > 0.0, "{info:?}");
     assert_eq!(info.spots.len() as i32, info.num_players, "{info:?}");
 
+    // The scan found tech buildings and supply sources on the maps, and the window marks them.
+    let maps = &p.shell.data.maps;
+    assert!(maps.iter().any(|m| !m.tech.is_empty()), "no map has a tech building");
+    assert!(maps.iter().any(|m| !m.supply.is_empty()), "no map has a supply source");
+
     // The window shows this map, and the buttons of its spots are on the window, apart.
     let win = p.shell.find_window("MapWindow").expect("the map window");
     assert_eq!(
         p.shell.data.previews.get(&win).map(|v| v.map.clone()),
         Some(map)
     );
+    let view = p.shell.data.previews.get(&win).cloned().unwrap();
+    assert_eq!(view.tech.len(), info.tech.len());
+    assert_eq!(view.supply.len(), info.supply.len());
     let (wx, wy) = p.shell.mgr.win_get_screen_position(win);
     let (ww, wh) = p.shell.mgr.window(win).size;
     let mut seen = Vec::new();
