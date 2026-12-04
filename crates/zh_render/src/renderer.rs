@@ -919,6 +919,17 @@ impl Renderer {
         if let Some(t) = cache.terrain.as_ref().filter(|t| t.key == key) {
             return t.clone();
         }
+        // `TerrainTextureClass` is `WW3D_FORMAT_A1R5G5B5`: `update` keeps the top five bits of
+        // each channel (`pBGR[2]>>3`), and the hardware reads five bits `v` back as `v / 31`.
+        let atlas_rgba: Vec<u8> = scene
+            .atlas
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let five = |c: u8| (((c >> 3) as u32 * 255 + 15) / 31) as u8;
+                [five(p[0]), five(p[1]), five(p[2]), p[3]]
+            })
+            .collect();
         let atlas = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
@@ -936,7 +947,7 @@ impl Renderer {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            &scene.atlas.rgba,
+            &atlas_rgba,
         );
         // Terrain geometry: 32 byte vertices (position, 0xAARRGGBB, two texture coordinates).
         let mut vbytes = Vec::with_capacity(scene.mesh.vertices.len() * 32);
