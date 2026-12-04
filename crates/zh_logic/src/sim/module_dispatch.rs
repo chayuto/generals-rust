@@ -119,7 +119,7 @@ impl SimContext {
         self.world.partition.make_dirty(id);
         if let Some(cs) = contain_slot {
             if !self.world.modules.is_executing(cs) {
-                let _ = self.dispatch_module(cs, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
                     if let Some(c) = m.as_contain_mut() {
                         c.contain_react_to_transform_change(sim, ctx);
                     }
@@ -371,7 +371,7 @@ impl SimContext {
                 );
                 continue;
             }
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onDie"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_die_mut() {
                     d.on_die(sim, ctx, dmg);
                 }
@@ -399,7 +399,7 @@ impl SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onBuildComplete"), ms, |m, sim, ctx| {
                 if let Some(c) = m.as_create_mut() {
                     c.on_build_complete(sim, ctx);
                 }
@@ -423,7 +423,7 @@ impl SimContext {
             })
         });
         if let Some(ms) = slot {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setLifetimeRange"), ms, |m, sim, ctx| {
                 if let Some(del) = m
                     .as_any_mut()
                     .and_then(|a| a.downcast_mut::<DeletionUpdate>())
@@ -438,7 +438,7 @@ impl SimContext {
         let Some(ds) = self.dock_slot(owner) else {
             return;
         };
-        let _ = self.dispatch_module(ds, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setDockOpen"), ds, |m, _, _| {
             if let Some(d) = m.as_dock_mut() {
                 d.set_dock_open(open);
             }
@@ -449,7 +449,7 @@ impl SimContext {
         let Some(ds) = self.dock_slot(owner) else {
             return;
         };
-        let _ = self.dispatch_module(ds, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("setDockCrippled"), ds, |m, sim, ctx| {
             if let Some(d) = m.as_dock_mut() {
                 d.set_dock_crippled(sim, ctx, crippled);
             }
@@ -478,7 +478,7 @@ impl SimContext {
         let Some(ds) = self.dock_slot(owner) else {
             return FALSE;
         };
-        self.dispatch_module(ds, |m, sim, ctx| match m.as_dock_mut() {
+        self.dispatch_hook(Some("withDock"), ds, |m, sim, ctx| match m.as_dock_mut() {
             Some(dock) => {
                 f(dock, sim, ctx);
                 TRUE
@@ -513,7 +513,7 @@ impl SimContext {
         let Some(ai) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
             return FALSE;
         };
-        self.dispatch_module(ai, |m, sim, ctx| {
+        self.dispatch_hook(Some("supplyTruck"), ai, |m, sim, ctx| {
             match m.as_ai_mut().and_then(|ai| ai.supply_truck()) {
                 Some(truck) => {
                     f(truck, sim, ctx);
@@ -563,7 +563,7 @@ impl SimContext {
                 physics_update::on_collide(self, owner, other, loc, normal);
                 continue;
             }
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onCollide"), ms, |m, sim, ctx| {
                 if let Some(c) = m.as_collide_mut() {
                     c.on_collide(sim, ctx, other, loc, normal);
                 }
@@ -577,7 +577,7 @@ impl SimContext {
         }
         // `findUpdateModule("OCLUpdate")->resetTimer()`.
         if let Some(ms) = self.module_by_name(owner, "OCLUpdate") {
-            let _ = self.dispatch_module(ms, |m, sim, _| {
+            let _ = self.dispatch_hook(Some("resetTimer"), ms, |m, sim, _| {
                 if let Some(ocl) = m.as_any_mut().and_then(|a| a.downcast_mut::<OclUpdate>()) {
                     ocl.reset_timer(sim);
                 }
@@ -664,7 +664,7 @@ impl SimContext {
             return FALSE;
         };
         Bool::from(
-            self.dispatch_module(ms, |m, sim, ctx| f(m, sim, ctx))
+            self.dispatch_hook(Some("withBehaviorNamed"), ms, |m, sim, ctx| f(m, sim, ctx))
                 .is_ok(),
         )
     }

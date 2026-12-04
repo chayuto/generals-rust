@@ -632,7 +632,7 @@ impl LiveWorld<'_> {
                 {
                     ai.attitude = attitude;
                 } else {
-                    let _ = self.sim.dispatch_module(module, |m, _, _| {
+                    let _ = self.sim.dispatch_hook(Some("setAttitude"), module, |m, _, _| {
                         if let Some(ai) = m.as_ai_mut() {
                             ai.set_attitude(attitude);
                         }

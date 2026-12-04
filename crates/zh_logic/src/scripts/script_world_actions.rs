@@ -60,7 +60,7 @@ impl LiveWorld<'_> {
                     if at.x * at.x + at.y * at.y + at.z * at.z > 0.0 {
                         // The computer players go back to the world while it fires.
                         self.sim.world.ai_players = std::mem::take(self.ai_players.get_mut());
-                        let _ = self.sim.dispatch_module(module, |m, sim, ctx| {
+                        let _ = self.sim.dispatch_hook(Some("doSpecialPowerAtLocation"), module, |m, sim, ctx| {
                             if let Some(special) = m.as_special_power_mut() {
                                 special.do_special_power_at_location(
                                     sim,
@@ -100,7 +100,7 @@ impl LiveWorld<'_> {
             let module = self.sim.find_special_power_module(source, power.id())?;
             let template = self
                 .sim
-                .dispatch_module(module, |m, sim, ctx| {
+                .dispatch_hook(Some("getReferenceThingTemplateName"), module, |m, sim, ctx| {
                     m.as_special_power_mut()
                         .and_then(|s| s.get_reference_thing_template_name(sim, ctx))
                 })

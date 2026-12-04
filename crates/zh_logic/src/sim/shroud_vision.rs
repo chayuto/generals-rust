@@ -548,7 +548,7 @@ impl SimContext {
             })
         });
         if let Some(ms) = slot {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("activateSpyVision"), ms, |m, sim, ctx| {
                 if let Some(sv) = m
                     .as_any_mut()
                     .and_then(|a| a.downcast_mut::<SpyVisionUpdate>())
@@ -588,7 +588,7 @@ impl SimContext {
                         .and_then(|m| m.as_any())
                         .is_some_and(|a| a.is::<SpyVisionUpdate>())
                 {
-                    let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    let _ = self.dispatch_hook(Some("setDisabledUntilFrame"), ms, |m, sim, ctx| {
                         if let Some(sv) = m
                             .as_any_mut()
                             .and_then(|a| a.downcast_mut::<SpyVisionUpdate>())

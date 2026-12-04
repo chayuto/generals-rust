@@ -1,7 +1,7 @@
 //! The command line of `zh-sim`.
 
 pub const USAGE: &str = "\
-usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
+usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going] [--fail-on-gaps]
               [--trace-crc DIR [--trace-frame N|A:B] [--trace-objects ID,ID] [--trace-rng]
                            [--trace-heap]]
 
@@ -10,6 +10,11 @@ usage: zh-sim <replay> [--frames N] [--dump-crc-sections] [--keep-going]
   --frames N           logic frames to play (default: the replay's frame count)
   --dump-crc-sections  print the running CRC after each section at every checkpoint
   --keep-going         play on past unported code instead of stopping at the first
+  --fail-on-gaps       exit 3 when the run reached a hidden gap: a refused re-entrant
+                       module call that no C++ reason accounts for
+                       (zh_logic::sim::reentry_is_accounted) or an AI seam method
+                       answered by a constant (zh_logic::ai::seams::is_tap); each
+                       offender is printed with its site and count
   --trace-crc DIR      write every transfer of the checkpoints (of frame N only, or of
                        every frame A..B, with --trace-frame; --trace-objects ID,ID
                        keeps only those objects') into DIR, as the reference's dumps
@@ -27,7 +32,8 @@ The installed game is read from $ZH_DIR (default ~/Games/generalszh), the user d
 from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
 
 exit status: 0 played with nothing unported reached; 1 could not run;
-             2 reached unported code, so the checkpoints cannot be trusted";
+             2 reached unported code, so the checkpoints cannot be trusted;
+             3 reached a hidden gap (only with --fail-on-gaps; named before 2)";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Args {
@@ -35,6 +41,7 @@ pub struct Args {
     pub frames: Option<u32>,
     pub dump_crc_sections: bool,
     pub keep_going: bool,
+    pub fail_on_gaps: bool,
     pub trace_crc: Option<String>,
     /// First and last frame traced (a checkpoint only, if it is one, when a single frame).
     pub trace_frame: Option<(u32, u32)>,
@@ -65,6 +72,7 @@ pub fn parse(words: impl IntoIterator<Item = String>) -> Result<Command, String>
             }
             "--dump-crc-sections" => args.dump_crc_sections = true,
             "--keep-going" => args.keep_going = true,
+            "--fail-on-gaps" => args.fail_on_gaps = true,
             "--trace-rng" => args.trace_rng = true,
             "--trace-heap" => args.trace_heap = true,
             "--trace-crc" => {
@@ -166,6 +174,18 @@ mod tests {
         };
         assert!(args.trace_heap);
         assert!(run(&["a.rep", "--trace-heap"]).is_err());
+    }
+
+    #[test]
+    fn fail_on_gaps_is_an_option_of_its_own() {
+        let Ok(Command::Play(args)) = run(&["a.rep", "--fail-on-gaps"]) else {
+            panic!("not a play command");
+        };
+        assert!(args.fail_on_gaps && !args.keep_going);
+        let Ok(Command::Play(args)) = run(&["a.rep"]) else {
+            panic!("not a play command");
+        };
+        assert!(!args.fail_on_gaps);
     }
 
     #[test]
