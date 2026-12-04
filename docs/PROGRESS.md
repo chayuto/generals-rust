@@ -14,10 +14,10 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 packets ported | 335 of 463 (72%) | all needed ones |
 | Stage 1 C++ lines in ported packets | 298,163 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
-| Generated games matching over their whole length | 174 of 200 recorded; median first difference at frame 20,400 | at least 200 recorded, all matching |
-| Game-state markers still open in the inventory | 64 (and 44 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 308,163 | - |
-| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`, `zh_audio`, `zh_video`, `zh_app`) | 82,305 | the client's C++ (221,386 lines) rewritten |
+| Generated games matching over their whole length | 200 of 200 recorded | at least 200 recorded, all matching |
+| Game-state markers still open in the inventory | 51 (and 0 not yet examined) | 0, or out of reach of every game |
+| Rust lines in `crates/*/src` | 309,921 | - |
+| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`, `zh_audio`, `zh_video`, `zh_app`) | 82,721 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 298,163 of 600,115 lines are in ported code (**50%**). The 301,952 left would take roughly 91M to 136M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
@@ -53,6 +53,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-03 | Input orders (selection matches C++ on 9,426 messages; placement and click orders unit-tested); renderer: live animation, turrets, attached models, water. Fixes: `guardSupplyCenter` enemy; `canDoSpecialPowerAtLocation` ported | about 1.0M | 148 of 200 |
 | 2026-12-04 | Final stretch: text, menus and skirmish setup, sound (`zh_audio`), Bink movies (`zh_video`), LAN play in the app, campaign and Generals Challenge with their script actions, exact save and load, the generals' promotions and the rest of the command bar, load/save/replay screens, volume shadows, road junctions, tracers, smooth movement, frame rate 24 to 200 fps | about 7M | 148 of 200 |
 | 2026-12-04 | Generated-game differences: night and snow maps, terrain height cache, shared partition search flag, Spectre gunship science, selection AI groups, jet dead-airfield states, reinforcement team activation, guard scan timing, jammed missiles, team targets, capture script action, CreateObjectDie handover, sniped pilots | about 4M | 174 of 200 |
+| 2026-12-05 | All 200 generated games match: garrison fire-point range, KILL_GARRISONED, subdued passengers, rider disables, partial-clear shroud, worker construct order, defect goal, generic-script counts, live next-shot frame, snowy containers, parachute riders, last attacker handover; plus the Chinook combat drop, object-name transfer, group special powers, map preview markers, real-game README images | about 6M | 200 of 200 |
 
 ## Keeping this current
 
