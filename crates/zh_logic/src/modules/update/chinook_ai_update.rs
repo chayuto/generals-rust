@@ -9,11 +9,15 @@
 //! a [`SupplyTruckAi`]. Its states have the ids of [`state_id`]; their members
 //! are in [`ChinookStates`] and in `MoveStates::chinook`.
 //!
+//! The combat drop (`ChinookCombatDropState`) takes its ropes from the
+//! `RopeStart` and `RopeEnd` bones of the drawable's pristine state; without
+//! them it fails on entering, as the reference does headless. The rope
+//! drawables are the client's ([`crate::sim::ClientSink::on_rope_create`]); the
+//! state keeps their ids for the save. Guard test: `tests/chinook_drop_sim.rs`.
+//!
 //! Left out: the rotor wash (client random stream and particles); healing at an
 //! airfield (no `ParkingPlaceBehavior` facet, so the airfield is always
-//! forgotten); the combat drop's ropes, which need the drawable's pristine
-//! bones. Without them the drop state fails on entering, as the reference does
-//! headless. `getBuildingToNotPathAround` is left to its seam.
+//! forgotten). `getBuildingToNotPathAround` is left to its seam.
 //!
 //! The reference's passenger dumping is kept: an order to move and evacuate
 //! always unloads, whether or not anyone asked to get out.
@@ -26,7 +30,7 @@ use crate::ai::ai_states::movement;
 use crate::ai::seams::AiActionQuery;
 use crate::player::action_manager::ai_may_act_on;
 use crate::arena::{ModuleContext, ObjectSlot};
-use crate::modules::module::{BehaviorModule, CommandSourceType, ModuleData};
+use crate::modules::module::{BehaviorModule, CommandSourceType, ExitDoorType, ModuleData};
 use crate::modules::module_data::module_data;
 use crate::modules::module_data::parse::{
     angular_velocity, ascii, boolean, duration, int, real, rgb, uint, velocity,
@@ -48,11 +52,13 @@ use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{FindPositionOptions, SimApi};
 use zh_common::core::state_machine::{StateId, StateReturnType};
 use zh_common::ini::{IniError, IniReader};
-use zh_common::math::{Coord3D, RGBColor};
+use zh_common::ini::LOGICFRAMES_PER_SECOND;
+use zh_common::math::{gm_fabsf, Coord3D, Matrix3D, RGBColor};
 use zh_common::types::{
-    Bool, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE, TRUE,
+    Bool, DrawableId, Int, ObjectId, Real, UnsignedInt, UpdateSleepTime, XferVersion, FALSE,
+    TRUE,
 };
-use zh_common::xfer::{Xfer, XferError};
+use zh_common::xfer::{Xfer, XferError, XferMode};
 
 /// `m_rappelSpeed`. `None` when the data does not set it: the reference's default is
 /// `|gravity| * LOGICFRAMES_PER_SECOND * 0.5`, from the gravity in force at parse time.
@@ -166,8 +172,66 @@ pub fn state_links(id: StateId) -> Option<(StateId, StateId)> {
     Some((success, IDLE))
 }
 
+/// What `initRopeParms` gives a rope drawable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RopeParms {
+    pub length: Real,
+    pub width: Real,
+    pub color: RGBColor,
+    pub wobble_len: Real,
+    pub wobble_amp: Real,
+    pub wobble_rate: Real,
+}
+
+/// `ChinookCombatDropState::RopeInfo`. The fields are in `xfer` order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RopeInfo {
+    /// `ropeDrawable`: `None` when no drawable was made (no rope template). The id
+    /// is the client's, or `INVALID` when it made none.
+    pub rope_drawable: Option<DrawableId>,
+    pub drop_start_mtx: Matrix3D,
+    /// Left unset by the reference when there is no drawable; zero here.
+    pub rope_speed: Real,
+    pub rope_len: Real,
+    pub rope_len_max: Real,
+    pub next_drop_time: UnsignedInt,
+    pub rappeller_ids: Vec<ObjectId>,
+}
+
+impl Default for RopeInfo {
+    fn default() -> Self {
+        Self {
+            rope_drawable: None,
+            drop_start_mtx: Matrix3D::identity(),
+            rope_speed: 0.0,
+            rope_len: 0.0,
+            rope_len_max: 0.0,
+            next_drop_time: 0,
+            rappeller_ids: Vec::new(),
+        }
+    }
+}
+
+impl RopeInfo {
+    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        // A save always writes the drawable's id; a load finds the drawable by it.
+        let mut id = self.rope_drawable.unwrap_or(DrawableId::INVALID);
+        xfer.xfer_drawable_id(&mut id)?;
+        xfer.xfer_matrix3d(&mut self.drop_start_mtx)?;
+        xfer.xfer_real(&mut self.rope_speed)?;
+        xfer.xfer_real(&mut self.rope_len)?;
+        xfer.xfer_real(&mut self.rope_len_max)?;
+        xfer.xfer_unsigned_int(&mut self.next_drop_time)?;
+        xfer.xfer_stl_object_id_vec(&mut self.rappeller_ids)?;
+        if xfer.mode() == XferMode::Load {
+            self.rope_drawable = (id != DrawableId::INVALID).then_some(id);
+        }
+        Ok(())
+    }
+}
+
 /// The members of the added state objects that do not move.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ChinookStates {
     /// `m_destLoc` of each takeoff or landing state.
     pub destinations: [Coord3D; STATE_COUNT],
@@ -175,6 +239,8 @@ pub struct ChinookStates {
     pub old_preferred_height: Real,
     pub new_preferred_height: Real,
     pub dest_z: Real,
+    /// `m_ropes` of `ChinookCombatDropState`.
+    pub ropes: Vec<RopeInfo>,
 }
 
 fn is_landing_state(id: StateId) -> bool {
@@ -206,8 +272,20 @@ impl ChinookStates {
             s::DO_COMBAT_DROP => {
                 version = 2;
                 xfer.xfer_version(&mut version, 2)?;
-                let mut ropes: Int = 0;
-                xfer.xfer_int(&mut ropes)
+                let mut count = self.ropes.len() as Int;
+                xfer.xfer_int(&mut count)?;
+                if version >= 2 {
+                    if xfer.mode() == XferMode::Load {
+                        if !self.ropes.is_empty() {
+                            return Err(XferError::InvalidData);
+                        }
+                        self.ropes = vec![RopeInfo::default(); count.max(0) as usize];
+                    }
+                    for rope in &mut self.ropes {
+                        rope.xfer(xfer)?;
+                    }
+                }
+                Ok(())
             }
             _ => {
                 xfer.xfer_version(&mut version, 1)?;
@@ -650,15 +728,252 @@ fn set_rider8(sim: &mut dyn SimApi, ctx: ModuleContext) {
     }
 }
 
-/// `ChinookCombatDropState::onEnter` as far as the bones, which are not there.
+/// `MAX_BONES` of the combat drop.
+const MAX_ROPE_BONES: usize = 32;
+
+/// `getPotentialRappeller`: the first rider that can rappel.
+fn potential_rappeller(sim: &dyn SimApi, owner: ObjectSlot) -> Option<ObjectSlot> {
+    if sim.object_has_contain(owner) == FALSE {
+        return None;
+    }
+    sim.contain_items(owner)
+        .into_iter()
+        .filter_map(|id| sim.find_object(id))
+        .find(|&rider| sim.object_is_kind_of(rider, KindOfType::CanRappel) != FALSE)
+}
+
+/// `ChinookCombatDropState::onEnter`.
 fn drop_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
-    sim.set_disabled(ctx.owner_slot, DisabledType::Held);
+    let owner = ctx.owner_slot;
+    if sim.object_has_drawable(owner) == FALSE {
+        return StateReturnType::Failure;
+    }
+    let data = chinook(sim, ctx).data.clone();
+    sim.set_disabled(owner, DisabledType::Held);
     let unit = chinook(sim, ctx);
     unit.flight_status = DOING_COMBAT_DROP;
+    // `while (loseOneBox())`.
     if unit.supply.number_boxes > 0 {
         unit.supply.number_boxes = 0;
     }
-    StateReturnType::Failure
+    let now = sim.frame();
+    let has_rope_template = !data.rope_name.is_empty()
+        && sim.rules().thing_factory.find_template(&data.rope_name).is_some();
+
+    let rope_pos: Vec<Coord3D> = sim
+        .pristine_bone_transforms_indexed(owner, "RopeStart", 1, MAX_ROPE_BONES)
+        .iter()
+        .map(Matrix3D::get_translation)
+        .collect();
+    let drop_mtx = sim.pristine_bone_transforms_indexed(owner, "RopeEnd", 1, MAX_ROPE_BONES);
+
+    let mut num_ropes = data.num_ropes as Int;
+    if num_ropes > rope_pos.len() as Int {
+        num_ropes = rope_pos.len() as Int;
+    }
+    if num_ropes > drop_mtx.len() as Int {
+        num_ropes = drop_mtx.len() as Int;
+    }
+    if num_ropes <= 0 {
+        return StateReturnType::Failure;
+    }
+
+    let mut ropes = Vec::with_capacity(num_ropes as usize);
+    for i in 0..num_ropes as usize {
+        let mut info = RopeInfo::default();
+        let mut world_pos = rope_pos[i];
+        if let Some(o) = sim.object(owner) {
+            o.thing.convert_bone_pos_to_world_pos(
+                None,
+                Some(&drop_mtx[i]),
+                None,
+                Some(&mut info.drop_start_mtx),
+            );
+        }
+        if has_rope_template {
+            if let Some(o) = sim.object(owner) {
+                o.thing.convert_bone_pos_to_world_pos(
+                    Some(&rope_pos[i]),
+                    None,
+                    Some(&mut world_pos),
+                    None,
+                );
+            }
+            info.rope_speed = 0.0;
+            info.rope_len = 1.0;
+            // Dead bridges are ignored.
+            let layer = sim.get_highest_layer_for_destination(&world_pos, TRUE);
+            info.rope_len_max = world_pos.z
+                - sim.get_layer_height(world_pos.x, world_pos.y, layer)
+                - data.rope_final_height;
+            let parms = RopeParms {
+                length: info.rope_len_max,
+                width: data.rope_width,
+                color: data.rope_color,
+                wobble_len: data.rope_wobble_len,
+                wobble_amp: data.rope_wobble_amp,
+                wobble_rate: data.rope_wobble_rate,
+            };
+            info.rope_drawable =
+                Some(sim.client().on_rope_create(&data.rope_name, &world_pos, &parms));
+        }
+        // `GameLogicRandomValue` takes the unsigned delays as signed bounds.
+        let delay =
+            sim.rng_logic_int(data.per_rope_delay_min as Int, data.per_rope_delay_max as Int);
+        info.next_drop_time = now
+            .wrapping_add(delay as UnsignedInt)
+            .wrapping_sub(data.per_rope_delay_min);
+        ropes.push(info);
+    }
+    ai(sim, ctx).machine.chinook_states.ropes = ropes;
+    StateReturnType::Continue
+}
+
+/// `removeDoneRappellers`.
+fn remove_done_rappellers(sim: &dyn SimApi, ropes: &mut [RopeInfo]) {
+    for rope in ropes {
+        rope.rappeller_ids.retain(|&id| {
+            let Some(slot) = sim.find_object(id) else {
+                return false;
+            };
+            let Some(o) = sim.object(slot) else {
+                return false;
+            };
+            let done =
+                o.is_effectively_dead() != FALSE || sim.object_is_above_terrain(slot) == FALSE;
+            #[cfg(not(feature = "retail-crc"))]
+            let done = done || o.contained_by.is_some();
+            !done
+        });
+    }
+}
+
+/// Puts a rider out of the door and onto a rope.
+fn drop_rappeller(
+    sim: &mut dyn SimApi,
+    ctx: ModuleContext,
+    rappeller: ObjectSlot,
+    rope: &RopeInfo,
+) {
+    let owner = ctx.owner_slot;
+    #[cfg(feature = "retail-crc")]
+    {
+        let door = sim
+            .object_template_id(rappeller)
+            .map_or(ExitDoorType::DoorNoneAvailable, |t| sim.reserve_exit_door(owner, t));
+        // The reference asserts when the rappeller is not free to exit.
+        if door != ExitDoorType::DoorNoneAvailable {
+            sim.exit_object_via_door(owner, rappeller, door);
+        }
+    }
+    // Rappellers are always free to exit, so the door is not reserved.
+    #[cfg(not(feature = "retail-crc"))]
+    if sim.object_has_contain(owner) != FALSE {
+        sim.exit_object_via_door(owner, rappeller, ExitDoorType::Door1);
+    }
+    sim.set_object_transform_matrix(rappeller, &rope.drop_start_mtx);
+    if sim.has_ai(rappeller) != FALSE {
+        let gravity = sim.rules().global_data.gravity;
+        let speed = chinook(sim, ctx).data.rappel_speed.value(gravity);
+        let machine = &ai(sim, ctx).machine;
+        let (goal_id, goal_pos) = (machine.goal_object_id, machine.goal_position);
+        let goal = sim.find_object(goal_id).map(|_| goal_id);
+        sim.ai_set_desired_speed(rappeller, speed);
+        sim.ai_rappel_into(rappeller, goal, &goal_pos, CommandSourceType::FromAi);
+    }
+}
+
+/// `ChinookCombatDropState::update`.
+fn drop_update(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
+    let owner = ctx.owner_slot;
+    if is_dead(sim, ctx) {
+        return StateReturnType::Failure;
+    }
+    let data = chinook(sim, ctx).data.clone();
+    let mut ropes = std::mem::take(&mut ai(sim, ctx).machine.chinook_states.ropes);
+    remove_done_rappellers(sim, &mut ropes);
+
+    let now = sim.frame();
+    let gravity = sim.rules().global_data.gravity;
+    let mut ropes_in_use = 0;
+    for rope in &mut ropes {
+        if rope.rope_len < rope.rope_len_max {
+            rope.rope_speed += gm_fabsf(gravity);
+            if rope.rope_speed > data.rope_drop_speed {
+                rope.rope_speed = data.rope_drop_speed;
+            }
+            rope.rope_len += rope.rope_speed;
+            if let Some(id) = rope.rope_drawable {
+                sim.client().on_rope_length(id, rope.rope_len);
+            }
+            if data.wait_for_ropes_to_drop != FALSE {
+                // The rope is not used till it is down.
+                rope.next_drop_time = rope.next_drop_time.wrapping_add(1);
+                continue;
+            }
+        }
+
+        if now >= rope.next_drop_time {
+            if let Some(rappeller) = potential_rappeller(sim, owner) {
+                drop_rappeller(sim, ctx, rappeller, rope);
+                if let Some(o) = sim.object(rappeller) {
+                    rope.rappeller_ids.push(o.id);
+                }
+                let delay = sim
+                    .rng_logic_int(data.per_rope_delay_min as Int, data.per_rope_delay_max as Int);
+                rope.next_drop_time = now.wrapping_add(delay as UnsignedInt);
+            }
+        }
+
+        if !rope.rappeller_ids.is_empty() {
+            ropes_in_use += 1;
+        }
+    }
+    ai(sim, ctx).machine.chinook_states.ropes = ropes;
+
+    if ropes_in_use == 0 && potential_rappeller(sim, owner).is_none() {
+        return StateReturnType::Success;
+    }
+    StateReturnType::Continue
+}
+
+/// `ChinookCombatDropState::onExit`.
+fn drop_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    let owner = ctx.owner_slot;
+    sim.clear_disabled(owner, DisabledType::Held);
+    chinook(sim, ctx).flight_status = FLYING;
+    let rope_drop_speed = chinook(sim, ctx).data.rope_drop_speed;
+    let ropes = std::mem::take(&mut ai(sim, ctx).machine.chinook_states.ropes);
+
+    if is_dead(sim, ctx) {
+        // The rangers on the ropes are dropped.
+        for rope in &ropes {
+            for &id in &rope.rappeller_ids {
+                if let Some(rappeller) = sim.find_object(id) {
+                    if sim.has_ai(rappeller) != FALSE {
+                        sim.ai_idle(rappeller, CommandSourceType::FromAi);
+                    }
+                }
+            }
+        }
+    }
+
+    const ROPE_EXPIRATION_TIME: UnsignedInt = LOGICFRAMES_PER_SECOND as UnsignedInt * 5;
+    let now = sim.frame();
+    let gravity = sim.rules().global_data.gravity;
+    for rope in &ropes {
+        if let Some(id) = rope.rope_drawable {
+            // A little kick.
+            let initial_speed = gravity * 30.0;
+            sim.client().on_rope_release(
+                id,
+                initial_speed,
+                rope_drop_speed,
+                gravity,
+                now.wrapping_add(ROPE_EXPIRATION_TIME),
+            );
+        }
+    }
 }
 
 /// `ChinookMoveToBldgState::onEnter`.
@@ -739,8 +1054,7 @@ pub fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> St
             }
             result
         }
-        // The drop never gets past its entry.
-        s::DO_COMBAT_DROP => StateReturnType::Failure,
+        s::DO_COMBAT_DROP => drop_update(sim, ctx),
         s::EVAC_AND_TAKEOFF | s::EVAC_AND_EXIT | s::MOVE_TO_AND_EVAC_AND_EXIT_INIT => {
             StateReturnType::Success
         }
@@ -790,10 +1104,7 @@ pub fn state_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
             }
             movement::internal_on_exit(sim, ctx, id);
         }
-        s::DO_COMBAT_DROP => {
-            sim.clear_disabled(ctx.owner_slot, DisabledType::Held);
-            chinook(sim, ctx).flight_status = FLYING;
-        }
+        s::DO_COMBAT_DROP => drop_on_exit(sim, ctx),
         // The head-off-map state declares `onExit()` without the argument, so it
         // overrides nothing: `OBJECT_STATUS_RIDER8` is never cleared.
         s::HEAD_OFF_MAP

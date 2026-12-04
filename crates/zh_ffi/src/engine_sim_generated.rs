@@ -1707,6 +1707,12 @@ impl SimApi for EngineSim<'_> {
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
         not_wired("ai_set_path_extra_distance")
     }
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        not_wired("ai_set_desired_speed")
+    }
+    fn ai_rappel_into( &mut self, owner: ObjectSlot, target: Option<ObjectId>, pos: &Coord3D, cmd_source: CommandSourceType, ) {
+        not_wired("ai_rappel_into")
+    }
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
         not_wired("ai_set_attitude")
     }

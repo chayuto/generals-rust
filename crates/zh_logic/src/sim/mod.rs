@@ -484,6 +484,29 @@ pub enum WaveGuideEvent<'a> {
 pub trait ClientSink: Send {
     /// A step of `WaveGuideUpdate`.
     fn on_wave_guide(&mut self, _guide: ObjectId, _event: &WaveGuideEvent<'_>) {}
+    /// `ChinookCombatDropState::onEnter`: a rope of `template` made at `pos`
+    /// (`newDrawable`, `setPosition`, `initRopeParms`). The id of the drawable made,
+    /// which a save holds; `INVALID` when the client made none.
+    fn on_rope_create(
+        &mut self,
+        _template: &str,
+        _pos: &Coord3D,
+        _rope: &crate::modules::update::chinook_ai_update::RopeParms,
+    ) -> zh_common::types::DrawableId {
+        zh_common::types::DrawableId::INVALID
+    }
+    /// `RopeDrawInterface::setRopeCurLen`.
+    fn on_rope_length(&mut self, _rope: zh_common::types::DrawableId, _length: Real) {}
+    /// The end of a combat drop: `setRopeSpeed` and `setExpirationDate` of a rope.
+    fn on_rope_release(
+        &mut self,
+        _rope: zh_common::types::DrawableId,
+        _speed: Real,
+        _max_speed: Real,
+        _accel: Real,
+        _expiration_frame: UnsignedInt,
+    ) {
+    }
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -2508,6 +2531,16 @@ pub trait SimApi: SimView {
     );
     /// `AIUpdateInterface::setPathExtraDistance`.
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real);
+    /// `AIUpdateInterface::setDesiredSpeed`.
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real);
+    /// `AIUpdateInterface::aiRappelInto`.
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    );
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType);
     fn ai_wake_up_and_attempt_to_target(&mut self, owner: ObjectSlot);
     /// Stores the common target of the team of `owner`, if it has one at all.
@@ -12566,6 +12599,24 @@ impl SimApi for SimContext {
         let _ = self.call_ai(owner, &AiCall::SetPathExtraDistance(distance));
     }
 
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        let _ = self.call_ai(owner, &AiCall::SetDesiredSpeed(speed));
+    }
+
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    ) {
+        let pos = *pos;
+        self.resident_order(owner, "aiRappelInto", AiCommandType::RappelInto, cmd_source, |_, p| {
+            p.obj = target;
+            p.pos = pos;
+        });
+    }
+
     fn ai_hack_internet(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         if self.resident_order(owner, "aiHackInternet", AiCommandType::HackInternet, cmd_source, |_, _| {}) {
             return;
@@ -16292,6 +16343,20 @@ impl SimApi for MockSimApi {
 
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
         self.ctx.ai_set_path_extra_distance(owner, distance);
+    }
+
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        self.ctx.ai_set_desired_speed(owner, speed);
+    }
+
+    fn ai_rappel_into(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectId>,
+        pos: &Coord3D,
+        cmd_source: CommandSourceType,
+    ) {
+        self.ctx.ai_rappel_into(owner, target, pos, cmd_source);
     }
 
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {

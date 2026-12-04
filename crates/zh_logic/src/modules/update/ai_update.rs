@@ -379,6 +379,8 @@ pub enum AiCall {
     BeginAssault(Option<ObjectId>),
     /// `setPathExtraDistance`.
     SetPathExtraDistance(Real),
+    /// `setDesiredSpeed`.
+    SetDesiredSpeed(Real),
 }
 
 /// The command entry of a resident AI module.
@@ -2829,6 +2831,7 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
         }
         AiCall::SetAllowedToChase(allow) => ai(sim, ctx).allowed_to_chase = *allow,
         AiCall::SetPathExtraDistance(distance) => ai(sim, ctx).path_extra_distance = *distance,
+        AiCall::SetDesiredSpeed(speed) => ai(sim, ctx).desired_speed = *speed,
         AiCall::BeginAssault(target) => assault_transport_ai_update::begin_assault(sim, ctx, *target),
         AiCall::QuickExit(path) => {
             let locked = ai(sim, ctx).machine.locked;
