@@ -40,11 +40,11 @@ fn reference(retail: &Retail, bytes: &[u8]) -> Vec<(u32, u32, u32)> {
 #[test]
 fn a_replay_through_the_app_has_the_logic_crcs_of_the_simulation_alone() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let want = reference(&retail, &bytes);

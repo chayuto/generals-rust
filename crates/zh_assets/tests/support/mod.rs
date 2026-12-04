@@ -13,7 +13,7 @@ pub fn retail_root() -> Option<PathBuf> {
     if root.join("W3DZH.big").is_file() {
         Some(root)
     } else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         None
     }
 }

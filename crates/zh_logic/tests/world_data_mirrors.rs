@@ -110,7 +110,7 @@ fn repulsors_follow_the_ai_data() {
 #[test]
 fn a_started_game_fills_every_mirrored_field() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
@@ -118,7 +118,7 @@ fn a_started_game_fills_every_mirrored_field() {
     loader.load_startup(&fs);
     let replay = PathBuf::from(&user_dir).join("Replays/macos_2p_vanilla_map.rep");
     let Some(mut parms) = replay_parms(&fs, &loader, &replay, &game_dir, &user_dir) else {
-        eprintln!("skipped: the replay is not there");
+        zh_common::retail_skip!("the replay is not there");
         return;
     };
 

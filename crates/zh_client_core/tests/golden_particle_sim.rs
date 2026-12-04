@@ -145,7 +145,7 @@ fn want(l: &str) -> RunResult {
 #[test]
 fn particle_simulation_matches_the_reference_manager() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

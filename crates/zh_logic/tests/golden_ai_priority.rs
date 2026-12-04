@@ -55,7 +55,7 @@ fn golden_priority_lists_units_with_and_without_a_set() {
 #[test]
 fn units_joining_a_team_take_its_attack_priority_set() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     for row in lines(GOLDEN) {
@@ -74,7 +74,7 @@ fn units_joining_a_team_take_its_attack_priority_set() {
             .join("Replays")
             .join(VARIANT_COMMANDS);
         let Ok(bytes) = std::fs::read(replay) else {
-            eprintln!("skipped: {VARIANT_COMMANDS} is not installed");
+            zh_common::retail_skip!("{VARIANT_COMMANDS} is not installed");
             return;
         };
         let rules = ReplayGameRules::new(&loader);

@@ -619,7 +619,7 @@ fn key_code(loader: &GameDataLoader, name: &str) -> u8 {
 #[test]
 fn selection_translator_matches_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

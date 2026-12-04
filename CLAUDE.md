@@ -22,8 +22,10 @@ cargo check --workspace                        # Gate V1 typecheck
 cargo test --workspace                         # Gate V2-Golden: every golden-vector suite
 cargo test -p zh_common --test golden_pkt087   # one suite (suites are crates/*/tests/golden_*.rs)
 cargo test -p zh_logic --test golden_sleepy_heap <name_filter>
+ZH_REQUIRE_RETAIL=1 cargo test --workspace     # local gate: a missing game install fails the retail tests instead of skipping them
 ```
 
+`ZH_REQUIRE_RETAIL=1` turns every retail-data skip into a failure. A test that needs the installed game calls `zh_common::retail_skip!("...")` (or `zh_common::retail_gate::require_or_skip`, re-exported as `zh_app::retail::require_or_skip`) where it finds the data missing, and `python3 scripts/check_retail_skips.py` fails on a bare early return around a retail lookup. Set it in a local gate run, never in CI: CI has no retail data. A wrong `HOME` or `ZH_DIR` otherwise reports green.
 
 `python3 scripts/crc_diff.py <replay>...` (`env:local-full`; builds `zh-sim` with `--features call-sites`) names the first differing checkpoint of a game against the stock digests, then the section, object id, template, module and field, and groups several games by that signature (at most 30 lines; the stock engine is run on demand for the one checkpoint). `zh-sim <replay> --trace-crc DIR --trace-frame N` is its port side.
 

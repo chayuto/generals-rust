@@ -57,11 +57,11 @@ fn tick_to(app: &mut zh_app::App<zh_app::SessionLogic<'static>>, frame: u32) {
 #[test]
 fn quick_save_then_quick_load_returns_to_the_saved_moment() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(setup) = setup_from_replay(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let dir = std::env::temp_dir().join(format!("zh_app_save_test_{}", std::process::id()));

@@ -230,7 +230,7 @@ fn start_lan_game<'a>(
 fn two_instances_host_and_join_start_and_run_in_lockstep_and_one_leaves() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let (mut host, mut guest) = start_lan_game(&retail, zh_net::NetConfig::default(), 0);
@@ -407,7 +407,7 @@ fn step_pair(ps: &mut [&mut Program], n: usize) {
 fn a_peer_that_goes_silent_brings_up_the_disconnect_screen_and_the_game_goes_on() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     // The reference's waits, shortened: the screen after a second, a player gone after four.

@@ -153,7 +153,7 @@ fn collect_callbacks(w: &wnd::Window, out: &mut BTreeSet<String>) {
 #[test]
 fn retail_layouts_build_the_trees_of_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);
@@ -288,7 +288,7 @@ fn retail_layouts_build_the_trees_of_the_reference() {
 fn retail_transition_groups_load_into_the_handler() {
     use zh_client_core::transitions::{TransitionStyle, TransitionsHandler};
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

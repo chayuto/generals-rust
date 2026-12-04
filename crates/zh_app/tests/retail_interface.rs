@@ -120,11 +120,11 @@ fn slot(template: i32, color: i32, start_pos: i32) -> SlotSetup {
 #[test]
 fn the_default_human_is_a_playable_faction_not_the_observer() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some((map, slots)) = replay_slots(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let template = retail.default_human_template();
@@ -181,11 +181,11 @@ fn observer_game(retail: &Retail, draw: bool) -> Option<TestApp> {
 #[test]
 fn the_observer_lists_the_players_and_a_click_sees_through_one_players_eyes() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(mut app) = observer_game(&retail, true) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     tick(&mut app, 20);
@@ -302,6 +302,7 @@ fn the_observer_bar_draws_the_list_over_the_frame() {
         return;
     };
     let Ok(retail) = Retail::open() else {
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(mut app) = observer_game(&retail, true) else {
@@ -344,7 +345,7 @@ fn the_observer_bar_draws_the_list_over_the_frame() {
 #[test]
 fn the_multi_select_panel_shows_the_common_commands_and_the_portrait() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some((map, slots)) = replay_slots(&retail) else {
@@ -553,11 +554,11 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 fn the_beacon_text_is_typed_into_its_entry_and_sent_when_done() {
     use zh_logic::gamelogic::message_stream::GameMessageType;
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(mut app) = observer_game(&retail, false) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     tick(&mut app, 5);

@@ -22,6 +22,9 @@ use zh_logic::gamelogic::session::GameSession;
 use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 use zh_logic::sim::SimContext;
 
+/// What a retail test does when the game is not installed: skip, or fail under `ZH_REQUIRE_RETAIL=1`.
+pub use zh_common::retail_gate::require_or_skip;
+
 use crate::app::{App, Models, SessionLogic};
 use crate::render::{FileReader, MapScene};
 use crate::skirmish::SkirmishSetup;

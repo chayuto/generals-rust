@@ -137,7 +137,7 @@ fn dump_msg(m: &GameMessage) -> String {
 #[test]
 fn retail_command_map_and_input_chain_match_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

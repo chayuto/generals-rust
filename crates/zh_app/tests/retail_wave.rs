@@ -54,7 +54,7 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 #[test]
 fn the_flood_wave_shows_its_spray_its_water_and_its_sound() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(path) = dam_map(&retail) else {
