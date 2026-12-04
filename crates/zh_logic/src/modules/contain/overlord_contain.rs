@@ -135,6 +135,10 @@ impl TransportBehavior for OverlordContain {
 }
 
 impl ContainBehavior for OverlordContain {
+    /// `OverlordContain::friend_getRider`: the front of the list, past the redirection.
+    fn rider_view(&self, sim: &dyn SimView) -> Option<ObjectSlot> {
+        self.front(sim)
+    }
     fn open_data(&self) -> &OpenContainModuleData {
         &self.data.transport.open
     }

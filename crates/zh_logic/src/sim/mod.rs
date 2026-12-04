@@ -9153,6 +9153,24 @@ impl SimApi for SimContext {
         if disabled_type != DisabledType::Held {
             self.pause_all_special_powers(owner, FALSE);
         }
+        // `contain->friend_getRider()` was given the type in `setDisabledUntil`; a type set
+        // `FOREVER` is taken off it here (`Object.cpp:2368`).
+        if self
+            .world
+            .objects
+            .get(owner)
+            .is_some_and(|o| o.disabled_till_frame[idx as usize] == 0x3fff_ffff)
+        {
+            let mut rider = None;
+            self.with_contain(owner, &mut |m, sim, _| {
+                if let Some(contain) = m.as_contain() {
+                    rider = contain.get_rider_slot(sim);
+                }
+            });
+            if let Some(rider) = rider {
+                self.clear_disabled(rider, disabled_type);
+            }
+        }
         self.with_weapon_slaves(owner, |spawn, sim| {
             spawn.order_slaves_to_clear_disabled(sim, disabled_type);
         });
