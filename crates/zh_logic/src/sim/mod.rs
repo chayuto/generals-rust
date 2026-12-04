@@ -2483,6 +2483,8 @@ pub trait SimApi: SimView {
     fn record_cleared_garrisoned_building(&mut self, owner: ObjectSlot);
     fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool);
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
+    /// `getDozerAIInterface()->cancelAllTasks()`; nothing for an AI without a dozer machine.
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot);
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
     fn ai_move_to_position(
         &mut self,
@@ -12458,6 +12460,10 @@ impl SimApi for SimContext {
         }
     }
 
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        self.call_ai(owner, &AiCall::CancelAllDozerTasks);
+    }
+
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         if self.resident_order(owner, "aiIdle", AiCommandType::Idle, cmd_source, |_, _| {}) {
             return;
@@ -16294,6 +16300,10 @@ impl SimApi for MockSimApi {
 
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         self.ctx.ai_idle(owner, cmd_source);
+    }
+
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        self.ctx.ai_cancel_all_dozer_tasks(owner);
     }
 
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
