@@ -37,7 +37,7 @@ use zh_audio::manager::AudioManager;
 use zh_audio::music::{game_tracks, Playlist};
 use zh_audio::{AudioEventRTS, AudioOutput, Relation};
 use zh_client_core::live_effects::SoundRequest;
-use zh_client_core::radar::UnderAttackReaction;
+use zh_client_core::radar::{RadarReaction, UnderAttackReaction};
 use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::recorder::ReplayCommand;
 use zh_common::math::Coord3D;
@@ -91,7 +91,7 @@ pub struct SoundInput<'a> {
     pub selected: &'a [ObjectId],
     /// The commands the translators sent since the last frame.
     pub commands: &'a [(UnsignedInt, ReplayCommand)],
-    pub reactions: &'a [(UnderAttackReaction, Coord3D)],
+    pub reactions: &'a [(RadarReaction, Coord3D)],
     /// `UiState::eva_insufficient_funds`, a running count.
     pub insufficient_funds: u32,
     /// Clicks the control bar took since the last frame.
@@ -471,29 +471,25 @@ impl AppSound {
         }
     }
 
-    /// `Radar::tryUnderAttackEvent`'s sound and EVA line.
+    /// The radar's sounds and announcer lines: `Radar::tryUnderAttackEvent`'s, the infiltration's
+    /// and the `RadarEvent` of an event drawn for the first time (`W3DRadar::drawEvents`).
     fn radar_sounds(&mut self, c: &SoundInput<'_>) {
-        for (reaction, pos) in c.reactions {
+        for (reaction, _pos) in c.reactions {
+            if let Some(eva) = reaction.eva() {
+                self.eva.set_should_play(eva);
+            }
             let misc = &self.manager.misc;
             let name = match reaction {
-                UnderAttackReaction::None => continue,
-                UnderAttackReaction::Unit { harvester: true } => {
+                RadarReaction::UnderAttack(UnderAttackReaction::None) => continue,
+                RadarReaction::UnderAttack(UnderAttackReaction::Unit { harvester: true }) => {
                     misc.radar_harvester_under_attack_sound.clone()
                 }
-                UnderAttackReaction::Unit { harvester: false } => {
-                    misc.radar_unit_under_attack_sound.clone()
-                }
-                UnderAttackReaction::Structure { eva_base, eva_ally } => {
-                    if *eva_base {
-                        self.eva.set_should_play("BASEUNDERATTACK");
-                    } else if *eva_ally {
-                        self.eva.set_should_play("ALLYUNDERATTACK");
-                    }
-                    misc.radar_structure_under_attack_sound.clone()
-                }
-                UnderAttackReaction::Other => misc.radar_under_attack_sound.clone(),
+                // `tryUnderAttackEvent` copies `m_radarStructureUnderAttackSound` for a plain unit,
+                // a structure and anything else alike; only a harvester has its own.
+                RadarReaction::UnderAttack(_) => misc.radar_structure_under_attack_sound.clone(),
+                RadarReaction::Infiltration => misc.radar_infiltration_sound.clone(),
+                RadarReaction::EventDrawn => "RadarEvent".to_owned(),
             };
-            let _ = pos;
             if self.play(c.sim, c.viewer, &name, None, None, Some(c.viewer)) >= AHSV_FIRST_HANDLE {
                 self.report.radar += 1;
             }

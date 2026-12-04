@@ -490,6 +490,12 @@ impl Radar {
         }
     }
 
+    /// The create frame and place of the last event, for [`newest_event_loc`].
+    pub fn last_event(&self) -> Option<(UnsignedInt, Coord3D)> {
+        self.last_event
+            .map(|i| (self.events[i].create_frame, self.events[i].world_loc))
+    }
+
     /// `Radar::getLastEventLoc`.
     pub fn last_event_loc(&self) -> Option<Coord3D> {
         self.last_event.map(|i| self.events[i].world_loc)

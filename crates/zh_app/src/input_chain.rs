@@ -97,6 +97,23 @@ impl InputChain {
         mouse.drag_tolerance_ms = DRAG_TOLERANCE_MS;
         let mut map = MetaMap::new();
         map.generate_meta_map();
+        let stream = Self::stream_for(map);
+        let position = ICoord2D {
+            x: width / 2,
+            y: height / 2,
+        };
+        mouse.move_mouse(position.x, position.y, true);
+        Self {
+            keyboard: Keyboard::new(),
+            mouse,
+            stream,
+            buttons: [MouseButtonState::Up; 3],
+            position,
+        }
+    }
+
+    /// The translators of `GameClient::init`, the meta event translator with `map`.
+    fn stream_for(map: MetaMap) -> ClientStream {
         let mut stream = ClientStream::new();
         stream.attach_translator(
             Box::new(MetaEventTranslator::new(map, DRAG_TOLERANCE as Int)),
@@ -112,18 +129,18 @@ impl InputChain {
         stream.attach_translator(Box::new(LookAtTranslator::new()), PRIORITY_LOOK_AT);
         stream.attach_translator(Box::new(CommandTranslator::new()), PRIORITY_COMMAND);
         stream.attach_translator(Box::new(HintSpyTranslator), PRIORITY_HINT_SPY);
-        let position = ICoord2D {
-            x: width / 2,
-            y: height / 2,
-        };
-        mouse.move_mouse(position.x, position.y, true);
-        Self {
-            keyboard: Keyboard::new(),
-            mouse,
-            stream,
-            buttons: [MouseButtonState::Up; 3],
-            position,
-        }
+        stream
+    }
+
+    /// The key bindings of `CommandMap.ini` (`MetaMap::parseMetaMap`, then `generateMetaMap`'s
+    /// defaults for what it left unbound), in place of the defaults alone. Call it before any
+    /// event is pushed: the translators start over.
+    pub fn set_command_map(
+        &mut self,
+        blocks: &std::collections::BTreeMap<String, zh_assets::client_ini::command_map::MetaMapRec>,
+        order: &[String],
+    ) {
+        self.stream = Self::stream_for(MetaMap::from_command_map(blocks, order));
     }
 
     /// Sets the display size the cursor is kept inside.
@@ -215,4 +232,71 @@ pub fn network_commands(messages: &[GameMessage], player: Int) -> Vec<ReplayComm
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod space_bar_tests {
+    use super::*;
+    use crate::host::{AppHost, UiState};
+    use crate::view::{TacticalView, ViewSettings};
+    use zh_assets::client_ini::command_map::{MetaMapRec, KEY_NAMES};
+    use zh_client_core::input::KEY_SPACE;
+    use zh_client_core::xlat::USABLE_GAME;
+    use zh_common::math::Coord3D;
+
+    /// `CommandMap.ini`'s `CommandMap VIEW_LAST_RADAR_EVENT` block: `Key = KEY_SPACE`,
+    /// `Transition = DOWN`, `Modifiers = NONE`, `UseableIn = GAME`.
+    fn command_map() -> (std::collections::BTreeMap<String, MetaMapRec>, Vec<String>) {
+        let name = "VIEW_LAST_RADAR_EVENT".to_owned();
+        let rec = MetaMapRec {
+            key: KEY_NAMES.iter().position(|n| *n == "KEY_SPACE").unwrap() as Int,
+            transition: 0,
+            mod_state: 0,
+            usable_in: USABLE_GAME,
+            name: name.clone(),
+            ..MetaMapRec::default()
+        };
+        ([(name.clone(), rec)].into_iter().collect(), vec![name])
+    }
+
+    fn press_space(chain: &mut InputChain, ui: &mut UiState) {
+        let mut view = TacticalView::new(
+            ViewSettings::default(),
+            1280,
+            720,
+            Coord3D::new(0.0, 0.0, 0.0),
+        );
+        chain.push(InputEvent::KeyDown(KEY_SPACE), 0);
+        chain.push(InputEvent::KeyUp(KEY_SPACE), 10);
+        chain.poll(10, 1);
+        let mut host = AppHost {
+            sim: None,
+            ui,
+            view: &mut view,
+            time_ms: 10,
+            edge_scroll: false,
+            base_over_update_fps_ratio: 1.0,
+            in_replay: false,
+        };
+        let commands = chain.propagate(&mut host, 0);
+        assert!(commands.is_empty(), "the key makes no order");
+    }
+
+    #[test]
+    fn the_space_bar_asks_the_app_to_look_at_the_last_radar_event_once_the_map_is_loaded() {
+        let (blocks, order) = command_map();
+        let mut chain = InputChain::new(1280, 720);
+        chain.set_command_map(&blocks, &order);
+        let mut ui = UiState::default();
+        press_space(&mut chain, &mut ui);
+        assert!(ui.view_last_radar_event);
+    }
+
+    #[test]
+    fn without_the_command_map_the_space_bar_is_unbound() {
+        let mut chain = InputChain::new(1280, 720);
+        let mut ui = UiState::default();
+        press_space(&mut chain, &mut ui);
+        assert!(!ui.view_last_radar_event);
+    }
 }

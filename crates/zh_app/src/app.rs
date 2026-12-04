@@ -739,6 +739,15 @@ impl<L: Logic> App<L> {
             };
             self.input.propagate(&mut host, self.local_player)
         };
+        // The space bar: `TheTacticalView->userLookAt(TheRadar->getLastEventLoc())`.
+        if std::mem::take(&mut self.ui.view_last_radar_event) {
+            if let Some(sim) = self.logic.sim() {
+                let client = self.radar.as_ref().map(|r| &r.radar);
+                if let Some(at) = crate::radar_ui::RadarUi::last_event_of(sim, client) {
+                    self.view.look_at(at);
+                }
+            }
+        }
         if std::mem::take(&mut self.ui.observer_toggle) {
             if let Some(bar) = self.control_bar.as_mut() {
                 bar.toggle_observed();
@@ -784,6 +793,23 @@ impl<L: Logic> App<L> {
         {
             let _t = zh_client_core::prof::scope("radar_observe");
             radar.observe(sim, sim.world.frame);
+            // The message lines and announcer lines that go with the radar's events
+            // (`TheInGameUI->message`, `TheEva->setShouldPlay`).
+            let frame = sim.world.frame;
+            if let Some(bar) = self.control_bar.as_mut() {
+                for (reaction, _) in &radar.reactions {
+                    if let Some(label) = reaction.message() {
+                        bar.in_game_message(label, None, frame);
+                    }
+                }
+            }
+            if self.sound.is_some() {
+                self.pending_eva.extend(
+                    crate::radar_ui::RadarUi::eva_lines(sim)
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+            }
         }
         // `ControlBar::update`: the bar follows the selection and the logic's new state.
         let multiplayer = self.logic.networked();
@@ -913,6 +939,10 @@ impl<L: Logic> App<L> {
             .map(|e| std::mem::take(&mut e.sounds))
             .unwrap_or_default();
         requests.append(&mut self.pending_sounds);
+        if let Some(e) = self.effects.as_mut() {
+            self.pending_eva
+                .extend(std::mem::take(&mut e.eva).into_iter().map(str::to_owned));
+        }
         let reactions: &[_] = self.radar.as_ref().map_or(&[], |r| r.reactions.as_slice());
         let commands = &self.sent[self.sound_commands_seen.min(self.sent.len())..];
         sound.step(crate::sound::SoundInput {

@@ -101,6 +101,8 @@ pub struct UiState {
     pub observer_look: bool,
     /// `MSG_META_TOGGLE_PLAYER_OBSERVER` was pressed; the app toggles the observed player.
     pub observer_toggle: bool,
+    /// `MSG_META_VIEW_LAST_RADAR_EVENT` came through: the app looks at the last radar event.
+    pub view_last_radar_event: bool,
 }
 
 /// A structure being placed.
@@ -543,6 +545,10 @@ impl PlaceHost for AppHost<'_> {
 }
 
 impl CommandHost for AppHost<'_> {
+    fn view_last_radar_event(&mut self) {
+        self.ui.view_last_radar_event = true;
+    }
+
     fn toggle_player_observer(&mut self) -> bool {
         self.toggle_observer_request()
     }
