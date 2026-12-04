@@ -79,6 +79,9 @@ PROBE = {1: 2700, 2: 4500}
 # Where the dozer puts the barracks, `(distance, degrees)` for `Start.spot`, in the order
 # tried: a spot the dozer finds illegal to build on (o1_020, defcon6) makes no structure.
 BARRACKS_SPOTS = [(210, -55), (210, -125), (260, -15), (170, -90), (290, -75)]
+# Frames from the move order to the enter order when the garrison building is first
+# walked to (`Plan.walk_to_garrison`).
+GARRISON_WALK = 1200
 
 # The order scripts: what each one orders. Every one runs over several maps, factions
 # and seeds (`make_games`).
@@ -349,6 +352,8 @@ class Plan:
         self.notes: dict[str, str] = {}
         self.facts: dict = {}
         self.barracks_order: int | None = None  # index in `orders`
+        self.garrison_order: int | None = None  # index in `orders`
+        self.garrison_walked = False
         self.barracks_tries = 0
 
     def add(self, frame: int, kind: str, *args) -> None:
@@ -401,6 +406,25 @@ class Plan:
         spot = self.s.spot(*BARRACKS_SPOTS[self.barracks_tries])
         self.orders[self.barracks_order] = order(
             frame, "dozer_construct", self.p, ("i", self.s.barracks[4]), ("L", spot), ("r", 0.0))
+        return True
+
+    def walk_to_garrison(self) -> bool:
+        """After a record in which the squad never entered: the building was in the
+        shroud for the human (`ActionManager::canEnterObject` refuses a player's order
+        then), so the squad first moves to it and is told to enter `GARRISON_WALK`
+        frames later. Says whether the orders changed."""
+        if self.garrison_order is None or self.garrison_walked:
+            return False
+        self.garrison_walked = True
+        i, s = self.garrison_order, self.s
+        frame = int(self.orders[i].split()[0])
+        building = next(g for g in s.garrisons if g[0] == self.facts["building"])
+        squad = self.facts["garrison"]
+        walk = [order(frame, "do_moveto", self.p, ("L", (*building[4:6], s.z())))]
+        self.orders[i:i + 1] = walk
+        self.select(frame + GARRISON_WALK - 1, squad)
+        self.add(frame + GARRISON_WALK, "enter", ("o", 0), ("o", building[0]))
+        self.orders.sort(key=lambda o: int(o.split()[0]))
         return True
 
     def phase2(self, rows: dict[int, tuple]) -> None:
@@ -456,6 +480,7 @@ class Plan:
                     continue
                 self.facts["building"] = s.garrison[0]
                 self.select(f, squad)
+                self.garrison_order = len(self.orders)
                 self.add(f + 1, "enter", ("o", 0), ("o", s.garrison[0]))
             elif use == "attack_move":
                 target = s.objects[s.target] if s.target else None
@@ -688,6 +713,9 @@ def play(stock: Stock, game: gg.Game) -> str:
         plan.phase3(stock.probe(game, plan.orders, PROBE[2]))
     rows, stopped, frames = stock.record(game, plan.orders)
     found = effects(plan.facts, SCRIPTS[game.spec], plan.notes, plan.s.human, frames)
+    if found.get("garrison", "").startswith("FAILED") and plan.walk_to_garrison():
+        rows, stopped, frames = stock.record(game, plan.orders)
+        found = effects(plan.facts, SCRIPTS[game.spec], plan.notes, plan.s.human, frames)
     note = f"engine stopped at frame {stopped}" if stopped is not None else ""
     write_game_file(game, plan, rows, note, found)
     return effect_line(game, found, len(rows), note)
@@ -859,6 +887,12 @@ def self_test() -> None:
     frames_in_order = [int(o.split()[0]) for o in plan.orders]
     assert all(f < END for f in frames_in_order)
     assert plan.facts["garrison"] == [30, 33] and plan.facts["building"] == 5
+    count = len(plan.orders)
+    assert plan.walk_to_garrison() and not plan.walk_to_garrison()
+    walked = [o for o in plan.orders
+              if o.split()[1] in ("1068", "1066") and int(o.split()[0]) >= PHASE[3]]
+    assert len(plan.orders) == count + 2 and walked[0].split()[3] == "L400,120,10", walked
+    assert int(walked[-1].split()[0]) - int(walked[0].split()[0]) == GARRISON_WALK, walked
     for text in plan.orders:
         encode(text)
     # Effects read from `.who` rows.

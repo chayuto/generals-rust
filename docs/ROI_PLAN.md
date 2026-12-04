@@ -226,7 +226,10 @@ Two `garrison` games had no civilian building on the map. Two `garrison` orders 
 `QuonsetHut01` and a `WoodTower` were never obeyed. One `build` order lost a superweapon
 general's barracks: the dozer found the spot illegal to build on and made nothing. The probe
 now follows a `build` too and moves a missing barracks to the next of `BARRACKS_SPOTS`;
-o1_020 was re-recorded with it (barracks built at 2200). The spy drone and two emergency repairs made no new object, so their
+o1_020 was re-recorded with it (barracks built at 2200). A squad that never entered its building is
+walked to it first and told to enter 1200 frames later (`Plan.walk_to_garrison`: a building
+in the shroud refuses a player's enter order); re-recorded, o1_023's squad enters the
+`QuonsetHut01` at 5900, while o1_019's walked squad still never enters the `WoodTower`. The spy drone and two emergency repairs made no new object, so their
 effect is unconfirmed. On the port, 19 games matched to the end at first. The other five
 (o1_003 from frame 6500, o1_020 7700, o1_014 8100, o1_009 9200, o1_010 10400) had one
 cause: the replays' retail-shaped `MSG_ENABLE_RETALIATION_MODE` (player index, flag), read
