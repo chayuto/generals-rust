@@ -360,6 +360,12 @@ pub struct App<L: Logic> {
     pending_flashes: Vec<(zh_common::types::ObjectId, Option<[f32; 3]>)>,
     /// How many of `SimWorld::beacon_events` have been shown.
     beacon_events_seen: usize,
+    /// The sounds the app itself asks for (`TheAudio->addAudioEvent` of the beacons), until the
+    /// sound step takes them.
+    pending_sounds: Vec<zh_client_core::live_effects::SoundRequest>,
+    /// The announcer's messages the app asks for (`TheEva->setShouldPlay`), until the sound step
+    /// takes them.
+    pending_eva: Vec<String>,
     /// How many of the script client's popups have been shown.
     popups_shown: usize,
     pub ui: UiState,
@@ -430,6 +436,8 @@ impl<L: Logic> App<L> {
             view,
             script_client: crate::script_ui::ScriptClient::default(),
             beacon_events_seen: 0,
+            pending_sounds: Vec::new(),
+            pending_eva: Vec::new(),
             pending_flashes: Vec::new(),
             popups_shown: 0,
             ui: UiState::default(),
@@ -866,11 +874,12 @@ impl<L: Logic> App<L> {
         let (Some(sound), Some(sim)) = (self.sound.as_mut(), self.logic.sim()) else {
             return;
         };
-        let requests = self
+        let mut requests = self
             .effects
             .as_mut()
             .map(|e| std::mem::take(&mut e.sounds))
             .unwrap_or_default();
+        requests.append(&mut self.pending_sounds);
         let reactions: &[_] = self.radar.as_ref().map_or(&[], |r| r.reactions.as_slice());
         let commands = &self.sent[self.sound_commands_seen.min(self.sent.len())..];
         sound.step(crate::sound::SoundInput {
@@ -891,37 +900,68 @@ impl<L: Logic> App<L> {
                 .control_bar
                 .as_mut()
                 .map(|b| std::mem::take(&mut b.gen.eva_events))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into_iter()
+                .chain(std::mem::take(&mut self.pending_eva))
+                .collect(),
         });
         self.sound_commands_seen = self.sent.len();
     }
 
     /// What `GameLogic::onPlaceBeacon` told the client since the last call: the in game messages
     /// (`GUI:TooManyBeacons`, `GUI:BeaconPlacementFailed`, `GUI:BeaconPlaced` with the player's
-    /// name). The sounds, the radar event and the EVA line are not played.
+    /// name), the sounds (`BeaconPlacementFailed`, `BeaconPlaced`, at the place and for the
+    /// player), the radar's information event on a beacon placed (`TheRadar->createEvent` with
+    /// its default four seconds) and `EVA_BeaconDetected` for an ally's.
     fn show_beacon_events(&mut self) {
+        use zh_client_core::live_effects::SoundRequest;
+        use zh_client_core::radar::RadarEventType;
         use zh_logic::sim::BeaconEvent;
         let frame = self.logic.frame();
-        let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) else {
+        let Some(sim) = self.logic.sim() else {
             return;
         };
         let events = &sim.world.beacon_events;
         let from = self.beacon_events_seen.min(events.len());
         self.beacon_events_seen = events.len();
+        let sound = |name: &str, player: i32, pos: &zh_common::math::Coord3D| SoundRequest {
+            name: name.to_owned(),
+            position: Some(*pos),
+            object: None,
+            player_index: Some(player),
+            loop_frames: 0,
+        };
         for event in &events[from..] {
             match event {
-                BeaconEvent::TooMany { .. } => bar.in_game_message("GUI:TooManyBeacons", None, frame),
-                BeaconEvent::PlacementFailed { .. } => {
-                    bar.in_game_message("GUI:BeaconPlacementFailed", None, frame)
+                BeaconEvent::TooMany { player, pos } | BeaconEvent::PlacementFailed { player, pos } => {
+                    let text = if matches!(event, BeaconEvent::TooMany { .. }) {
+                        "GUI:TooManyBeacons"
+                    } else {
+                        "GUI:BeaconPlacementFailed"
+                    };
+                    if let Some(bar) = self.control_bar.as_mut() {
+                        bar.in_game_message(text, None, frame);
+                    }
+                    self.pending_sounds.push(sound("BeaconPlacementFailed", *player, pos));
                 }
-                BeaconEvent::Placed { player, .. } => {
-                    let name = sim
-                        .world
-                        .players
-                        .player(*player)
-                        .map(|p| String::from_utf16_lossy(&p.display_name))
-                        .unwrap_or_default();
-                    bar.in_game_message("GUI:BeaconPlaced", Some(&name), frame)
+                BeaconEvent::Placed { player, pos, eva, .. } => {
+                    if let Some(bar) = self.control_bar.as_mut() {
+                        let name = sim
+                            .world
+                            .players
+                            .player(*player)
+                            .map(|p| String::from_utf16_lossy(&p.display_name))
+                            .unwrap_or_default();
+                        bar.in_game_message("GUI:BeaconPlaced", Some(&name), frame);
+                    }
+                    self.pending_sounds.push(sound("BeaconPlaced", *player, pos));
+                    // "Beacons are a rare event; play a nifty radar event thingy."
+                    if let Some(radar) = self.radar.as_mut() {
+                        radar.radar.create_event(pos, RadarEventType::Information, 4.0, frame);
+                    }
+                    if *eva {
+                        self.pending_eva.push("BEACONDETECTED".to_owned());
+                    }
                 }
             }
         }

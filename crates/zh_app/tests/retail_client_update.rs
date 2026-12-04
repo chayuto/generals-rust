@@ -361,6 +361,50 @@ fn a_beacon_makes_its_smoke_pulses_on_the_radar_and_hides_for_other_players() {
         write_frame(&shown);
     }
 
+    // The logic told the client the beacon was placed (an ally's): the radar's information event
+    // and, through the sound step, the announcer and the sound.
+    let at = *app
+        .logic
+        .sim()
+        .unwrap()
+        .world
+        .objects
+        .get(
+            app.logic
+                .sim()
+                .unwrap()
+                .world
+                .objects
+                .slot_by_id(id)
+                .unwrap(),
+        )
+        .unwrap()
+        .thing
+        .get_position();
+    let player = app.local_player;
+    app.logic
+        .session
+        .state
+        .sim
+        .world
+        .beacon_events
+        .push(zh_logic::sim::BeaconEvent::Placed {
+            player,
+            beacon: id,
+            pos: at,
+            eva: true,
+        });
+    tick(&mut app, 1);
+    if let Some(r) = app.radar.as_ref() {
+        assert!(
+            r.radar
+                .events
+                .iter()
+                .any(|e| e.active && e.kind == RadarEventType::Information),
+            "a placed beacon is a radar information event"
+        );
+    }
+
     // The logic hides it from the local player: hidden, no shadow, the smoke stopped, not drawn.
     app.logic.session.state.sim.world.hidden_beacons.insert(id);
     tick(&mut app, 2);
