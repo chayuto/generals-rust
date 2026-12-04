@@ -207,6 +207,7 @@ impl FrameSeams for Seams<'_, '_> {
                         players: Some(CommandPlayers {
                             teams: &mut *self.teams,
                             templates: &self.stores.player_templates,
+                            max_beacons_per_player: self.stores.multiplayer.as_ref().map_or(3, |m| m.max_beacons_per_player()),
                         }),
                     };
                     dispatch_game_command(sim, game, self.commands, &message);
@@ -221,6 +222,7 @@ impl FrameSeams for Seams<'_, '_> {
                     players: Some(CommandPlayers {
                         teams: &mut *self.teams,
                         templates: &self.stores.player_templates,
+                            max_beacons_per_player: self.stores.multiplayer.as_ref().map_or(3, |m| m.max_beacons_per_player()),
                     }),
                 };
                 dispatch_game_command(sim, game, self.commands, &message);

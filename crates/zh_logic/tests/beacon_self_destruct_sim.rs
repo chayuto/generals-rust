@@ -14,7 +14,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::economy::money::NoopMoneyCallbacks;
 use zh_logic::gamelogic::command_target::{
     dispatch_command, dispatch_game_command, CommandGame, CommandPlayers, CommandState,
-    MSG_REMOVE_BEACON, MSG_SELF_DESTRUCT, MSG_SET_BEACON_TEXT,
+    MSG_PLACE_BEACON, MSG_REMOVE_BEACON, MSG_SELF_DESTRUCT, MSG_SET_BEACON_TEXT,
 };
 use zh_logic::gamelogic::game_engine::{GameDataLoader, StartupStores};
 use zh_logic::gamelogic::game_logic::sync_teams;
@@ -22,7 +22,7 @@ use zh_logic::player::player_list::PlayerList;
 use zh_logic::player::seams::PlayerEnv;
 use zh_logic::player::team::TeamFactory;
 use zh_logic::scripts::ScriptEngine;
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{BeaconEvent, SimApi, SimContext};
 use zh_logic::spatial::sides_list::SidesList;
 
 const INI: &str = "\
@@ -216,6 +216,7 @@ impl Game {
             players: Some(CommandPlayers {
                 teams: &mut self.teams,
                 templates: &self.stores.player_templates,
+                max_beacons_per_player: 3,
             }),
         };
         dispatch_game_command(&mut self.sim, game, &mut self.state, message);
@@ -367,4 +368,87 @@ fn without_the_game_these_orders_are_listed_as_not_carried_out() {
     assert!(!g.sim.world.players.player(1).expect("player").is_dead);
     assert!(!g.gone(grunt));
     assert_eq!(state.not_carried_out, vec![MSG_SELF_DESTRUCT]);
+}
+
+/// A unit for each player: without one the game's victory conditions call it defeated.
+fn alive(g: &mut Game) {
+    for p in 1..=3 {
+        g.spawn("Grunt", p);
+    }
+}
+
+fn place(player: Int, x: f32, y: f32) -> ReplayCommand {
+    ReplayCommand::new(MSG_PLACE_BEACON, player).with(ReplayArg::location(x, y, 0.0))
+}
+
+fn position(g: &Game, id: ObjectId) -> Coord3D {
+    let slot = g.slot(id).expect("beacon");
+    *g.sim.world.objects.get(slot).expect("object").thing.get_position()
+}
+
+#[test]
+fn place_beacon_makes_the_players_beacon_and_the_client_hears_of_it() {
+    let mut g = Game::new();
+    alive(&mut g);
+    g.send(&place(1, 300.0, 400.0));
+    let events = std::mem::take(&mut g.sim.world.beacon_events);
+    let [BeaconEvent::Placed { player: 1, beacon, pos, eva: true }] = events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((pos.x, pos.y), (300.0, 400.0));
+    let at = position(&g, beacon);
+    assert_eq!((at.x, at.y), (300.0, 400.0));
+    assert!(g.sim.world.hidden_beacons.is_empty());
+    // A teammate's beacon is announced to the local player too, with the EVA line.
+    g.send(&place(2, 10.0, 10.0));
+    let events = std::mem::take(&mut g.sim.world.beacon_events);
+    assert!(matches!(events[..], [BeaconEvent::Placed { player: 2, eva: true, .. }]), "{events:?}");
+    // An enemy's is made and hidden from the local player, and says nothing.
+    g.send(&place(3, 20.0, 20.0));
+    assert!(g.sim.world.beacon_events.is_empty());
+    assert_eq!(g.sim.world.hidden_beacons.len(), 1);
+}
+
+#[test]
+fn place_beacon_off_the_map_goes_to_the_nearest_edge() {
+    let mut g = Game::new();
+    alive(&mut g);
+    g.send(&place(1, 1100.0, 400.0));
+    let events = std::mem::take(&mut g.sim.world.beacon_events);
+    let [BeaconEvent::Placed { beacon, pos, .. }] = events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((pos.x, pos.y), (1000.0, 400.0));
+    assert_eq!(position(&g, beacon).x, 1000.0);
+}
+
+#[test]
+fn place_beacon_stops_at_the_most_a_player_may_have() {
+    let mut g = Game::new();
+    alive(&mut g);
+    for i in 0..3 {
+        g.send(&place(1, 100.0 + i as f32, 100.0));
+    }
+    assert_eq!(g.sim.world.beacon_events.len(), 3);
+    g.sim.world.beacon_events.clear();
+    g.send(&place(1, 500.0, 500.0));
+    let events = std::mem::take(&mut g.sim.world.beacon_events);
+    assert!(matches!(events[..], [BeaconEvent::TooMany { player: 1, .. }]), "{events:?}");
+    // Another player has its own count, and a player who is not the local one is told nothing.
+    for i in 0..3 {
+        g.send(&place(2, 610.0 + i as f32, 600.0));
+    }
+    assert_eq!(g.sim.world.beacon_events.len(), 3);
+    g.sim.world.beacon_events.clear();
+    g.send(&place(2, 700.0, 700.0));
+    assert!(g.sim.world.beacon_events.is_empty());
+}
+
+#[test]
+fn a_defeated_player_cannot_place_a_beacon() {
+    let mut g = Game::new();
+    // No units or buildings: the default conditions have the player out.
+    g.send(&place(1, 300.0, 400.0));
+    let events = std::mem::take(&mut g.sim.world.beacon_events);
+    assert!(matches!(events[..], [BeaconEvent::PlacementFailed { player: 1, .. }]), "{events:?}");
 }

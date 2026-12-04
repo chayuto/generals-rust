@@ -3104,6 +3104,9 @@ pub struct SimWorld {
     /// The beacons `BeaconClientUpdate::hideBeacon` hid for the local player
     /// (`MSG_REMOVE_BEACON` of a teammate's beacon). In no CRC.
     pub hidden_beacons: BTreeSet<ObjectId>,
+    /// What `GameLogic::onPlaceBeacon` tells the client, in order, until the client takes it.
+    /// In no CRC.
+    pub beacon_events: Vec<BeaconEvent>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
     pub pending_structures_produced: Vec<(Int, ObjectId)>,
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
@@ -3238,6 +3241,7 @@ impl SimWorld {
             teams_entered_exited: Vec::new(),
             drawable_captions: BTreeMap::new(),
             hidden_beacons: BTreeSet::new(),
+            beacon_events: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
         }
@@ -3376,6 +3380,26 @@ impl SimWorld {
             list.retain(|&s| s != slot);
         }
     }
+}
+
+/// The client's half of `GameLogic::onPlaceBeacon`: the in game messages, sounds and radar event
+/// it raises. `pos` is where the beacon was asked for, moved to the map's edge when it was off it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BeaconEvent {
+    /// The player is at `MaxBeaconsPerPlayer` and is the local player: `GUI:TooManyBeacons` and
+    /// the `BeaconPlacementFailed` sound.
+    TooMany { player: Int, pos: Coord3D },
+    /// No template, or the player was defeated: `GUI:BeaconPlacementFailed` and the sound.
+    PlacementFailed { player: Int, pos: Coord3D },
+    /// A beacon of the local player or a teammate (or any, for an observer): `GUI:BeaconPlaced`
+    /// with the player's name, the `BeaconPlaced` sound, a radar information event and, for an
+    /// ally of the local player (`eva`), `EVA_BeaconDetected`.
+    Placed {
+        player: Int,
+        beacon: ObjectId,
+        pos: Coord3D,
+        eva: bool,
+    },
 }
 
 /// Top-level three-layer simulation context (`RulesRegistry` + `SimWorld` + `ClientSink`).

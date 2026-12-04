@@ -34,13 +34,16 @@ use zh_common::io::recorder::{
 };
 use zh_common::math::Coord3D;
 use zh_common::runtime::game_logic_dispatch::{self as dispatcher, CommandTarget};
-use zh_common::types::{Bool, Int, NameKeyType, ObjectId, UnsignedShort, FALSE};
+use zh_common::types::{Bool, Int, NameKeyType, ObjectId, Relationship, UnsignedShort, FALSE};
+use crate::rules::object_status_types::ObjectStatusType;
+use crate::sim::BeaconEvent;
 
 pub const MSG_DO_WEAPON: Int = 1037;
 pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
 pub const MSG_DO_WEAPON_AT_OBJECT: Int = 1039;
 pub const MSG_DOZER_CONSTRUCT: Int = 1049;
 pub const MSG_DOZER_CANCEL_CONSTRUCT: Int = 1051;
+pub const MSG_PLACE_BEACON: Int = 1089;
 pub const MSG_REMOVE_BEACON: Int = 1090;
 pub const MSG_SET_BEACON_TEXT: Int = 1091;
 pub const MSG_SELF_DESTRUCT: Int = 1093;
@@ -201,6 +204,8 @@ pub struct CommandGame<'a> {
 pub struct CommandPlayers<'a> {
     pub teams: &'a mut TeamFactory,
     pub templates: &'a PlayerTemplateStore,
+    /// `TheMultiplayerSettings->getMaxBeaconsPerPlayer()`.
+    pub max_beacons_per_player: Int,
 }
 
 struct SimCommands<'a> {
@@ -405,6 +410,104 @@ impl SimCommands<'_> {
         let beacon = factory.find_template_final(&name)?;
         let own = object.thing.template_override().get_final(factory)?;
         (own.is_equivalent_to(beacon) != FALSE).then_some(owner)
+    }
+
+    /// `onPlaceBeacon`: the player's beacon is made at the place (the nearest point of the map's
+    /// edge when it is off the map), unless the player has the most the settings allow, has been
+    /// defeated, or has no beacon template. The messages, sounds and radar event the reference
+    /// raises are [`BeaconEvent`]s for the client; an enemy's beacon is hidden from the local
+    /// player (`BeaconClientUpdate::hideBeacon`).
+    fn place_beacon(&mut self, msg: &ReplayCommand) {
+        let player = msg.player_index;
+        let Some(players) = self.game.as_mut().and_then(|g| g.players.as_mut()) else {
+            self.skip(msg);
+            return;
+        };
+        let (sim, teams, templates) = (&mut *self.sim, &mut *players.teams, players.templates);
+        let max = players.max_beacons_per_player;
+        // `getPlayerTemplate() == nullptr`: nothing happens, not even a message.
+        let Some(name) = beacon_template_name(sim, templates, player) else {
+            return;
+        };
+        let at = msg.arg(0).as_location();
+        let mut pos = Coord3D::new(at[0], at[1], at[2]);
+        let extent = SimView::terrain_extent(sim);
+        if extent.contains_within_coord2d(&zh_common::math::Coord2D { x: pos.x, y: pos.y }) == FALSE {
+            pos = crate::spatial::terrain::find_closest_edge_point(&*sim.terrain, &extent, &pos);
+        }
+        let local = sim.world.players.local_player();
+        let thing = sim.rules.thing_factory.find_template_id(&name);
+        let defeated = sim
+            .world
+            .victory_conditions
+            .has_single_player_been_defeated(sim, teams, player);
+        let (Some(thing), false) = (thing, defeated) else {
+            sim.world
+                .beacon_events
+                .push(BeaconEvent::PlacementFailed { player, pos });
+            return;
+        };
+        // `Player::countObjectsByThingTemplate( 1, &thing, false, &count )`: under construction
+        // objects are left out.
+        let count = sim
+            .player_object_slots(player)
+            .into_iter()
+            .filter(|&slot| {
+                sim.world.objects.get(slot).is_some_and(|o| {
+                    o.status
+                        .test(ObjectStatusType::UnderConstruction.as_i32())
+                        == FALSE
+                })
+            })
+            .filter(|&slot| {
+                let factory = &sim.rules.thing_factory;
+                let Some(own) = sim
+                    .world
+                    .objects
+                    .get(slot)
+                    .and_then(|o| o.thing.template_override().get_final(factory))
+                else {
+                    return false;
+                };
+                let Some(target) = factory.find_by_template_id_final(thing.0 as u16) else {
+                    return false;
+                };
+                own.is_equivalent_to(target) != FALSE
+            })
+            .count() as Int;
+        if count >= max {
+            if player == local {
+                sim.world
+                    .beacon_events
+                    .push(BeaconEvent::TooMany { player, pos });
+            }
+            return;
+        }
+        let Some(&team) = sim.world.player_default_teams.get(&player) else {
+            return;
+        };
+        let slot = sim.factory_new_object(thing, team);
+        sim.set_object_position(slot, &pos);
+        let Some(id) = sim.object(slot).map(|o| o.id) else {
+            return;
+        };
+        let local_team = sim.world.players.player(local).and_then(|p| p.default_team);
+        let local_observer = sim.world.players.player(local).is_some_and(|p| p.observer);
+        let allied = player == local
+            || sim.world.players.player(player).is_some_and(|p| {
+                p.relationship(local_team, Some(local)) == Relationship::Allies
+            });
+        if allied || local_observer {
+            let local_allied = are_allies(sim, local, player) || player == local;
+            sim.world.beacon_events.push(BeaconEvent::Placed {
+                player,
+                beacon: id,
+                pos,
+                eva: local_allied,
+            });
+        } else {
+            sim.world.hidden_beacons.insert(id);
+        }
     }
 
     /// `onRemoveBeacon`: each beacon in the player's whole selection (so a teammate's
@@ -853,6 +956,7 @@ impl CommandTarget for SimCommands<'_> {
                 }
             }
             MSG_DOZER_CONSTRUCT => self.dozer_construct(msg),
+            MSG_PLACE_BEACON => self.place_beacon(msg),
             MSG_REMOVE_BEACON => self.remove_beacon(msg),
             MSG_SET_BEACON_TEXT => self.set_beacon_text(msg),
             MSG_SELF_DESTRUCT => self.self_destruct(msg),
