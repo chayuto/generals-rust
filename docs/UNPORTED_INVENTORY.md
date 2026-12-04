@@ -179,10 +179,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 - client: comment: A push button never does: its image draw function draws nothing without an image, and the images of the command buttons come from the control bar's co
 
-### `crates/zh_app/src/host.rs`
-
-- client: comment: The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is not ported to the client side yet): any enemy, with at least o
-
 ### `crates/zh_app/src/input_chain.rs`
 
 - client: comment: Left out: the window translator (10), which the app replaces with its own control bar routing (`App::input`).
