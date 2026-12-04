@@ -3097,6 +3097,13 @@ pub struct SimWorld {
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
     /// `Team::m_enteredOrExited` of the teams, until their next `updateState`.
     pub teams_entered_exited: Vec<TeamId>,
+    /// `Drawable::m_captionText` of the objects `MSG_SET_BEACON_TEXT` named. The
+    /// drawable is the client's; the message reaches it through the logic, so the
+    /// client reads the text back here. In no CRC.
+    pub drawable_captions: BTreeMap<ObjectId, String>,
+    /// The beacons `BeaconClientUpdate::hideBeacon` hid for the local player
+    /// (`MSG_REMOVE_BEACON` of a teammate's beacon). In no CRC.
+    pub hidden_beacons: BTreeSet<ObjectId>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
     pub pending_structures_produced: Vec<(Int, ObjectId)>,
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
@@ -3229,6 +3236,8 @@ impl SimWorld {
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
             teams_entered_exited: Vec::new(),
+            drawable_captions: BTreeMap::new(),
+            hidden_beacons: BTreeSet::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
         }

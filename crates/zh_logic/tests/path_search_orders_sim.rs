@@ -246,6 +246,7 @@ fn a_rally_point_order_sets_a_reachable_point_and_draws() {
             .with(ReplayArg::location(x, 205.0, 0.0));
         let parts = CommandGame {
             scripts: &mut scripts,
+            players: None,
         };
         dispatch_game_command(sim, parts, &mut state, &message);
     };

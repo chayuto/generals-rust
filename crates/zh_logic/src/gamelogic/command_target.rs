@@ -20,6 +20,11 @@ use crate::object::weapon_set::{WeaponLockType, WeaponSlotType};
 use crate::player::build_assistant::build_object_with_dozer;
 use crate::player::science_purchase::attempt_to_purchase_science;
 use crate::player::squad::{self, PlayerSquads};
+use crate::player::team::TeamFactory;
+use crate::rules::player_template::PlayerTemplateStore;
+use crate::scripts::victory_conditions::{
+    are_allies, beacon_template_name, kill_player, transfer_player_assets,
+};
 use crate::rules::kind_of::KindOfType;
 use crate::scripts::script_engine::ScriptEngine;
 use crate::sim::{SimApi, SimContext, SimView};
@@ -36,6 +41,9 @@ pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
 pub const MSG_DO_WEAPON_AT_OBJECT: Int = 1039;
 pub const MSG_DOZER_CONSTRUCT: Int = 1049;
 pub const MSG_DOZER_CANCEL_CONSTRUCT: Int = 1051;
+pub const MSG_REMOVE_BEACON: Int = 1090;
+pub const MSG_SET_BEACON_TEXT: Int = 1091;
+pub const MSG_SELF_DESTRUCT: Int = 1093;
 pub const MSG_EXIT: Int = 1053;
 pub const MSG_EVACUATE: Int = 1054;
 pub const MSG_EXECUTE_RAILED_TRANSPORT: Int = 1055;
@@ -184,6 +192,15 @@ pub fn deselect_object(sim: &mut SimContext, object: ObjectId, player_mask: Unsi
 /// The parts of a game outside the sim that orders reach.
 pub struct CommandGame<'a> {
     pub scripts: &'a mut ScriptEngine,
+    /// What the orders that move a player's assets need: without it
+    /// `MSG_SELF_DESTRUCT` and `MSG_REMOVE_BEACON` are not carried out.
+    pub players: Option<CommandPlayers<'a>>,
+}
+
+/// The team instances and the player templates (`Player::getPlayerTemplate`).
+pub struct CommandPlayers<'a> {
+    pub teams: &'a mut TeamFactory,
+    pub templates: &'a PlayerTemplateStore,
 }
 
 struct SimCommands<'a> {
@@ -375,6 +392,112 @@ impl SimCommands<'_> {
         let angle = msg.arg(2).as_real();
         let unported = &mut self.state.unported;
         build_object_with_dozer(self.sim, unported, dozer, template, &location, angle);
+    }
+
+    /// The player whose beacon the object is: its controller, when the object is
+    /// the beacon of that player's template.
+    fn beacon_owner(&self, templates: &PlayerTemplateStore, slot: ObjectSlot) -> Option<Int> {
+        let sim = &*self.sim;
+        let object = sim.object(slot)?;
+        let owner = sim.controlling_player(object.team_id)?;
+        let name = beacon_template_name(sim, templates, owner)?;
+        let factory = &sim.rules.thing_factory;
+        let beacon = factory.find_template_final(&name)?;
+        let own = object.thing.template_override().get_final(factory)?;
+        (own.is_equivalent_to(beacon) != FALSE).then_some(owner)
+    }
+
+    /// `onRemoveBeacon`: each beacon in the player's whole selection (so a teammate's
+    /// beacon too) goes if it is the player's own, and is hidden from the local player
+    /// otherwise.
+    fn remove_beacon(&mut self, msg: &ReplayCommand) {
+        let player = msg.player_index;
+        let Some(templates) = self
+            .game
+            .as_ref()
+            .and_then(|g| g.players.as_ref())
+            .map(|p| p.templates)
+        else {
+            self.skip(msg);
+            return;
+        };
+        // `getCurrentSelectionAsAIGroup`: the whole selection, not the owned part of it.
+        let all = ai_group::create_group(self.sim);
+        if let Some(mut squads) = self.sim.world.player_squads.remove(&player) {
+            squad::ai_group_from_squad(&mut squads.selection, self.sim, all);
+            self.sim.world.player_squads.insert(player, squads);
+        }
+        let selected: Vec<u32> = ai_group::member_ids(self.sim, all)
+            .into_iter()
+            .map(|id| id.0 as u32)
+            .collect();
+        ai_group::destroy_group(self.sim, all);
+        for id in selected {
+            let Some(slot) = self.slot(id) else {
+                continue;
+            };
+            let Some(owner) = self.beacon_owner(templates, slot) else {
+                continue;
+            };
+            if owner == player {
+                // The owner is telling it to go away.
+                SimApi::destroy_object(self.sim, slot);
+            } else if player == self.sim.world.players.local_player() {
+                self.sim.world.hidden_beacons.insert(object_id(id));
+            }
+        }
+    }
+
+    /// `onSetBeaconText`: the text of the arguments (a wide character each; the
+    /// terminating null adds nothing) is the caption of each selected object; no
+    /// text clears it.
+    fn set_beacon_text(&mut self, msg: &ReplayCommand) {
+        let Some(group) = self.group else {
+            return;
+        };
+        let units: Vec<u16> = (0..usize::from(msg.argument_count()))
+            .map(|i| msg.arg(i).word(0) as u16)
+            .filter(|&c| c != 0)
+            .collect();
+        let text = String::from_utf16_lossy(&units);
+        for id in ai_group::member_ids(self.sim, group) {
+            if self.sim.find_object(id).is_none() {
+                continue;
+            }
+            if text.is_empty() {
+                self.sim.world.drawable_captions.remove(&id);
+            } else {
+                self.sim.world.drawable_captions.insert(id, text.clone());
+            }
+        }
+    }
+
+    /// `onSelfDestruct`: the player dies. With the flag set, a living ally takes the
+    /// assets over first.
+    fn self_destruct(&mut self, msg: &ReplayCommand) {
+        let player = msg.player_index;
+        let Some(players) = self.game.as_mut().and_then(|g| g.players.as_mut()) else {
+            self.state.not_carried_out.push(msg.msg_type);
+            return;
+        };
+        let (sim, teams, templates) = (&mut *self.sim, &mut *players.teams, players.templates);
+        if msg.arg(0).as_bool() {
+            // Transfer control to any living ally.
+            let ally = (0..sim.world.players.player_count()).find(|&i| {
+                i != player
+                    && are_allies(sim, player, i)
+                    && !sim
+                        .world
+                        .victory_conditions
+                        .has_single_player_been_defeated(sim, teams, i)
+            });
+            if let Some(ally) = ally {
+                transfer_player_assets(sim, teams, templates, ally, player);
+            }
+        }
+        // Just to be safe, and to kill the beacons that do not transfer.
+        kill_player(sim, teams, templates, player);
+        // `m_shouldValidateCRCs = -1` belongs to the checksum comparison of the recorder.
     }
 
     /// The orders that act on the selection.
@@ -730,6 +853,9 @@ impl CommandTarget for SimCommands<'_> {
                 }
             }
             MSG_DOZER_CONSTRUCT => self.dozer_construct(msg),
+            MSG_REMOVE_BEACON => self.remove_beacon(msg),
+            MSG_SET_BEACON_TEXT => self.set_beacon_text(msg),
+            MSG_SELF_DESTRUCT => self.self_destruct(msg),
             MSG_EXIT => {
                 // The selected container puts out the object the command names.
                 let rider = self.target(msg, 0);
