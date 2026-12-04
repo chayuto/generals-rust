@@ -204,6 +204,10 @@ impl TransportBehavior for HelixBase {
 }
 
 impl ContainBehavior for HelixBase {
+    /// `HelixContain::friend_getRider`: the portable structure.
+    fn rider_view(&self, sim: &dyn SimView) -> Option<ObjectSlot> {
+        self.portable(sim)
+    }
     fn open_data(&self) -> &OpenContainModuleData {
         &self.data.transport.open
     }
@@ -609,6 +613,9 @@ impl ExitFacet for HelixContain {
 }
 
 impl ContainFacet for HelixContain {
+    fn get_rider_slot(&self, sim: &dyn SimView) -> Option<ObjectSlot> {
+        self.0.portable(sim)
+    }
     fn contain_list_for_mass(&self) -> &[ObjectId] {
         self.0.contain_list_for_mass()
     }
