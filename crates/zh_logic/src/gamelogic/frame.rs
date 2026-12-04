@@ -55,7 +55,10 @@ impl FrameSeams for NoFrameSeams {}
 
 /// `GameLogic::update`. The path queue runs through [`SimContext::paths`].
 pub fn run_frame(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
+    // `TheRadar->UPDATE()`, which `GameEngine::update` runs before the logic.
+    sim.radar_update();
     seams.script_engine(sim);
+    sim.detach_destroyed_team_members();
     if seams.is_time_frozen(sim) != FALSE {
         return;
     }
@@ -68,6 +71,7 @@ pub fn run_frame(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
     // `AI::update`.
     process_path_queue(sim);
     update_players(sim, seams);
+    sim.detach_destroyed_team_members();
 
     seams.build_assistant(sim);
     sim.update_partition();
@@ -77,6 +81,7 @@ pub fn run_frame(sim: &mut SimContext, seams: &mut dyn FrameSeams) {
     seams.weapon_store(sim);
     seams.victory_conditions(sim);
     check_disabled_statuses(sim);
+    sim.detach_destroyed_team_members();
     sim.world.frame = sim.world.frame.wrapping_add(1);
 }
 

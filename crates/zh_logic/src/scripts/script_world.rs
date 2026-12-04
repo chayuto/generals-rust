@@ -751,11 +751,40 @@ impl LiveWorld<'_> {
         }
     }
 
+    /// `TheRadar->createEvent(pos, (RadarEventType)kind)`. A value that is no event has no
+    /// color in the reference's table and is not made here.
+    fn radar_event_at(&mut self, pos: Coord3D, kind: Int) {
+        use crate::player::radar::RadarEventType;
+        use crate::sim::{RadarEventCall, SimApi};
+        if let Some(kind) = RadarEventType::from_i32(kind).filter(|k| *k != RadarEventType::Invalid)
+        {
+            self.sim.radar_event(RadarEventCall::Create { pos, kind });
+        }
+    }
+
     /// The single-call state changes of the script actions.
     fn change_state_now(&mut self, change: ScriptStateChange<'_>) {
         use super::script_engine::ScriptStateChange as C;
         use crate::rules::disabled_types::DisabledType;
         match change {
+            C::RadarEventAt(pos, kind) => {
+                self.radar_event_at(pos, kind);
+            }
+            C::RadarEventAtUnit(id, kind) => {
+                let pos = self
+                    .slot(id)
+                    .and_then(|s| self.sim.object(s).map(|o| *o.thing.get_position()));
+                if let Some(pos) = pos {
+                    self.radar_event_at(pos, kind);
+                }
+            }
+            C::RadarEventAtTeam(team, kind) => {
+                let first = self.members(team_id(team)).first().copied();
+                let pos = first.and_then(|s| self.sim.object(s).map(|o| *o.thing.get_position()));
+                if let Some(pos) = pos {
+                    self.radar_event_at(pos, kind);
+                }
+            }
             C::Repulsor(id, on) => {
                 let Some(slot) = self.slot(id) else {
                     return;
@@ -1820,17 +1849,16 @@ impl ScriptWorld for LiveWorld<'_> {
     fn object_health(&self, id: ObjectId) -> Option<(Real, Real)> {
         let slot = self.slot(id)?;
         let body = self.sim.world.objects.get(slot)?.body_slot?;
+        // An object with no body module has no health here: `evaluateUnitHealth` is false
+        // for it (`script_unit_health_sim.rs`). A body slot is always a body.
         let initial = self
             .sim
             .world
             .modules
             .payload(body)
             .and_then(|p| p.as_body())
-            .map(|b| b.get_initial_health());
-        if initial.is_none() {
-            self.missing("BodyModule::getInitialHealth");
-        }
-        Some((self.sim.object_health(slot), initial.unwrap_or(0.0)))
+            .map(|b| b.get_initial_health())?;
+        Some((self.sim.object_health(slot), initial))
     }
 
     fn object_ai_is_idle(&self, id: ObjectId) -> Option<bool> {
@@ -2919,8 +2947,20 @@ impl PlayerWorld for FramePlayers<'_> {
     fn notify_team_destroyed(&mut self, team: TeamId) {
         self.destroyed_teams.push(team);
     }
-    fn detach_member(&mut self, _object: ObjectId) {
-        self.missing("Object::setTeam");
+    /// `~Team`: `while ((tm = getFirstItemIn_TeamMemberList()) != nullptr) tm->setTeam(nullptr)`.
+    /// The members left are the dead ones `TEAM_DELETE_LIVING` spares and what a team that
+    /// is dropped still holds; the frame detaches them (`detach_destroyed_team_members`),
+    /// as the objects are the simulation's.
+    fn detach_member(&mut self, object: ObjectId) {
+        let team = self
+            .world
+            .objects
+            .slot_by_id(object)
+            .and_then(|s| self.world.objects.get(s))
+            .map(|o| o.team_id);
+        if let Some(team) = team {
+            self.world.detached_team_members.push((object, team));
+        }
     }
     fn member_changed_player(&mut self, _object: ObjectId, _old: PlayerIndex, _new: PlayerIndex) {
         // `SimContext::set_team_controlling_player` runs the captures once the

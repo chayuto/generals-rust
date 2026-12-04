@@ -135,6 +135,7 @@ fn under_construction(sim: &SimContext, building: ObjectSlot) -> bool {
 
 fn builds_to_completion(builder: &str) {
     let mut sim = world();
+    sim.world.local_player_index = 1;
     let building = spawn(&mut sim, "Barracks", 200.0, 200.0, true);
     let unit = spawn(&mut sim, builder, 60.0, 80.0, false);
     run_frame(&mut sim, &mut NoFrameSeams);
@@ -173,6 +174,13 @@ fn builds_to_completion(builder: &str) {
     );
     assert_eq!(sim.object_construction_percent(building), -1.0);
     assert_eq!(sim.object_health(building), 200.0);
+    // The local player's builder leaves a radar event at the building.
+    let event = sim.world.radar.event(0).expect("event");
+    assert_eq!(
+        event.event_type,
+        zh_logic::player::radar::RadarEventType::Construction
+    );
+    assert_eq!((event.world_loc.x, event.world_loc.y), (200.0, 200.0));
     // The building's create modules heard that it is complete.
     let condition = &sim.object(building).expect("building").model_condition;
     assert_ne!(

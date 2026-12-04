@@ -12,7 +12,7 @@ use crate::modules::update::hijacker_update::HijackerUpdate;
 use crate::modules::module::CommandSourceType;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use zh_common::ini::{IniError, IniReader};
 use zh_common::types::{Bool, NameKeyType, Relationship, UnsignedInt, FALSE, TRUE};
 
@@ -140,6 +140,7 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
         {
             return FALSE;
         }
+        sim.radar_event(RadarEventCall::Infiltration(other));
 
         sim.hijack_vehicle(other, ctx.owner_slot);
 

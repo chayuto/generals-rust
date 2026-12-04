@@ -629,6 +629,16 @@ impl SimContext {
         self.world
             .completed_upgrades
             .push((player, name.clone(), source));
+        // The local player's: the message, then "a nifty radar event thingy".
+        if !template.display_name_label().is_empty()
+            && super::is_locally_controlled(self, owner)
+        {
+            super::radar_create_event_at(
+                self,
+                owner,
+                crate::player::radar::RadarEventType::Upgrade,
+            );
+        }
         if template.upgrade_type() == UpgradeType::Player {
             self.grant_player_upgrade(team, &name);
         } else {
