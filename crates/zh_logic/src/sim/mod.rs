@@ -2809,13 +2809,41 @@ impl SpecialPowerObjectAccess for PowerUser<'_> {
     }
 }
 
-/// `ObjectShroudStatus`; `Clear` covers every status below fogged. Used by
+/// `ObjectShroudStatus`, without the invalid states. Used by
 /// [`SimView::object_shroud_status`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectShroud {
     Clear,
+    /// Some of the object's cells are clear and some are not.
+    PartialClear,
     Fogged,
     Shrouded,
+}
+
+impl ObjectShroud {
+    /// The status the counts of an object's cells give (`PartitionData::getShroudedStatus`,
+    /// `PartitionManager.cpp:1610`): shrouded when every cell is, clear only when no cell is
+    /// shrouded or fogged, partially clear when some cell is clear and some is not. `None`
+    /// when every cell is fogged or shrouded: the object's kind decides.
+    pub fn from_cells(cells: &[CellShroudStatus]) -> Option<ObjectShroud> {
+        let shrouded = cells
+            .iter()
+            .filter(|&&s| s == CellShroudStatus::Shrouded)
+            .count();
+        let fogged = cells
+            .iter()
+            .filter(|&&s| s == CellShroudStatus::Fogged)
+            .count();
+        if shrouded == cells.len() {
+            Some(ObjectShroud::Shrouded)
+        } else if shrouded + fogged == cells.len() {
+            None
+        } else if shrouded == 0 && fogged == 0 {
+            Some(ObjectShroud::Clear)
+        } else {
+            Some(ObjectShroud::PartialClear)
+        }
+    }
 }
 
 /// An `ActionManager` question a test may answer.
@@ -7943,11 +7971,8 @@ impl SimView for SimContext {
             .filter_map(|&cell| partition.shroud_cell(cell))
             .map(|c| c.status(player_index as usize))
             .collect();
-        if statuses.iter().any(|&s| s == CellShroudStatus::Clear) {
-            return ObjectShroud::Clear;
-        }
-        if statuses.iter().all(|&s| s == CellShroudStatus::Shrouded) {
-            return ObjectShroud::Shrouded;
+        if let Some(status) = ObjectShroud::from_cells(&statuses) {
+            return status;
         }
         // Fogged cells: only a structure stays in sight under fog. A mine of
         // someone not neutral does not. The reference also asks that the player
