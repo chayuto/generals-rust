@@ -514,6 +514,36 @@ mod tests {
     }
 
     #[test]
+    fn condition_states_hide_and_show_sub_objects_until_the_model_changes() {
+        // The CARRYING state inherits the default's list and flips it (`parseShowHideSubObject`
+        // updates a name already listed); a new model starts a new render object, and `None`
+        // empties the inherited list.
+        let s = spec(
+            "DefaultConditionState\n Model = A\n HideSubObject = Cargo01 Lid\nEnd\n\
+             ConditionState = CARRYING\n ShowSubObject = CARGO01\nEnd\n\
+             ConditionState = MOVING\n Model = B\n ShowSubObject = None\nEnd\nEnd\n",
+        );
+        assert_eq!(
+            s.condition_states[1].hide_show,
+            vec![("cargo01".to_string(), false), ("lid".to_string(), true)]
+        );
+        let mut rng = PrngState::new();
+        let mut d = ModelDraw::new();
+        d.replace_model_condition_state(&s, &ModelConditionFlags::default(), &mut Env, &mut rng, 0);
+        assert_eq!(
+            d.sub_object_hiding,
+            vec![("cargo01".to_string(), true), ("lid".to_string(), true)]
+        );
+        d.replace_model_condition_state(&s, &flags("CARRYING"), &mut Env, &mut rng, 0);
+        assert_eq!(
+            d.sub_object_hiding,
+            vec![("cargo01".to_string(), false), ("lid".to_string(), true)]
+        );
+        d.replace_model_condition_state(&s, &flags("MOVING"), &mut Env, &mut rng, 0);
+        assert!(d.sub_object_hiding.is_empty());
+    }
+
+    #[test]
     fn backwards_modes_start_on_the_last_frame_and_start_flags_override() {
         let s = spec(
             "DefaultConditionState\n Model = A\n Animation = a.a\n AnimationMode = LOOP_BACKWARDS\nEnd\nConditionState = MOVING\n Animation = a.a\n AnimationMode = LOOP\n Flags = START_FRAME_LAST\nEnd\nEnd\n",
