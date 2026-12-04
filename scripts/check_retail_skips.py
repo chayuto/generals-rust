@@ -64,7 +64,7 @@ def check():
 def self_test():
     good = 'let Ok(r) = Retail::open() else {\n zh_common::retail_skip!("x");\n return;\n};'
     bad = 'let Ok(r) = Retail::open() else {\n return;\n};'
-    bad2 = 'let Some(d) = retail_dirs() else { return };'
+    bad2 = 'let Some(d) = zh_video::retail_dir() else { return };'
     msg = 'let Some(x) = foo() else {\n eprintln!("skipped: the game is not installed");\n return;\n};'
     ok_other = 'let Some(x) = gpu() else {\n eprintln!("skipped: no GPU adapter");\n return;\n};'
     assert not problems("g", good), problems("g", good)
