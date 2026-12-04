@@ -542,6 +542,8 @@ impl ActiveBody {
                 sim.notify_object_killed(ctx.owner_slot, dmg.input.source_id, dmg);
             }
             let owner = ctx.owner_slot;
+            // The die modules read the body's health through the sidecar.
+            self.sync_sidecar_to_sim(sim, ctx);
             self.run_bridge_callbacks(sim, ctx, |s| s.dispatch_on_die(owner, dmg));
         }
     }

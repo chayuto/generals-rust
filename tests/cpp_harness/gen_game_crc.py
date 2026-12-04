@@ -54,7 +54,7 @@ given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distanc
 object and the team it is given; `Team::getTeamAsAIGroup` the team, the group and the team's first member;
 `ScriptActions::doTeamGuardArea` the script's team and area names and the team that runs it.
 `Weapon::positionProjectileForLaunch` the projectile, launcher, slot, barrel and the launcher's first turret angle and pitch;
-`Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
+`AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
 model condition it is asked about.
 """
 
@@ -213,6 +213,16 @@ def order_hit(frame, location, internal_dict):
                 "(int)%s->isEffectivelyDead()" % goal, "(int)%s->isOffMap()" % owner)]
             ORDER.append("  goal relation object %d team %d player %d canAttack %d private %d team %d stealthed %d detected %d disguised %d dead %d meOffMap %d %s" % (
                 *(v.GetValueAsSigned() for v in probes), [v.GetError().GetCString()[:120] for v in probes if v.GetError().Fail()]))
+        return False
+    if name.startswith("AIAttackState::update"):
+        # The owner and the goal object (id) the attack state is called with, and whether it
+        # attacks an object (`this->` members only: the engine's functions are not callable here).
+        values = [frame.EvaluateExpression(e) for e in (
+            "(int)this->m_machine->m_owner->m_id", "(int)this->m_machine->m_goalObjectID",
+            "(int)this->m_isAttackingObject")]
+        if want and str(values[0].GetValueAsSigned()) != want:
+            return False
+        ORDER.append("%s owner %d goal %d attackingObject %d" % (name, *(v.GetValueAsSigned() for v in values)))
         return False
     if name.startswith("AIAttackApproachTargetState::computePath"):
         # The owner, the victim it remembers and the one it has, and the last recompute.
