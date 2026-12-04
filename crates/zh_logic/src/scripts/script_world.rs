@@ -820,7 +820,7 @@ impl LiveWorld<'_> {
                 for module in modules {
                     let done = self
                         .sim
-                        .dispatch_module(module, |m, sim, ctx| {
+                        .dispatch_hook(Some("tryToSetCaveIndex"), module, |m, sim, ctx| {
                             m.as_cave_mut().map(|c| c.try_to_set_cave_index(sim, ctx, index))
                         })
                         .ok()
@@ -870,7 +870,7 @@ impl LiveWorld<'_> {
                     3 => EvacDisposition::BurstFromCenter,
                     _ => EvacDisposition::Invalid,
                 };
-                let _ = self.sim.dispatch_module(contain, |m, _, _| {
+                let _ = self.sim.dispatch_hook(Some("setEvacDisposition"), contain, |m, _, _| {
                     if let Some(c) = m.as_contain_mut() {
                         c.set_evac_disposition(disposition);
                     }
@@ -947,7 +947,7 @@ impl LiveWorld<'_> {
                     .world
                     .frame
                     .wrapping_add(30i32.wrapping_mul(seconds) as UnsignedInt);
-                let _ = self.sim.dispatch_module(module, |m, sim, ctx| {
+                let _ = self.sim.dispatch_hook(Some("setReadyFrame"), module, |m, sim, ctx| {
                     if let Some(sp) = m.as_special_power_mut() {
                         sp.set_ready_frame(sim, ctx, frame);
                     }
@@ -1011,7 +1011,7 @@ impl LiveWorld<'_> {
             "Powered" => set_status(self.sim, slot, OBJECT_STATUS_SCRIPT_UNPOWERED, !value),
             "Indestructible" => {
                 if let Some(body) = self.object(id).and_then(|o| o.body_slot) {
-                    let _ = self.sim.dispatch_module(body, |m, sim, ctx| {
+                    let _ = self.sim.dispatch_hook(Some("setIndestructible"), body, |m, sim, ctx| {
                         if let Some(b) = m.as_body_mut() {
                             b.set_indestructible(sim, ctx, Bool::from(value));
                         }

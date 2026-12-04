@@ -36,6 +36,7 @@ use zh_logic::gamelogic::load_game::load_game;
 use zh_logic::scripts::ScriptFade;
 use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::GameSession;
+use zh_logic::sim::hidden_gaps::HiddenGaps;
 use zh_logic::sim::SimContext;
 
 // The start comparison uses all of it; this one only part.
@@ -282,6 +283,9 @@ struct Found {
     equal: usize,
     /// Why the port stopped before the last checkpoint.
     stopped: Option<String>,
+    /// The hidden gaps the game reached (`zh_logic::sim::hidden_gaps`): a refused
+    /// re-entrant module call nothing accounts for, or a seam answered by a constant.
+    gaps: HiddenGaps,
 }
 
 /// A started game and the map it was started on (a save keeps the map).
@@ -413,6 +417,7 @@ fn play(
         first,
         equal,
         stopped,
+        gaps: HiddenGaps::of(&session.state.sim),
     }
 }
 
@@ -769,11 +774,15 @@ fn summary(game: &str, rows: &BTreeMap<u32, Row>, found: &Found) -> String {
         .min()
         .map_or(Some(last), |f| f.checked_sub(100));
     format!(
-        "long crc {}; through {} of {last}, {} of {} checkpoints equal{}",
+        "long crc {}; through {} of {last}, {} of {} checkpoints equal{}{}",
         line(game, &found.first),
         through.map_or_else(|| "none".to_owned(), |f| f.to_string()),
         found.equal,
         rows.len(),
+        found
+            .gaps
+            .row_text()
+            .map_or_else(String::new, |text| format!("; gaps: {text}")),
         found
             .stopped
             .as_ref()
@@ -965,6 +974,10 @@ fn for_each_game(games: &[Recorded], one: impl Fn(&Recorded) + Sync) {
 /// `ZH_GEN_CRC=g1_000,g1_001` those named. `gen_games.py compare` runs this and
 /// prints the table; `gen_orders.py compare` runs it on its own folder and replays
 /// (`ZH_GEN_DIR`, `ZH_GEN_REPLAYS`).
+///
+/// A game that reaches a hidden gap (`zh_logic::sim::hidden_gaps`: a refused re-entrant
+/// module call with no C++ reason, or an AI seam answered by a constant) fails the test
+/// after every game has been reported; its line says `; gaps: N <offenders>`.
 #[test]
 fn generated_games_are_reported() {
     let Some((game_dir, user_dir, games)) = selected("ZH_GEN_CRC") else {
@@ -972,12 +985,25 @@ fn generated_games_are_reported() {
     };
     let _turn = machine_lock();
     let dirs = (game_dir.as_str(), user_dir.as_str());
+    let reached = std::sync::Mutex::new(Vec::new());
     for_each_game(&games, |(game, options, rows)| {
         match compare(game, Some(options), dirs, rows) {
-            Some(found) => eprintln!("{}", summary(game, rows, &found)),
+            Some(found) => {
+                eprintln!("{}", summary(game, rows, &found));
+                for offender in found.gaps.offenders() {
+                    reached.lock().expect("gaps").push(format!("{game}: {offender}"));
+                }
+            }
             None => eprintln!("skipped: {game} could not be started"),
         }
     });
+    let mut reached = reached.into_inner().expect("gaps");
+    reached.sort();
+    assert!(
+        reached.is_empty(),
+        "generated games reached hidden gaps:\n{}",
+        reached.join("\n")
+    );
 }
 
 /// Saving a generated game at a quarter, a half and three quarters of its length, loading

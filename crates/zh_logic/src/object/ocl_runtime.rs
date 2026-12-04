@@ -316,7 +316,7 @@ fn exec_attack(
         if !sim.world.modules.is_executing(rd_slot) {
             let decal_name = nugget.delivery_decal.name.clone();
             let radius = nugget.delivery_decal_radius;
-            let _ = sim.dispatch_module(rd_slot, |m, sim_api, ctx| {
+            let _ = sim.dispatch_hook(Some("createRadiusDecal"), rd_slot, |m, sim_api, ctx| {
                 if let Some(rd) = m
                     .as_any_mut()
                     .and_then(|a| a.downcast_mut::<RadiusDecalUpdate>())
@@ -1156,7 +1156,7 @@ fn set_lifetime_range(
         return;
     };
     if !sim.world.modules.is_executing(ms) {
-        let _ = sim.dispatch_module(ms, |m, sim_api, ctx| {
+        let _ = sim.dispatch_hook(Some("setLifetimeRange"), ms, |m, sim_api, ctx| {
             if let Some(lup) = m
                 .as_any_mut()
                 .and_then(|a| a.downcast_mut::<LifetimeUpdate>())
@@ -1172,7 +1172,7 @@ fn set_float_enabled(sim: &mut SimContext, owner: ObjectSlot, enabled: Bool) {
         return;
     };
     if !sim.world.modules.is_executing(ms) {
-        let _ = sim.dispatch_module(ms, |m, _, _| {
+        let _ = sim.dispatch_hook(Some("setEnabled"), ms, |m, _, _| {
             if let Some(fu) = m.as_any_mut().and_then(|a| a.downcast_mut::<FloatUpdate>()) {
                 fu.set_enabled(enabled);
             }

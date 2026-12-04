@@ -301,7 +301,7 @@ pub fn save_object(
             // The class has no port.
             None => Err(XferError::InvalidData),
             Some(ms) => sim
-                .dispatch_module(ms, |module, sim, _| {
+                .dispatch_hook(Some("xfer"), ms, |module, sim, _| {
                     let mut xfer = XferSave::new();
                     module.xfer(&mut xfer, &*sim).map(|()| xfer.into_bytes())
                 })

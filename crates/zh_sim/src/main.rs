@@ -21,6 +21,17 @@ use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 /// The exit status of a game that reached unported code.
 const EXIT_UNPORTED: u8 = 2;
 
+/// The exit status of a game that reached a gap, with `--fail-on-gaps`.
+const EXIT_GAPS: u8 = 3;
+
+/// How a played game ended.
+struct Outcome {
+    /// It reached unported code.
+    unported: bool,
+    /// It reached a hidden gap and `--fail-on-gaps` asked to fail on one.
+    gaps: bool,
+}
+
 /// Updates without a counted frame after which a frozen game is given up on.
 const FROZEN_LIMIT: u32 = 100_000;
 
@@ -31,8 +42,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Play(args)) => match play(&args) {
-            Ok(false) => ExitCode::SUCCESS,
-            Ok(true) => ExitCode::from(EXIT_UNPORTED),
+            Ok(Outcome { unported: true, .. }) => ExitCode::from(EXIT_UNPORTED),
+            Ok(Outcome { gaps: true, .. }) => ExitCode::from(EXIT_GAPS),
+            Ok(_) => ExitCode::SUCCESS,
             Err(message) => {
                 eprintln!("zh-sim: {message}");
                 ExitCode::FAILURE
@@ -153,37 +165,30 @@ fn step_traced(
     taken.transpose()
 }
 
-/// Plays the replay. `Ok(true)` when it reached unported code.
 /// Diagnostics outside the game state: the re-entrant module calls the port refused
 /// (the reference runs them) and the AI seam methods answered by a constant.
-fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) {
-    let (accounted, open): (Vec<_>, Vec<_>) = sim
-        .world
-        .refused_dispatches
-        .iter()
-        .partition(|((site, module, _), _)| zh_logic::sim::reentry_is_accounted(site, module));
-    eprintln!("zh-sim: refused re-entrant dispatches the port may miss: {}", open.len());
-    for ((site, module, caller), count) in open {
-        eprintln!("  dispatch {site} {module} (from {caller}): {count}");
+fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) -> zh_logic::sim::hidden_gaps::HiddenGaps {
+    let gaps = zh_logic::sim::hidden_gaps::HiddenGaps::of(sim);
+    eprintln!("zh-sim: refused re-entrant dispatches the port may miss: {}", gaps.refused.len());
+    for r in &gaps.refused {
+        eprintln!("  dispatch {} {} (from {}): {}", r.site, r.module, r.caller, r.count);
     }
-    eprintln!("zh-sim: refused re-entrant dispatches that change nothing: {}", accounted.len());
-    for ((site, module, caller), count) in accounted {
-        eprintln!("  accounted {site} {module} (from {caller}): {count}");
+    eprintln!("zh-sim: refused re-entrant dispatches that change nothing: {}", gaps.accounted.len());
+    for r in &gaps.accounted {
+        eprintln!("  accounted {} {} (from {}): {}", r.site, r.module, r.caller, r.count);
     }
-    let (taps, gaps): (Vec<_>, Vec<_>) = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams)
-        .into_iter()
-        .partition(|(method, _)| zh_logic::ai::seams::is_tap(method));
-    eprintln!("zh-sim: AI seam calls answered by a constant (gaps): {}", gaps.len());
-    for (method, count) in gaps {
+    eprintln!("zh-sim: AI seam calls answered by a constant (gaps): {}", gaps.seam_gaps.len());
+    for (method, count) in &gaps.seam_gaps {
         eprintln!("  seam {method}: {count}");
     }
-    eprintln!("zh-sim: AI seam calls the port answers itself (taps): {}", taps.len());
-    for (method, count) in taps {
+    eprintln!("zh-sim: AI seam calls the port answers itself (taps): {}", gaps.seam_taps.len());
+    for (method, count) in &gaps.seam_taps {
         eprintln!("  tap {method}: {count}");
     }
+    gaps
 }
 
-fn play(args: &Args) -> Result<bool, String> {
+fn play(args: &Args) -> Result<Outcome, String> {
     let (game_dir, user_dir) = install_dirs()?;
     let path = replay_path(&args.replay, &user_dir);
     let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -264,7 +269,13 @@ fn play(args: &Args) -> Result<bool, String> {
     }
 
     println!("played {} of {frames} frames", session.frame());
-    print_hidden_gaps(&session.state.sim);
+    let gaps = print_hidden_gaps(&session.state.sim);
+    if args.fail_on_gaps && !gaps.is_clean() {
+        eprintln!("zh-sim: --fail-on-gaps: the run reached {} gap(s):", gaps.offender_count());
+        for offender in gaps.offenders() {
+            eprintln!("  {offender}");
+        }
+    }
     if reached {
         let mut totals = session.unported();
         totals.extend(load_failures);
@@ -276,5 +287,8 @@ fn play(args: &Args) -> Result<bool, String> {
             eprintln!("zh-sim: stopped there; --keep-going plays on");
         }
     }
-    Ok(reached)
+    Ok(Outcome {
+        unported: reached,
+        gaps: args.fail_on_gaps && !gaps.is_clean(),
+    })
 }

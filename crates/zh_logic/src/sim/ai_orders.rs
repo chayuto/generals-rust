@@ -155,7 +155,7 @@ impl SimContext {
         };
         self.world.ai_commands.push((obj_id, order.to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("orderAi"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     f(ai, sim, ctx);
                 }
@@ -177,7 +177,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
+            let _ = self.dispatch_hook(Some("withWeaponSlaves"), ss, |m, sim, _| {
                 if let Some(s) = m.as_spawn_behavior_mut() {
                     f(s, sim);
                 }
@@ -725,7 +725,7 @@ impl SimContext {
         let Some(ai_ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ai_ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("ignoreObstacle"), ai_ms, |m, _, _| {
             if let Some(ai) = m.as_ai_mut() {
                 ai.ignore_obstacle(obstacle);
             }
@@ -734,7 +734,7 @@ impl SimContext {
 
     pub(super) fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
         for ms in self.behavior_slots(owner) {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
+            let found = self.dispatch_hook(Some("setCommandButton"), ms, |m, sim, ctx| {
                 m.as_command_button_hunt_mut()
                     .map(|f| f.set_command_button(sim, ctx, button_name))
                     .is_some()
@@ -769,7 +769,7 @@ impl SimContext {
             let ctx = self.world.modules.meta(ms).context(ms);
             return entry(self, ctx, other);
         }
-        self.dispatch_module(ms, |m, sim, ctx| {
+        self.dispatch_hook(Some("processCollision"), ms, |m, sim, ctx| {
             m.as_ai_mut()
                 .map_or(FALSE, |ai| ai.process_collision(sim, ctx, other))
         })
@@ -795,7 +795,7 @@ impl SimContext {
             );
             return;
         }
-        let _ = self.dispatch_module(ss, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("onSpawnDeath"), ss, |m, sim, ctx| {
             if let Some(sb) = m.as_spawn_behavior_mut() {
                 sb.on_spawn_death(sim, ctx, slave_id, Some(dmg));
             }
@@ -824,7 +824,7 @@ impl SimContext {
         };
         if let Some(ms) = ai_slot {
             if !self.world.modules.is_executing(ms) {
-                let _ = self.dispatch_module(ms, |m, _, _| {
+                let _ = self.dispatch_hook(Some("markAsDead"), ms, |m, _, _| {
                     if let Some(ai) = m.as_ai_mut() {
                         ai.mark_as_dead();
                     }
@@ -859,7 +859,7 @@ impl SimContext {
         let slaved_slot = obj.slaved_slot;
         if let Some(ss) = slaved_slot {
             if !self.world.modules.is_executing(ss) {
-                let _ = self.dispatch_module(ss, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("onSlaverDie"), ss, |m, sim, ctx| {
                     if let Some(su) = m.as_slaved_update_mut() {
                         su.on_slaver_die(sim, ctx, None);
                     }
@@ -873,7 +873,7 @@ impl SimContext {
         if self.world.modules.is_executing(ss) {
             return None;
         }
-        self.dispatch_module(ss, |m, sim, _| {
+        self.dispatch_hook(Some("areAllSlavesStealthed"), ss, |m, sim, _| {
             m.as_spawn_behavior()
                 .map(|s| s.are_all_slaves_stealthed(sim))
         })
@@ -890,7 +890,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
+            let _ = self.dispatch_hook(Some("giveSlavesStealthUpgrade"), ss, |m, sim, _| {
                 if let Some(s) = m.as_spawn_behavior_mut() {
                     s.give_slaves_stealth_upgrade(sim, grant_stealth);
                 }
@@ -903,7 +903,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onEnslave"), ss, |m, sim, ctx| {
                 if let Some(su) = m.as_slaved_update_mut() {
                     su.on_enslave(sim, ctx, Some(slaver));
                 }
@@ -916,7 +916,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onSlaverDamage"), ss, |m, sim, ctx| {
                 if let Some(su) = m.as_slaved_update_mut() {
                     su.on_slaver_damage(sim, ctx, dmg);
                 }
@@ -1022,7 +1022,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ms) {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("goProne"), ms, |m, sim, ctx| {
                 if let Some(prone) = m.as_any_mut().and_then(|a| a.downcast_mut::<ProneUpdate>()) {
                     prone.go_prone(sim, ctx, dmg);
                 }
@@ -1041,7 +1041,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorUsePreciseZPos"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_use_precise_z_pos(precise);
                 }
@@ -1054,7 +1054,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_module(ss, |m, sim, _| {
+            let _ = self.dispatch_hook(Some("revealSlaves"), ss, |m, sim, _| {
                 if let Some(s) = m.as_spawn_behavior_mut() {
                     s.reveal_slaves(sim);
                 }
@@ -1097,7 +1097,7 @@ impl SimContext {
         }
         if let Some(ai_ms) = self.world.objects.get(rider).and_then(|o| o.ai_slot) {
             if !self.world.modules.is_executing(ai_ms) {
-                let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("aiExit"), ai_ms, |m, sim, ctx| {
                     if let Some(ai) = m.as_ai_mut() {
                         ai.ai_exit(sim, ctx, container, cmd_source);
                     }
@@ -1139,7 +1139,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorMaxBraking"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_max_braking(max_braking);
                 }
@@ -1193,7 +1193,7 @@ impl SimContext {
         };
         self.world.ai_commands.push((obj_id, "aiIdle".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("aiIdle"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.ai_idle(sim, ctx, cmd_source);
                 }
@@ -1233,7 +1233,7 @@ impl SimContext {
         };
         self.world.ai_commands.push((obj_id, "aiHunt".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("aiHunt"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.ai_hunt(sim, ctx, cmd_source);
                 }
@@ -1268,7 +1268,7 @@ impl SimContext {
             .ai_commands
             .push((obj_id, "aiMoveToPosition".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("aiMoveToPosition"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.ai_move_to_position(sim, ctx, pos, cmd_source);
                 }
@@ -1307,7 +1307,7 @@ impl SimContext {
             .ai_commands
             .push((obj_id, "aiFollowPath".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("aiFollowPath"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.ai_follow_path(sim, ctx, path, ignore_obj, cmd_source);
                 }
@@ -1380,7 +1380,7 @@ impl SimContext {
             .ai_commands
             .push((obj_id, "aiHackInternet".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("aiHackInternet"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.ai_hack_internet(sim, ctx, cmd_source);
                 }
@@ -1401,7 +1401,7 @@ impl SimContext {
             .ai_commands
             .push((obj_id, "setAttitude".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setAttitude"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_attitude(attitude);
                 }
@@ -1455,7 +1455,7 @@ impl SimContext {
             .ai_commands
             .push((obj_id, "wakeUpAndAttemptToTarget".to_owned()));
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("wakeUpAndAttemptToTarget"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.wake_up_and_attempt_to_target(sim, ctx);
                 }
@@ -1472,7 +1472,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorMaxLift"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_max_lift(max_lift);
                 }
@@ -1489,7 +1489,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorMaxTurnRate"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_max_turn_rate(max_turn_rate);
                 }
@@ -1508,7 +1508,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorAllowInvalidPosition"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_allow_invalid_position(allow);
                 }
@@ -1528,7 +1528,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorUltraAccurate"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_ultra_accurate(ultra);
                 }
@@ -1545,7 +1545,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorCloseEnoughDist"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_close_enough_dist(dist);
                 }
@@ -1562,7 +1562,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setLocomotorCloseEnoughDist3d"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_close_enough_dist_3d(is_3d);
                 }
@@ -1686,7 +1686,7 @@ impl SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("setTurretEnabled"), ms, |m, _, _| {
             if let Some(ai) = m.as_ai_mut() {
                 ai.set_turret_enabled(turret, enabled);
             }
@@ -1700,7 +1700,7 @@ impl SimContext {
         let Some(ms) = self.world.objects.get(owner).and_then(|o| o.ai_slot) else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, _, _| {
+        let _ = self.dispatch_hook(Some("recenterTurret"), ms, |m, _, _| {
             if let Some(ai) = m.as_ai_mut() {
                 ai.recenter_turret(turret);
             }
@@ -1733,7 +1733,7 @@ impl SimContext {
         self.world
             .ai_commands
             .push((obj_id, "aiGetHealed".to_owned()));
-        let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("aiGetHealed"), ai_ms, |m, sim, ctx| {
             if let Some(ai) = m.as_ai_mut() {
                 ai.ai_get_healed(sim, ctx, heal_unit, cmd_source);
             }
@@ -1758,7 +1758,7 @@ impl SimContext {
         let Some(module) = module else {
             return FALSE;
         };
-        self.dispatch_module(module, |m, sim, ctx| {
+        self.dispatch_hook(Some("isFreeToAssist"), module, |m, sim, ctx| {
             let Some(assist) = m.as_assisted_targeting_mut() else {
                 return FALSE;
             };
@@ -2012,7 +2012,7 @@ impl SimContext {
         {
             ai.attitude = attitude;
         } else if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
+            let _ = self.dispatch_hook(Some("setAttitude"), ai_ms, |m, _, _| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_attitude(attitude);
                 }

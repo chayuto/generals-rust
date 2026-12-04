@@ -224,7 +224,7 @@ impl SimContext {
         let Some(ms) = self.module_by_name(owner, "AutoDepositUpdate") else {
             return;
         };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("awardInitialCaptureBonus"), ms, |m, sim, ctx| {
             if let Some(deposit) = m.as_auto_deposit_mut() {
                 deposit.award_initial_capture_bonus(sim, ctx);
             }
@@ -460,7 +460,7 @@ impl SimContext {
                 self.record_object_captured(slot, new_owner_team);
                 for ms in beh_slots {
                     if self.world.modules.is_alive(ms) {
-                        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                        let _ = self.dispatch_hook(Some("onCapture"), ms, |m, sim, ctx| {
                             m.on_capture(sim, ctx, old_owner_team, new_owner_team);
                         });
                     }

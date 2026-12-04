@@ -165,7 +165,7 @@ pub fn can_do_special_power_at_location(
                 return not_shrouded(sim);
             }
             let name = sim
-                .dispatch_module(module, |m, sim, ctx| {
+                .dispatch_hook(Some("getReferenceThingTemplateName"), module, |m, sim, ctx| {
                     m.as_special_power_mut()
                         .and_then(|s| s.get_reference_thing_template_name(sim, ctx))
                 })

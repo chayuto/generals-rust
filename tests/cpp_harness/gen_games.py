@@ -306,7 +306,7 @@ def select(args) -> list[Game]:
 # Comparing --------------------------------------------------------------------------
 
 LONG_LINE = re.compile(r"long crc (\S+) (.*?); through (\S+) of (\d+), (\d+) of (\d+) checkpoints equal"
-                       r"(?:; stopped: (.*))?$")
+                       r"(?:; gaps: (.*?))?(?:; stopped: (.*))?$")
 
 
 def compare(args) -> int:
@@ -327,6 +327,11 @@ def compare(args) -> int:
     print(table(select(args), found))
     if done.returncode != 0 and not found:
         sys.stderr.write(done.stderr[-3000:])
+    # A game that reached a hidden gap fails the comparison (the test fails too).
+    gapped = sorted(name for name, got in found.items() if got[6])
+    if gapped:
+        sys.stderr.write(f"hidden gaps reached by: {', '.join(gapped)}\n")
+        return 1
     return 0
 
 
@@ -429,11 +434,13 @@ def table(games: list[Game], found: dict) -> str:
         if got is None:
             result = "not run"
         else:
-            _, fields, through, last, equal, total, why = got
+            _, fields, through, last, equal, total, gaps, why = got
             differing = {f.split("=")[0]: int(f.split("=")[1])
                          for f in fields.split() if not f.endswith("=-")}
             if not differing and not why:
-                result = "match"
+                # Reaching a hidden gap (refused re-entrant call, constant AI seam)
+                # is not a match, whatever the CRCs say.
+                result = f"gaps reached: {gaps}" if gaps else "match"
             else:
                 # The sections that differ at the first checkpoint that differs.
                 first = min(differing.values(), default=None)
@@ -442,6 +449,8 @@ def table(games: list[Game], found: dict) -> str:
                 result = f"first difference at frame {first} ({early})"
                 if why:
                     result += f"; stopped: {why}"
+                if gaps:
+                    result += f"; gaps reached: {gaps}"
         rows.append((g.name, g.map, str(g.players), last, sides(g), result))
     widths = [max(len(r[i]) for r in rows) for i in range(6)]
     return "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows)
@@ -557,6 +566,14 @@ def self_test() -> None:
     else:
         raise AssertionError("a replay with another ending must be refused")
     assert Rng(1).next() == 0x910A2DEC89025CC1, "splitmix64"
+    # The test's report line: the optional gaps and stopped parts.
+    base_line = "long crc g1_000.rep total=- ai=-; through 900 of 900, 9 of 9 checkpoints equal"
+    plain = LONG_LINE.search(base_line).groups()
+    assert plain[6] is None and plain[7] is None
+    both = LONG_LINE.search(base_line + "; gaps: 2 onDamage/Mx1,seam:find_pathx4; stopped: x").groups()
+    assert both[6] == "2 onDamage/Mx1,seam:find_pathx4" and both[7] == "x", both
+    only = LONG_LINE.search(base_line + "; gaps: 1 seam:find_pathx4").groups()
+    assert only[6] == "1 seam:find_pathx4" and only[7] is None, only
     # `triage`: replays go where the stock run's home looks for them, and crc_diff gets
     # them by path with the recorded digests (no engine and no retail data needed).
     import tempfile

@@ -151,7 +151,7 @@ impl SimContext {
         let ai_slot = obj.ai_slot;
 
         for ms in destroy_slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onDestroy"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_destroy_mut() {
                     d.on_destroy(sim, ctx);
                 }
@@ -163,7 +163,7 @@ impl SimContext {
         }
 
         if let Some(ai_ms) = ai_slot {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setLocomotorGoalNone"), ai_ms, |m, sim, ctx| {
                 if let Some(ai) = m.as_ai_mut() {
                     ai.set_locomotor_goal_none(sim, ctx);
                     ai.destroy_path();
@@ -206,7 +206,7 @@ impl SimContext {
                     }
                 }
                 if self.world.modules.is_alive(ms) {
-                    let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    let _ = self.dispatch_hook(Some("onDelete"), ms, |m, sim, ctx| {
                         m.on_delete(sim, ctx);
                     });
                 }
@@ -249,7 +249,7 @@ impl SimContext {
 
             for &ms in &beh_slots {
                 if self.world.modules.is_alive(ms) {
-                    let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                    let _ = self.dispatch_hook(Some("onDestruct"), ms, |m, sim, ctx| {
                         m.on_destruct(sim, ctx);
                     });
                 }
@@ -297,7 +297,7 @@ impl SimContext {
                 if let Some(entries) = resident {
                     let ctx = self.world.modules.meta(u).context(u);
                     sleep_len = (entries.update)(self, ctx);
-                } else if let Ok(ret) = self.dispatch_module(u, |m, sim, ctx| {
+                } else if let Ok(ret) = self.dispatch_hook(Some("update"), u, |m, sim, ctx| {
                     m.as_update_mut()
                         .map_or(UpdateSleepTime::FOREVER, |upd| upd.update(sim, ctx))
                 }) {
@@ -445,7 +445,7 @@ impl SimContext {
                 desc.update_phase,
                 module,
             );
-            let _ = self.dispatch_module(mod_slot, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onConstruct"), mod_slot, |m, sim, ctx| {
                 m.on_construct(sim, ctx);
             });
         }
@@ -473,7 +473,7 @@ impl SimContext {
                     entry(self, ctx, &AiCall::ObjectCreated);
                     continue;
                 }
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("onObjectCreated"), ms, |m, sim, ctx| {
                     m.on_object_created(sim, ctx);
                 });
             }
@@ -509,7 +509,7 @@ impl SimContext {
         }
         for &(ms, mask) in &behaviors {
             if mask.contains(FacetMask::CREATE) && self.world.modules.is_alive(ms) {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("onCreate"), ms, |m, sim, ctx| {
                     if let Some(c) = m.as_create_mut() {
                         c.on_create(sim, ctx);
                     }
@@ -1249,7 +1249,7 @@ impl SimContext {
             return;
         };
         if !self.world.modules.is_executing(rs) {
-            let _ = self.dispatch_module(rs, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("startRebuildProcess"), rs, |m, sim, ctx| {
                 if let Some(rh) = m.as_rebuild_hole_mut() {
                     rh.start_rebuild_process(sim, ctx, rebuild_tmpl, spawner_id);
                 }
@@ -1297,7 +1297,7 @@ impl SimContext {
         for ms in slots {
             let payload = self.world.modules.payload(ms);
             if payload.is_some_and(|p| p.module_name_key() == key) {
-                let _ = self.dispatch_module(ms, |m, _, _| {
+                let _ = self.dispatch_hook(Some("stopAllBoneFx"), ms, |m, _, _| {
                     if let Some(update) = m.as_update_mut() {
                         update.stop_all_bone_fx();
                     }

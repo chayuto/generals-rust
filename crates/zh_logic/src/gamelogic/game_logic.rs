@@ -1295,7 +1295,7 @@ impl Loader<'_> {
             .map_or_else(Vec::new, |o| o.behaviors.clone());
         for (module, mask) in behaviors {
             if mask.contains(FacetMask::CREATE) && self.sim.world.modules.is_alive(module) {
-                let _ = self.sim.dispatch_module(module, |m, sim, ctx| {
+                let _ = self.sim.dispatch_hook(Some("onBuildComplete"), module, |m, sim, ctx| {
                     if let Some(c) = m.as_create_mut() {
                         c.on_build_complete(sim, ctx);
                     }
@@ -1405,7 +1405,7 @@ impl Loader<'_> {
         let flag = d.get_bool(indestructible_key, Some(&mut exists));
         if exists != FALSE {
             if let Some(body) = self.sim.world.objects.get(slot).and_then(|o| o.body_slot) {
-                let _ = self.sim.dispatch_module(body, |m, sim, ctx| {
+                let _ = self.sim.dispatch_hook(Some("setIndestructible"), body, |m, sim, ctx| {
                     if let Some(b) = m.as_body_mut() {
                         b.set_indestructible(sim, ctx, flag);
                     }
