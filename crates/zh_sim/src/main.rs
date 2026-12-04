@@ -26,7 +26,7 @@ const EXIT_GAPS: u8 = 3;
 
 /// How a played game ended.
 struct Outcome {
-    /// It reached unported code.
+    /// Exit status 2.
     unported: bool,
     /// It reached a hidden gap and `--fail-on-gaps` asked to fail on one.
     gaps: bool,
@@ -42,8 +42,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Play(args)) => match play(&args) {
-            Ok(Outcome { unported: true, .. }) => ExitCode::from(EXIT_UNPORTED),
+            // A gap is named first: it is what the option asked about, and a replay
+            // that stops at a missing port would hide it behind status 2.
             Ok(Outcome { gaps: true, .. }) => ExitCode::from(EXIT_GAPS),
+            Ok(Outcome { unported: true, .. }) => ExitCode::from(EXIT_UNPORTED),
             Ok(_) => ExitCode::SUCCESS,
             Err(message) => {
                 eprintln!("zh-sim: {message}");

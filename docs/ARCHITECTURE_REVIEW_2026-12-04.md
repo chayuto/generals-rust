@@ -396,6 +396,16 @@ file):
    generated-game run on any site not on an allow-list that cites the C++ reason. This
    turns the largest class of hidden divergence into data. It is cheap compute and
    needs no tokens to run.
+
+   *Status:* done. `zh_logic::sim::hidden_gaps::HiddenGaps` classifies a run's refusals
+   (`reentry_is_accounted`) and seam calls (`ai::seams::is_tap`). `zh-sim --fail-on-gaps`
+   exits 3 on an offender and prints it with its site and count. The generated-game
+   comparison (`golden_game_crc_long.rs`, `generated_games_are_reported`) adds
+   `; gaps: N <offenders>` to a game's line and fails after reporting every game;
+   `gen_games.py compare` shows `gaps reached: ...` in the row instead of `match` and
+   exits 1. Every `dispatch_module` in `zh_logic/src` is now a `dispatch_hook` with the
+   C++ method name, so the allow-list key does not move when a file is edited; a test
+   rejects a new unlabelled one.
 2. **Separate production seams from test taps (desync, high).**
    - Split `AiSeams` into two traits. A tap trait (`begin_assault`,
      `offer_team_target`, …) is a recorder with no return value. A gap trait has methods

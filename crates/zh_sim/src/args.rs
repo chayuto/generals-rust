@@ -33,7 +33,7 @@ from $ZH_USER_DIR (default ~/Library/Application Support/GeneralsX/GeneralsZH).
 
 exit status: 0 played with nothing unported reached; 1 could not run;
              2 reached unported code, so the checkpoints cannot be trusted;
-             3 reached a hidden gap (only with --fail-on-gaps)";
+             3 reached a hidden gap (only with --fail-on-gaps; named before 2)";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Args {
