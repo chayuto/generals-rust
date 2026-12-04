@@ -8,11 +8,13 @@
 //! [`Host::Guard`], whose goal is the guard machine's goal and which asks
 //! [`ExitConditions`] before it enters and before each update.
 //!
-//! Not ported: a guard that enters what it finds (`EnterGuard`, `HijackGuard`)
-//! never finds anything, because its filters are the action manager's, and its
-//! enter state is the state seam. Crate pickup is the state seam.
+//! A unit with `EnterGuard` (the hijacker) looks for what it can enter, and with
+//! `HijackGuard` for an enemy vehicle it can hijack; its inner state is then
+//! [`super::ai_states::contain`]'s enter state with [`EnterHost::Guard`]. Crate pickup
+//! is the state seam.
 
 use super::ai_states::attack::{self, AttackState, Host};
+use super::ai_states::contain::{self, EnterData, EnterHost};
 use super::ai_states::movement::{self, InternalMove};
 use crate::ai::ai::{AI_VISIONFACTOR_GUARDINNER, AI_VISIONFACTOR_MOOD, AI_VISIONFACTOR_OWNERTYPE};
 use crate::ai::ai_state_machine::state_id;
@@ -27,6 +29,7 @@ use crate::modules::update::ai_update::{
 };
 use crate::object::weapon_set::{CanAttackResult, ATTACK_NEW_TARGET};
 use crate::pathfinder::pathfind_constants::PATHFIND_CELL_SIZE_F;
+use crate::player::action_manager::{can_enter_object, can_hijack_vehicle, CanEnterType};
 use crate::rules::kind_of::KindOfType;
 use crate::sim::{SimApi, SimView, PRIVATE_STATUS_OFF_MAP};
 use crate::spatial::partition_query::DistanceCalculationType;
@@ -63,6 +66,9 @@ const EXIT_IF_NO_UNIT_FOUND: u32 = 0x04;
 
 /// The movement key of the return state, which is an `AIInternalMoveToState`.
 const MOVE_KEY: StateId = 0x1000_0000;
+
+/// The movement key of the enter state of the inner state.
+pub(crate) const ENTER_KEY: StateId = MOVE_KEY | 1;
 
 pub(super) fn is_move_key(key: StateId) -> bool {
     key & MOVE_KEY != 0
@@ -138,6 +144,8 @@ pub struct GuardMachine {
     has_attack: bool,
     /// The inner state has an `m_enterState`.
     has_enter: bool,
+    /// That `AIEnterState`.
+    enter: EnterData,
 }
 
 impl GuardMachine {
@@ -180,6 +188,7 @@ impl Default for GuardMachine {
             exit: ExitConditions::default(),
             has_attack: false,
             has_enter: false,
+            enter: EnterData::default(),
         }
     }
 }
@@ -211,8 +220,22 @@ impl Guard {
         }
     }
 
-    pub(super) fn return_move(&mut self) -> &mut InternalMove {
-        &mut self.get().return_move
+    /// The move of the return state, or of the enter state under [`ENTER_KEY`].
+    pub(super) fn internal_move(&mut self, key: StateId) -> &mut InternalMove {
+        if key == ENTER_KEY {
+            &mut self.get().enter.base
+        } else {
+            &mut self.get().return_move
+        }
+    }
+
+    /// The goal of the enter state: the guard machine's goal object.
+    pub(crate) fn enter_goal_id(&mut self) -> ObjectId {
+        self.get().goal_object_id
+    }
+
+    pub(crate) fn enter_data(&mut self) -> &mut EnterData {
+        &mut self.get().enter
     }
 
     /// `AIGuardState::isAttack`: a machine without a state says yes.
@@ -395,9 +418,8 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     }
     let mut pos = guard_center(sim, ctx);
     let area = guard_area_of(sim, ctx);
-    if is_enter_guard(sim, owner) {
-        return false;
-    }
+    let enter = is_enter_guard(sim, owner);
+    let hijack = enter && is_hijack_guard(sim, owner);
     let mut range = std_guard_range(sim, ctx);
     if let Some((_, radius, center)) = &area {
         let changed = sim.frame_objects_changed_trigger_areas();
@@ -409,6 +431,7 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
         pos = *center;
     }
     let flying_only = gm(sim, ctx).mode == GUARDMODE_GUARD_FLYING_UNITS_ONLY;
+    let enterable = if enter { possible_to_enter(sim, owner, &pos, range) } else { Vec::new() };
     let view: &dyn SimView = sim;
     let off_map = |slot: ObjectSlot| {
         view.object(slot)
@@ -418,13 +441,7 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
         let Some(object) = view.object(other) else {
             return false;
         };
-        view.player_relationship(owner, other) == Relationship::Enemies
-            && can_attack(view.able_to_attack_specific_object(
-                owner,
-                ATTACK_NEW_TARGET,
-                other,
-                CommandSourceType::FromAi,
-            ))
+        enter_or_attack_filter(view, owner, other, enter, hijack, &enterable)
             && off_map(other) == off_map(owner)
             && area.as_ref().is_none_or(|(area, _, _)| {
                 // `PartitionFilterPolygonTrigger`: the position cut to integers.
@@ -449,6 +466,64 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     };
     gm(sim, ctx).nemesis = id;
     true
+}
+
+pub(super) fn is_hijack_guard(sim: &dyn SimApi, owner: ObjectSlot) -> bool {
+    sim.object(owner).is_some_and(|o| {
+        o.thing
+            .template_override()
+            .get_final(&sim.rules().thing_factory)
+            .is_some_and(|t| t.is_hijack_guard() != FALSE)
+    })
+}
+
+/// `PartitionFilterPossibleToEnter` (`canEnterObject` from the AI, capacity not
+/// checked) over every object the closest-object search around `pos` can visit.
+/// The action manager's question reaches into the target's modules, which the
+/// search's filter cannot, so it is asked first; it changes nothing.
+pub(super) fn possible_to_enter(
+    sim: &mut dyn SimApi,
+    owner: ObjectSlot,
+    pos: &Coord3D,
+    range: Real,
+) -> Vec<ObjectSlot> {
+    let mut out = sim.find_objects_in_range(pos, range);
+    out.retain(|&other| {
+        can_enter_object(sim, owner, other, CommandSourceType::FromAi, CanEnterType::DontCheckCapacity)
+    });
+    out
+}
+
+/// The first filters of the inner target search. An enter guard takes what it can
+/// enter: an enemy vehicle it can hijack (`HijackGuard`) or else anything neutral.
+/// Any other guard takes an enemy it can attack.
+pub(super) fn enter_or_attack_filter(
+    view: &dyn SimView,
+    owner: ObjectSlot,
+    other: ObjectSlot,
+    enter: bool,
+    hijack: bool,
+    enterable: &[ObjectSlot],
+) -> bool {
+    if enter {
+        if !enterable.contains(&other) {
+            return false;
+        }
+        if hijack {
+            view.player_relationship(owner, other) == Relationship::Enemies
+                && can_hijack_vehicle(view, owner, other, CommandSourceType::FromAi)
+        } else {
+            view.player_relationship(owner, other) == Relationship::Neutral
+        }
+    } else {
+        view.player_relationship(owner, other) == Relationship::Enemies
+            && can_attack(view.able_to_attack_specific_object(
+                owner,
+                ATTACK_NEW_TARGET,
+                other,
+                CommandSourceType::FromAi,
+            ))
+    }
 }
 
 /// `hasAttackedMeAndICanReturnFire`, which forgets the attacker it asked about.
@@ -549,7 +624,7 @@ fn inner_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         };
         gm(sim, ctx).has_enter = true;
         set_goal_object(sim, ctx, Some(target));
-        return match ai_seams(sim).state_enter(ctx.owner_id, state_id::ENTER) {
+        return match contain::enter_on_enter(sim, ctx, EnterHost::Guard) {
             StateReturnType::Continue => StateReturnType::Continue,
             _ => StateReturnType::Success,
         };
@@ -760,7 +835,7 @@ fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
                 follow_guardee(sim, ctx);
                 attack::update(sim, ctx, Host::Guard)
             } else if gm(sim, ctx).has_enter {
-                ai_seams(sim).state_update(ctx.owner_id, state_id::ENTER)
+                contain::enter_update(sim, ctx, EnterHost::Guard)
             } else {
                 StateReturnType::Success
             }
@@ -792,7 +867,7 @@ fn state_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: 
                 attack::on_exit(sim, ctx, Host::Guard, status);
                 gm(sim, ctx).has_attack = false;
             } else if gm(sim, ctx).has_enter {
-                ai_seams(sim).state_exit(ctx.owner_id, state_id::ENTER, status);
+                contain::enter_on_exit(sim, ctx, EnterHost::Guard);
                 gm(sim, ctx).has_enter = false;
             }
             // The outer state keeps the team's target.

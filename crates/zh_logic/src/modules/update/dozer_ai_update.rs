@@ -14,10 +14,12 @@
 //! The order to start building (`DozerAIInterface::construct`) is not here: its
 //! caller creates the building and hands it to [`new_task`].
 //!
+//! The computer player's `onStructureProduced` runs after the frame's updates
+//! (`pending_structures_produced`); `AcademyStats::recordProduction` here.
+//!
 //! Not here: the repair of bridges (`canRepairObject` refuses a bridge and its
 //! towers), loading a save, building sounds, the idle worker list, messages,
-//! radar events, `AcademyStats::recordProduction`, and the computer player's
-//! `onStructureProduced`.
+//! radar events.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -1214,6 +1216,7 @@ fn build(sim: &mut dyn SimApi, ctx: ModuleContext, goal: ObjectSlot) -> bool {
     sim.body_evaluate_visual_condition(goal);
     let is_rebuild = brain(sim, ctx).is_rebuild;
     sim.player_on_structure_construction_complete(goal, is_rebuild);
+    sim.record_structure_production(goal);
     sim.dispatch_on_build_complete(goal);
     sim.handle_partition_cell_maintenance(goal);
     sim.update_upgrade_modules(goal);

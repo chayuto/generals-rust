@@ -1566,6 +1566,15 @@ impl SimApi for EngineSim<'_> {
     fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
         not_wired("record_vehicle_disguised")
     }
+    fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot) {
+        not_wired("record_unit_entered_tunnel_network")
+    }
+    fn record_structure_production(&mut self, structure: ObjectSlot) {
+        not_wired("record_structure_production")
+    }
+    fn radar_readd_object(&mut self, owner: ObjectSlot) {
+        not_wired("radar_readd_object")
+    }
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {
         not_wired("contain_recalc_apparent_controlling_player")
     }
