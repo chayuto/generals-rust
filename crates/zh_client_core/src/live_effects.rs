@@ -250,6 +250,8 @@ pub struct EffectStats {
 struct Tracked {
     state: StateId,
     systems: Vec<u32>,
+    /// The bone of each system, in the same order.
+    bones: Vec<String>,
 }
 
 /// The particle effects of a game.
@@ -730,6 +732,46 @@ impl LiveEffects {
         found
     }
 
+    /// `AnimatedParticleSysBoneClientUpdate::clientUpdate` for the drawables that have the module:
+    /// `W3DModelDraw::updateBonesForClientParticleSystems` puts each bone system of each draw
+    /// module on its bone as the animation has it now. The reference sets the position and the
+    /// turn about z and then replaces the whole local transform with the bone's world transform
+    /// (so that is all this does), and the system stops following its parent. Returns the
+    /// systems moved.
+    pub fn update_animated_bone_systems(
+        &mut self,
+        sim: &SimContext,
+        client: &LiveClient,
+        assets: &mut ModelAssets,
+    ) -> usize {
+        let mut moved = 0;
+        for d in client.drawables().iter() {
+            if !d.has_animated_bone_updates() {
+                continue;
+            }
+            for index in 0..d.modules.len() {
+                let Some(t) = self.tracked.get(&(d.object, index)) else {
+                    continue;
+                };
+                let pairs: Vec<(u32, String)> =
+                    t.systems.iter().copied().zip(t.bones.iter().cloned()).collect();
+                for (id, bone) in pairs {
+                    // The root is bone 0 in the reference, which it leaves alone.
+                    let Some(m) = client.module_bone_transform(sim, d.object, index, &bone, assets)
+                    else {
+                        continue;
+                    };
+                    if let Some(system) = self.particles.system_mut(id) {
+                        system.set_local_transform(&zh_common::math::Matrix3D { rows: m.0 });
+                        system.skip_parent_xfrm = true;
+                        moved += 1;
+                    }
+                }
+            }
+        }
+        moved
+    }
+
     /// The `ParticleSysBone` systems of each module's current state: made on entering the
     /// state, destroyed on leaving it or when the drawable goes.
     fn update_model_systems(
@@ -763,6 +805,7 @@ impl LiveEffects {
                 }
                 let info = spec.state(cur);
                 let mut systems = Vec::new();
+                let mut bones = Vec::new();
                 for (bone, system) in &info.particle_bones {
                     let Some(id) = self.particles.create_particle_system(system, true) else {
                         continue;
@@ -793,6 +836,7 @@ impl LiveEffects {
                         s.attach_to_drawable(d.object.0 as u32);
                     }
                     systems.push(id);
+                    bones.push(bone.clone());
                     self.stats.model_systems += 1;
                 }
                 self.tracked.insert(
@@ -800,6 +844,7 @@ impl LiveEffects {
                     Tracked {
                         state: cur,
                         systems,
+                        bones,
                     },
                 );
             }

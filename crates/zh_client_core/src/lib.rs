@@ -16,6 +16,7 @@
 //! Nothing here writes to the simulation. No packet: device code, golden tests in
 //! `tests/golden_model_state.rs` and `tests/golden_model_pose.rs`.
 
+pub mod client_update;
 pub mod command_xlat;
 pub mod gui_command_xlat;
 pub mod control_bar;

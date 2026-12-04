@@ -254,7 +254,7 @@ pub struct FrameSource<'a> {
 /// Whether a sphere at `p` of `radius` lies wholly outside the frustum of `m` (a row-major
 /// world-to-clip matrix with depth `0..w`). Conservative: a sphere outside two planes' corner
 /// region but not wholly behind either one is kept.
-fn outside_frustum(m: &[[f32; 4]; 4], p: [f32; 3], radius: f32) -> bool {
+pub fn outside_frustum(m: &[[f32; 4]; 4], p: [f32; 3], radius: f32) -> bool {
     // Whether the sphere is wholly on the outer side of the plane `a + sign * b`: the distance
     // to the plane is below `-radius`, compared squared so that no root is taken.
     let beyond = |a: [f32; 4], sign: f32, b: [f32; 4]| -> bool {
@@ -314,6 +314,11 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             src.tracker.status(sim, id, n, src.frame)
         });
         if shown == DrawShroud::Hidden {
+            out.hidden += 1;
+            continue;
+        }
+        // `Drawable::draw` returns for a hidden drawable (a beacon hidden from the local player).
+        if src.client.drawables().get(id).is_some_and(|d| d.is_effectively_hidden()) {
             out.hidden += 1;
             continue;
         }

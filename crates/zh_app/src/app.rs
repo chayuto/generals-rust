@@ -778,8 +778,50 @@ impl<L: Logic> App<L> {
         self.flash_new_selection();
         // `Drawable::updateDrawable`: every flash goes on by the logic frames this client frame is.
         self.client.update_tints(self.pacer.logic_over_fps_ratio());
+        self.run_client_updates();
         self.client_frames += 1;
         Ok(report)
+    }
+
+    /// `Drawable::updateDrawable`'s client update modules, once per client frame: the trees sway
+    /// in the breeze, a beacon makes its smoke and pulses on the radar, and the bone particle
+    /// systems of animated drawables follow their bones.
+    fn run_client_updates(&mut self) {
+        use zh_client_core::client_update::ClientFrameInput;
+        use zh_client_core::radar::RadarEventType;
+        let frame = self.logic.frame();
+        let breeze = self.logic.script_ui().map(|s| s.engine.breeze);
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        // `Drawable::isVisible`: in the view, with room for a tree's crown.
+        let cull = zh_render::view_projection(&self.view.camera(), 10.0);
+        let visible = |_: zh_common::types::ObjectId, p: &zh_common::math::Coord3D| {
+            !zh_client_core::frame_scene::outside_frustum(&cull, [p.x, p.y, p.z], 60.0)
+        };
+        let pulses = self.client.update_client_modules(
+            sim,
+            ClientFrameInput {
+                frame,
+                time_scale: self.pacer.logic_over_fps_ratio(),
+                breeze,
+                particles: self.effects.as_mut().map(|e| &mut e.particles),
+            },
+            &visible,
+        );
+        if let Some(radar) = self.radar.as_mut() {
+            for pulse in pulses {
+                radar.radar.create_event(
+                    &pulse.position,
+                    RadarEventType::BeaconPulse,
+                    pulse.seconds_to_live,
+                    frame,
+                );
+            }
+        }
+        if let (Some(effects), Some(models)) = (self.effects.as_mut(), self.models.as_mut()) {
+            effects.update_animated_bone_systems(sim, &self.client, &mut models.assets);
+        }
     }
 
     /// `Drawable::onSelected` (`flashAsSelected`) of each drawable selected since the last frame:

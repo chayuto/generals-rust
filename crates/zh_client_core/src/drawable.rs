@@ -17,8 +17,10 @@ use zh_common::types::{ObjectId, UnsignedInt};
 use zh_logic::object::model_draw::{ModelDrawSpec, StateId};
 use zh_logic::rules::model_state::ModelConditionFlags;
 
+use crate::client_update::ClientUpdateModule;
 use crate::model_draw::{DrawInputs, ModelDraw, RenderEnv};
 use crate::model_state::StateChange;
+use crate::pose::Matrix3D;
 use crate::tint_envelope::{flash_as_selected, TintEnvelope};
 
 /// A `Drawable`: the modules of the template, in draw module order.
@@ -28,9 +30,65 @@ pub struct Drawable {
     pub modules: Vec<ModelDraw>,
     /// `m_selectionFlashEnvelope`, made the first time the drawable flashes.
     pub selection_flash: Option<TintEnvelope>,
+    /// The `ClientUpdate` modules of the template, in the template's order
+    /// (`Drawable::m_modules[MODULETYPE_CLIENT_UPDATE]`).
+    pub client_updates: Vec<ClientUpdateModule>,
+    /// `m_hidden`: `Drawable::setDrawableHidden`.
+    hidden: bool,
+    /// `m_shadowsEnabled` (`Drawable::setShadowsEnabled`).
+    pub shadows_enabled: bool,
+    /// `m_instance`, `None` while it is the identity (`m_instanceIsIdentity`).
+    instance: Option<Matrix3D>,
 }
 
 impl Drawable {
+    /// A drawable of `modules` model draw modules and no client updates, shown, with its
+    /// shadows on and the identity for its instance matrix.
+    pub fn new(object: ObjectId, modules: usize) -> Self {
+        Self {
+            object,
+            modules: vec![ModelDraw::new(); modules],
+            selection_flash: None,
+            client_updates: Vec::new(),
+            hidden: false,
+            shadows_enabled: true,
+            instance: None,
+        }
+    }
+
+    /// `Drawable::setDrawableHidden`.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    /// `Drawable::isDrawableEffectivelyHidden`: hidden, or hidden by stealth (the client has no
+    /// stealth look yet, so only the first).
+    pub fn is_effectively_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// `Drawable::getInstanceMatrix`: the identity when none is set.
+    pub fn instance_matrix(&self) -> Matrix3D {
+        self.instance.unwrap_or(Matrix3D::IDENTITY)
+    }
+
+    /// `Drawable::setInstanceMatrix`; `None` makes the identity again.
+    pub fn set_instance_matrix(&mut self, instance: Option<Matrix3D>) {
+        self.instance = instance;
+    }
+
+    /// `Drawable::isInstanceIdentity`.
+    pub fn is_instance_identity(&self) -> bool {
+        self.instance.is_none()
+    }
+
+    /// `Drawable::findClientUpdateModule(AnimatedParticleSysBoneClientUpdate)`.
+    pub fn has_animated_bone_updates(&self) -> bool {
+        self.client_updates
+            .iter()
+            .any(|m| matches!(m, ClientUpdateModule::AnimatedParticleSysBone(_)))
+    }
+
     /// `Drawable::flashAsSelected` with `peak` made by [`selection_flash_peak`].
     pub fn flash_as_selected(&mut self, peak: [f32; 3]) {
         flash_as_selected(&mut self.selection_flash, peak);
@@ -78,11 +136,7 @@ impl DrawableArena {
     /// `ThingFactory::newDrawable`: a drawable of `modules` model draw modules, in no
     /// state yet. A drawable already there for the object is replaced.
     pub fn create(&mut self, object: ObjectId, modules: usize) -> &mut Drawable {
-        let drawable = Drawable {
-            object,
-            modules: vec![ModelDraw::new(); modules],
-            selection_flash: None,
-        };
+        let drawable = Drawable::new(object, modules);
         self.drawables.insert(object, drawable);
         self.drawables.get_mut(&object).expect("just inserted")
     }
