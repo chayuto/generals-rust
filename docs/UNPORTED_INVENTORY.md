@@ -288,6 +288,7 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 ### `crates/zh_client_core/src/shadow_volume.rs`
 
 - client: comment: Not ported: the neighbour test of `buildPolygonNeighbors` drops edges between polygons whose normals are opposite (a fold), vertices are welded by pos
+- client: comment: The shortening of the shadow over a cliff (`setShadowLengthScale`) is not ported: the sampling stops there.
 
 ### `crates/zh_client_core/src/shroud.rs`
 

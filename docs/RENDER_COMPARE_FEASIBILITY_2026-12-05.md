@@ -436,12 +436,51 @@ What each fix was:
    groups that cull now drop clockwise triangles. At one sample the beam adds about +20 a channel
    in the reference, +45 before and +15 after.
 
+### Objects at the default camera (2026-12-05, third run)
+
+Same replay, frame 150, the High preset, the default camera (from (145.8, 2150.2, 350) at 37.5
+degrees down). Whole 1024 x 614 view, error / share over 24, with the per-pixel mean of the
+earlier rows (`gen_render_ref.py compare` reports 4.84 / 9.47 % for the first row and
+3.56 / 6.71 % for the last; the two scripts do not average the same way).
+
+| Port state | Whole view | Dock region (x 560-1023, y 260-613) |
+|---|---|---|
+| Before (after fixes 1-5) | 5.09 / 9.77 % | 20.7 / 40.0 % (x 600-1023, y 300-613) |
+| 6. Supply boxes by the stored share | 5.01 / 9.88 % | 20.4 / 40.6 % |
+| 7. Shadow volume sides face out (+ caster rule, extrusion floor) | 3.81 / 6.92 % | 13.7 / 26.5 % |
+
+6. **Supply boxes.** The dock's `W3DSupplyDraw` model is `ZBSupplyDK_B`: 64 boxes, each the
+   sub-object `SUPnn` on its own bone. `updateDrawModuleSupplyStatus` (called by
+   `SupplyWarehouseDockUpdate` at creation and at every change) hides the boxes past
+   `ceil(total * stored / starting)`; the dock here stores 267 of 400, so 43 show. The port drew all
+   64. Sweeping the stored count (0 to 400) confirms the crate set: the dock region is not much
+   lower at any count, the rest of its error is the look of the crates (below).
+7. **Pole shadows.** The silhouette edges were extruded in sorted-id order, so about half of the
+   volume's sides faced in; where a ray passed through a volume above the ground (the light pole's)
+   the stencil was left at two, a wide false shadow from the pole top. Each edge now keeps the
+   winding of its lit polygon. Without shadows the pole region is at 3.0, with the old ones 6.8,
+   now 2.1. Two reference rules came with it but change nothing in this view: a mesh casts unless
+   it is alpha tested or blended (`MeshClass::Is_Alpha`/`Is_Translucent`, per mesh, `CAST_SHADOW`
+   overriding), and a volume ends at the floor `updateOptimalExtrusionPadding` finds along its
+   reach, not the lowest ground of the map.
+
+The red lights are `ZBSupplyDK_A1`: two additive (`ONE`/`ONE`) quads with `PMredlight.tga` that
+its looping 41-frame animation moves along the dock's edge (frames 2-20) and then down under the
+floor (frames 22-40). The port draws them, but at frame 29 at logic frame 150 (under the floor);
+the reference's glow is where the animation puts them near frame 5 to 8. Forcing frame 0 shows the
+port's light at the corner, a few pixels from the reference's. So it is the animation clock of the
+model (W3D sync time against the logic frame), not the material.
+
 ### Not yet
 
-- The supply dock shows more crates than the reference, and its red lights (`PMredlight.tga`,
-  additive) do not show where the reference has one glow; the poles' shadows fall differently.
+- The red lights' animation frame (above); the supply dock's crates look taller and brighter than
+  the reference's.
 - The cloud and light maps on roads and bridges (`roadnoise2.nvp`); the `StaticGameLOD` preset is
   not applied, so the gates read `GameData.ini` (both on, as High).
 - Mip levels for views closer than this one (the reference's first two levels are the replicated
   texels).
-- Water, roads and battle views (other maps or frames).
+- Water, roads and battle views (other maps or frames). The replay folder has no 4-player
+  Tournament Desert skirmish (only `macos_2p_vanilla_map.rep` is on that map); at frame 8200 of
+  it the port's last weapon effect is empty, so a battle view needs a target picked first.
+- Sub-objects hidden or shown by a model condition (`HideSubObject`/`ShowSubObject`, kept by the
+  render object until its model changes) are not parsed; only the supply boxes hide.

@@ -19,8 +19,8 @@
 //!
 //! Not ported: the neighbour test of `buildPolygonNeighbors` drops edges between polygons whose
 //! normals are opposite (a fold), vertices are welded by position rather than by the mesh's own
-//! vertex indices, skins are posed as the draw already has them, `updateOptimalExtrusionPadding`
-//! (the floor is the lowest terrain height of the map, as for airborne units) and the update budget.
+//! vertex indices, skins are posed as the draw already has them, and the update budget.
+//! `updateOptimalExtrusionPadding` is [`extrusion_floor`].
 
 use std::collections::BTreeMap;
 
