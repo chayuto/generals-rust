@@ -36,6 +36,13 @@ Object FP_Truck
     ExitBone = WeaponA01
   End
 End
+Object FP_Pen
+  KindOf = STRUCTURE
+  Behavior = OpenContain ModuleTag_Contain
+    ContainMax = 3
+    AllowInsideKindOf = INFANTRY
+  End
+End
 Object FP_Chute
   KindOf = PARACHUTE
   Behavior = ParachuteContain ModuleTag_Para
@@ -165,5 +172,38 @@ fn riders_of_art_without_fire_points_stand_at_the_centre() {
     sim.set_object_position(carrier, &Coord3D::new(500.0, 600.0, 10.0));
     for rider in riders {
         assert_eq!(place(&sim, rider), (500.0, 600.0, 10.0));
+    }
+}
+
+/// `OpenContain::monitorConditionChanges` compares the drawable's flags, and on a
+/// snowy map (`ForceModelsToFollowWeather`) the drawable carries the snow state from
+/// the start: a container's first update finds them changed from the empty recorded
+/// state and redeploys its riders, once. Generated game g1_070: a supply crate is put
+/// at its parachute's position by that redeploy before `positionRider` measures its
+/// bone, which moves the crate's height by one float step.
+#[test]
+fn a_snowy_maps_containers_redeploy_their_riders_at_the_first_update() {
+    use zh_logic::gamelogic::global_data::Weather;
+    for (weather, redeployed) in [(Weather::Normal, false), (Weather::Snowy, true)] {
+        let mut sim = world();
+        sim.rules.global_data.weather = weather;
+        let pen = spawn(&mut sim, "FP_Pen");
+        sim.set_object_position(pen, &Coord3D::new(100.0, 200.0, 0.0));
+        let riders = [spawn(&mut sim, "FP_Rider")];
+        sim.contain_add(pen, riders[0]);
+        assert_eq!(sim.contain_count(pen), 1);
+        let away = Coord3D::new(7.0, 8.0, 9.0);
+        sim.set_object_position(riders[0], &away);
+        sim.step_sleepy_updates();
+        let want = if redeployed {
+            (100.0, 200.0, 0.0)
+        } else {
+            (7.0, 8.0, 9.0)
+        };
+        assert_eq!(place(&sim, riders[0]), want, "{weather:?}");
+        // The recorded state now matches the drawable's: no second redeploy.
+        sim.set_object_position(riders[0], &away);
+        sim.step_sleepy_updates();
+        assert_eq!(place(&sim, riders[0]), (7.0, 8.0, 9.0), "{weather:?}");
     }
 }

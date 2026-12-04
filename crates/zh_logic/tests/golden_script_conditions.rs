@@ -386,10 +386,7 @@ fn state_conditions_match_the_reference() {
         "{true_by_type:?}"
     );
     assert!(
-        g.scripts
-            .unported
-            .keys()
-            .all(|&call| call == "Object::setCustomIndicatorColor"),
+        g.scripts.unported.is_empty(),
         "unported: {:?}",
         g.scripts.unported
     );

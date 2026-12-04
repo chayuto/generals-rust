@@ -28,7 +28,7 @@ const NEED_TARGET_POS: u32 = 0x0000_0020;
 const CAN_USE_WAYPOINTS: u32 = 0x0040_0000;
 
 /// `canDoSpecialPower` without the source requirements.
-fn can_do_special_power(sim: &SimContext, source: ObjectSlot, power: UnsignedInt) -> bool {
+pub fn can_do_special_power(sim: &SimContext, source: ObjectSlot, power: UnsignedInt) -> bool {
     use SpecialPowerType as P;
     if sim.find_special_power_module(source, power).is_none() {
         return false;

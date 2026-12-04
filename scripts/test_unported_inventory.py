@@ -80,6 +80,73 @@ class UnportedInventoryTest(unittest.TestCase):
             (src / "a.rs").write_text("fn f() {}\n", encoding="utf-8")
             self.assertEqual(run(root, "--check"), 1)
 
+    def test_unknown_is_not_a_class(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "crates/x/src"
+            src.mkdir(parents=True)
+            (src / "a.rs").write_text(SOURCE, encoding="utf-8")
+            run(root, "--write")
+            doc = root / inv.DOC
+            doc.write_text(
+                doc.read_text(encoding="utf-8").replace("- unclassified:", "- unknown:"),
+                encoding="utf-8",
+            )
+            self.assertEqual(run(root, "--check"), 1)
+
+    def test_a_ranked_row_that_the_sources_contradict_fails(self) -> None:
+        factory = (
+            "pub fn register(reg: &mut Reg) {\n"
+            '    reg.register_module("WidgetUpdate", Kind::Behavior, parse_widget, create_widget);\n'
+            "}\n"
+        )
+        comments = (
+            "/// `Thing::frobnicateWidget`: the whole of it.\n"
+            "fn frobnicate() {}\n"
+            "// `Thing::spinGadget` is not ported.\n"
+            "fn spin() {}\n"
+        )
+
+        def table(*rows: str) -> str:
+            return (
+                f"{inv.RANKED_HEADING}\n\n| # | Gap | C++ | Reach |\n|---|---|---|---|\n"
+                + "\n".join(rows)
+                + f"\n\n{inv.BEGIN}\n{inv.END}\n"
+            )
+
+        def check(*rows: str) -> int:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                mods = root / "crates/x/src/modules"
+                mods.mkdir(parents=True)
+                (mods / "mod.rs").write_text(factory, encoding="utf-8")
+                (root / "crates/x/src/b.rs").write_text(comments, encoding="utf-8")
+                (root / "docs").mkdir()
+                (root / inv.DOC).write_text(table(*rows), encoding="utf-8")
+                run(root, "--write")
+                (root / inv.DOC).write_text(
+                    (root / inv.DOC)
+                    .read_text(encoding="utf-8")
+                    .replace("- unclassified:", "- state:"),
+                    encoding="utf-8",
+                )
+                return run(root, "--check")
+
+        # A module the factory registers is not missing.
+        self.assertEqual(check("| 1 | Behaviours that had data only | `WidgetUpdate` | maps |"), 1)
+        # A function a comment cites without saying it is unported is not missing.
+        self.assertEqual(check("| 2 | Not done | `Thing::frobnicateWidget` | maps |"), 1)
+        # What a comment itself says is unported stays missing.
+        self.assertEqual(check("| 3 | Not done | `Thing::spinGadget` | maps |"), 0)
+        # A row that says it is ported, or partly, may name both.
+        self.assertEqual(
+            check(
+                "| 4 | Ported (`t.rs`): the widgets | `WidgetUpdate` | maps |",
+                "| 5 | Partly ported (`t.rs`). Left: the call | `Thing::frobnicateWidget` | maps |",
+            ),
+            0,
+        )
+
     def test_write_keeps_the_text_around_the_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -25,6 +25,18 @@ pub const HOUSE_COLOR_SCALE: [u32; TEAM_COLOR_PALETTE_SIZE] = [
     255, 239, 223, 211, 195, 174, 167, 151, 135, 123, 107, 91, 79, 63, 47, 35,
 ];
 
+/// `Object::getIndicatorColor`: the colour a script gave the object (`NAMED_CUSTOM_COLOR`, kept by
+/// the logic as `Object::indicator_color`, 0 for none) or else its controlling player's colour.
+/// The model's house colour, the radar dot and the selection flash use it, not the player's
+/// colour directly. `player_color` is what the caller has for the controlling player (0 for none).
+pub fn indicator_color(custom: i32, player_color: i32) -> i32 {
+    if custom == 0 {
+        player_color
+    } else {
+        custom
+    }
+}
+
 /// `reallycolor` of `Create_Render_Obj`.
 pub fn is_colored(color: i32) -> bool {
     color & 0x00ff_ffff != 0
@@ -166,6 +178,9 @@ mod tests {
 
     #[test]
     fn names_select_the_recoloured_parts() {
+        // A custom colour wins over the player's; none (0) leaves the player's.
+        assert_eq!(indicator_color(0, 0x00aa_bbcc), 0x00aa_bbcc);
+        assert_eq!(indicator_color(0x0011_2233, 0x00aa_bbcc), 0x0011_2233);
         assert!(is_house_color_mesh("avtank.housecolor01"));
         assert!(is_house_color_mesh("HOUSECOLOR_flag"));
         assert!(!is_house_color_mesh("avtank.body"));

@@ -6,8 +6,8 @@
 //!
 //! The module damages its own owner, and its `onDamage` and `onDie` run from inside
 //! that damage. It lends itself to the arena around every such call (`lend_self`).
-//! Not ported: firing the detonation weapon and creating the object creation list
-//! only record the request (`fire_weapon_template`, `spawn_ocl`).
+//! The detonation weapon is fired (`create_and_fire_temp_weapon`) and the object
+//! creation list made (`SimApi::create_ocl`).
 
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};

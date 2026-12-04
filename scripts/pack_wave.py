@@ -109,6 +109,11 @@ def extract_braced_item(text: str, marker: str) -> str:
     return text[line_start:].strip()
 
 
+def strip_doc_lines(block: str) -> str:
+    """Drops `///` doc-comment lines from a quoted Rust block, keeping the code."""
+    return "\n".join(line for line in block.split("\n") if not line.lstrip().startswith("///"))
+
+
 def extract_oracle_world_signatures(oracle_path: Path) -> str:
     """Extracts public fields and method signatures of `oracle_wp51::World`."""
     if not oracle_path.is_file():
@@ -224,8 +229,10 @@ def build_wave_bundle(
     mod_text = (repo_root / "crates/zh_logic/src/modules/module.rs").read_text(encoding="utf-8")
 
     obj_record = extract_braced_item(sim_text, "pub struct ObjectRecord {")
-    sim_view = extract_braced_item(sim_text, "pub trait SimView {")
-    sim_api = extract_braced_item(sim_text, "pub trait SimApi: SimView {")
+    # The two spine traits grow with every port; a worker needs their signatures, not
+    # their doc comments, so those are dropped from the quote.
+    sim_view = strip_doc_lines(extract_braced_item(sim_text, "pub trait SimView {"))
+    sim_api = strip_doc_lines(extract_braced_item(sim_text, "pub trait SimApi: SimView {"))
     snap_header = extract_braced_item(mod_text, "impl ModuleSnapshotHeader {")
     beh_trait = extract_braced_item(mod_text, "pub trait BehaviorModule: Send {")
 

@@ -62,12 +62,20 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
     assert!(info.extent.0 > 0.0 && info.extent.1 > 0.0, "{info:?}");
     assert_eq!(info.spots.len() as i32, info.num_players, "{info:?}");
 
+    // The scan found tech buildings and supply sources on the maps, and the window marks them.
+    let maps = &p.shell.data.maps;
+    assert!(maps.iter().any(|m| !m.tech.is_empty()), "no map has a tech building");
+    assert!(maps.iter().any(|m| !m.supply.is_empty()), "no map has a supply source");
+
     // The window shows this map, and the buttons of its spots are on the window, apart.
     let win = p.shell.find_window("MapWindow").expect("the map window");
     assert_eq!(
         p.shell.data.previews.get(&win).map(|v| v.map.clone()),
         Some(map)
     );
+    let view = p.shell.data.previews.get(&win).cloned().unwrap();
+    assert_eq!(view.tech.len(), info.tech.len());
+    assert_eq!(view.supply.len(), info.supply.len());
     let (wx, wy) = p.shell.mgr.win_get_screen_position(win);
     let (ww, wh) = p.shell.mgr.window(win).size;
     let mut seen = Vec::new();
@@ -103,6 +111,22 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
         )
         .unwrap();
     }
+    // A map with no picture shows the `UnknownMap` image, not a flat grey fill.
+    for v in p.shell.data.previews.values_mut() {
+        v.map = "NoSuchMapPicture".into();
+        v.tech.clear();
+        v.supply.clear();
+    }
+    let unknown = pixels(&mut p, &renderer);
+    let (ul, lr) = zh_app::map_preview::find_draw_positions((wx, wy), (ww, wh), info.extent);
+    let mut distinct = std::collections::BTreeSet::new();
+    for y in ul.1.max(0)..lr.1.min(600) {
+        for x in ul.0.max(0)..lr.0.min(800) {
+            let at = ((y * 800 + x) * 4) as usize;
+            distinct.insert([unknown[at], unknown[at + 1], unknown[at + 2]]);
+        }
+    }
+    assert!(distinct.len() > 8, "the picture area holds {} colours", distinct.len());
     p.shell.data.previews.clear();
     let without = pixels(&mut p, &renderer);
     let mut changed = 0usize;
@@ -119,5 +143,23 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
         changed > area / 4,
         "the picture drew over {changed} of {area} pixels"
     );
+
+    // The mouse over a marker shows its tooltip (`MapSelectorTooltip`).
+    p.shell.data.previews.insert(win, view.clone());
+    let (mx, my) = view
+        .tech
+        .first()
+        .map(|&(x, y)| (x, y, "TOOLTIP:TechBuilding"))
+        .or_else(|| view.supply.first().map(|&(x, y)| (x, y, "TOOLTIP:SupplyDock")))
+        .map(|(x, y, _)| (wx + x + 7, wy + y + 7))
+        .expect("the map has a marker");
+    p.input(InputEvent::MouseMove { x: mx, y: my });
+    frames(&mut p, 30);
+    let _ = pixels(&mut p, &renderer);
+    let tip = p.shell.tooltip_shown().expect("a tooltip over the marker");
+    assert!(!tip.is_empty() && !tip.starts_with("TOOLTIP:"), "{tip}");
+    p.input(InputEvent::MouseMove { x: wx + 1, y: wy + 1 });
+    frames(&mut p, 5);
+    assert_ne!(p.shell.tooltip_shown(), Some(tip));
     let _ = std::fs::remove_dir_all(&dir);
 }

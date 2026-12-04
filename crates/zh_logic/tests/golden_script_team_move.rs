@@ -290,10 +290,7 @@ fn moves_between_teams_match_the_reference() {
     }
     assert!(actions > 200, "{actions}");
     assert!(
-        g.scripts
-            .unported
-            .keys()
-            .all(|&call| call == "Object::setCustomIndicatorColor"),
+        g.scripts.unported.is_empty(),
         "unported: {:?}",
         g.scripts.unported
     );

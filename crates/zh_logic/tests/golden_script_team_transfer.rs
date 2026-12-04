@@ -440,10 +440,7 @@ fn transfers_between_players_match_the_reference() {
         "{given} {cancelled} {sold}"
     );
     assert!(
-        g.scripts
-            .unported
-            .keys()
-            .all(|&call| call == "Object::setCustomIndicatorColor"),
+        g.scripts.unported.is_empty(),
         "unported: {:?}",
         g.scripts.unported
     );

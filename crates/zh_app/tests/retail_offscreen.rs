@@ -103,3 +103,66 @@ fn the_control_bar_draws_over_the_frame() {
     eprintln!("the bar changes {bottom} pixels in the lower part and {elsewhere} above");
     assert!(textured == 0 || bottom > 500, "the bar's images show: {bottom} pixels");
 }
+
+/// Selecting a unit flashes it (`Drawable::onSelected`): the same frame drawn while the flash is
+/// at its peak is brighter than once it has decayed, where the unit stands and nowhere else.
+#[test]
+fn a_selected_unit_flashes_and_the_flash_dies_away() {
+    use zh_app::app::Logic;
+    use zh_common::types::ObjectId;
+    let Ok(retail) = Retail::open() else {
+        eprintln!("skipped: the game is not installed");
+        return;
+    };
+    let Some(renderer) = Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Ok(bytes) = retail.replay_bytes(REPLAY) else {
+        eprintln!("skipped: no replay {REPLAY}");
+        return;
+    };
+    let (mut app, _) = retail
+        .start_replay(&bytes, SIZE.0 as i32, SIZE.1 as i32, true)
+        .unwrap();
+    app.run_logic_frames(90, 1.0 / 30.0, 10_000).unwrap();
+    // The unit with a drawable that stands nearest to where the camera looks.
+    let look = app.view.pos;
+    let sim = app.logic.sim().expect("a simulation");
+    let id = (1..sim.world.next_object_id)
+        .map(ObjectId)
+        .filter(|&id| app.client.drawables().get(id).is_some())
+        .filter_map(|id| {
+            let rec = sim.world.objects.get(sim.world.objects.slot_by_id(id)?)?;
+            let p = rec.thing.get_position();
+            Some((((p.x - look.x).powi(2) + (p.y - look.y).powi(2)) as i64, id))
+        })
+        .min()
+        .map(|(_, id)| id)
+        .expect("a drawable");
+    app.ui.selected.push(id);
+    app.ui.newly_selected.push(id);
+    // The tick makes the flash and takes its first step: the peak.
+    app.tick(1.0 / 30.0).unwrap();
+    let at = app.client.drawables().get(id).and_then(|d| d.selection_color());
+    assert!(at.is_some_and(|c| c[0] > 0.2), "flashing: {at:?}");
+    let flashing = render::draw(&mut app, &renderer, SIZE.0, SIZE.1).unwrap();
+    // The decay, without the logic or the camera moving.
+    for _ in 0..12 {
+        app.client.update_tints(1.0);
+    }
+    assert!(app.client.drawables().get(id).and_then(|d| d.selection_color()).is_none());
+    let rested = render::draw(&mut app, &renderer, SIZE.0, SIZE.1).unwrap();
+    let (mut brighter, mut darker) = (0, 0);
+    for (a, b) in flashing.chunks_exact(4).zip(rested.chunks_exact(4)) {
+        let (sa, sb): (u32, u32) = (
+            a[..3].iter().map(|&c| u32::from(c)).sum(),
+            b[..3].iter().map(|&c| u32::from(c)).sum(),
+        );
+        brighter += u32::from(sa > sb);
+        darker += u32::from(sa < sb);
+    }
+    eprintln!("the flash brightens {brighter} pixels and darkens {darker}");
+    assert!(brighter > 20, "the unit is brighter while it flashes: {brighter}");
+    assert!(darker == 0, "nothing darkens: {darker}");
+}

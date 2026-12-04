@@ -192,6 +192,7 @@ impl GameScripts {
             ..
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
+        deliver_name_transfers(engine, &mut world);
         engine.update(&mut world);
         let destroyed = std::mem::take(&mut world.destroyed_teams);
         drop(world);
@@ -249,6 +250,7 @@ impl GameScripts {
             ..
         } = self;
         let mut world = LiveWorld::new(sim, game, unported, ui, exit_requested, audio_lengths);
+        deliver_name_transfers(engine, &mut world);
         for prototype in prototypes {
             for team in world.game.teams.instance_ids(prototype) {
                 for i in 0..MAX_GENERIC_SCRIPTS {
@@ -392,6 +394,18 @@ impl GameScripts {
         if counted > self.engine.frame_object_count_changed {
             self.engine.notify_of_object_creation_or_destruction(counted);
         }
+    }
+}
+
+/// `ScriptEngine::transferObjectName` for the pairs the simulation recorded
+/// ([`crate::sim::SimApi::transfer_object_name`]), in the order they were made.
+/// The reference renames at once; nothing reads a name between the change and
+/// here, and a later pair whose source is an earlier pair's target reads the
+/// name that pair passed on.
+fn deliver_name_transfers(engine: &mut ScriptEngine, world: &mut LiveWorld<'_>) {
+    for (from, to) in std::mem::take(&mut world.sim.world.transferred_object_names) {
+        let name = world.object_name(from);
+        engine.transfer_object_name(world, &name, to);
     }
 }
 
@@ -750,6 +764,46 @@ impl LiveWorld<'_> {
                     self.sim.set_status(slot, ObjectStatusType::Repulsor);
                 } else {
                     self.sim.clear_status(slot, ObjectStatusType::Repulsor);
+                }
+            }
+            C::DeleteAllUnmanned => {
+                let slots: Vec<_> = self.sim.world.objects.world_iter().collect();
+                for slot in slots {
+                    let unmanned = self.sim.object(slot).is_some_and(|o| {
+                        o.is_disabled_by_type(DisabledType::Unmanned) != FALSE
+                    });
+                    if unmanned {
+                        self.sim.destroy_object(slot);
+                    }
+                }
+            }
+            C::CaveIndex(id, index) => {
+                let Some(slot) = self.slot(id) else {
+                    return;
+                };
+                // `findCave`: the first behaviour module that is a cave.
+                let modules: Vec<_> = self
+                    .sim
+                    .object(slot)
+                    .map(|o| o.behaviors.iter().map(|(m, _)| *m).collect())
+                    .unwrap_or_default();
+                for module in modules {
+                    let done = self
+                        .sim
+                        .dispatch_module(module, |m, sim, ctx| {
+                            m.as_cave_mut().map(|c| c.try_to_set_cave_index(sim, ctx, index))
+                        })
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    if done {
+                        break;
+                    }
+                }
+            }
+            C::IndicatorColor(id, color) => {
+                if let Some(slot) = self.slot(id) {
+                    self.sim.set_custom_indicator_color(slot, color);
                 }
             }
             C::BoobyTrap(template, id) => {
@@ -1190,42 +1244,13 @@ impl ScriptWorld for LiveWorld<'_> {
     }
 
     fn transfer_player_assets(&mut self, to: ScriptPlayer, from: ScriptPlayer) {
-        let Some(default_team) = self.default_team(to) else {
-            return;
-        };
-        let templates = &self.game.stores.player_templates;
-        let beacon = self
-            .player(from)
-            .and_then(|p| p.template_name_key)
-            .and_then(|key| templates.find_player_template(key, &self.sim.rules.name_keys))
-            .and_then(|t| {
-                self.sim
-                    .rules
-                    .thing_factory
-                    .find_template_final(t.beacon_template())
-            });
-        // Beacons stay, the rest is moved after the walk over the teams.
-        let mut moving = Vec::new();
-        for team in self.player_teams(from) {
-            for &slot in self.members(team) {
-                let Some(o) = self.sim.world.objects.get(slot) else {
-                    continue;
-                };
-                let is_beacon = self
-                    .template_of(o)
-                    .zip(beacon)
-                    .is_some_and(|(own, b)| own.is_equivalent_to(b) != FALSE);
-                if !is_beacon {
-                    moving.push(o.id);
-                }
-            }
-        }
-        for id in moving {
-            self.set_object_team(id, default_team.0 as ScriptTeamId);
-        }
-        let money = self.player_money(from);
-        self.money_withdraw(from, money);
-        self.money_deposit(to, money, true, false);
+        crate::scripts::victory_conditions::transfer_player_assets(
+            self.sim,
+            self.game.teams,
+            &self.game.stores.player_templates,
+            to,
+            from,
+        );
     }
 
     fn money_withdraw(&mut self, player: ScriptPlayer, amount: UnsignedInt) {
@@ -1842,8 +1867,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn copy_indicator_color(&mut self, _from: ObjectId, _to: ObjectId) {
-        self.missing("Object::setCustomIndicatorColor");
+    fn copy_indicator_color(&mut self, from: ObjectId, to: ObjectId) {
+        if let (Some(from), Some(to)) = (self.slot(from), self.slot(to)) {
+            self.sim.copy_custom_indicator_color(from, to);
+        }
     }
 
     fn destroy_object(&mut self, id: ObjectId) {

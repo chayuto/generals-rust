@@ -9,8 +9,8 @@
 //! Golden test: `tests/golden_s12_targeting.rs`
 //! (harness `tests/cpp_harness/gen_s12_targeting.cpp`).
 //!
-//! What these functions ask of code that is not ported goes through
-//! [`TargetingSeams`].
+//! What these functions ask of other systems goes through [`TargetingSeams`], which the
+//! game answers with `SimTargeting`.
 //!
 //! [`AiData`] is the whole of `TAiData` with `AI::parseAiDataDefinition` and
 //! `TAiData::crc`, checked by `tests/golden_game_data_load.rs`
@@ -555,8 +555,8 @@ pub fn within_any_weapon_range(sim: &dyn SimView, me: ObjectSlot, other: ObjectS
     }))
 }
 
-/// The answers targeting needs from code that is not ported. A test answers them
-/// from a tape of what the reference did.
+/// The answers targeting needs from other systems. A test answers them from a tape
+/// of what the reference did.
 pub trait TargetingSeams {
     /// `Object::getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, other, CMD_FROM_AI)`.
     fn able_to_attack_specific_object(

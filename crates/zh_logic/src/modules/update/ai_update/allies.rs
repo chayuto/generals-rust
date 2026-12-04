@@ -1,8 +1,7 @@
 //! `PKT-301`, asking allies out of the way (AI plan slice S9): the sim's side of
 //! `Pathfinder::moveAllies` and `privateMoveAwayFromUnit`.
 //!
-//! The search for the way aside, `getMoveAwayFromPath`, is not ported (S6) and
-//! is asked through [`crate::ai::seams::AiSeams`].
+//! The search for the way aside, `getMoveAwayFromPath`, is `path_follow::move_away_path`.
 
 use super::{ai, AiCall, AiCommandParms, AiCommandType};
 use crate::ai::ai_state_machine::{self as machine, state_id};

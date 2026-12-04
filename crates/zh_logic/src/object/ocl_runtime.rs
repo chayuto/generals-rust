@@ -412,8 +412,8 @@ fn transport_locomotor_metrics(
         let max_speed = loco.get_max_speed_for_condition(dmg, penalty);
         return Some((max_speed, loco.preferred_height));
     }
-    // `DeliverPayloadAIUpdate` behavior is not ported yet (`DATA_ONLY_MODULES`),
-    // so read the normal locomotor template directly from the transport's template.
+    // A transport with no resident AI has no current locomotor yet, so read the
+    // normal locomotor template directly from the transport's template.
     let obj = sim.world.objects.get(transport)?;
     let tmpl = obj
         .thing

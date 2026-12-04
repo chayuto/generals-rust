@@ -4,8 +4,8 @@
 //! Packet: `packets/phase5/PKT-304_AssistedTargetingUpdate.md`.
 //! Golden test: `crates/zh_logic/tests/golden_pkt336_370_306_304_leaves.rs`.
 //!
-//! The caller is the assistance request weapon firing makes (`Weapon.cpp`,
-//! unported); it reaches this module through `SimApi::request_assist_from`.
+//! The caller is the assistance request weapon firing makes (`weapon_actions.rs`);
+//! it reaches this module through `SimApi::request_assist_from`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot, ThingTemplateId};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

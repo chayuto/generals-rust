@@ -86,7 +86,6 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::NAMED_FLASH_WHITE,
     at::TEAM_FLASH,
     at::OBJECT_CREATE_RADAR_EVENT,
-    at::NAMED_CUSTOM_COLOR,
     at::INGAME_POPUP_MESSAGE,
     at::NAMED_FLASH,
     at::SOUND_PLAY_NAMED,
@@ -264,6 +263,8 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT,
     at::NAMED_FIRE_SPECIAL_POWER_AT_NAMED,
     at::TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE,
+    at::UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE,
+    at::TEAM_FACE_NAMED,
     at::NAMED_ENTER_NAMED,
     at::TEAM_ENTER_NAMED,
     at::NAMED_EXIT_ALL,
@@ -282,6 +283,7 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::NAMED_GARRISON_SPECIFIC_BUILDING,
     at::EXIT_SPECIFIC_BUILDING,
     at::IDLE_ALL_UNITS,
+    at::RESUME_SUPPLY_TRUCKING,
     // `ScriptStateChange`.
     at::NAMED_SET_REPULSOR,
     at::NAMED_SET_UNMANNED_STATUS,
@@ -292,6 +294,9 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::SCRIPTING_OVERRIDE_HULK_LIFETIME,
     at::NAMED_SET_STOPPING_DISTANCE,
     at::UNIT_AFFECT_OBJECT_PANEL_FLAGS,
+    at::TEAM_AFFECT_OBJECT_PANEL_FLAGS,
+    at::DELETE_ALL_UNMANNED,
+    at::SET_CAVE_INDEX,
     at::NAMED_STOP_SPECIAL_POWER_COUNTDOWN,
     at::NAMED_SET_SPECIAL_POWER_COUNTDOWN,
     at::PLAYER_SET_RANKLEVEL,
@@ -945,6 +950,31 @@ impl ScriptEngine {
             }
             at::RADAR_FORCE_ENABLE => {
                 return world.set_player_state(PlayerStateChange::RadarForceOnLocal);
+            }
+            at::DELETE_ALL_UNMANNED => {
+                return world.change_state(ScriptStateChange::DeleteAllUnmanned);
+            }
+            at::SET_CAVE_INDEX => {
+                if let Some(cave) = self.unit_named(&first) {
+                    return world.change_state(ScriptStateChange::CaveIndex(cave, second.int_val));
+                }
+            }
+            at::TEAM_AFFECT_OBJECT_PANEL_FLAGS => {
+                if let Some(team) = self.team_named(world, &first) {
+                    for member in world.team_members(team) {
+                        world.change_state(ScriptStateChange::PanelFlag(
+                            member,
+                            &second.string_val,
+                            third.int_val != 0,
+                        ));
+                    }
+                }
+            }
+            at::NAMED_CUSTOM_COLOR => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::IndicatorColor(unit, second.int_val));
+                }
             }
             at::NAMED_SET_REPULSOR => {
                 if let Some(unit) = self.unit_named(&first) {

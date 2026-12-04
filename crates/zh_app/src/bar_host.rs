@@ -446,6 +446,17 @@ impl BarHost<'_> {
             controller_is_computer: sim.player_is_human(rec.team_id) == 0,
             template: u32::from(template.get_template_id()),
             dead: rec.is_effectively_dead() != 0,
+            is_beacon: owner
+                .and_then(|p| sim.world.players.player(p))
+                .filter(|p| !p.beacon_template.is_empty())
+                .and_then(|p| sim.rules.thing_factory.find_template_final(&p.beacon_template))
+                .is_some_and(|beacon| template.is_equivalent_to(beacon) != 0),
+            caption: sim
+                .world
+                .drawable_captions
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
             has_ocl_update: ocl.is_some(),
             ocl_remaining_frames: ocl.map_or(0, |o| o.next_creation_frame.wrapping_sub(now)),
             ocl_percent: ocl.map_or(0.0, |o| {

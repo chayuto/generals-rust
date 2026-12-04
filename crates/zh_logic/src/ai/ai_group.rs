@@ -7,13 +7,13 @@
 //!
 //! The groups live in [`AiGroups`] (`SimWorld::ai_groups`); an object names its
 //! group in `ObjectRecord::ai_group` (`Object::m_group`). Orders reach a member
-//! through its AI module's command entry. What the groups ask of code that is not
-//! ported is behind [`crate::ai::seams::AiSeams`].
+//! through its AI module's command entry. What the groups ask of a world
+//! with no pathfinder is behind [`crate::ai::seams::AiSeams`].
 //!
 //! The retail build (`RETAIL_COMPATIBLE_AIGROUP`) is followed: a group that loses
 //! its last member through `remove` destroys itself.
 //!
-//! Not ported: `groupDoCommandButton*`, `groupGoProne` (no such AI command here),
+//! `groupDoCommandButton*` is in `command_button_order.rs`. Not ported: `groupGoProne` (no such AI command here),
 //! `groupSetEmoticon` (client), and the surrender orders (not compiled in the
 //! reference). `getCommandButtonSourceObject` is in `command_button_target.rs`.
 
@@ -2120,7 +2120,7 @@ pub fn group_do_special_power(
     target: PowerTarget,
     options: UnsignedInt,
 ) {
-    for_each_member(sim, group, |sim, member, slot| {
+    for_each_member(sim, group, |sim, _member, slot| {
         let Some(science) = sim
             .rules
             .special_power_store
@@ -2138,9 +2138,6 @@ pub fn group_do_special_power(
         let Some(module) = sim.find_special_power_module(slot, power) else {
             return;
         };
-        if ai_seams(sim).can_do_special_power(member, power, target_of(&target), options) == FALSE {
-            return;
-        }
         let victim = match target {
             PowerTarget::Object(id) => match sim.find_object(id) {
                 Some(slot) => Some(slot),
@@ -2148,6 +2145,9 @@ pub fn group_do_special_power(
             },
             _ => None,
         };
+        if !may_do_special_power(sim, slot, power, &target, victim) {
+            return;
+        }
         sim.with_special_power_module(
             module,
             &mut |sp: &mut dyn SpecialPowerFacet, sim, ctx| match (target, victim) {
@@ -2172,27 +2172,81 @@ pub fn group_do_special_power(
     });
 }
 
-fn target_of(target: &PowerTarget) -> (Option<ObjectId>, Option<Coord3D>) {
+/// `ActionManager::canDoSpecialPower`, `canDoSpecialPowerAtLocation` (which does not
+/// look at the object in the way) and `canDoSpecialPowerAtObject`, each with the
+/// source requirements, from the player.
+fn may_do_special_power(
+    sim: &mut SimContext,
+    source: ObjectSlot,
+    power: UnsignedInt,
+    target: &PowerTarget,
+    victim: Option<ObjectSlot>,
+) -> bool {
+    use crate::ai::command_button_target as cbt;
+    use crate::player::action_manager as am;
+    let Some(kind) = sim
+        .rules
+        .special_power_store
+        .find_special_power_template_by_id(power)
+        .map(|t| t.special_power_type())
+    else {
+        return false;
+    };
     match *target {
-        PowerTarget::None => (None, None),
-        PowerTarget::Location {
-            location,
-            object_in_way,
-            ..
-        } => (object_in_way, Some(location)),
-        PowerTarget::Object(id) => (Some(id), None),
+        PowerTarget::Object(_) => victim.is_some_and(|victim| {
+            am::can_do_special_power_at_object(
+                sim,
+                source,
+                victim,
+                CommandSourceType::FromPlayer,
+                power,
+                kind,
+                true,
+            )
+        }),
+        PowerTarget::None => {
+            am::special_power_source_ready(sim, source, power, kind)
+                && cbt::can_do_special_power(sim, source, power)
+        }
+        PowerTarget::Location { location, .. } => {
+            am::special_power_source_ready(sim, source, power, kind)
+                && cbt::can_do_special_power_at_location(sim, source, &location, power)
+        }
     }
 }
 
-/// `groupOverrideSpecialPowerDestination`.
+/// `groupOverrideSpecialPowerDestination`: the first special power update of each
+/// member with an overridable destination active takes `location`. The reference
+/// passes the power type to `Object::findSpecialPowerWithOverridableDestinationActive`,
+/// which does not look at it.
 pub fn group_override_special_power_destination(
     sim: &mut SimContext,
     group: GroupId,
-    power_type: Int,
+    _power_type: Int,
     location: &Coord3D,
 ) {
     for member in member_ids(sim, group) {
-        ai_seams(sim).override_special_power_destination(member, power_type, location);
+        let Some(slot) = sim.find_object(member) else {
+            continue;
+        };
+        let behaviors: Vec<ModuleSlot> = sim
+            .object(slot)
+            .map(|o| o.behaviors.iter().map(|&(ms, _)| ms).collect())
+            .unwrap_or_default();
+        let active = behaviors.into_iter().find(|&ms| {
+            sim.world
+                .modules
+                .payload(ms)
+                .and_then(|m| m.as_special_power_update())
+                .is_some_and(|u| u.has_overridable_destination_active() != FALSE)
+        });
+        if let Some(ms) = active {
+            let _ = sim.dispatch_module(ms, |m, sim, ctx| {
+                if let Some(update) = m.as_special_power_update_mut() {
+                    update.set_special_power_overridable_destination(sim, ctx, location);
+                }
+            });
+        }
     }
 }
 

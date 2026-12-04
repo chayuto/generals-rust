@@ -807,6 +807,7 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         world.delete_team(1, false);
         world.kill_team(1);
         world.object_ai_guard_here(id, true);
+        // The indicator colour is ported (`script_custom_color.rs`).
         world.copy_indicator_color(id, id);
         world.set_all_difficulty_bonuses(true);
         world.do_shroud_reveal(at_point(0.0, 0.0), 1.0, human);
@@ -826,9 +827,6 @@ fn updates(game: &mut GameStart, human: Int, computer: Int) {
         .filter(|(name, count)| before.get(*name) != Some(count))
         .map(|(&name, _)| name)
         .collect();
-    assert_eq!(
-        new,
-        ["Object::setCustomIndicatorColor"]
-    );
+    assert!(new.is_empty(), "{new:?}");
     // `aiGuardPosition` is ported (`doNamedGuard`): a unit with no AI is given no order.
 }

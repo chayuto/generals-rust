@@ -57,6 +57,8 @@ pub struct SpecialPowerReadyTimer {
 pub struct Player {
     pub index: PlayerIndex,
     pub template_name_key: Option<NameKeyType>,
+    /// `getPlayerTemplate()->getBeaconTemplate()`; empty without a template.
+    pub beacon_template: String,
     pub display_name: Vec<u16>,
     pub name: String,
     pub name_key: NameKeyType,
@@ -313,6 +315,7 @@ impl Player {
         Self {
             index,
             template_name_key: None,
+            beacon_template: String::new(),
             display_name: Vec::new(),
             name: String::new(),
             name_key: NameKeyType::default(),
@@ -453,6 +456,7 @@ impl Player {
         }
         self.score_keeper.reset(self.index);
         self.template_name_key = template.map(PlayerTemplate::name_key);
+        self.beacon_template = template.map_or_else(String::new, |t| t.beacon_template().to_owned());
         self.playable_side = template.is_some_and(|t| t.is_playable_side() != FALSE);
 
         self.reset_rank(template, env);

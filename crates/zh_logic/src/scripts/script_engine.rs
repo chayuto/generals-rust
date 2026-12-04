@@ -130,6 +130,12 @@ pub enum ScriptStateChange<'a> {
     RankLevelLimit(Int),
     /// `doNamedSetBoobytrapped` for one victim: the template of the charge and the victim.
     BoobyTrap(&'a str, ObjectId),
+    /// `Object::setCustomIndicatorColor` (`doNamedCustomColor`).
+    IndicatorColor(ObjectId, Int),
+    /// `ScriptActions::deleteAllUnmanned`: every object disabled as unmanned is destroyed.
+    DeleteAllUnmanned,
+    /// `doSetCaveIndex`: `CaveInterface::tryToSetCaveIndex` of the first cave module.
+    CaveIndex(ObjectId, Int),
 }
 
 /// Calls into the client and the game flow.
@@ -618,7 +624,7 @@ pub trait ScriptWorld {
         all: bool,
     ) -> bool;
 
-    // Not ported.
+    // Conditions the host answers.
 
     /// `ScriptConditions::evaluateTeamIsContained`.
     fn team_is_contained(&mut self, found: Option<ScriptTeamId>, team: &Parameter, all: bool)

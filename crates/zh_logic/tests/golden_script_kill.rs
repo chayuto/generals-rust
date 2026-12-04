@@ -35,6 +35,7 @@ const INI: &str = "PlayerTemplate FactionCivilian\n  Side = Civilian\nEnd\n\
 PlayerTemplate FactionAmerica\n  Side = America\nEnd\n\
 Object ScUnit\n  KindOf = INFANTRY SELECTABLE\n  Body = ActiveBody B\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n\
 Object ScTank\n  KindOf = VEHICLE SELECTABLE\n  Body = ActiveBody B\n    MaxHealth = 350\n    InitialHealth = 200\n  End\nEnd\n\
+Object ScAi\n  KindOf = INFANTRY SELECTABLE\n  Body = ActiveBody B\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = AIUpdateInterface ModuleTag_AI\n  End\nEnd\n\
 Object ScTech\n  KindOf = STRUCTURE TECH_BUILDING\n  Body = ActiveBody B\n    MaxHealth = 500\n    InitialHealth = 500\n  End\nEnd\n";
 
 struct Game {
@@ -265,11 +266,50 @@ fn kills_and_removals_match_the_reference() {
     // Creating copies an indicator colour, which has no port; the actions under test
     // tally nothing.
     assert!(
-        g.scripts
-            .unported
-            .keys()
-            .all(|&call| call == "Object::setCustomIndicatorColor"),
+        g.scripts.unported.is_empty(),
         "unported: {:?}",
         g.scripts.unported
     );
+}
+
+/// `TEAM_FACE_NAMED` (`doTeamFaceNamed`) orders each member with AI to face the named object, and
+/// `DELETE_ALL_UNMANNED` (`ScriptActions::deleteAllUnmanned`) destroys what is disabled as
+/// unmanned. Neither is in the vectors.
+#[test]
+fn face_named_and_delete_unmanned() {
+    use zh_logic::rules::disabled_types::DisabledType;
+    let mut g = game();
+    g.make(&["walker", "ScAi", "teamAlpha"]);
+    g.make(&["mark", "ScUnit", "teamBravo"]);
+    g.make(&["bystander", "ScUnit", "teamBravo"]);
+    let slot = |g: &Game, i: usize| g.sim.find_object(g.objects[i]).expect("object");
+    let walker = slot(&g, 0);
+    let ai = |g: &Game| {
+        g.sim
+            .object(walker)
+            .and_then(|o| o.ai_slot)
+            .expect("the walker has AI")
+    };
+    let _ = ai(&g);
+    // A new unit idles; facing an object is an order.
+    let idle = |g: &mut Game| {
+        let module = ai(g);
+        g.sim
+            .resident_state_mut(module)
+            .and_then(|a| a.downcast_mut::<zh_logic::modules::update::ai_update::AiUpdate>())
+            .map(|a| a.is_idle())
+    };
+    assert_eq!(idle(&mut g), Some(TRUE));
+    g.run(at::TEAM_FACE_NAMED, &["teamAlpha", "mark"]);
+    assert_eq!(idle(&mut g), Some(FALSE), "the walker was given an order");
+    // An unknown object, or an unknown team, orders nothing and counts nothing.
+    assert!(g.scripts.unported.is_empty(), "{:?}", g.scripts.unported);
+
+    let marked = slot(&g, 1);
+    g.sim.set_disabled(marked, DisabledType::Unmanned);
+    g.run(at::DELETE_ALL_UNMANNED, &[]);
+    g.sweep();
+    assert!(g.sim.find_object(g.objects[1]).is_none(), "unmanned is gone");
+    assert!(g.sim.find_object(g.objects[2]).is_some(), "the others stay");
+    assert!(g.sim.find_object(g.objects[0]).is_some());
 }

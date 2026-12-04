@@ -15,7 +15,7 @@ use zh_common::types::{Bool, Int, ObjectId, UnsignedInt};
 
 use crate::ai::ai_player;
 use crate::gamelogic::command_target::{
-    dispatch_game_command, select_at_start, CommandGame, CommandState,
+    dispatch_game_command, select_at_start, CommandGame, CommandPlayers, CommandState,
 };
 use crate::gamelogic::frame::{run_frame, FrameSeams};
 use crate::gamelogic::game_crc::{crc_due, game_crc, CrcStrings, GameCrc, GameCrcError};
@@ -204,6 +204,10 @@ impl FrameSeams for Seams<'_, '_> {
                 if message.is_delivered() {
                     let game = CommandGame {
                         scripts: &mut self.scripts.engine,
+                        players: Some(CommandPlayers {
+                            teams: &mut *self.teams,
+                            templates: &self.stores.player_templates,
+                        }),
                     };
                     dispatch_game_command(sim, game, self.commands, &message);
                 }
@@ -214,6 +218,10 @@ impl FrameSeams for Seams<'_, '_> {
             if message.is_delivered() {
                 let game = CommandGame {
                     scripts: &mut self.scripts.engine,
+                    players: Some(CommandPlayers {
+                        teams: &mut *self.teams,
+                        templates: &self.stores.player_templates,
+                    }),
                 };
                 dispatch_game_command(sim, game, self.commands, &message);
             }

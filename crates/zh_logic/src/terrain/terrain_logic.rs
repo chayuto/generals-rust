@@ -2,7 +2,7 @@
 //! `W3DTerrainLogic.cpp`: map loading, extents, heights, waypoints, water,
 //! terrain flattening and craters, and the snapshot.
 //!
-//! Seams, each a callee that is not ported:
+//! Seams, each a callee in another module (the pathfinder implements the first and the third):
 //! - [`ElevatedLayers`]: the pathfinder's wall and the bridges.
 //! - [`WaterGrid`]: the client's deformable water mesh.
 //! - [`TerrainEffects`]: pathfind recalculation and water damage.

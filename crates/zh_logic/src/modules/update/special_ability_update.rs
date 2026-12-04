@@ -5,7 +5,7 @@
 //! Golden test: `crates/zh_logic/tests/golden_pkt368_314_ability.rs`.
 //!
 //! A unit's targeted ability: approach, face, unpack, prepare, trigger, pack.
-//! `AIUpdateInterface` is unported: the module orders it through
+//! The module orders `AIUpdateInterface` through
 //! [`crate::modules::module::AiUpdateFacet`] and reads `isIdle`/`isMoving` back.
 //! Sounds, EVA lines, radar events, lasers, particle systems and drawable
 //! effects go to [`crate::sim::ClientSink`] as [`AbilityFeedback`].

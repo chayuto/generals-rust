@@ -15,9 +15,8 @@
 //! `ai_update/path_follow.rs`, asking allies aside in `allies.rs`, blocking and
 //! collisions in `collision.rs` (S9; golden test `tests/golden_s9_path_follow.rs`).
 //!
-//! Turrets: [`turrets`]. Not here: mood targets (S12); the derived AI classes (S15, S17,
-//! S18; the dozer and worker are in `dozer_ai_update.rs` and
-//! `worker_ai_update.rs`, see [`DerivedAi`]); groups and command buttons.
+//! Turrets: [`turrets`]. Mood targets are in `ai_update/mood_target.rs`, the derived AI
+//! classes beside it (see [`DerivedAi`]), groups and command buttons in `ai/`.
 
 use crate::modules::module::JetAiState;
 use crate::object::weapon_queries;
@@ -379,6 +378,8 @@ pub enum AiCall {
     BeginAssault(Option<ObjectId>),
     /// `setPathExtraDistance`.
     SetPathExtraDistance(Real),
+    /// `setDesiredSpeed`.
+    SetDesiredSpeed(Real),
 }
 
 /// The command entry of a resident AI module.
@@ -909,7 +910,7 @@ impl AiUpdate {
         version: XferVersion,
     ) -> Result<(), XferError> {
         // The flight deck builds its spaces and runways before it loads over them,
-        // which has no port: its members are written only.
+        // which the load does not do: its members are written only.
         if xfer.mode() == XferMode::Load && matches!(self.derived, DerivedAi::FlightDeck(_)) {
             return Err(XferError::InvalidParameters);
         }
@@ -2829,6 +2830,7 @@ pub fn execute(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
         }
         AiCall::SetAllowedToChase(allow) => ai(sim, ctx).allowed_to_chase = *allow,
         AiCall::SetPathExtraDistance(distance) => ai(sim, ctx).path_extra_distance = *distance,
+        AiCall::SetDesiredSpeed(speed) => ai(sim, ctx).desired_speed = *speed,
         AiCall::BeginAssault(target) => assault_transport_ai_update::begin_assault(sim, ctx, *target),
         AiCall::QuickExit(path) => {
             let locked = ai(sim, ctx).machine.locked;

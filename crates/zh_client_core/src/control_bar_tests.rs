@@ -225,11 +225,15 @@ fn enemy_selection_shows_no_commands_but_a_neutral_garrison_shows_its_inventory(
 #[test]
 fn beacon_and_ocl_timer_contexts() {
     let mut w = World::new();
-    w.add_object(1, "").is_beacon = true;
+    let beacon = w.add_object(1, "");
+    beacon.is_beacon = true;
+    beacon.caption = "Meet at the bridge".to_owned();
     w.select(&[1]);
     let bar = evaluated(&mut w);
     assert_eq!(bar.context, ControlBarContext::Beacon);
     assert!(bar.beacon.shown);
+    // `populateBeacon` fills the entry with the drawable's caption.
+    assert_eq!(bar.beacon.text, "Meet at the bridge");
     // an object with an OCL update shows the timer, before its command set
     let o = w.add_object(2, "Set");
     o.has_ocl_update = true;
