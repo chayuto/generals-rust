@@ -153,6 +153,25 @@ def order_hit(frame, location, internal_dict):
             extra = [allow_frame.EvaluateExpression(e).GetValueAsSigned() for e in (
                 "(int)objOther->m_privateStatus", "(int)objOther->isEffectivelyDead()", "(int)objOther->isOffMap()", "(int)objOther->m_team->m_id")]
             ORDER.append(allow_frame.GetFunctionName().split("(")[0] + " privateStatus %d effectivelyDead %d offMap %d team %d" % tuple(extra))
+            if os.environ.get("ZH_ALLOW_RELATION") and "LiveMapEnemies" in allow_frame.GetFunctionName():
+                # How the filter's object sees `ZH_ALLOW_ID`, layer by layer (`Object`,
+                # `Team` and `Player::getRelationship`), and the overrides each layer has.
+                me, it = "this->m_obj", "objOther"
+                exprs = (
+                    "(int)%s->m_id" % me, "(int)%s->m_team->m_id" % me,
+                    "(int)%s->m_team->getControllingPlayer()->getPlayerIndex()" % me,
+                    "(int)%s->m_team->getControllingPlayer()->getPlayerIndex()" % it,
+                    "(int)%s->getIsUndetectedDefector()" % me, "(int)%s->getIsUndetectedDefector()" % it,
+                    "(int)%s->getRelationship(%s)" % (me, it),
+                    "(int)%s->m_team->getRelationship(%s->m_team)" % (me, it),
+                    "(int)%s->m_team->getControllingPlayer()->getRelationship(%s->m_team)" % (me, it),
+                    "(int)%s->m_team->m_teamRelations->m_map.size()" % me,
+                    "(int)%s->m_team->m_playerRelations->m_map.size()" % me,
+                    "(int)%s->m_team->getControllingPlayer()->m_teamRelations->m_map.size()" % me,
+                    "(int)%s->m_team->getControllingPlayer()->m_playerRelations->m_map.size()" % me)
+                ORDER.append("  relation me %d team %d player %d otherPlayer %d defector %d/%d object %d team %d player %d"
+                             " overrides team %d/%d player %d/%d" % tuple(
+                                 allow_frame.EvaluateExpression(e).GetValueAsSigned() for e in exprs))
         return False
     if name.startswith("AttackPriorityInfo::getPriority"):
         # The template asked about (x1) and the set's name, in the order the candidates come.
