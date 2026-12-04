@@ -2946,16 +2946,20 @@ pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
                 || OPEN_CONTAIN.contains(&module)
         }
         // Empty: PoisonedBehavior.h:75, AutoHealBehavior.h:132,
-        // BaseRegenerateUpdate.h:75, OpenContain.h:124.
+        // BaseRegenerateUpdate.h:75, FlammableUpdate.h:94, OpenContain.h:124.
         "onBodyDamageStateChange" => {
-            matches!(module, "PoisonedBehavior" | "AutoHealBehavior" | "BaseRegenerateUpdate")
-                || OPEN_CONTAIN.contains(&module)
+            matches!(
+                module,
+                "PoisonedBehavior" | "AutoHealBehavior" | "BaseRegenerateUpdate" | "FlammableUpdate"
+            ) || OPEN_CONTAIN.contains(&module)
         }
         // PoisonedBehavior deals itself DAMAGE_UNRESISTABLE, which its `onDamage`
         // ignores; FlammableUpdate's own flame damage is applied to it afterwards
-        // (`attempt_damage_watching`); OpenContain.h:122 is empty.
+        // (`attempt_damage_watching`); OpenContain.h:122 is empty. AutoHealBehavior
+        // executes only in its own update, and its `onDamage` only sets its wake
+        // frame, which the update's return replaces.
         "onDamage" => {
-            matches!(module, "PoisonedBehavior" | "FlammableUpdate")
+            matches!(module, "PoisonedBehavior" | "FlammableUpdate" | "AutoHealBehavior")
                 || OPEN_CONTAIN.contains(&module)
         }
         // OpenContain.h:104 is empty and a body has none; TechBuildingBehavior's own
@@ -2966,6 +2970,12 @@ pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
                 || module.ends_with("Body")
                 || OPEN_CONTAIN.contains(&module)
         }
+        // Only an `AutoHealBehavior` stops healing.
+        "stopHealing" => module != "AutoHealBehavior",
+        // The helper refused is the one healing its object's subdual damage: the
+        // amount is negative, which `notifySubdualDamage` ignores
+        // (SubdualDamageHelper.cpp:81).
+        "notifySubdualDamage" => module == "SubdualDamageHelper",
         // BattleBusSlowDeathBehavior kills its object with DEATH_EXTRA_4, which its own
         // die mux excludes (BattleBusSlowDeathBehavior.cpp:253).
         "isDieApplicable" => module == "BattleBusSlowDeathBehavior",
@@ -9056,7 +9066,7 @@ impl SimApi for SimContext {
     fn stop_auto_healing(&mut self, owner: ObjectSlot) {
         for ms in self.behavior_slots(owner) {
             let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("stopHealing"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_auto_heal_mut() {
                     f.stop_healing(sim, ctx);
                     handled = true;
@@ -9332,7 +9342,7 @@ impl SimApi for SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("notifySubdualDamage"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.notify_subdual_damage(sim, ctx, amount);
             }
