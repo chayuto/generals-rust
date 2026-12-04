@@ -36,9 +36,10 @@ use crate::shell_menus::{Overlay, ScoreRow, ShellData, ShellEvent};
 use crate::skirmish::SkirmishSetup;
 use crate::{map_cache, render};
 
-/// Logic frames the program waits after the victory conditions decide, before the score screen
-/// (three seconds at the logic's 30 a second).
-pub const GAME_OVER_DELAY_FRAMES: u32 = 90;
+/// Logic frames the program waits after the victory conditions decide, before it ends the game
+/// itself, for a game whose scripts never do: the `MultiplayerScripts.scb` scripts raise the
+/// window and the end game timer well within it (thirty seconds at the logic's 30 a second).
+pub const GAME_OVER_DELAY_FRAMES: u32 = 900;
 
 /// The game and the menus.
 pub struct Program<'a> {
@@ -550,6 +551,13 @@ impl<'a> Program<'a> {
                 if game.logic.session.state.scripts.exit_requested {
                     self.end_game();
                 }
+                return Ok(!self.quit);
+            }
+            // A skirmish ends as a mission does: the multiplayer scripts' `VICTORY` and `DEFEAT`
+            // (raised by the victory conditions) put the window up and start the end game timer,
+            // which exits the game.
+            if game.logic.session.state.scripts.exit_requested {
+                self.end_game();
                 return Ok(!self.quit);
             }
             if let Some(sim) = game.logic.sim() {
