@@ -14,6 +14,7 @@ mod pathfind_map;
 mod player_commands;
 mod player_update;
 mod production;
+mod misc_ops;
 mod object_lifecycle;
 mod module_dispatch;
 mod players_teams;
@@ -3531,29 +3532,6 @@ impl SimContext {
             client: Box::new(NoopClientSink),
             paths: Box::new(NoPathServices),
             ai_seams: crate::ai::seams::shared(crate::ai::seams::CountedNoAiSeams::default()),
-        }
-    }
-
-    /// `AIUpdateInterface::setAttitude`.
-    pub(crate) fn write_ai_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        obj.ai_attitude = attitude;
-        let Some(ai_ms) = obj.ai_slot else {
-            return;
-        };
-        if let Some(ai) = self
-            .resident_state_mut(ai_ms)
-            .and_then(|state| state.downcast_mut::<AiUpdate>())
-        {
-            ai.attitude = attitude;
-        } else if !self.world.modules.is_executing(ai_ms) {
-            let _ = self.dispatch_module(ai_ms, |m, _, _| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_attitude(attitude);
-                }
-            });
         }
     }
 
