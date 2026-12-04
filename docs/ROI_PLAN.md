@@ -201,6 +201,35 @@ real recordings. No game window is used. Check that each scripted game runs to i
 orders took effect (the object list changes as ordered). 8 to 12 such scripts, each run
 over several maps and seeds, close Gate 0's corpus item.
 
+Built (2026-12-04): `tests/cpp_harness/gen_orders.py` (`list`, `record`, `compare`,
+`effects`; self-test `scripts/test_gen_orders.py`). Game `i` of a seed plays script
+`i mod 10` (`build`, `train`, `infantry`, `garrison`, `attack_move`, `attack_object`,
+`power`, `groups`, `sell`, `combined`), the human a faction dealt from a deck, on a map
+dealt from the 61, against one to three easy or medium computers. A stock start dump
+(`gen_game_start.cpp`, `ZH_DUMP_ORDERS=1`) lists the human's objects, command buttons,
+special powers, what its structures train and the garrisonable buildings; the first
+orders go in, a stock run to frame 2700 (`gen_game_crc.cpp`, `ZH_WHO=only`: owners and
+holders, no hashing) finds the new barracks, power plant and workers, the second orders
+go in, a run to 4500 finds the trained infantry, and the last orders go in. The record
+run adds `ZH_WHO=1` rows, from which `effects` checks each order (structure built, units
+trained, at the rally point, inside the building, closer to the target, power's objects
+made, group at its goal, structure sold). The orders use the corpus's message shapes,
+and the replay keeps the base replay's camera and CRC messages but not its human orders.
+Files are `docs/golden_vectors/generated_orders/<game>.json`: the rows, the orders and
+the effects, so `compare` rebuilds the replay with no stock run (`ZH_GEN_DIR`,
+`ZH_GEN_REPLAYS` in `golden_game_crc_long.rs`). China, GLA and the toxin and demolition
+generals start with no power a rank 1 player can use, so the `power` and `combined`
+scripts deal from the other eight factions. A game takes about 70 seconds of stock time.
+The first batch, `--count 24 --seed 1` (`generated_orders/RESULTS.txt`), took about 30
+minutes of stock time in pieces of six. Of the orders, 63 of 70 took effect. Seven did not.
+Two `garrison` games had no civilian building on the map. Two `garrison` orders into a
+`QuonsetHut01` and a `WoodTower` were never obeyed. One `build` order lost a superweapon
+general's barracks. The spy drone and two emergency repairs made no new object, so their
+effect is unconfirmed. On the port, 19 games match to the end. The other five first differ
+at: o1_003 frame 6500 (objects, seed, pathfinder); o1_009 9200 (objects, seed, partition,
+pathfinder); o1_010 10400 (pathfinder); o1_014 8100 (objects, partition, pathfinder); and
+o1_020 7700 (objects, pathfinder).
+
 ## When Stage 1 is done
 
 - At least 200 generated games and every scripted-order game match the stock CRC over their
