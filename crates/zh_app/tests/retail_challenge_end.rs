@@ -20,7 +20,7 @@ fn shown(p: &Program, name: &str) -> bool {
 
 #[test]
 fn a_challenge_mission_ends_on_the_generals_portrait_page() {
-    let Ok(retail) = Retail::open() else {
+    let Ok(mut retail) = Retail::open() else {
         zh_common::retail_skip!("the game is not installed");
         return;
     };
@@ -28,6 +28,9 @@ fn a_challenge_mission_ends_on_the_generals_portrait_page() {
         eprintln!("skipped: no GPU adapter");
         return;
     };
+    // Sound on a null output: the menu sound counts what it was asked to play.
+    retail.audio.enabled = true;
+    retail.audio.null_output = true;
     let loader = retail.loader();
     let manager = CampaignManager::new(&loader.stores.client.campaigns);
     let campaign = manager
@@ -44,6 +47,7 @@ fn a_challenge_mission_ends_on_the_generals_portrait_page() {
     drop(loader);
     let user = std::env::temp_dir().join(format!("zh_end_challenge_{}", std::process::id()));
     std::fs::create_dir_all(&user).unwrap();
+    let mut played: Vec<String> = Vec::new();
     for victorious in [true, false] {
         let renderer = if victorious {
             &renderer
@@ -75,6 +79,20 @@ fn a_challenge_mission_ends_on_the_generals_portrait_page() {
         assert!(shown(&p, "BigPortrait"), "the general's portrait is up");
         assert!(shown(&p, "GeneralRemarks"));
         assert!(!shown(&p, "GadgetParent"), "the statistics give way");
+        // The general's win sound after a win, his loss sound after a loss
+        // (`general->getWinSound()` / `getLossSound()`).
+        let sounds: Vec<&String> = p
+            .seen
+            .iter()
+            .filter_map(|e| match e {
+                zh_app::shell_menus::ShellEvent::PlaySound(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sounds.len(), 1, "one sound: {sounds:?}");
+        played.push(sounds[0].clone());
+        let menu = p.menu_sound.as_ref().expect("the menu sound opened");
+        assert_eq!(menu.manager.stats.requested, 1, "{:?}", menu.manager.stats);
         if let Ok(dir) = std::env::var("ZH_END_OUT") {
             let page = p
                 .frame(SIZE.0, SIZE.1, |scene, extras| {
@@ -92,4 +110,9 @@ fn a_challenge_mission_ends_on_the_generals_portrait_page() {
         }
     }
     std::fs::remove_dir_all(&user).ok();
+    // The win sound and the loss sound are the general's two different ones.
+    assert!(
+        !played[0].is_empty() && !played[1].is_empty() && played[0] != played[1],
+        "{played:?}"
+    );
 }

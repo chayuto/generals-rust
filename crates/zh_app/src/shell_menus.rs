@@ -74,6 +74,8 @@ pub enum ShellEvent {
     ContinueCampaign,
     /// The score screen's OK: `setCampaign( "" )`.
     LeaveCampaign,
+    /// An audio event of a menu (`TheAudio->addAudioEvent`).
+    PlaySound(String),
     /// The save screen's save: the game is saved under this name (`TheGameState->saveGame`).
     SaveGame(String),
     /// The load screen's load: the saved game at this path (`TheGameState->loadGame`).
@@ -1567,10 +1569,20 @@ fn challenge_win_loss(h: &mut Host, mgr: &mut WindowManager, general: usize, vic
         return;
     };
     let persona = &info.persona;
-    let (image, remarks_label, header_label) = if victorious {
-        (&persona.image_defeated, &persona.str_defeated, "GUI:ChallengeWinText")
+    let (image, remarks_label, header_label, sound) = if victorious {
+        (
+            &persona.image_defeated,
+            &persona.str_defeated,
+            "GUI:ChallengeWinText",
+            persona.str_win_sound.clone(),
+        )
     } else {
-        (&persona.image_victorious, &persona.str_victorious, "GUI:ChallengeLossText")
+        (
+            &persona.image_victorious,
+            &persona.str_victorious,
+            "GUI:ChallengeLossText",
+            persona.str_loss_sound.clone(),
+        )
     };
     let (image, remarks) = (image.clone(), h.data.text.text(remarks_label));
     // `%s` (or `%ls`) of the header is the general's name.
@@ -1597,6 +1609,8 @@ fn challenge_win_loss(h: &mut Host, mgr: &mut WindowManager, general: usize, vic
     }
     h.set_text_of(mgr, &format!("{SCORE}:ChallengeWinLossText"), &header);
     h.set_text_of(mgr, &format!("{SCORE}:GeneralRemarks"), &remarks);
+    // The general's win sound after a win, his loss sound after a loss.
+    h.cmds.push(Cmd::Event(ShellEvent::PlaySound(sound)));
 }
 
 /// `ScoreScreenSystem`.

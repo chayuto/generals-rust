@@ -88,6 +88,11 @@ pub struct Program<'a> {
     movie_output: Option<zh_audio::AudioOutput>,
     /// The speech volume the movies follow (`AudioSettings`).
     speech_volume: f32,
+    /// The audio INI stores, until the first menu sound builds the manager from them.
+    menu_audio: Option<crate::sound::AudioData>,
+    /// The sound the menus play (`TheAudio->addAudioEvent` outside a game), opened on the first
+    /// event when sound is on.
+    pub menu_sound: Option<crate::sound::AppSound>,
 }
 
 /// The scene a menu frame is drawn over: nothing.
@@ -243,6 +248,14 @@ impl<'a> Program<'a> {
             movies: Some(movies),
             movie_output: None,
             speech_volume,
+            menu_audio: Some(crate::sound::AudioData {
+                settings: loader.stores.client.audio_settings.clone(),
+                misc: loader.stores.client.misc_audio.clone(),
+                events: loader.stores.client.audio_events.clone(),
+                track_names: loader.stores.client.track_names.clone(),
+                eva: loader.stores.client.eva_events.clone(),
+            }),
+            menu_sound: None,
             blank: Blank {
                 mesh: Default::default(),
                 atlas: Image {
@@ -340,6 +353,51 @@ impl<'a> Program<'a> {
         if !movies.is_busy() && self.movie_output.is_some() {
             movies.audio = None;
             self.movie_output = None;
+        }
+    }
+
+    /// `TheAudio->addAudioEvent( &AudioEventRTS( name ) )` from a menu: the event plays on the
+    /// menu sound, which opens on the first one (nothing plays with sound off).
+    fn play_menu_sound(&mut self, name: &str) {
+        if !self.retail.audio.enabled || name.is_empty() {
+            return;
+        }
+        if self.menu_sound.is_none() {
+            let Some(data) = self.menu_audio.take() else {
+                return;
+            };
+            let output = if self.retail.audio.null_output {
+                Ok(zh_audio::AudioOutput::null(44100))
+            } else {
+                zh_audio::AudioOutput::open()
+            };
+            match output {
+                Ok(output) => {
+                    self.menu_sound = Some(crate::sound::AppSound::new(
+                        data,
+                        std::sync::Arc::clone(&self.retail.fs),
+                        output,
+                        &self.retail.audio,
+                        1,
+                    ));
+                }
+                Err(e) => eprintln!("zh-app: no sound for the menus: {e}"),
+            }
+        }
+        if let Some(sound) = self.menu_sound.as_mut() {
+            sound
+                .manager
+                .add_audio_event(&zh_audio::AudioEventRTS::new(name));
+            // `TheAudio->update()`: the event starts now.
+            sound.manager.update(0.0, &|_| None);
+        }
+    }
+
+    /// One client frame of the menus' sound (a finished event frees its channel).
+    fn update_menu_sound(&mut self, dt: f32) {
+        if let Some(sound) = self.menu_sound.as_mut() {
+            sound.manager.update(dt * 1000.0, &|_| None);
+            sound.output.advance_null(dt);
         }
     }
 
@@ -448,6 +506,7 @@ impl<'a> Program<'a> {
     /// One client frame.
     pub fn tick(&mut self, dt: f32) -> Result<bool, String> {
         self.update_movies(dt);
+        self.update_menu_sound(dt);
         self.shell.update(dt);
         self.take_events();
         self.tick_briefing(dt);
@@ -518,6 +577,7 @@ impl<'a> Program<'a> {
             self.seen.push(e.clone());
             match e {
                 ShellEvent::Quit => self.quit = true,
+                ShellEvent::PlaySound(name) => self.play_menu_sound(&name),
                 ShellEvent::StartSkirmish(setup) => {
                     if let Err(m) = self.start(setup) {
                         eprintln!("zh-app: {m}");
