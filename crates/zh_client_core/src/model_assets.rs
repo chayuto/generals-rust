@@ -14,6 +14,7 @@ use zh_assets::w3d::objects::HLod;
 use zh_assets::w3d::{self, Object};
 
 use crate::mesh_prep::{prepare, PreparedMesh};
+use crate::w3d_emitter::EmitterDef;
 
 /// `RenderObjClass::Class_ID` of the kinds a model holds.
 pub const CLASSID_MESH: i32 = 0;
@@ -27,7 +28,9 @@ pub const CLASSID_OBBOX: i32 = 27;
 #[derive(Clone)]
 pub enum Plain {
     Mesh(Arc<PreparedMesh>),
-    /// A collision box, a particle emitter or a null object: only its class is kept.
+    /// A particle emitter with something to emit; its class is [`CLASSID_PARTICLEEMITTER`].
+    Emitter(Arc<EmitterDef>),
+    /// A collision box, an emitter with nothing to emit or a null object: only its class is kept.
     Other(i32),
 }
 
@@ -35,6 +38,7 @@ impl Plain {
     pub fn class_id(&self) -> i32 {
         match self {
             Plain::Mesh(_) => CLASSID_MESH,
+            Plain::Emitter(_) => CLASSID_PARTICLEEMITTER,
             Plain::Other(c) => *c,
         }
     }
@@ -94,9 +98,11 @@ impl ModelAssets {
                         .or_insert(Plain::Other(class));
                 }
                 Object::Emitter(e) => {
-                    self.plain
-                        .entry(lower(&e.name))
-                        .or_insert(Plain::Other(CLASSID_PARTICLEEMITTER));
+                    let plain = EmitterDef::from_w3d(&e).map_or(
+                        Plain::Other(CLASSID_PARTICLEEMITTER),
+                        |def| Plain::Emitter(Arc::new(def)),
+                    );
+                    self.plain.entry(lower(&e.name)).or_insert(plain);
                 }
                 Object::HLod(hlod) => {
                     self.hlods.entry(lower(&hlod.name)).or_insert(hlod);

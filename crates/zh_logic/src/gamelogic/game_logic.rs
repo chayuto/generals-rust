@@ -1134,6 +1134,31 @@ pub fn sync_teams(sim: &mut SimContext, teams: &TeamFactory) {
 }
 
 impl GameStart {
+    /// Runs one script action now, as the script engine does for the actions of a script that
+    /// fired (`ScriptEngine::executeActions`): the engine's own state, the sim and the teams
+    /// are the game's. For an action a mission's scripts would take, such as `VICTORY`.
+    pub fn execute_script_action(&mut self, action: &mut crate::scripts::ScriptAction) {
+        let Self {
+            sim,
+            stores,
+            teams,
+            scripts,
+            named_objects,
+            waypoints,
+            ..
+        } = self;
+        scripts.with_world(
+            sim,
+            ScriptGame {
+                teams,
+                stores,
+                waypoints,
+                named_objects,
+            },
+            |engine, world| engine.execute_action(world, action),
+        );
+    }
+
     /// The end of `startNewGame` in a replay: the observer is watched, so
     /// `<Local Player>` is the observer.
     pub fn watch_as_observer(&mut self) {

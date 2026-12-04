@@ -1325,6 +1325,11 @@ pub trait SpecialPowerFacet {
     fn get_percent_ready(&self, _sim: &mut dyn SimApi, _ctx: ModuleContext) -> Real {
         0.0
     }
+    /// `getPercentReady` for a reader that cannot change the world: the value the
+    /// call above returns, without starting the player's timer of a shared power.
+    fn percent_ready_peek(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Real {
+        0.0
+    }
     fn get_ready_frame(&self, sim: &mut dyn SimApi, ctx: ModuleContext) -> UnsignedInt;
     fn get_raw_ready_frame(&self) -> UnsignedInt;
     fn get_power_name(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> String {

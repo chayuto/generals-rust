@@ -343,6 +343,41 @@ impl LiveClient {
         }
     }
 
+    /// The models the drawable names in its current states and that did not load
+    /// (`Create_Render_Obj` returned none): an asset missing from the archives, or one the reader
+    /// fails on. A module with no model named, or no `W3DModelDraw` at all (`W3DDefaultDraw`,
+    /// which draws nothing), is not listed; neither is a model that loads as a box or an emitter
+    /// (the reference makes those render objects, and they have no mesh to draw).
+    pub fn missing_models(
+        &self,
+        sim: &SimContext,
+        id: ObjectId,
+        assets: &mut ModelAssets,
+    ) -> Vec<String> {
+        let world = &sim.world;
+        let (Some(rec), Some(drawable)) = (
+            world.objects.slot_by_id(id).and_then(|s| world.objects.get(s)),
+            self.drawables.get(id),
+        ) else {
+            return Vec::new();
+        };
+        let template = rec.thing.get_template(&sim.rules.thing_factory);
+        drawable
+            .modules
+            .iter()
+            .zip(draw_specs(&sim.rules, template).map(|(_, s)| s))
+            .filter_map(|(m, spec)| {
+                let name = &spec.state(m.state.cur()?).model_name;
+                if m.render != RenderKind::None || name.is_empty() {
+                    return None;
+                }
+                let key = name.to_ascii_lowercase();
+                let loads = assets.hlod(&key).is_some() || assets.plain(&key).is_some();
+                (!loads).then(|| name.clone())
+            })
+            .collect()
+    }
+
     /// The triangles of each draw module of an object's drawable at its current state, in
     /// draw module order. Empty without a drawable.
     pub fn object_draws(

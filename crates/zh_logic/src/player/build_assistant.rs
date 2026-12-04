@@ -6,6 +6,9 @@
 //!
 //! Also selling (`sellObject`, `update` and `Player::sellEverythingUnderTheSun`).
 //!
+//! Also `buildTiledLocations`, where a line of walls is laid out (the preview of the interface
+//! and the reference's own line build).
+//!
 //! Not ported: building along a line, a constructor that is not a dozer.
 //! A recorded human dozer order is not checked for legality: it passed on the
 //! machine that issued it.
@@ -209,23 +212,19 @@ pub fn build_object_now(
     angle: Real,
     player: PlayerIndex,
 ) -> Option<ObjectSlot> {
-    let (geometry, structure) = {
-        let template = cx
-            .sim
-            .rules
-            .thing_factory
-            .find_by_template_id_final(what.0 as u16)?;
-        (
-            template.get_template_geometry_info().clone(),
-            template.is_kind_of(KindOfType::Structure) != FALSE,
-        )
-    };
-    let (team, human) = cx
+    let geometry = cx
+        .sim
+        .rules
+        .thing_factory
+        .find_by_template_id_final(what.0 as u16)?
+        .get_template_geometry_info()
+        .clone();
+    let human = cx
         .sim
         .world
         .players
         .player(player)
-        .and_then(|p| Some((p.default_team?, p.player_type == PlayerType::Human)))?;
+        .map(|p| p.player_type == PlayerType::Human)?;
 
     clear_removable_for_construction(cx.sim, &geometry, pos, angle);
     // The computer gets to build even if something would not move.
@@ -240,12 +239,41 @@ pub fn build_object_now(
     if !moved && human {
         return None;
     }
+    build_instantly(cx, None, what, pos, angle, player)
+}
 
+/// The part of `buildObjectNow` that makes the object at once: a structure starts under
+/// construction and is completed in the same call, as the computer's script and the line
+/// builds do. `constructor` is the object that gave the order, the new object's producer.
+fn build_instantly(
+    cx: &mut BuildContext<'_>,
+    constructor: Option<ObjectSlot>,
+    what: ThingTemplateId,
+    pos: &Coord3D,
+    angle: Real,
+    player: PlayerIndex,
+) -> Option<ObjectSlot> {
+    let structure = cx
+        .sim
+        .rules
+        .thing_factory
+        .find_by_template_id_final(what.0 as u16)?
+        .is_kind_of(KindOfType::Structure)
+        != FALSE;
+    let team = match cx.sim.world.players.player(player).and_then(|p| p.default_team) {
+        Some(team) => team,
+        None => *cx.sim.world.player_default_teams.get(&player)?,
+    };
     let mut status = ObjectStatusMaskType::new();
     if structure {
         status.set(ObjectStatusType::UnderConstruction.as_i32(), 1);
     }
     let slot = cx.sim.factory_new_object_with_status(what, team, status);
+    if let Some(producer) = constructor.and_then(|c| cx.sim.world.objects.id_of(c)) {
+        if let Some(rec) = cx.sim.world.objects.get_mut(slot) {
+            rec.producer_id = producer;
+        }
+    }
     let mut ground = *pos;
     ground.z = cx.sim.terrain.get_ground_height(ground.x, ground.y, None);
     cx.sim.set_object_position(slot, &ground);
@@ -259,6 +287,45 @@ pub fn build_object_now(
     cx.sim.dispatch_on_build_complete(slot);
     cx.sim.handle_partition_cell_maintenance(slot);
     Some(slot)
+}
+
+/// `BuildAssistant::buildObjectLineNow`: objects of `what` end to end from `start` toward
+/// `end` (a wall), as many as `buildTiledLocations` finds room for, each made by
+/// `buildObjectNow` for `constructor`.
+pub fn build_object_line_now(
+    sim: &mut SimContext,
+    unported: &mut BTreeMap<&'static str, u32>,
+    constructor: ObjectSlot,
+    what: ThingTemplateId,
+    start: &Coord3D,
+    end: &Coord3D,
+    angle: Real,
+) -> Vec<ObjectSlot> {
+    let Some(template) = sim.rules.thing_factory.find_by_template_id_final(what.0 as u16) else {
+        return Vec::new();
+    };
+    // How big each object is, and the most the line may have.
+    let object_size = template.get_template_geometry_info().get_major_radius() * 2.0;
+    let max_objects = sim.rules.global_data.max_line_build_objects;
+    let extent = sim
+        .terrain
+        .terrain_logic()
+        .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+    let positions = build_tiled_locations(
+        sim,
+        what,
+        angle,
+        start,
+        end,
+        object_size,
+        max_objects,
+        Some(constructor),
+        &extent,
+    );
+    positions
+        .iter()
+        .filter_map(|pos| build_object_with_dozer(sim, unported, constructor, what, pos, angle))
+        .collect()
 }
 
 /// `buildObjectNow` with a constructor object, as `onDozerConstruct` calls it:
@@ -298,7 +365,27 @@ pub fn build_object_with_dozer(
     if !moved && human {
         return None;
     }
-    if sim.object_is_kind_of(dozer, KindOfType::Dozer) == FALSE || line_build {
+    if line_build {
+        // `isDozer( constructorObject ) && isLineBuildTemplate( what ) == FALSE` fails: the
+        // object is made at once, as with no constructor.
+        let mut named = Vec::new();
+        let pathfind_extent = sim
+            .terrain
+            .terrain_logic()
+            .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+        let mut cx = BuildContext {
+            sim,
+            named: &mut named,
+            unported,
+            pathfind_extent,
+            teams: None,
+            scripts: None,
+            stores: None,
+            waypoints: &[],
+        };
+        return build_instantly(&mut cx, Some(dozer), what, pos, angle, player);
+    }
+    if sim.object_is_kind_of(dozer, KindOfType::Dozer) == FALSE {
         *unported
             .entry("buildObjectNow by a builder that is not a dozer")
             .or_insert(0) += 1;
@@ -1186,4 +1273,55 @@ fn refund_sold_object(sim: &mut SimContext, slot: ObjectSlot) {
         (cost as Real * sim.rules.global_data.sell_percentage) as UnsignedInt
     };
     sim.deposit_player_money(team, value, FALSE);
+}
+
+/// `BuildAssistant::buildTiledLocations`: where the objects of a line build stand, from `start`
+/// toward `end`, `tiling_size` apart. The first is at `start`; the chain stops at the first
+/// place that is not legal, and has at most `max_tiles` places (at least the first one).
+pub fn build_tiled_locations(
+    sim: &SimContext,
+    what: ThingTemplateId,
+    angle: Real,
+    start: &Coord3D,
+    end: &Coord3D,
+    tiling_size: Real,
+    max_tiles: Int,
+    builder: Option<ObjectSlot>,
+    pathfind_extent: &Region3D,
+) -> Vec<Coord3D> {
+    use legal_options::*;
+    let mut placement = Coord3D::new(end.x - start.x, end.y - start.y, 0.0);
+    let length = placement.length();
+    let mut tiles_needed = (length / tiling_size) as Int + 1;
+    if tiles_needed > max_tiles {
+        tiles_needed = max_tiles;
+    }
+    let mut positions = vec![*start];
+    placement.normalize();
+    for i in 1..tiles_needed {
+        let mut pos = Coord3D::new(
+            placement.x * (tiling_size * i as Real) + start.x,
+            placement.y * (tiling_size * i as Real) + start.y,
+            0.0,
+        );
+        pos.z = sim.terrain.get_ground_height(pos.x, pos.y, None);
+        let query = PlacementQuery {
+            pos: &pos,
+            what,
+            angle,
+            options: USE_QUICK_PATHFIND
+                | TERRAIN_RESTRICTIONS
+                | CLEAR_PATH
+                | NO_OBJECT_OVERLAP
+                | SHROUD_REVEALED,
+            builder,
+            skirmish_ai: false,
+            pathfind_extent,
+        };
+        if is_location_legal_to_build(sim, &query) != LegalBuildCode::Ok {
+            break;
+        }
+        positions.push(pos);
+    }
+    positions
 }
