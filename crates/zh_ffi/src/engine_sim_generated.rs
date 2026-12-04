@@ -1689,6 +1689,9 @@ impl SimApi for EngineSim<'_> {
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         not_wired("ai_idle")
     }
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        not_wired("ai_cancel_all_dozer_tasks")
+    }
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         not_wired("ai_hunt")
     }

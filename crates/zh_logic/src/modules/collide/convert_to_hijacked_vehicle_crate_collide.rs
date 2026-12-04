@@ -151,6 +151,9 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
                 sim.ai_move_to_position(other, &pos, CommandSourceType::FromAi);
             }
             sim.ai_idle(other, CommandSourceType::FromAi);
+            // A dozer stops its tasks, so that the previous owner does not benefit from them
+            // (`ConvertToHijackedVehicleCrateCollide.cpp:173`).
+            sim.ai_cancel_all_dozer_tasks(other);
         }
 
         let target_vet = sim.object_veterancy_level(other);

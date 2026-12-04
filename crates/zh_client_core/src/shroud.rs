@@ -284,7 +284,7 @@ impl ShroudTracker {
             return DrawShroud::Hidden;
         };
         match sim.object_shroud_status(slot, player) {
-            ObjectShroud::Clear => {
+            ObjectShroud::Clear | ObjectShroud::PartialClear => {
                 let grid = &world.partition;
                 let all_clear = world.objects.get(slot).is_none_or(|rec| {
                     grid.object_cells(rec.id)
@@ -330,7 +330,10 @@ impl ShroudTracker {
                 continue;
             };
             alive.push(id);
-            if sim.object_shroud_status(slot, player) == ObjectShroud::Clear {
+            if matches!(
+                sim.object_shroud_status(slot, player),
+                ObjectShroud::Clear | ObjectShroud::PartialClear
+            ) {
                 self.clear_frame.insert(id, frame);
             }
         }

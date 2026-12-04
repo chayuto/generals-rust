@@ -91,7 +91,8 @@ fn shrouded_for_action(
     command: CommandSourceType,
 ) -> bool {
     command != CommandSourceType::FromScript
-        && shroud_for_human(sim, source, target).is_some_and(|s| s != ObjectShroud::Clear)
+        && shroud_for_human(sim, source, target)
+            .is_some_and(|s| !matches!(s, ObjectShroud::Clear | ObjectShroud::PartialClear))
 }
 
 /// Stealthed, and neither detected nor disguised.
