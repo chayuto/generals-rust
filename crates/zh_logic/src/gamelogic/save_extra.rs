@@ -33,8 +33,8 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// The fields follow in the order `save_extra` writes them; each version appends.
 /// Version 10 added the player and computer player members no `xfer` writes and the
 /// frame an object was last made or destroyed, and the copies of the production conditions;
-/// version 11 each object's cached heights.
-const VERSION: XferVersion = 11;
+/// version 11 each object's cached heights; version 12 the queued sequential scripts.
+const VERSION: XferVersion = 12;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -429,7 +429,13 @@ pub fn save_extra(
     // Version 11: each object's cached heights above the terrain and above the terrain
     // or water and which are valid (`Thing::m_cacheFlags`); a valid one outlives a
     // change of the ground.
-    xfer_altitude_caches(sim, x)
+    xfer_altitude_caches(sim, x)?;
+
+    // Version 12: the sequential scripts queued behind each chain's head, which
+    // `ScriptEngine::xfer` leaves out (a team's looping script queues itself again
+    // there, and a load without it ends the loop).
+    let mut chains = scripts.engine.sequential.clone();
+    scripts.engine.xfer_sequential_tails(&mut chains, x)
 }
 
 /// The count, then per object its id, flags, height above the terrain and height
@@ -771,6 +777,12 @@ pub fn load_extra(
     }
     if version >= 11 {
         xfer_altitude_caches(sim, x)?;
+    }
+    if version >= 12 {
+        let mut chains = std::mem::take(&mut scripts.engine.sequential);
+        let read = scripts.engine.xfer_sequential_tails(&mut chains, x);
+        scripts.engine.sequential = chains;
+        read?;
     }
     Ok(())
 }
