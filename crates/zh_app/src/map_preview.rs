@@ -11,10 +11,14 @@
 //!
 //! The thin frame round the window is drawn too ([`skinny_border`], `drawSkinnyBorder`).
 //!
-//! Not done: the supply and tech building markers the reference draws over the picture (they
-//! need the map's objects' `KINDOF_TECH_BUILDING` and `KINDOF_SUPPLY_SOURCE_ON_PREVIEW`, which
-//! the menus' map list does not look up), and the `UnknownMap` image for a map without a
-//! picture (a grey fill is drawn).
+//! The skirmish's preview also marks the map's tech buildings (the `TecBuilding` image) and
+//! supply sources (`Cash`) over the picture ([`marker_positions`], `positionAdditionalImages`);
+//! the map scan finds them from the kind flags of the objects' templates
+//! (`crate::map_cache::preview_markers`). The LAN options menu never calls
+//! `positionAdditionalImages`, so it shows none.
+//!
+//! Not done: the `UnknownMap` image for a map without a picture (a grey fill is drawn), and the
+//! tooltip over a marker (`MapSelectorTooltip`).
 
 use zh_client_core::window::WindowManager;
 
@@ -33,6 +37,38 @@ pub struct PreviewView {
     pub map: String,
     /// `m_extent.hi`: the map's size in world units.
     pub extent: (f32, f32),
+    /// `TheSupplyAndTechImageLocations.m_techPosList`: the top left corner of each tech building
+    /// marker (`SUPPLY_TECH_SIZE` square), relative to the window.
+    pub tech: Vec<(i32, i32)>,
+    /// `m_supplyPosList`, the same for the supply source markers.
+    pub supply: Vec<(i32, i32)>,
+}
+
+/// `SUPPLY_TECH_SIZE`: the edge of a marker in pixels.
+pub const SUPPLY_TECH_SIZE: i32 = 15;
+
+/// `positionAdditionalImages`: where the tech and supply markers go in a window of `size`
+/// showing `map`, as the top left corners relative to the window. The reference builds each list
+/// with `push_front`, so the lists come out in the reverse of the map's order, and that is the
+/// order they are drawn in.
+pub fn marker_positions(
+    map: &MapInfo,
+    size: (i32, i32),
+) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
+    let (ul, lr) = find_draw_positions((0, 0), size, map.extent);
+    let (small_w, small_h) = ((lr.0 - ul.0) as f32, (lr.1 - ul.1) as f32);
+    let place = |&(px, py): &(f32, f32)| {
+        let fx = px / map.extent.0;
+        let fy = py / map.extent.1;
+        (
+            (fx * small_w - (SUPPLY_TECH_SIZE / 2) as f32 + ul.0 as f32) as i32,
+            ((1.0 - fy) * small_h - (SUPPLY_TECH_SIZE / 2) as f32 + ul.1 as f32) as i32,
+        )
+    };
+    (
+        map.tech.iter().rev().map(place).collect(),
+        map.supply.iter().rev().map(place).collect(),
+    )
 }
 
 /// `findDrawPositions`: the corners of the picture, fitted to the map's aspect in a window of
@@ -87,15 +123,23 @@ pub fn position_start_spots(
         }
         return;
     };
+    let size = mgr.window(window).size;
+    // Only the skirmish screen calls `positionAdditionalImages`.
+    let (tech, supply) = if prefix.starts_with("Skirmish") {
+        marker_positions(map, size)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     h.data.previews.insert(
         window,
         PreviewView {
             window: window_name,
             map: map.name.clone(),
             extent: map.extent,
+            tech,
+            supply,
         },
     );
-    let size = mgr.window(window).size;
     let (ul, lr) = find_draw_positions((0, 0), size, map.extent);
     let (small_w, small_h) = ((lr.0 - ul.0) as f32, (lr.1 - ul.1) as f32);
     let shown = if map.is_multiplayer {
@@ -142,6 +186,38 @@ pub fn position_start_spots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn map(extent: (f32, f32), tech: &[(f32, f32)], supply: &[(f32, f32)]) -> MapInfo {
+        MapInfo {
+            name: "Synthetic".into(),
+            display_name: "Synthetic".into(),
+            num_players: 2,
+            is_multiplayer: true,
+            name_tag: String::new(),
+            extent,
+            spots: Vec::new(),
+            tech: tech.to_vec(),
+            supply: supply.to_vec(),
+        }
+    }
+
+    #[test]
+    fn markers_sit_on_the_picture_centred_with_y_flipped_and_listed_in_reverse() {
+        // A square map in a 200 by 100 window: the picture is 100 by 100 with 50 pixels either side.
+        let m = map(
+            (1000.0, 1000.0),
+            &[(0.0, 0.0), (1000.0, 1000.0)],
+            &[(500.0, 250.0)],
+        );
+        let (tech, supply) = marker_positions(&m, (200, 100));
+        // Map point (0, 0) is the bottom left of the picture, centred on a marker of 15 (offset 7).
+        // The list is the reverse of the map's order.
+        assert_eq!(tech, vec![(50 + 100 - 7, 0 - 7), (50 - 7, 100 - 7)]);
+        assert_eq!(supply, vec![(50 + 50 - 7, 75 - 7)]);
+        // No objects, no markers.
+        let none = map((1000.0, 1000.0), &[], &[]);
+        assert_eq!(marker_positions(&none, (200, 100)), (vec![], vec![]));
+    }
 
     #[test]
     fn a_wide_map_has_bars_above_and_below_and_a_tall_one_beside() {

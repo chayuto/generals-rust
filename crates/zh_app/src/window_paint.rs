@@ -141,6 +141,14 @@ impl Painter {
             }),
             None => out.push(OverlayQuad::fill(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], line)),
         }
+        // The markers: tech buildings, then supply sources, over the picture.
+        let size = crate::map_preview::SUPPLY_TECH_SIZE;
+        for (image, list) in [("TecBuilding", &view.tech), ("Cash", &view.supply)] {
+            for &(mx, my) in list {
+                let (l, t) = (x + mx, y + my);
+                out.extend(self.image_quad(image, [f(l), f(t), f(l + size), f(t + size)], [1.0; 4]));
+            }
+        }
         // `drawSkinnyBorder` around the window, one pixel outside it.
         for (name, [l, t, r, b]) in
             crate::map_preview::skinny_border(x - 1, y - 1, width + 2, height + 2)
