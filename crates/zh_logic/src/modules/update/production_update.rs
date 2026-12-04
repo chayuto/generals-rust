@@ -4,9 +4,10 @@
 //! Packet: `packets/phase5/PKT-354_ProductionUpdate.md`.
 //! Golden test: `crates/zh_logic/tests/golden_pkt354_production.rs`.
 //!
-//! Not modelled, none of which reaches saved state or the logic PRNG: the voice and
-//! research sounds, the Eva message, the "upgrade complete" text and radar event of the
-//! local player, and `ControlBar::markUIDirty`.
+//! Not modelled, none of which reaches saved state or the logic PRNG: the voice sounds and
+//! `ControlBar::markUIDirty`. The "upgrade complete" radar event of the local player is
+//! `SimContext::complete_upgrade_of`'s, which also leaves the message, sounds and
+//! `EVA_UpgradeComplete` to the client as `RadarFeedback::UpgradeComplete`.
 
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ThingTemplateId};
 use crate::combat::damage::DamageInfo;

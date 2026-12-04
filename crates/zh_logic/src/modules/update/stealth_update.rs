@@ -251,6 +251,8 @@ impl StealthUpdate {
             disguised_player_index: self.disguise_as_player_index,
             granted_by_special_power: self.data.granted_by_special_power,
             temporary_grant: Bool::from(self.frames_granted > 0),
+            enemy_detection_eva: self.data.enemy_detection_eva_event.as_deref().and_then(eva_message_name),
+            own_detection_eva: self.data.own_detection_eva_event.as_deref().and_then(eva_message_name),
         }
     }
 
@@ -824,6 +826,14 @@ impl BehaviorModule for StealthUpdate {
     fn as_stealth_mut(&mut self) -> Option<&mut dyn StealthFacet> {
         Some(self)
     }
+}
+
+/// The `TheEvaMessageNames` entry a stored `Eva.ini` event name is (`EvaMessage` as a name).
+fn eva_message_name(name: &str) -> Option<&'static str> {
+    EVA_MESSAGE_NAMES
+        .iter()
+        .copied()
+        .find(|n| n.eq_ignore_ascii_case(name))
 }
 
 fn parse_eva(reader: &mut IniReader<'_>, store: &mut Option<String>) -> Result<(), IniError> {

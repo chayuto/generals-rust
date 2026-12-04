@@ -19,7 +19,7 @@
 //! color.
 
 use zh_common::math::Coord3D;
-use zh_common::types::{Bool, ObjectId, Relationship, TeamId, FALSE, TRUE};
+use zh_common::types::{Bool, NameKeyType, ObjectId, Relationship, TeamId, FALSE, TRUE};
 
 use crate::arena::ObjectSlot;
 use crate::combat::damage::DamageInfo;
@@ -52,6 +52,13 @@ pub enum RadarEventCall {
         object: ObjectSlot,
         message: &'static str,
     },
+    /// What `StealthDetectorUpdate` tells the player once its radar event was made: the
+    /// sound, the message and the unit's detection EVA line (`discovered` for the
+    /// detector's player, otherwise the revealed unit's player).
+    StealthFeedback {
+        discovered: Bool,
+        eva: Option<&'static str>,
+    },
 }
 
 /// What `Radar::tryUnderAttackEvent` tells the player for the object that was attacked.
@@ -78,6 +85,18 @@ pub enum RadarFeedback {
     /// `TheEva->setShouldPlay(message)` of a caller of the radar (`BUILDINGLOST`, `UNITLOST`,
     /// `BUILDINGSABOTAGED`, `VEHICLESTOLEN`), the `Eva.ini` event name.
     Eva { message: &'static str },
+    /// `ProductionUpdate` completed an upgrade of the local player's object: the message
+    /// `UPGRADE:UpgradeComplete` with the upgrade's display name, the upgrade's research
+    /// complete sound or else `EVA_UpgradeComplete`, and its unit specific sound at the object.
+    UpgradeComplete { upgrade: NameKeyType, object: ObjectId },
+    /// A stealth detector revealed an enemy unit to the local player and the radar event
+    /// was made (`StealthDetectorUpdate.cpp:225`): the stealth discovered sound, the
+    /// `MESSAGE:StealthDiscovered` line and the unit's `EnemyDetectionEvaEvent`.
+    StealthDiscovered { eva: Option<&'static str> },
+    /// The local player's stealth unit was revealed by an enemy detector
+    /// (`StealthDetectorUpdate.cpp:271`): the stealth neutralized sound, the
+    /// `MESSAGE:StealthNeutralized` line and the unit's `OwnDetectionEvaEvent`.
+    StealthNeutralized { eva: Option<&'static str> },
 }
 
 /// `Object::isLocallyControlled` and `isLocallyViewed`, which are one test here: the
@@ -162,6 +181,14 @@ impl SimContext {
                     .push(RadarFeedback::Infiltration { pos });
                 TRUE
             }
+            RadarEventCall::StealthFeedback { discovered, eva } => {
+                self.world.radar_feedback.push(if discovered != FALSE {
+                    RadarFeedback::StealthDiscovered { eva }
+                } else {
+                    RadarFeedback::StealthNeutralized { eva }
+                });
+                TRUE
+            }
             RadarEventCall::Eva { object, message } => {
                 if !is_locally_controlled(self, object) {
                     return FALSE;
@@ -237,6 +264,25 @@ impl SimContext {
             .iter()
             .chain(self.world.radar.object_list())
             .any(|r| r.object_id() == id.0)
+    }
+
+    /// `Object::isHero` (`Object.cpp:2127`): a contain with a hero inside, or `KINDOF_HERO`.
+    pub fn object_is_hero(&self, object: ObjectSlot) -> bool {
+        let contained = self
+            .world
+            .objects
+            .get(object)
+            .and_then(|o| o.contain_slot)
+            .and_then(|cs| {
+                let ctx = self.world.modules.meta(cs).context(cs);
+                self.world
+                    .modules
+                    .payload(cs)?
+                    .as_contain()
+                    .map(|c| c.get_hero_units_contained(self, ctx))
+            })
+            .unwrap_or(0);
+        contained > 0 || self.object_is_kind_of(object, KindOfType::Hero) != FALSE
     }
 
     /// The end of `Object::onDie`: the local player's unit or vehicle that something

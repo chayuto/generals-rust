@@ -9,7 +9,7 @@ use crate::rules::kind_of::{KindOfMaskType, KindOfType, KINDOF_NAMES};
 #[cfg(not(feature = "retail-crc"))]
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::{ScienceType, SCIENCE_INVALID};
-use crate::sim::{SimApi, SimView};
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 use zh_common::types::{
     Bool, Int, NameKeyType, Real, Relationship, UnsignedInt, VeterancyLevel, XferVersion, FALSE,
@@ -394,6 +394,18 @@ pub fn sabotage_steal_cash(
             let _ = sim.add_player_money(owner_team, deposit);
             sim.add_money_earned(owner_team, deposit);
         }
+        // "Play the cash stolen EVA event if the local player is the victim"
+        // (`SabotageSupplyCenterCrateCollide.cpp:157`, `SabotageSupplyDropzoneCrateCollide.cpp:167`).
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "CASHSTOLEN",
+        });
+    } else {
+        // Nothing to steal: the building sabotaged line instead (`...CrateCollide.cpp:178`, `:188`).
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "BUILDINGSABOTAGED",
+        });
     }
 }
 
