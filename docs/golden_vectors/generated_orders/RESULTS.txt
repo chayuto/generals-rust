@@ -5,24 +5,24 @@ game    map                  players  frames  sides                             
 o1_000  silent river         2        11000   ChinaNukeGeneral/M                                        match
 o1_001  sand serpent         2        11000   ChinaInfantryGeneral/M                                    match
 o1_002  winter wolf          2        11000   GLAToxinGeneral/E                                         match
-o1_003  tournamentb          3        11000   AmericaAirForceGeneral/E,ChinaTankGeneral/M               first difference at frame 6500 (objects,seed,pathfinder)
+o1_003  tournamentb          3        11000   AmericaAirForceGeneral/E,ChinaTankGeneral/M               match
 o1_004  alpine assault       2        11000   GLAStealthGeneral/M                                       match
 o1_005  flash fire           2        11000   GLA/E                                                     match
 o1_006  lone eagle           2        11000   AmericaSuperWeaponGeneral/M                               match
 o1_007  winding river        2        11000   China/E                                                   match
 o1_008  wasteland warlords   2        11000   AmericaLaserGeneral/E                                     match
-o1_009  leipzig lowlands     2        11000   GLADemolitionGeneral/M                                    first difference at frame 9200 (objects,seed,partition,pathfinder)
-o1_010  dogsofwar            3        11000   America/M,ChinaTankGeneral/E                              first difference at frame 10400 (pathfinder)
+o1_009  leipzig lowlands     2        11000   GLADemolitionGeneral/M                                    match
+o1_010  dogsofwar            3        11000   America/M,ChinaTankGeneral/E                              match
 o1_011  floodedplains        4        11000   GLADemolitionGeneral/M,AmericaSuperWeaponGeneral/E,GLA/E  match
 o1_012  overland             2        11000   AmericaLaserGeneral/E                                     match
 o1_013  desert fury          2        11000   America/E                                                 match
-o1_014  lights out           3        11000   ChinaNukeGeneral/E,GLAStealthGeneral/E                    first difference at frame 8100 (objects,partition,pathfinder)
+o1_014  lights out           3        11000   ChinaNukeGeneral/E,GLAStealthGeneral/E                    match
 o1_015  el scorcho           2        11000   China/E                                                   match
 o1_016  mountainfox          3        11000   AmericaAirForceGeneral/M,GLAToxinGeneral/M                match
 o1_017  dust devil           2        11000   ChinaInfantryGeneral/M                                    match
 o1_018  whiteout             4        11000   AmericaSuperWeaponGeneral/M,GLA/E,ChinaTankGeneral/M      match
 o1_019  twilight flame       3        11000   America/E,GLADemolitionGeneral/M                          match
-o1_020  defcon6              4        11000   ChinaInfantryGeneral/E,GLAToxinGeneral/E,China/M          first difference at frame 7700 (objects,pathfinder)
+o1_020  defcon6              4        11000   ChinaInfantryGeneral/E,GLAToxinGeneral/E,China/M          match
 o1_021  destruction station  3        11000   GLAStealthGeneral/E,ChinaNukeGeneral/E                    match
 o1_022  bombardment beach    2        11000   AmericaAirForceGeneral/E                                  match
 o1_023  final crusade        2        11000   AmericaLaserGeneral/E                                     match
