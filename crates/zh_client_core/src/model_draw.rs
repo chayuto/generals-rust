@@ -104,6 +104,10 @@ pub struct ModelDraw {
     pub next_duration: Option<UnsignedInt>,
     /// `m_hideHeadlights`.
     pub hide_headlights: bool,
+    /// The `Set_Hidden` calls `doHideShowSubObjs` made on the render object since it was made,
+    /// in order: each sub-object name (lower case) and whether it hides. A name named again
+    /// moves to the end. Applied with [`crate::model_scene::hidden_sub_objects`].
+    pub sub_object_hiding: Vec<(String, bool)>,
 }
 
 impl Default for ModelDraw {
@@ -117,6 +121,7 @@ impl Default for ModelDraw {
             animation_mode: AnimMode::Loop as Int,
             next_duration: None,
             hide_headlights: true,
+            sub_object_hiding: Vec::new(),
         }
     }
 }
@@ -229,12 +234,19 @@ impl ModelDraw {
         {
             if new_render_object {
                 self.playing = None;
+                self.sub_object_hiding.clear();
                 let model = &spec.state(self.state.cur().expect("switched")).model_name;
                 self.render = if model.is_empty() {
                     RenderKind::None
                 } else {
                     env.render_kind(model)
                 };
+            }
+            // `doHideShowSubObjs(&newState->m_hideShowVec)`, on the new or the kept render object.
+            let info = spec.state(self.state.cur().expect("switched"));
+            for (name, hide) in &info.hide_show {
+                self.sub_object_hiding.retain(|(n, _)| n != name);
+                self.sub_object_hiding.push((name.clone(), *hide));
             }
             self.next_duration = None;
             self.adjust_animation(spec, previous, prev_fraction, env, rng, now_ms);

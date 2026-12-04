@@ -139,6 +139,9 @@ pub struct ModelConditionBoneSpec {
     pub weapons: [WeaponSlotBones; WEAPON_SLOTS],
     pub turrets: [TurretSpec; MAX_TURRETS],
     anims_copied_from_default: bool,
+    /// `m_hideShowVec`: each `HideSubObject` / `ShowSubObject` name, lower case, and whether it
+    /// hides, in the order first named (`parseShowHideSubObject`; `None` empties it).
+    pub hide_show: Vec<(String, bool)>,
 }
 
 impl ModelConditionBoneSpec {
@@ -166,6 +169,32 @@ impl ModelConditionBoneSpec {
     fn add_public_bone(&mut self, name: &str) {
         add_public_bone(&mut self.public_bones, name);
     }
+}
+
+/// `parseShowHideSubObject`: every name on the line, lower case; a name already listed only
+/// changes whether it hides. `None` first empties the list.
+fn parse_show_hide_sub_object(
+    list: &mut Vec<(String, bool)>,
+    ini: &mut IniReader<'_>,
+    hide: bool,
+) -> Result<(), IniError> {
+    let mut name = ini.next_ascii_string()?.to_ascii_lowercase();
+    if name == "none" {
+        list.clear();
+        return Ok(());
+    }
+    while !name.is_empty() {
+        let mut found = false;
+        for entry in list.iter_mut().filter(|e| e.0 == name) {
+            entry.1 = hide;
+            found = true;
+        }
+        if !found {
+            list.push((name, hide));
+        }
+        name = ini.next_ascii_string()?.to_ascii_lowercase();
+    }
+    Ok(())
 }
 
 /// `ModelConditionInfo::addPublicBone`.
@@ -442,6 +471,8 @@ fn parse_state_field(
             info.anim_speed_range = Some((lo, hi));
         }
         "Flags" => ini.parse_bit_string32(&mut info.flags, &ANIM_FLAG_NAMES)?,
+        "ShowSubObject" => parse_show_hide_sub_object(&mut info.hide_show, ini, false)?,
+        "HideSubObject" => parse_show_hide_sub_object(&mut info.hide_show, ini, true)?,
         _ => {}
     }
     Ok(())

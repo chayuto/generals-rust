@@ -448,6 +448,34 @@ fn main() -> Result<(), String> {
     // `ZH_FOCUS_TURRET=1`: look at the first object whose turret is turned away from its rest
     // angle, and say which it is (a check that turrets follow their targets).
     let mut target = target;
+    // `ZH_LIST_OBJECTS=1`: every object's id, template, position and model condition state
+    // count with `HideSubObject`/`ShowSubObject` (to pick a view for a comparison).
+    if std::env::var("ZH_LIST_OBJECTS").is_ok() {
+        let sim = &session.state.sim;
+        for id in 1..sim.world.next_object_id {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(ObjectId(id))
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let template = rec.thing.get_template(&sim.rules.thing_factory);
+            let hide_show = zh_logic::object::model_bones::draw_specs(&sim.rules, template)
+                .flat_map(|(_, s)| s.condition_states.iter())
+                .filter(|c| !c.hide_show.is_empty())
+                .count();
+            let p = rec.thing.get_position();
+            eprintln!(
+                "object {id} {} at {:.0},{:.0},{:.0} hide_show_states {hide_show}",
+                template.get_name(),
+                p.x,
+                p.y,
+                p.z
+            );
+        }
+    }
     if std::env::var("ZH_FOCUS_TURRET").is_ok() {
         let sim = &session.state.sim;
         for id in 1..sim.world.next_object_id {

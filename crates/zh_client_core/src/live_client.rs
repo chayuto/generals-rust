@@ -26,13 +26,14 @@ use std::collections::BTreeSet;
 use zh_common::math::{gm_cosf, gm_sinf};
 use zh_common::random_value::PrngState;
 use zh_common::math::Coord3D;
-use zh_common::types::{ObjectId, Real, UnsignedInt};
-use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_common::types::{Int, ObjectId, Real, UnsignedInt};
+use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use zh_logic::object::model_bones::draw_specs;
 use zh_logic::modules::module_factory::BeaconClientUpdateModuleData;
 use zh_logic::object::model_draw::{ModelDrawSpec, TurretSpec};
 use zh_logic::rules::kind_of::KindOfType;
+use zh_logic::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::sim::{ObjectRecord, SimContext};
 
@@ -45,7 +46,7 @@ use crate::drawable::DrawableArena;
 use crate::model_assets::ModelAssets;
 use crate::model_draw::{DrawInputs, RenderEnv, RenderKind, MSEC_PER_LOGICFRAME_REAL};
 use crate::model_scene::{
-    draw_posed_hiding, pose_model, root_transform, BoneControl, ModelPose, ObjectDraw, Playing,
+    draw_posed_sub_objects, pose_model, root_transform, BoneControl, ModelPose, ObjectDraw, Playing,
 };
 use crate::pose::Matrix3D;
 use crate::pose_trail::{Pose, PoseTrail};
@@ -127,6 +128,29 @@ fn supply_boxes_hidden(
         .filter(|h| h.hide)
         .map(|h| h.name)
         .collect()
+}
+
+/// The condition flags the drawable draws with: the object's, plus `CARRYING` while a supply
+/// truck, a worker or a chinook holds boxes. `W3DModelDraw::updateDrawModuleSupplyStatus` sets
+/// it on the drawable alone (the logic's flags never have it) when `SupplyTruckAIUpdate` or
+/// `WorkerAIUpdate` gains or loses a box; the box count starts at 0, flag clear.
+fn drawable_conditions(sim: &SimContext, rec: &ObjectRecord) -> ModelConditionFlags {
+    let mut flags = rec.model_condition.clone();
+    let boxes = rec
+        .ai_slot
+        .and_then(|slot| sim.world.modules.payload(slot))
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<AiUpdate>())
+        .and_then(|ai| match &ai.derived {
+            DerivedAi::SupplyTruck(t) => Some(t.number_boxes),
+            DerivedAi::Worker(w) => Some(w.supply.number_boxes),
+            DerivedAi::Chinook(c) => Some(c.supply.number_boxes),
+            _ => None,
+        });
+    if boxes.is_some_and(|n| n > 0) {
+        flags.set(ModelConditionFlagType::Carrying as Int, 1);
+    }
+    flags
 }
 
 /// `Drawable::Drawable`'s loop over the template's `ClientUpdate` entries: the modules the client
@@ -374,6 +398,7 @@ impl LiveClient {
                 continue;
             }
             alive.insert(id);
+            let conditions = drawable_conditions(sim, rec);
             if self.drawables.get(id).is_none() {
                 let client_updates = make_client_updates(sim, rec, frame);
                 let drawable = self.drawables.create(id, specs.len());
@@ -389,7 +414,7 @@ impl LiveClient {
                 self.drawables.sync_conditions(
                     id,
                     &specs,
-                    &rec.model_condition,
+                    &conditions,
                     env,
                     &mut self.rng,
                     made_ms,
@@ -402,7 +427,7 @@ impl LiveClient {
             self.drawables.update(
                 id,
                 &specs,
-                &rec.model_condition,
+                &conditions,
                 &inputs,
                 env,
                 &mut self.rng,
@@ -544,12 +569,17 @@ impl LiveClient {
                 &controls,
             );
             if let Some(pose) = pose {
-                let hidden = if spec.supply_bone_prefix.is_empty() {
-                    Vec::new()
-                } else {
-                    supply_boxes_hidden(sim, rec, &spec.supply_bone_prefix, &pose)
-                };
-                let mut d = draw_posed_hiding(assets, &pose, scale, house_color, &hidden);
+                // The state's `HideSubObject`/`ShowSubObject`, then `updateSubObjects` (the
+                // supply boxes' `showSubObject`).
+                let mut ops = module.sub_object_hiding.clone();
+                if !spec.supply_bone_prefix.is_empty() {
+                    ops.extend(
+                        supply_boxes_hidden(sim, rec, &spec.supply_bone_prefix, &pose)
+                            .into_iter()
+                            .map(|n| (n, true)),
+                    );
+                }
+                let mut d = draw_posed_sub_objects(assets, &pose, scale, house_color, &ops);
                 // `getSelectionColor`: the flash is added to the lights of the drawable.
                 if let Some(tint) = drawable.selection_color() {
                     crate::tint_envelope::tint_object_draw(&mut d, tint);
