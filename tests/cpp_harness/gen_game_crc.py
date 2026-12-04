@@ -340,6 +340,18 @@ def order_hit(frame, location, internal_dict):
             if "privateAttackObject" in name:
                 victim = frame.EvaluateExpression("(int)victim->m_id")
                 text += " victim %d" % victim.GetValueAsSigned()
+        elif name.startswith("GarrisonContain::attemptBestFirePointPosition"):
+            # The garrisoned object, the container, and the victim's id and position (or the
+            # target position) it picks a fire point for.
+            fields = ["(int)source->m_id", "(int)this->m_object->m_id"]
+            if "Coord3D" in name:
+                fields += ["(float)targetPos->x", "(float)targetPos->y", "(float)targetPos->z"]
+            else:
+                fields += ["(int)victim->m_id", "(float)victim->getPosition()->x",
+                           "(float)victim->getPosition()->y", "(float)victim->getPosition()->z"]
+            text += " source %s container %s target %s" % (
+                *(frame.EvaluateExpression(f).GetValue() for f in fields[:2]),
+                [frame.EvaluateExpression(f).GetValue() for f in fields[2:]])
         elif "getPlayerStructureBounds" in name:
             # The player whose structures are measured.
             text += " player %d" % (frame.FindRegister("x2").GetValueAsUnsigned() & 0xffffffff)
