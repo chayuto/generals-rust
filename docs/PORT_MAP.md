@@ -490,6 +490,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/tint_envelope.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/tracer.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/w3d_emitter.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/water.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window_functions.rs` | `implemented` |

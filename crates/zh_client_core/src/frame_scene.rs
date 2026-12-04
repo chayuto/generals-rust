@@ -284,6 +284,8 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
     let mut out = FrameLayers::default();
     let mut decals: Vec<Decal> = Vec::new();
     let mut focus_color: Option<i32> = None;
+    // The particle emitters of the models, with the object they belong to.
+    let mut emitters: Vec<(u32, crate::w3d_emitter::EmitterInstance)> = Vec::new();
     for raw in 1..world.next_object_id {
         let id = ObjectId(raw);
         let Some(rec) = world
@@ -402,6 +404,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             }
         }
         for d in &mut drawn {
+            emitters.extend(d.emitters.drain(..).map(|e| (id.0 as u32, e)));
             d.shrouded = shown == DrawShroud::Partial;
             d.fogged = shown == DrawShroud::Ghost;
         }
@@ -480,6 +483,15 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         .effects
         .map(|e| gather_batches(&e.particles))
         .unwrap_or_default();
+    // The model emitters, a function of the time (see `w3d_emitter`): the logic frame at 30 a
+    // second.
+    let time = src.frame as f32 / 30.0; // determinism-ok: client drawing, not logic
+    for (n, (object, mut e)) in emitters.into_iter().enumerate() {
+        e.seed ^= object.wrapping_mul(0x9E37_79B9);
+        if let Some(b) = e.batch(time, 0x4000_0000 + n as u32) {
+            out.batches.push(b);
+        }
+    }
     // The shroud of the local player.
     let settings = ShroudSettings::from_global(&sim.rules.global_data);
     out.fog_light = settings.fogged_light_fraction();

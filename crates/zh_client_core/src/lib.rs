@@ -78,3 +78,4 @@ pub mod window;
 pub mod window_functions;
 pub mod window_script;
 pub mod xlat;
+pub mod w3d_emitter;

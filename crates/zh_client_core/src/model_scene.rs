@@ -19,6 +19,7 @@ use crate::house_color::{is_colored, is_house_color_mesh, recolor_material};
 use crate::mesh_prep::{shader, PreparedMesh};
 use crate::model_assets::{ModelAssets, Plain};
 use crate::pose::{AnimatedSkeleton, Pose, Skeleton};
+use crate::w3d_emitter::{EmitterDef, EmitterInstance};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawVertex {
@@ -58,6 +59,8 @@ pub struct ObjectDraw {
     pub fogged: bool,
     /// Vertex colours only, no sun (terrain-lit decals such as roads and shadows).
     pub unlit: bool,
+    /// The particle emitters of the model, at their bones (drawn by the particle pass).
+    pub emitters: Vec<EmitterInstance>,
 }
 
 fn transform_point(m: &Matrix3D, p: [f32; 3]) -> [f32; 3] {
@@ -193,6 +196,8 @@ pub struct ModelPose {
     pub bone_names: Vec<String>,
     /// The mesh of a model that is no HLod.
     plain: Option<std::sync::Arc<PreparedMesh>>,
+    /// The emitter of a model that is no HLod but a lone particle emitter.
+    emitter: Option<std::sync::Arc<EmitterDef>>,
 }
 
 impl ModelPose {
@@ -229,6 +234,20 @@ pub fn pose_model(
                 }],
                 bone_names: Vec::new(),
                 plain: Some(m),
+                emitter: None,
+            });
+        }
+        // A lone emitter, placed at the root.
+        if let Some(Plain::Emitter(e)) = assets.plain(model).cloned() {
+            return Some(ModelPose {
+                hlod: None,
+                bones: vec![Pose {
+                    transform: *root,
+                    visible: true,
+                }],
+                bone_names: Vec::new(),
+                plain: None,
+                emitter: Some(e),
             });
         }
         return None;
@@ -263,6 +282,7 @@ pub fn pose_model(
         bones,
         bone_names,
         plain: None,
+        emitter: None,
     })
 }
 
@@ -282,6 +302,13 @@ pub fn draw_posed(
             draw.meshes
                 .extend(draw_mesh(m, &pose.bones, 0, scale, house_color));
         }
+        if let Some(def) = &pose.emitter {
+            draw.emitters.push(EmitterInstance {
+                def: def.clone(),
+                transform: pose.bones[0].transform,
+                seed: 0,
+            });
+        }
         return draw;
     };
     let bones = &pose.bones;
@@ -295,9 +322,20 @@ pub fn draw_posed(
         if bones.get(bone).is_some_and(|b| !b.visible) {
             continue;
         }
-        if let Some(Plain::Mesh(m)) = assets.sub_object(&sub.name.to_ascii_lowercase()) {
-            draw.meshes
-                .extend(draw_mesh(&m, bones, bone, scale, house_color));
+        match assets.sub_object(&sub.name.to_ascii_lowercase()) {
+            Some(Plain::Mesh(m)) => draw
+                .meshes
+                .extend(draw_mesh(&m, bones, bone, scale, house_color)),
+            Some(Plain::Emitter(def)) => {
+                if let Some(b) = bones.get(bone) {
+                    draw.emitters.push(EmitterInstance {
+                        def,
+                        transform: b.transform,
+                        seed: sub.bone_index,
+                    });
+                }
+            }
+            _ => {}
         }
     }
     draw
