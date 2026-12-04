@@ -61,7 +61,7 @@ quirks and bugs included.
   one run at its default cap, then targeted rechecks of survivors.
 - `python3 scripts/lint_determinism.py`; `cargo check --workspace`; the `retail-crc` and
   `retail-xfer-save` features on `-p zh_logic`; `cargo test --workspace`;
-  `python3 scripts/gen_engine_sim.py` after trait changes;
+  `python3 scripts/gen_engine_sim.py --check` after trait changes (no regeneration needed);
   `python3 scripts/port_map.py --write`.
 - `golden_game_frames` is a ratchet and must not get worse. Record gains with
   `GAME_FRAMES_RATCHET=write` and say what moved. Report any loss with its cause.
