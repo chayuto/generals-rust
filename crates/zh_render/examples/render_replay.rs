@@ -522,6 +522,19 @@ fn main() -> Result<(), String> {
                 [a[0] + q[0] as f32, a[1] + q[1] as f32, a[2] + q[2] as f32]
             });
             target = [sum[0] / k, sum[1] / k, sum[2] / k];
+            // Every water area's extent, to pick a view.
+            for q in &polygons {
+                let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+                for p in &q.points {
+                    lo = [lo[0].min(p[0] as f32), lo[1].min(p[1] as f32)];
+                    hi = [hi[0].max(p[0] as f32), hi[1].max(p[1] as f32)];
+                }
+                let z = q.points.first().map_or(0.0, |p| p[2] as f32);
+                eprintln!(
+                    "water from {:.0},{:.0} to {:.0},{:.0} at z {z:.0}",
+                    lo[0], lo[1], hi[0], hi[1]
+                );
+            }
         }
     }
     // `ZH_FOCUS_ROAD=1`: look at the middle of the first road layer.

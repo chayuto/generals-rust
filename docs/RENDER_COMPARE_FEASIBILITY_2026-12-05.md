@@ -471,16 +471,88 @@ the reference's glow is where the animation puts them near frame 5 to 8. Forcing
 port's light at the corner, a few pixels from the reference's. So it is the animation clock of the
 model (W3D sync time against the logic frame), not the material.
 
+### Animation clock, sub-objects, roads, water and a battle (2026-12-05, fourth run)
+
+`gen_render_ref.py shot --probe <lldb command>` adds commands before `run`; an auto-continuing
+breakpoint at `animobj.cpp:796` (`Update_Sub_Object_Transforms`, after `Single_Anim_Progress`,
+which is inlined) printed every sync of the 41-frame animations with the logic frame, the frame
+reached, `LastSyncTime` and `WW3D::SyncTime`. Error / share over 24 as before; boxes are
+inclusive pixel ranges of the 1024 x 614 view.
+
+| Fix | View | Region | Before | After |
+|---|---|---|---|---|
+| 8. Animation clock lead | frame 150, default camera | red light (x 868-897, y 392-419) | 29.0 / 45.1 % | 26.5 / 41.8 % |
+| | | second light (x 930-965, y 430-460) | 33.1 / 53.4 % | 29.4 / 50.5 % |
+| | | dock (x 560-1023, y 260-613) | 13.71 / 26.5 % | 13.67 / 26.4 % |
+| 9. `HideSubObject`/`ShowSubObject` | frame 2400, two China supply trucks at (1400, 2440) | trucks (x 340-800, y 170-340) | 23.6 / 37.3 % | 22.0 / 35.8 % |
+| 9b. `CARRYING` from the box count | same | same | 22.0 / 35.8 % | 22.1 / 35.9 % (the cargo now shows; see below) |
+| 10. Light and cloud maps on roads | frame 150, oil derrick pad at (305, 980) | pad (x 520-900, y 220-450) | 16.5 / 27.8 % | 14.7 / 24.9 % |
+| | | whole view | 5.37 / 9.5 % | 5.09 / 9.1 % |
+
+8. **Animation clock.** `W3DDisplay::draw` adds `getLogicTimeStepMilliseconds` (33.3 ms) to
+   `WW3D`'s logic time at every draw, the load screen's included (`LoadScreen::update` draws). The
+   dock's `Set_Animation` happens in `startNewGame`'s object loop; after it come one
+   `updateLoadProgress` per occupied slot and five more (`POST_INITIAL_NETWORK_BUILDINGS`,
+   `POST_PRELOAD_ASSETS`, `POST_STARTING_CAMERA`, `_2`, `END`): 7 draws on this two-slot replay.
+   The probe: the dock was at loop frame 27 at its first sync (logic frame 20) and 36 at frame
+   149, `SyncTime` 1433 and 5733 ms, which is 7 steps ahead of the logic frame; the port had 29.
+   `LiveClient::load_draws` (`load_screen_draws(occupied slots)`, set by `render_replay`) now
+   leads the clock by that many steps; the map's drawables set their animations at time 0, later
+   ones at the last frame's draw time. The light is now where the reference's is. The rest of
+   both boxes is the dock's crates and edge.
+   The reference syncs an animation only when the object renders (`Animatable3DObjClass::Render`),
+   and a loop that has gone unsynced for more than two periods restarts at frame 0
+   (`Compute_Current_Frame`). The port syncs every drawable every frame, so an object that was off
+   screen for a while can be at another loop frame than the reference's; the dock here was first
+   drawn at frame 20 (900 ms after its start, under one period), so it does not matter in this view.
+9. **Sub-objects.** `HideSubObject`/`ShowSubObject` are parsed per condition state
+   (`parseShowHideSubObject`: a name listed again only changes its flag, `None` empties the list;
+   a state inherits the default's). `setModelState` applies them to the render object, which keeps
+   them until its model changes, and hiding a sub-object hides every sub-object on a bone below its
+   bone (`doHideShowBoneSubObjs`). At frame 150 only a GLA worker has such states; at frame 2400
+   the workers and the China supply trucks. Before, both trucks drew their cargo; after, both drew
+   none, because `CARRYING` was never set: `W3DModelDraw::updateDrawModuleSupplyStatus` sets it on
+   the drawable alone (never in the logic's flags) when a supply truck, worker or chinook gains or
+   loses a box. With 9b the loaded truck shows its cargo as in the reference. Its number does not
+   improve because the moving truck is drawn about 25 pixels (about 5 units) ahead of the
+   reference's: the reference draws an earlier position of moving units (not investigated).
+10. **Roads.** `RoadShaderPixelShader` (`roadnoise2.pso`, `ST_ROAD_BASE_NOISE12`) multiplies the
+    road texture and its vertex colour by the cloud map and the light map, mapped by world position
+    as on the terrain; `drawRoads` passes each only when the terrain uses it. Road draws carry
+    `terrain_noise`, and the model shader samples the terrain's noise textures, already in its bind
+    group. Bridges are not drawn by the port at all (`W3DBridgeBuffer`, cloud map only).
+
+**Water** (frame 150, the lake at (1673-2113, 2315-2695), near the south start; camera from
+(1800, 2280, 260) to (1800, 2480, 60)): whole view 8.64 / 10.5 %. The largest difference is the
+shore: the port draws the standing water polygon (`renderWater`'s trapezoids) at full alpha up to
+its edge, over beach that lies below the water level, where the reference shows sand fading into
+water. The reference feathers the edge with destination alpha: the shoreline tiles
+(`updateShorelineTile`, `renderShoreLines`) write an alpha from a lookup texture of the water depth
+over `TransparentWaterDepth` (capped at `TransparentWaterMinOpacity`), the back buffer is cleared
+to that minimum opacity (`Begin_Render`), and the water blends `DESTALPHA`/`INVDESTALPHA`
+(`m_showSoftWaterEdge`). Porting it needs the terrain pass to write that alpha into the colour
+target and the water pipeline to blend by it. Second: some shrubs near the shore are missing in
+the port, and the palms are brighter.
+
+**Battle** (not compared): in `macos_2p_vanilla_map.rep` the port's first weapon fire after frame 5000
+comes at about frame 13863 (`ZH_WAIT_FIRE=1 ZH_FOCUS_FX=1`, at (1004, 918)), but the reference
+shot at frame 13866 shows a 1024 x 768 view (no control bar) and no objects at that place: the
+recorded game has ended there in the reference, so the port is past the replay's end. A battle
+view needs another corpus replay with fighting before its end. That shot does show a road
+difference: the reference's road there is a speckled gravel texture, the port's a darker
+tracked one (another road type or texture choice; not investigated).
+
 ### Not yet
 
-- The red lights' animation frame (above); the supply dock's crates look taller and brighter than
-  the reference's.
-- The cloud and light maps on roads and bridges (`roadnoise2.nvp`); the `StaticGameLOD` preset is
-  not applied, so the gates read `GameData.ini` (both on, as High).
-- Mip levels for views closer than this one (the reference's first two levels are the replicated
-  texels).
-- Water, roads and battle views (other maps or frames). The replay folder has no 4-player
-  Tournament Desert skirmish (only `macos_2p_vanilla_map.rep` is on that map); at frame 8200 of
-  it the port's last weapon effect is empty, so a battle view needs a target picked first.
-- Sub-objects hidden or shown by a model condition (`HideSubObject`/`ShowSubObject`, kept by the
-  render object until its model changes) are not parsed; only the supply boxes hide.
+- The water's soft shore (destination alpha, above), then reflections; bridges are not drawn.
+- A battle view (above), and the road texture at (1004, 918).
+- Moving units are drawn ahead of the reference's position (the supply truck, frame 2400).
+- Animations sync every frame, not only when drawn (the two-period restart, above).
+- The oil derrick's two lamp posts on its pad (frame 150, (305, 980)) are missing in the port.
+- `zh_app` leaves `LiveClient::load_draws` at 0 (it does not see the game's slots yet).
+- The supply dock's crates look taller and brighter than the reference's; buildings and palms in
+  general are brighter (the oil derrick, the China supply center).
+- The `StaticGameLOD` preset is not applied, so the gates read `GameData.ini` (both maps on, as
+  High).
+- Mip levels for views closer than the default one (the reference's first two levels are the
+  replicated texels).
