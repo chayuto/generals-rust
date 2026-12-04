@@ -203,6 +203,40 @@ impl MapScene {
     }
 }
 
+/// The objects of the game whose model is named and does not load, as `Template (model)`: the
+/// frame draws nothing for them. Nothing is culled or hidden by shroud, so this lists every object.
+pub fn unmodelled_objects<L: Logic>(app: &mut App<L>) -> Vec<(zh_common::types::ObjectId, String)> {
+    let App {
+        logic,
+        client,
+        effects,
+        models,
+        scene,
+        tracker,
+        toggles,
+        ..
+    } = app;
+    let (Some(sim), Some(scene)) = (logic.sim(), scene.as_mut()) else {
+        return Vec::new();
+    };
+    build_frame_layers(
+        &FrameSource {
+            sim,
+            frame: logic.frame(),
+            local_player: None,
+            map: &scene.layers,
+            mesh: &scene.mesh,
+            client,
+            tracker,
+            effects: effects.as_ref(),
+            toggles: *toggles,
+            cull: None,
+        },
+        models.as_mut().map(|m| &mut m.assets),
+    )
+    .unmodelled
+}
+
 /// Builds one frame's scene for the app's view and hands it, with its extras, to `f`: the
 /// offscreen path reads the pixels back, the window path draws into its surface.
 pub fn with_frame<L: Logic, R>(
