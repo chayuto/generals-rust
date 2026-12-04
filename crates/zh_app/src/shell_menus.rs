@@ -1557,6 +1557,23 @@ pub fn score_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
     }
     h.hide(mgr, &format!("{SCORE}:ButtonSaveReplay"), true);
     h.hide(mgr, &format!("{SCORE}:ButtonBuddy"), true);
+    // `initSkirmish` and `finishSinglePlayerInit`: the chat belongs to a network game, and the
+    // academy's advice (`ListboxWarschoolAdvice`, its title) to nothing the port shows.
+    for chat in [
+        "TextEntryChat",
+        "ButtonEmote",
+        "ChatBoxBorder",
+        "ListboxChatWindowScoreScreen",
+    ] {
+        h.hide(mgr, &format!("{SCORE}:{chat}"), true);
+    }
+    if campaign.is_some() {
+        for academy in ["ListboxWarschoolAdvice", "StaticTextWarSchool"] {
+            h.hide(mgr, &format!("{SCORE}:{academy}"), true);
+        }
+        // The buttons the final victory movie hid (`buttonOk`, `buttonContinue`) are back.
+        h.hide(mgr, &format!("{SCORE}:ButtonOk"), false);
+    }
     mgr.layout_hide(layout, false);
     mgr.layout_bring_forward(layout);
 }

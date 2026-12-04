@@ -79,6 +79,18 @@ fn a_challenge_mission_ends_on_the_generals_portrait_page() {
         assert!(shown(&p, "BigPortrait"), "the general's portrait is up");
         assert!(shown(&p, "GeneralRemarks"));
         assert!(!shown(&p, "GadgetParent"), "the statistics give way");
+        // The chat and the academy's advice are gone (`finishSinglePlayerInit`); OK stays.
+        for hidden in [
+            "TextEntryChat",
+            "ButtonEmote",
+            "ChatBoxBorder",
+            "ListboxChatWindowScoreScreen",
+            "ListboxWarschoolAdvice",
+            "StaticTextWarSchool",
+        ] {
+            assert!(!shown(&p, hidden), "{hidden} is hidden");
+        }
+        assert!(shown(&p, "ButtonOk"), "OK is shown");
         // The general's win sound after a win, his loss sound after a loss
         // (`general->getWinSound()` / `getLossSound()`).
         let sounds: Vec<&String> = p
