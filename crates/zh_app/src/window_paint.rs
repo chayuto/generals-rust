@@ -115,10 +115,20 @@ impl Painter {
         (width, height): (i32, i32),
         out: &mut Vec<OverlayQuad>,
     ) {
+        let f = |v: i32| v as f32;
+        if view.no_map {
+            // `W3DGameWinDefaultDraw` with the `UnknownMap` image, and the frame.
+            out.extend(self.image_quad(
+                "UnknownMap",
+                [f(x), f(y), f(x + width), f(y + height)],
+                [1.0; 4],
+            ));
+            self.push_skinny_border(x, y, width, height, out);
+            return;
+        }
         let (ul, lr) = crate::map_preview::find_draw_positions((x, y), (width, height), view.extent);
         let black = [0.0, 0.0, 0.0, 1.0];
         let line = [50.0 / 255.0, 50.0 / 255.0, 50.0 / 255.0, 1.0];
-        let f = |v: i32| v as f32;
         if view.extent.0 / width as f32 >= view.extent.1 / height as f32 {
             out.push(OverlayQuad::fill(f(x), f(y), f(width), f(ul.1 - y - 1), black));
             out.push(OverlayQuad::fill(f(x), f(lr.1 + 1), f(width), f(y + height - lr.1 - 1), black));
@@ -139,7 +149,17 @@ impl Painter {
                 texture: Some(tex),
                 rotated: false,
             }),
-            None => out.push(OverlayQuad::fill(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], line)),
+            // No picture: the `UnknownMap` image, or the grey fill without that image.
+            None => match self.image_quad("UnknownMap", rect, [1.0; 4]) {
+                Some(q) => out.push(q),
+                None => out.push(OverlayQuad::fill(
+                    rect[0],
+                    rect[1],
+                    rect[2] - rect[0],
+                    rect[3] - rect[1],
+                    line,
+                )),
+            },
         }
         // The markers: tech buildings, then supply sources, over the picture.
         let size = crate::map_preview::SUPPLY_TECH_SIZE;
@@ -149,7 +169,12 @@ impl Painter {
                 out.extend(self.image_quad(image, [f(l), f(t), f(l + size), f(t + size)], [1.0; 4]));
             }
         }
-        // `drawSkinnyBorder` around the window, one pixel outside it.
+        self.push_skinny_border(x, y, width, height, out);
+    }
+
+    /// `drawSkinnyBorder` around the window, one pixel outside it.
+    fn push_skinny_border(&mut self, x: i32, y: i32, width: i32, height: i32, out: &mut Vec<OverlayQuad>) {
+        let f = |v: i32| v as f32;
         for (name, [l, t, r, b]) in
             crate::map_preview::skinny_border(x - 1, y - 1, width + 2, height + 2)
         {

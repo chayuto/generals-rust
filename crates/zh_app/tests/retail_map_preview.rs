@@ -111,6 +111,22 @@ fn the_skirmish_screen_draws_the_maps_picture_and_puts_the_start_spots_on_it() {
         )
         .unwrap();
     }
+    // A map with no picture shows the `UnknownMap` image, not a flat grey fill.
+    for v in p.shell.data.previews.values_mut() {
+        v.map = "NoSuchMapPicture".into();
+        v.tech.clear();
+        v.supply.clear();
+    }
+    let unknown = pixels(&mut p, &renderer);
+    let (ul, lr) = zh_app::map_preview::find_draw_positions((wx, wy), (ww, wh), info.extent);
+    let mut distinct = std::collections::BTreeSet::new();
+    for y in ul.1.max(0)..lr.1.min(600) {
+        for x in ul.0.max(0)..lr.0.min(800) {
+            let at = ((y * 800 + x) * 4) as usize;
+            distinct.insert([unknown[at], unknown[at + 1], unknown[at + 2]]);
+        }
+    }
+    assert!(distinct.len() > 8, "the picture area holds {} colours", distinct.len());
     p.shell.data.previews.clear();
     let without = pixels(&mut p, &renderer);
     let mut changed = 0usize;

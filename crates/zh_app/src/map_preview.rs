@@ -17,8 +17,10 @@
 //! (`crate::map_cache::preview_markers`). The LAN options menu never calls
 //! `positionAdditionalImages`, so it shows none.
 //!
-//! Not done: the `UnknownMap` image for a map without a picture (a grey fill is drawn), and the
-//! tooltip over a marker (`MapSelectorTooltip`).
+//! The `UnknownMap` image stands in for a picture that is missing, and fills the window when no
+//! map is chosen.
+//!
+//! Not done: the tooltip over a marker (`MapSelectorTooltip`).
 
 use zh_client_core::window::WindowManager;
 
@@ -42,6 +44,9 @@ pub struct PreviewView {
     pub tech: Vec<(i32, i32)>,
     /// `m_supplyPosList`, the same for the supply source markers.
     pub supply: Vec<(i32, i32)>,
+    /// The window shows no map at all (`positionStartSpots` with no map data): the `UnknownMap`
+    /// image fills it, with the thin frame, and nothing else is drawn.
+    pub no_map: bool,
 }
 
 /// `SUPPLY_TECH_SIZE`: the edge of a marker in pixels.
@@ -118,6 +123,17 @@ pub fn position_start_spots(
     h.data.previews.retain(|_, v| v.window != window_name);
     let usable = map.filter(|m| m.extent.0 > 0.0 && m.extent.1 > 0.0);
     let Some(map) = usable else {
+        h.data.previews.insert(
+            window,
+            PreviewView {
+                window: window_name,
+                map: String::new(),
+                extent: (0.0, 0.0),
+                tech: Vec::new(),
+                supply: Vec::new(),
+                no_map: true,
+            },
+        );
         for b in buttons.into_iter().flatten() {
             mgr.win_hide(b, true);
         }
@@ -138,6 +154,7 @@ pub fn position_start_spots(
             extent: map.extent,
             tech,
             supply,
+            no_map: false,
         },
     );
     let (ul, lr) = find_draw_positions((0, 0), size, map.extent);
