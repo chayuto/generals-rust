@@ -91,8 +91,8 @@ pub struct Player {
     pub ai: Option<AiKind>,
     /// `m_resourceGatheringManager` and `m_tunnelSystem` exist.
     pub has_economy_trackers: bool,
-    /// `ResourceGatheringManager::m_supplyWarehouses`. Pruning of dead ones is
-    /// `findBestSupplyWarehouse`, which is not ported.
+    /// `ResourceGatheringManager::m_supplyWarehouses`. Dead ones are pruned by
+    /// `findBestSupplyWarehouse` (`resource_gathering_manager.rs`).
     pub supply_warehouses: Vec<ObjectId>,
     /// `ResourceGatheringManager::m_supplyCenters`.
     pub supply_centers: Vec<ObjectId>,
