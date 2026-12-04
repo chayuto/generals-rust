@@ -391,6 +391,12 @@ impl ControlBarUi {
         self.in_game_ui.message(&text, frame);
     }
 
+    /// `ProductionUpdate`'s `UPGRADE:UpgradeComplete` message with the upgrade's display name.
+    pub fn upgrade_complete_message(&mut self, display_name_label: &str, frame: u32) {
+        let name = self.text.text.fetch(display_name_label);
+        self.in_game_message("UPGRADE:UpgradeComplete", Some(&name), frame);
+    }
+
     /// The named timer part of the in game UI for one frame: the scripts' timer actions since the
     /// last call (`addNamedTimer` with `TheGameText->fetch` of the label, `removeNamedTimer`,
     /// `showNamedTimerDisplay`), then each line from its counter (`counter` is
@@ -924,6 +930,14 @@ impl ControlBarUi {
         }
         let (id, image) = &self.textures[filename];
         image.as_ref().map(|_| *id)
+    }
+
+    /// The `HeroReticle` image the radar draws over a hero (`W3DRadar::drawHeroIcon`): its quad
+    /// (texture and uv) and its size in pixels.
+    pub fn hero_reticle(&mut self) -> Option<(OverlayQuad, (i32, i32))> {
+        let size = self.images.find("HeroReticle").map(|i| (i.image_size.x, i.image_size.y))?;
+        let quad = self.image_quad("HeroReticle", [0.0; 4], [1.0; 4])?;
+        Some((quad, size))
     }
 
     /// One mapped image as a quad over `rect`.

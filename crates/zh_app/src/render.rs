@@ -293,6 +293,9 @@ pub fn with_frame_over<L: Logic, R>(
         radar_window = bar.radar_rect();
         let mut quads = bar.quads(width as i32, height as i32);
         bar.floating_text_quads(view, &mut quads);
+        if let Some(radar) = radar.as_mut() {
+            radar.hero_reticle = bar.hero_reticle();
+        }
         let mut textures = bar.overlay_textures();
         if let (Some(radar), Some(window)) = (radar.as_mut(), bar.radar_rect()) {
             radar.quads(sim, view, *shroud_player, window, sim.world.frame, &mut quads);

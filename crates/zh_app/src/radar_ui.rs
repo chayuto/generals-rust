@@ -123,6 +123,22 @@ pub struct RadarUi {
     /// What the events of the last [`observe`](Self::observe) ask for, in order: the message
     /// line, the sound and the announcer's line of each ([`RadarReaction`]), with the place.
     pub reactions: Vec<(RadarReaction, Coord3D)>,
+    /// The `HeroReticle` mapped image as a quad (its texture and uv; the rectangle is replaced)
+    /// and its size in pixels, for `W3DRadar::drawIcons`. `None` draws no hero icons.
+    pub hero_reticle: Option<(OverlayQuad, (i32, i32))>,
+}
+
+/// What a completed upgrade tells the player ([`RadarUi::upgrade_feedback`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpgradeFeedback {
+    /// The string table label of the upgrade's name, for `UPGRADE:UpgradeComplete`.
+    pub display_name_label: String,
+    /// The object that researched it: the sounds follow it.
+    pub object: zh_common::types::ObjectId,
+    /// The audio events to play at the object, in order.
+    pub sounds: Vec<String>,
+    /// The announcer's line, when there was no research sound.
+    pub eva: Option<&'static str>,
 }
 
 fn argb(c: i32) -> [f32; 4] {
@@ -198,6 +214,7 @@ impl RadarUi {
             shroud: Vec::new(),
             shroud_frame: None,
             reactions: Vec::new(),
+            hero_reticle: None,
         }
     }
 
@@ -214,6 +231,38 @@ impl RadarUi {
             })
     }
 
+    /// `W3DRadar::drawIcons`: the rectangle of the hero reticle of each hero the local player
+    /// has on the radar (`isHero`, not dead, a priority the radar shows), over the map's picture
+    /// at `ul` with `size`, for an icon of `icon` pixels.
+    pub fn hero_icon_rects(
+        &self,
+        sim: &SimContext,
+        ul: ICoord2D,
+        size: ICoord2D,
+        icon: ICoord2D,
+    ) -> Vec<[i32; 4]> {
+        // `m_localObjectList` holds the objects `isLocallyControlled`.
+        let local = sim.local_player_index();
+        let mut out = Vec::new();
+        for slot in sim.world.objects.world_iter() {
+            let Some(rec) = sim.world.objects.get(slot) else {
+                continue;
+            };
+            if rec.is_effectively_dead() != 0
+                || sim.player_of_team(rec.team_id).map(|p| p.index) != Some(local)
+                || matches!(
+                    sim.radar_priority(slot),
+                    RadarPriorityType::Invalid | RadarPriorityType::NotOnRadar
+                )
+                || !sim.object_is_hero(slot)
+            {
+                continue;
+            }
+            out.push(self.radar.hero_icon_rect(rec.thing.get_position(), ul, size, icon));
+        }
+        out
+    }
+
     /// One logic frame (or several: what the logic wrote since the app last drained it): the
     /// client's events that expire, and a reaction for each message the logic's radar calls
     /// left in `SimWorld::radar_feedback` and for each event drawn for the first time.
@@ -228,8 +277,17 @@ impl RadarUi {
                 RadarFeedback::Infiltration { pos } => {
                     self.reactions.push((RadarReaction::Infiltration, pos))
                 }
-                // The announcer's line alone: the app queues it by name.
-                RadarFeedback::Eva { .. } => {}
+                RadarFeedback::StealthDiscovered { eva } => self.reactions.push((
+                    RadarReaction::StealthDiscovered { eva },
+                    Coord3D::default(),
+                )),
+                RadarFeedback::StealthNeutralized { eva } => self.reactions.push((
+                    RadarReaction::StealthNeutralized { eva },
+                    Coord3D::default(),
+                )),
+                // The announcer's line alone (the app queues it by name), and the upgrade's
+                // lines, which need the rules and the string table ([`Self::upgrade_feedback`]).
+                RadarFeedback::Eva { .. } | RadarFeedback::UpgradeComplete { .. } => {}
             }
         }
         // `W3DRadar::drawEvents` plays `RadarEvent` the first time it draws an event, which only
@@ -255,6 +313,42 @@ impl RadarUi {
                 _ => None,
             })
             .collect()
+    }
+
+    /// What `ProductionUpdate` tells the local player of the upgrades completed in the last
+    /// frames (`ProductionUpdate.cpp:880`): the `UPGRADE:UpgradeComplete` message with the
+    /// upgrade's display name, the research sound or, for an upgrade without a valid one, the
+    /// `UPGRADECOMPLETE` announcer line, and the unit specific sound at the object.
+    /// `valid_sound` is `TheAudio->isValidAudioEvent`.
+    pub fn upgrade_feedback(sim: &SimContext, valid_sound: &dyn Fn(&str) -> bool) -> Vec<UpgradeFeedback> {
+        let mut out = Vec::new();
+        for f in &sim.world.radar_feedback {
+            let RadarFeedback::UpgradeComplete { upgrade, object } = *f else {
+                continue;
+            };
+            let Some(template) = sim.rules.upgrade_center.find_upgrade_by_key(upgrade) else {
+                continue;
+            };
+            let mut sounds = Vec::new();
+            let mut eva = None;
+            let research = template.research_complete_sound();
+            if valid_sound(research) {
+                sounds.push(research.to_owned());
+            } else {
+                eva = Some("UPGRADECOMPLETE");
+            }
+            let specific = template.unit_specific_sound();
+            if !specific.is_empty() {
+                sounds.push(specific.to_owned());
+            }
+            out.push(UpgradeFeedback {
+                display_name_label: template.display_name_label().to_owned(),
+                object,
+                sounds,
+                eva,
+            });
+        }
+        out
     }
 
     /// An event nobody has announced yet (an active one that is not the fake one or a beacon
@@ -440,6 +534,15 @@ impl RadarUi {
                     sy,
                     [0.0, 0.0, 0.0, alpha],
                 ));
+            }
+        }
+        // The hero icons (`W3DRadar::drawIcons`).
+        if let Some((template, icon)) = self.hero_reticle {
+            let size_px = ICoord2D { x: size.0, y: size.1 };
+            for r in self.hero_icon_rects(sim, ul, size_px, ICoord2D { x: icon.0, y: icon.1 }) {
+                let mut quad = template;
+                quad.rect = [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32];
+                out.push(quad);
             }
         }
         // The events (`W3DRadar::drawEvents`), clipped to the map's picture.
@@ -743,5 +846,153 @@ mod event_tests {
         let last = out[10].color;
         assert!(first[0] > last[0] && first[2] < last[2] && first[3] > last[3]);
         assert!(out.iter().all(|q| q.rect[0] >= 0.0 && q.rect[0] <= 10.0));
+    }
+    #[test]
+    fn stealth_feedback_becomes_reactions_with_the_units_own_eva_lines() {
+        let mut sim = sim_with_radar();
+        sim.world.radar_feedback = vec![
+            RadarFeedback::StealthDiscovered {
+                eva: Some("ENEMYBLACKLOTUSDETECTED"),
+            },
+            RadarFeedback::StealthNeutralized { eva: None },
+        ];
+        let mut ui = radar_ui(&sim);
+        ui.observe(&sim, 10);
+        let labels: Vec<_> = ui.reactions.iter().filter_map(|(r, _)| r.message()).collect();
+        assert_eq!(
+            labels,
+            ["MESSAGE:StealthDiscovered", "MESSAGE:StealthNeutralized"]
+        );
+        assert_eq!(ui.reactions[0].0.eva(), Some("ENEMYBLACKLOTUSDETECTED"));
+        assert_eq!(ui.reactions[1].0.eva(), None);
+    }
+
+    const UPGRADES: &str = "\
+Upgrade Upgrade_Loud
+  Type = PLAYER
+  DisplayName = UPGRADE:Loud
+  ResearchSound = LoudDone
+  UnitSpecificSound = LoudSays
+End
+Upgrade Upgrade_Generic
+  Type = PLAYER
+  DisplayName = UPGRADE:Generic
+End
+Object Footman
+  KindOf = INFANTRY HERO
+  RadarPriority = UNIT
+  Body = ActiveBody Tag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object Grunt
+  KindOf = INFANTRY
+  RadarPriority = UNIT
+  Body = ActiveBody Tag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+";
+
+    fn sim_with_rules() -> SimContext {
+        use zh_common::ini::IniLoadType;
+        let mut loader = zh_logic::gamelogic::game_engine::GameDataLoader::new();
+        loader.load_bytes("radar.ini", UPGRADES.as_bytes(), IniLoadType::Overwrite);
+        assert!(loader.report.failures.is_empty(), "{:?}", loader.report.failures);
+        let mut sim = SimContext::new();
+        sim.rules = loader.rules;
+        sim.rules.global_data.partition_cell_size = 20.0;
+        let extent = Region3D {
+            lo: Coord3D::new(0.0, 0.0, 0.0),
+            hi: Coord3D::new(1280.0, 1280.0, 40.0),
+        };
+        sim.init_partition(20.0, extent);
+        sim.world.radar.configure_extent(&extent);
+        sim
+    }
+
+    #[test]
+    fn a_completed_upgrade_plays_its_research_sound_or_else_the_announcer() {
+        use zh_common::types::ObjectId;
+        let mut sim = sim_with_rules();
+        let key = |sim: &SimContext, name: &str| {
+            sim.rules
+                .upgrade_center
+                .lookup_upgrade(name, &sim.rules.name_keys)
+                .map(|u| u.upgrade_name_key())
+                .expect(name)
+        };
+        let (loud, generic) = (key(&sim, "Upgrade_Loud"), key(&sim, "Upgrade_Generic"));
+        sim.world.radar_feedback = vec![
+            RadarFeedback::UpgradeComplete {
+                upgrade: loud,
+                object: ObjectId(7),
+            },
+            RadarFeedback::UpgradeComplete {
+                upgrade: generic,
+                object: ObjectId(8),
+            },
+        ];
+        // `TheAudio->isValidAudioEvent`: only the loud upgrade's sound is defined.
+        let valid = |name: &str| name == "LoudDone";
+        let lines = RadarUi::upgrade_feedback(&sim, &valid);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].display_name_label, "UPGRADE:Loud");
+        assert_eq!(lines[0].object, ObjectId(7));
+        assert_eq!(lines[0].sounds, ["LoudDone", "LoudSays"]);
+        assert_eq!(lines[0].eva, None);
+        // No valid research sound: the generic announcer line, and no unit specific sound.
+        assert_eq!(lines[1].display_name_label, "UPGRADE:Generic");
+        assert!(lines[1].sounds.is_empty());
+        assert_eq!(lines[1].eva, Some("UPGRADECOMPLETE"));
+        // The reactions leave it to the app.
+        let mut ui = radar_ui(&sim);
+        ui.observe(&sim, 10);
+        assert!(ui.reactions.is_empty());
+    }
+
+    #[test]
+    fn the_radar_marks_the_local_players_heroes_with_the_reticle() {
+        use zh_common::types::TeamId;
+        use zh_logic::sim::SimApi;
+        let mut sim = sim_with_rules();
+        let (mine, theirs) = (TeamId(2), TeamId(3));
+        for (team, player) in [(mine, 1), (theirs, 2)] {
+            sim.world.team_players.insert(team, player);
+            sim.world.player_default_teams.insert(player, team);
+        }
+        sim.world.local_player_index = 1;
+        let spawn = |sim: &mut SimContext, name: &str, team: TeamId, x: f32| {
+            let id = sim.rules.thing_factory.find_template_id(name).expect(name);
+            sim.spawn_object(id, team, Coord3D::new(x, 640.0, 0.0), 0.0)
+        };
+        let hero = spawn(&mut sim, "Footman", mine, 640.0);
+        spawn(&mut sim, "Grunt", mine, 100.0);
+        spawn(&mut sim, "Footman", theirs, 900.0);
+        assert!(sim.object_is_hero(hero));
+        let mut ui = radar_ui(&sim);
+        // No terrain in this world: the radar's map is the extent the logic's radar has.
+        ui.radar.map_extent = Region3D {
+            lo: Coord3D::new(0.0, 0.0, 0.0),
+            hi: Coord3D::new(1280.0, 1280.0, 40.0),
+        };
+        let (ul, size, icon) = (
+            ICoord2D { x: 10, y: 20 },
+            ICoord2D { x: 256, y: 256 },
+            ICoord2D { x: 16, y: 16 },
+        );
+        // Cell (64, 64): pixel x 64 * 256 / 128 + 10 = 138 and y (127 - 64) * 2 + 20 = 146, the
+        // icon centred on it (`drawHeroIcon` shifts by half the icon, one pixel less in x).
+        assert_eq!(
+            ui.hero_icon_rects(&sim, ul, size, icon),
+            vec![[138 - 7, 146 - 8, 138 - 7 + 16, 146 - 8 + 16]]
+        );
+        // A hero that is dead is not on the radar.
+        let mut dmg = zh_logic::combat::damage::DamageInfo::default();
+        dmg.input.amount = 1000.0;
+        sim.attempt_damage(hero, &mut dmg);
+        assert!(ui.hero_icon_rects(&sim, ul, size, icon).is_empty());
     }
 }

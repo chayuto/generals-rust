@@ -376,6 +376,28 @@ impl Radar {
         (ul, lr)
     }
 
+    /// `W3DRadar::drawHeroIcon`: the rectangle (left, top, right, bottom, in pixels) the hero
+    /// reticle of `icon` pixels covers for an object at `pos`, over the map's picture whose upper
+    /// left corner is `ul` and whose size is `size`. `radarToPixel` turns the cell into a pixel (the
+    /// y axis upside down), and the icon is centred on it, one pixel to the right.
+    pub fn hero_icon_rect(
+        &self,
+        pos: &Coord3D,
+        ul: ICoord2D,
+        size: ICoord2D,
+        icon: ICoord2D,
+    ) -> [Int; 4] {
+        let cell_x = (pos.x / (self.map_extent.width() / RADAR_CELL_WIDTH as Real)) as Int;
+        let cell_y = (pos.y / (self.map_extent.height() / RADAR_CELL_HEIGHT as Real)) as Int;
+        // `radarToPixel` adds the corner to the float before it truncates.
+        let x = ((cell_x.wrapping_mul(size.x)) as f32 / RADAR_CELL_WIDTH as f32 + ul.x as f32) as Int;
+        let y = ((RADAR_CELL_HEIGHT as f32 - 1.0 - cell_y as f32) * size.y as f32
+            / RADAR_CELL_HEIGHT as f32
+            + ul.y as f32) as Int;
+        let (x, y) = (x - (icon.x / 2 - 1), y - icon.y / 2);
+        [x, y, x + icon.x, y + icon.y]
+    }
+
     /// `Radar::localPixelToRadar`: a pixel of the radar window (`size`) to the logical radar
     /// cell; `None` outside the map's picture.
     pub fn local_pixel_to_radar(&self, pixel: ICoord2D, size: ICoord2D) -> Option<ICoord2D> {
@@ -765,6 +787,12 @@ pub enum RadarReaction {
     Infiltration,
     /// `W3DRadar::drawEvents` plays `RadarEvent` the first time it draws an event.
     EventDrawn,
+    /// `StealthDetectorUpdate` revealed an enemy to the local player: the discovered sound,
+    /// `MESSAGE:StealthDiscovered` and the unit's `EnemyDetectionEvaEvent`.
+    StealthDiscovered { eva: Option<&'static str> },
+    /// An enemy detector revealed the local player's unit: the neutralized sound,
+    /// `MESSAGE:StealthNeutralized` and the unit's `OwnDetectionEvaEvent`.
+    StealthNeutralized { eva: Option<&'static str> },
 }
 
 impl RadarReaction {
@@ -784,6 +812,8 @@ impl RadarReaction {
             RadarReaction::UnderAttack(UnderAttackReaction::Other) => Some("RADAR:UnderAttack"),
             RadarReaction::Infiltration => Some("RADAR:Infiltration"),
             RadarReaction::EventDrawn => None,
+            RadarReaction::StealthDiscovered { .. } => Some("MESSAGE:StealthDiscovered"),
+            RadarReaction::StealthNeutralized { .. } => Some("MESSAGE:StealthNeutralized"),
         }
     }
 
@@ -796,6 +826,7 @@ impl RadarReaction {
             RadarReaction::UnderAttack(UnderAttackReaction::Structure {
                 eva_ally: true, ..
             }) => Some("ALLYUNDERATTACK"),
+            RadarReaction::StealthDiscovered { eva } | RadarReaction::StealthNeutralized { eva } => *eva,
             _ => None,
         }
     }

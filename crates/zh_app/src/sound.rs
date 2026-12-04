@@ -489,6 +489,8 @@ impl AppSound {
                 RadarReaction::UnderAttack(_) => misc.radar_structure_under_attack_sound.clone(),
                 RadarReaction::Infiltration => misc.radar_infiltration_sound.clone(),
                 RadarReaction::EventDrawn => "RadarEvent".to_owned(),
+                RadarReaction::StealthDiscovered { .. } => misc.stealth_discovered_sound.clone(),
+                RadarReaction::StealthNeutralized { .. } => misc.stealth_neutralized_sound.clone(),
             };
             if self.play(c.sim, c.viewer, &name, None, None, Some(c.viewer)) >= AHSV_FIRST_HANDLE {
                 self.report.radar += 1;

@@ -678,3 +678,26 @@ fn the_last_event_to_jump_to_is_the_newer_of_the_logics_and_the_clients() {
     assert_eq!(newest_event_loc(Some((9, a)), Some((5, b))), Some(a));
     assert_eq!(newest_event_loc(Some((5, a)), Some((9, b))), Some(b));
 }
+
+#[test]
+fn the_hero_reticle_is_centred_on_the_objects_cell_and_stands_one_pixel_to_the_right() {
+    // `W3DRadar::drawHeroIcon`: 1280 by 1280 units on 128 cells, 10 units a cell; a 256 pixel
+    // picture (two pixels a cell) at (100, 50); a 20 by 12 icon.
+    let radar = loaded(&Map::new(1280.0, 1280.0));
+    let (ul, size, icon) = (
+        ICoord2D { x: 100, y: 50 },
+        ICoord2D { x: 256, y: 256 },
+        ICoord2D { x: 20, y: 12 },
+    );
+    // Cell (64, 32): x pixel 64 * 256 / 128 + 100 = 228, y pixel (127 - 32) * 2 + 50 = 240.
+    let r = radar.hero_icon_rect(&Coord3D::new(645.0, 325.0, 0.0), ul, size, icon);
+    assert_eq!(r, [228 - 9, 240 - 6, 228 - 9 + 20, 240 - 6 + 12]);
+    // The south west corner is the bottom left of the picture, the cell above the last row.
+    let r = radar.hero_icon_rect(&Coord3D::new(0.0, 0.0, 0.0), ul, size, icon);
+    assert_eq!(r[0], 100 - 9);
+    assert_eq!(r[1], 127 * 2 + 50 - 6);
+    // The north east cell is the top right.
+    let r = radar.hero_icon_rect(&Coord3D::new(1279.0, 1279.0, 0.0), ul, size, icon);
+    assert_eq!(r[0], 127 * 2 + 100 - 9);
+    assert_eq!(r[1], 50 - 6);
+}

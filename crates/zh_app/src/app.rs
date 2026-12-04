@@ -803,6 +803,26 @@ impl<L: Logic> App<L> {
                     }
                 }
             }
+            // The upgrades `ProductionUpdate` completed: the message, the sounds that follow the
+            // object, and the announcer's line when the upgrade has no research sound.
+            let valid = |name: &str| self.sound.as_ref().is_some_and(|s| s.manager.is_valid_event(name));
+            for u in crate::radar_ui::RadarUi::upgrade_feedback(sim, &valid) {
+                if let Some(bar) = self.control_bar.as_mut() {
+                    bar.upgrade_complete_message(&u.display_name_label, frame);
+                }
+                self.pending_sounds.extend(u.sounds.into_iter().map(|name| {
+                    zh_client_core::live_effects::SoundRequest {
+                        name,
+                        position: None,
+                        object: Some(u.object),
+                        player_index: None,
+                        loop_frames: 0,
+                    }
+                }));
+                if let (Some(eva), true) = (u.eva, self.sound.is_some()) {
+                    self.pending_eva.push(eva.to_owned());
+                }
+            }
             if self.sound.is_some() {
                 self.pending_eva.extend(
                     crate::radar_ui::RadarUi::eva_lines(sim)
