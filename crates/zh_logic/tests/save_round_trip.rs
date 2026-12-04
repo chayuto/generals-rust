@@ -394,6 +394,44 @@ fn saved_and_loaded_games_play_as_unsaved_ones() {
     );
 }
 
+/// `TeamFactory::loadPostProcess` sets the next team and team prototype ids one past the
+/// highest in use, so a loaded game would give the next team a lower id than the game that
+/// was never saved once its newest teams were gone. `CHUNK_ZhExtra` keeps the counters.
+#[test]
+fn team_id_counters_survive_a_load() {
+    if cfg!(feature = "retail-crc") {
+        return;
+    }
+    let Some((game_dir, user_dir)) = retail_dirs() else {
+        return;
+    };
+    let fs = mount_game_archives(&OsDiskFileHost, &game_dir);
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let case = &CASES[2];
+    let mut saved = None;
+    with_started(&fs, case, dirs, |game| {
+        while game.session.frame() < 3000 {
+            game.session.step().expect("step");
+        }
+        let file = game.save(mode_of(case));
+        let (_, parts) = game.session.save_parts();
+        saved = Some((file, parts.teams.unique_team_id, parts.teams.unique_prototype_id));
+    });
+    let Some((file, team, prototype)) = saved else {
+        return;
+    };
+    with_started(&fs, case, dirs, |game| {
+        let map = game.map.clone();
+        let (sim, parts) = game.session.save_parts();
+        load_game(sim, parts, &file, &map, true).expect("load");
+        let (_, parts) = game.session.save_parts();
+        assert_eq!(
+            (parts.teams.unique_team_id, parts.teams.unique_prototype_id),
+            (team, prototype)
+        );
+    });
+}
+
 /// Round trips known not to be exact yet, as "<case> @<frame>".
 const KNOWN_GAPS: [&str; 0] = [];
 

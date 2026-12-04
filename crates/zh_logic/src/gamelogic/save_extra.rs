@@ -22,13 +22,14 @@ use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
+use crate::player::team::TeamFactory;
 use crate::scripts::script_world::GameScripts;
 use crate::sim::{SimApi, SimContext, SimView};
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
-const VERSION: XferVersion = 7;
+const VERSION: XferVersion = 8;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -142,6 +143,7 @@ fn xfer_groups(x: &mut dyn Xfer, groups: &mut AiGroups) -> Result<(), XferError>
 pub fn save_extra(
     sim: &mut SimContext,
     scripts: &GameScripts,
+    team_counters: (UnsignedInt, UnsignedInt),
     x: &mut dyn Xfer,
 ) -> Result<(), XferError> {
     let mut version = VERSION;
@@ -330,6 +332,12 @@ pub fn save_extra(
             .map_or(0.0, |o| o.thing.get_orientation());
         x.xfer_real(&mut angle)?;
     }
+
+    // The next team and team prototype ids. `TeamFactory::loadPostProcess` sets them one
+    // past the highest in use, which is lower than they were when the newest were gone.
+    let (mut team, mut prototype) = team_counters;
+    x.xfer_unsigned_int(&mut team)?;
+    x.xfer_unsigned_int(&mut prototype)?;
     Ok(())
 }
 
@@ -338,6 +346,7 @@ pub fn save_extra(
 pub fn load_extra(
     sim: &mut SimContext,
     scripts: &mut GameScripts,
+    teams: &mut TeamFactory,
     x: &mut XferLoad<'_>,
 ) -> Result<(), XferError> {
     let mut version = VERSION;
@@ -552,6 +561,10 @@ pub fn load_extra(
                 }
             }
         }
+    }
+    if version >= 8 {
+        x.xfer_unsigned_int(&mut teams.unique_team_id)?;
+        x.xfer_unsigned_int(&mut teams.unique_prototype_id)?;
     }
     Ok(())
 }

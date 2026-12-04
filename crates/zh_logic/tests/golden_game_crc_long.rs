@@ -23,11 +23,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use zh_common::io::big_file_system::BigFileSystem;
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::ReplayReader;
+use zh_common::types::{DrawableId, Int, Real};
+use zh_common::xfer::game_state::{read_blocks, CampaignState, SaveDate};
+use zh_common::xfer::game_state_map::MapDirs;
 use zh_logic::gamelogic::game_crc::{crc_due, game_crc, CrcChunk, CrcStrings};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
+use zh_logic::gamelogic::load_game::load_game;
+use zh_logic::scripts::ScriptFade;
+use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::GameSession;
 use zh_logic::sim::SimContext;
 
@@ -263,35 +270,61 @@ struct Found {
     stopped: Option<String>,
 }
 
-fn compare(
+/// A started game and the map it was started on (a save keeps the map).
+struct Started<'r> {
+    session: GameSession<'r>,
+    map_path: String,
+    map: Vec<u8>,
+}
+
+/// Starts the game, with the replay extended as `extend_replay` does up to `last + 200`,
+/// and hands it to `f`; `None` when it cannot be started.
+fn with_game<T>(
+    fs: &BigFileSystem,
     game: &str,
     options: Option<&str>,
     (game_dir, user_dir): (&str, &str),
-    reference: &BTreeMap<u32, Row>,
-) -> Option<Found> {
-    let fs = mount_game_archives(&OsDiskFileHost, game_dir);
+    last: u32,
+    f: impl FnOnce(&mut Started<'_>) -> T,
+) -> Option<T> {
     let mut loader = GameDataLoader::new();
-    loader.load_startup(&fs);
+    loader.load_startup(fs);
     let replays = PathBuf::from(user_dir).join("Replays");
     let parms = match options {
-        Some(options) => options_parms(&fs, &loader, options, game_dir, user_dir),
-        None => replay_parms(&fs, &loader, &replays.join(game), game_dir, user_dir),
+        Some(options) => options_parms(fs, &loader, options, game_dir, user_dir),
+        None => replay_parms(fs, &loader, &replays.join(game), game_dir, user_dir),
     }?;
     let commands = options.map_or(game, |_| VARIANT_COMMANDS);
     let bytes = std::fs::read(replays.join(commands)).ok()?;
-    let last = *reference.keys().next_back().expect("checkpoints");
-    // A generated game may play on past the commands' end (see `extend_replay`).
     let bytes = extend_replay(bytes, last + 200);
     let rules = ReplayGameRules::new(&loader);
     let commands = ReplayReader::open(&bytes, &rules).expect("replay");
-    let mut session = GameSession::start(loader, parms, Some(commands)).expect("start");
+    let map = parms.map.clone();
+    let mut started = Started {
+        session: GameSession::start(loader, parms, Some(commands)).expect("start"),
+        map_path: map.path,
+        map: map.bytes,
+    };
+    Some(f(&mut started))
+}
 
+/// Plays from the session's frame to the last checkpoint, comparing each with the
+/// reference's. `before` sees the game at the start of each frame.
+fn play(
+    session: &mut GameSession<'_>,
+    game: &str,
+    last: u32,
+    reference: &BTreeMap<u32, Row>,
+    mut before: impl FnMut(&mut GameSession<'_>),
+) -> Found {
     let dump = std::env::var("ZH_LONG_CRC_DUMP")
         .ok()
         .map(|dir| PathBuf::from(dir).join(game.trim_end_matches(".rep")));
     if let Some(dir) = &dump {
         std::fs::create_dir_all(dir).expect("dump directory");
     }
+    let from = session.frame();
+    let expected = reference.range(from..=last).count();
     let mut first = [None; 9];
     let mut equal = 0;
     let mut seen = 0;
@@ -299,8 +332,9 @@ fn compare(
     let mut trace = Vec::new();
     let mut frozen = 0;
     while session.frame() <= last && stopped.is_none() {
-        let before = session.frame();
+        let before_frame = session.frame();
         let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            before(session);
             session.step_observed(|sim| {
                 let frame = sim.world.frame;
                 // The recorded games are skirmishes: the solo cadence.
@@ -339,31 +373,253 @@ fn compare(
             });
         }));
         if stepped.is_err() {
-            stopped = Some(format!("panic in frame {before}"));
+            stopped = Some(format!("panic in frame {before_frame}"));
         }
-        frozen = if session.frame() == before {
+        frozen = if session.frame() == before_frame {
             frozen + 1
         } else {
             0
         };
         if frozen == FROZEN_LIMIT {
-            stopped = Some(format!("time stayed frozen at frame {before}"));
+            stopped = Some(format!("time stayed frozen at frame {before_frame}"));
         }
     }
     if stopped.is_none() {
-        assert_eq!(seen, reference.len(), "{game}: checkpoints");
+        assert_eq!(seen, expected, "{game}: checkpoints");
     } else {
         // What was not reached counts as differing from the next checkpoint on.
-        let next = reference.keys().nth(seen).copied();
+        let next = reference.range(from..).nth(seen).map(|(f, _)| *f);
         for first in &mut first {
             *first = first.or(next);
         }
     }
-    Some(Found {
+    Found {
         first,
         equal,
         stopped,
+    }
+}
+
+fn compare(
+    game: &str,
+    options: Option<&str>,
+    dirs: (&str, &str),
+    reference: &BTreeMap<u32, Row>,
+) -> Option<Found> {
+    let fs = mount_game_archives(&OsDiskFileHost, dirs.0);
+    let last = *reference.keys().next_back().expect("checkpoints");
+    with_game(&fs, game, options, dirs, last, |started| {
+        play(&mut started.session, game, last, reference, |_| {})
     })
+}
+
+/// The frames at which a game is saved: a quarter, a half and three quarters of the way
+/// to its last checkpoint, each down to a multiple of a hundred frames.
+fn save_frames(last: u32) -> [u32; 3] {
+    [1, 2, 3].map(|k| last * k / 4 / 100 * 100)
+}
+
+/// The mode of the game for the save's `GameStateMap` block: a replay.
+const GAME_REPLAY: i32 = 3;
+
+/// `GameState::saveGame` of the session as it stands.
+fn save_of(
+    session: &mut GameSession<'_>,
+    (map_path, map): (&str, &[u8]),
+    user_dir: &str,
+) -> Vec<u8> {
+    let drawable_ids = BTreeMap::new();
+    let user_save = format!("{user_dir}/Save/");
+    let user_maps = format!("{user_dir}/Maps");
+    let inputs = SaveInputs {
+        date: SaveDate::default(),
+        description: Vec::new(),
+        campaign: CampaignState::default(),
+        map_path,
+        map,
+        dirs: MapDirs {
+            save: &user_save,
+            maps: "Maps",
+            user_maps: &user_maps,
+        },
+        game_mode: GAME_REPLAY,
+        drawable_id_counter: DrawableId(4321),
+        drawable_ids: &drawable_ids,
+        wide_chars_32: true,
+    };
+    session.save(&inputs).expect("save")
+}
+
+/// The first block (and byte of it) at which two saves differ.
+fn first_block_difference(a: &[u8], b: &[u8]) -> Option<String> {
+    let (Ok(a), Ok(b)) = (read_blocks(a), read_blocks(b)) else {
+        return Some("unreadable".to_owned());
+    };
+    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+        if x.0 != y.0 {
+            return Some(format!("block{i}:{}!={}", x.0, y.0));
+        }
+        if x.1 != y.1 {
+            let at = x
+                .1
+                .iter()
+                .zip(y.1)
+                .position(|(p, q)| p != q)
+                .unwrap_or_else(|| x.1.len().min(y.1.len()));
+            return Some(format!("{}@{at}/{}vs{}", x.0, x.1.len(), y.1.len()));
+        }
+    }
+    (a.len() != b.len()).then(|| format!("blocks:{}vs{}", a.len(), b.len()))
+}
+
+/// The script engine's fade as `ScriptEngine::xfer` writes it.
+type Fade = (ScriptFade, Real, Real, Real, Int, Int, Int, Int);
+
+fn fade_of(session: &mut GameSession<'_>) -> Fade {
+    let (_, parts) = session.save_parts();
+    let e = &parts.scripts.engine;
+    (
+        e.fade,
+        e.min_fade,
+        e.max_fade,
+        e.cur_fade_value,
+        e.cur_fade_frame,
+        e.fade_frames_increase,
+        e.fade_frames_hold,
+        e.fade_frames_decrease,
+    )
+}
+
+/// Puts back what the reference's load changes without that being state of the game, so
+/// that a save after a load can be compared with the one it was loaded from: the fade of
+/// the screen (`ScriptEngine::xfer` starts a fade in from black when none is active) and
+/// the order of each player's upgrades (`Player::xfer` adds each as it reads it, to the
+/// head of the list, so the list comes out reversed).
+fn undo_reference_load_changes(session: &mut GameSession<'_>, fade: Fade) {
+    let (sim, parts) = session.save_parts();
+    for index in 0..16 {
+        if let Some(player) = sim.world.players.player_mut(index) {
+            player.upgrades.reverse();
+        }
+    }
+    let e = &mut parts.scripts.engine;
+    (
+        e.fade,
+        e.min_fade,
+        e.max_fade,
+        e.cur_fade_value,
+        e.cur_fade_frame,
+        e.fade_frames_increase,
+        e.fade_frames_hold,
+        e.fade_frames_decrease,
+    ) = fade;
+}
+
+/// What one game's three saves came to.
+struct SaveTrial {
+    /// The game played with its saves taken, against the engine's digests.
+    base: Found,
+    /// Per save frame: how the saved bytes differ after a load and a save again
+    /// (`None`: they do not), and the continued game against the engine's digests (`None`:
+    /// the load was refused).
+    saves: Vec<(u32, Option<String>, Option<Found>)>,
+}
+
+/// Plays a game to its end saving it at three frames, then loads each save into a fresh
+/// game, saves it again and plays it on.
+fn save_and_continue(
+    game: &str,
+    options: &str,
+    dirs: (&str, &str),
+    reference: &BTreeMap<u32, Row>,
+) -> Option<SaveTrial> {
+    let fs = mount_game_archives(&OsDiskFileHost, dirs.0);
+    let full = *reference.keys().next_back().expect("checkpoints");
+    // `ZH_GEN_SAVE_FRAMES=a,b,c` and `ZH_GEN_SAVE_UNTIL=n` shorten a run being debugged.
+    let env_number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
+    let last = env_number("ZH_GEN_SAVE_UNTIL").unwrap_or(full);
+    let frames: Vec<u32> = match std::env::var("ZH_GEN_SAVE_FRAMES") {
+        Ok(list) => list.split(',').filter_map(|n| n.parse().ok()).collect(),
+        Err(_) => save_frames(last).to_vec(),
+    };
+    let dump = std::env::var("ZH_GEN_SAVES_DUMP").ok();
+    let mut files: BTreeMap<u32, (Vec<u8>, Fade)> = BTreeMap::new();
+    let base = with_game(&fs, game, Some(options), dirs, full, |started| {
+        let (path, map) = (&started.map_path, &started.map);
+        play(&mut started.session, game, last, reference, |session| {
+            let at = session.frame();
+            if frames.contains(&at) {
+                let file = save_of(session, (path, map), dirs.1);
+                files.insert(at, (file, fade_of(session)));
+            }
+        })
+    })?;
+    let mut saves = Vec::new();
+    if base.first.iter().all(Option::is_none) && base.stopped.is_none() {
+        for (&n, (file, fade)) in &files {
+            let tried = with_game(&fs, game, Some(options), dirs, full, |started| {
+                let map = started.map.clone();
+                let loaded = {
+                    let (sim, parts) = started.session.save_parts();
+                    load_game(sim, parts, file, &map, true)
+                };
+                if let Err(error) = loaded {
+                    return (Some(format!("load refused: {error:?}")), None);
+                }
+                undo_reference_load_changes(&mut started.session, *fade);
+                started.session.skip_replay_to(n);
+                let again = save_of(&mut started.session, (&started.map_path, &map), dirs.1);
+                let differs = first_block_difference(file, &again);
+                if let Some(dir) = &dump {
+                    let stem = format!("{dir}/{}_{n}", game.trim_end_matches(".rep"));
+                    std::fs::write(format!("{stem}.save"), file).expect("dump");
+                    std::fs::write(format!("{stem}.again"), &again).expect("dump");
+                }
+                // `ZH_LONG_CRC_DUMP` keeps the continued game's checkpoints apart.
+                let name = format!("{game}.load{n}");
+                let found = play(&mut started.session, &name, last, reference, |_| {});
+                (differs, Some(found))
+            });
+            let (differs, found) = tried?;
+            saves.push((n, differs, found));
+        }
+    }
+    Some(SaveTrial { base, saves })
+}
+
+/// One line per game for `gen_games.py saves` to read: `saves <game> base=<ok|what>` and
+/// per save frame `<n>:<bytes ok|first differing block>:<ok|first differing frame>`.
+fn save_line(game: &str, trial: &SaveTrial) -> String {
+    let base = &trial.base;
+    let mut line = format!("saves {game} ");
+    if let Some(why) = &base.stopped {
+        line.push_str(&format!("base=stopped({why})"));
+    } else if let Some(frame) = base.first.iter().flatten().min() {
+        line.push_str(&format!("base=differs@{frame}"));
+    } else {
+        line.push_str("base=ok");
+    }
+    for (n, differs, found) in &trial.saves {
+        let continued = match found {
+            None => "refused".to_owned(),
+            Some(f) if f.stopped.is_some() => format!("stopped({})", f.stopped.as_deref().unwrap_or("")),
+            Some(f) => f.first.iter().flatten().min().map_or("ok".to_owned(), |frame| {
+                // The fields that differ at the first differing checkpoint.
+                let fields: Vec<_> = FIELDS
+                    .iter()
+                    .zip(&f.first)
+                    .filter(|(_, at)| **at == Some(*frame))
+                    .map(|(name, _)| *name)
+                    .collect();
+                format!("differs@{frame}({})", fields.join("+"))
+            }),
+        };
+        line.push_str(&format!(
+            " {n}:{}:{continued}",
+            differs.as_deref().unwrap_or("ok")
+        ));
+    }
+    line
 }
 
 /// `(game, options string)` of every game, in the order of the start comparison.
@@ -473,10 +729,14 @@ fn summary(game: &str, rows: &BTreeMap<u32, Row>, found: &Found) -> String {
     )
 }
 
-/// A whole game needs up to 2.5 GB, so this takes the frame comparison's turn.
+/// A whole game needs up to 2.5 GB, so this takes the frame comparison's turn
+/// (`ZH_GAMES_NO_LOCK=1` does not wait, for a run of two games with the memory to spare).
 fn machine_lock() -> std::fs::File {
     let path = std::env::temp_dir().join("zh_game_frames.lock");
     let file = std::fs::File::create(&path).expect("lock file");
+    if std::env::var_os("ZH_GAMES_NO_LOCK").is_some() {
+        return file;
+    }
     if file.try_lock().is_err() {
         eprintln!("waiting for another frame comparison ({})", path.display());
         file.lock().expect("lock");
@@ -581,19 +841,18 @@ fn retail_whole_replays_match_the_ratchet() {
     );
 }
 
-/// The generated games (`tests/cpp_harness/gen_games.py`), compared and reported but
-/// not ratcheted: `ZH_GEN_CRC=1` takes every file of `docs/golden_vectors/generated`,
-/// `ZH_GEN_CRC=g1_000,g1_001` those named. `gen_games.py compare` runs this and
-/// prints the table.
-#[test]
-fn generated_games_are_reported() {
-    let Ok(wanted) = std::env::var("ZH_GEN_CRC") else {
-        eprintln!("skipped: set ZH_GEN_CRC=1 to compare the generated games");
-        return;
+/// A recorded game: its file name, options string and checkpoints.
+type Recorded = (String, String, BTreeMap<u32, Row>);
+
+/// The generated games `var` names (`1`: all), with the installed game's directories.
+fn selected(var: &str) -> Option<(String, String, Vec<Recorded>)> {
+    let Ok(wanted) = std::env::var(var) else {
+        eprintln!("skipped: set {var}=1 to use the generated games");
+        return None;
     };
     let Some((game_dir, user_dir)) = retail_dirs() else {
         eprintln!("skipped: the game is not installed");
-        return;
+        return None;
     };
     let names: Vec<String> = if wanted == "1" {
         let mut all: Vec<String> = std::fs::read_dir(generated_dir())
@@ -608,7 +867,7 @@ fn generated_games_are_reported() {
     } else {
         wanted.split(',').map(str::to_owned).collect()
     };
-    let games: Vec<(String, String, BTreeMap<u32, Row>)> = names
+    let games: Vec<Recorded> = names
         .iter()
         .filter_map(|name| {
             let found = generated_game(name);
@@ -618,29 +877,72 @@ fn generated_games_are_reported() {
             found.map(|(options, rows)| (format!("{name}.rep"), options, rows))
         })
         .collect();
-    assert!(!games.is_empty(), "ZH_GEN_CRC names no recorded game");
-    let _turn = machine_lock();
-    let dirs = (game_dir.as_str(), user_dir.as_str());
-    let jobs = std::env::var("ZH_LONG_CRC_JOBS")
+    assert!(!games.is_empty(), "{var} names no recorded game");
+    Some((game_dir, user_dir, games))
+}
+
+/// The threads of the comparisons.
+fn jobs() -> usize {
+    std::env::var("ZH_LONG_CRC_JOBS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(2)
-        .max(1);
+        .max(1)
+}
+
+/// Runs `one` on every game, `jobs()` at a time.
+fn for_each_game(games: &[Recorded], one: impl Fn(&Recorded) + Sync) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         let work = || loop {
             let at = next.fetch_add(1, Ordering::Relaxed);
-            let Some((game, options, rows)) = games.get(at) else {
+            let Some(game) = games.get(at) else {
                 return;
             };
-            match compare(game, Some(options), dirs, rows) {
-                Some(found) => eprintln!("{}", summary(game, rows, &found)),
-                None => eprintln!("skipped: {game} could not be started"),
-            }
+            one(game);
         };
-        let workers: Vec<_> = (0..jobs).map(|_| scope.spawn(work)).collect();
+        let workers: Vec<_> = (0..jobs()).map(|_| scope.spawn(work)).collect();
         for worker in workers {
             worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        }
+    });
+}
+
+/// The generated games (`tests/cpp_harness/gen_games.py`), compared and reported but
+/// not ratcheted: `ZH_GEN_CRC=1` takes every file of `docs/golden_vectors/generated`,
+/// `ZH_GEN_CRC=g1_000,g1_001` those named. `gen_games.py compare` runs this and
+/// prints the table.
+#[test]
+fn generated_games_are_reported() {
+    let Some((game_dir, user_dir, games)) = selected("ZH_GEN_CRC") else {
+        return;
+    };
+    let _turn = machine_lock();
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    for_each_game(&games, |(game, options, rows)| {
+        match compare(game, Some(options), dirs, rows) {
+            Some(found) => eprintln!("{}", summary(game, rows, &found)),
+            None => eprintln!("skipped: {game} could not be started"),
+        }
+    });
+}
+
+/// Saving a generated game at a quarter, a half and three quarters of its length, loading
+/// each save into a fresh game and playing on must keep every checkpoint equal to the
+/// engine's, and saving again right after the load must give the same blocks.
+/// `ZH_GEN_SAVES=1` (or names, as `ZH_GEN_CRC`); `gen_games.py saves` runs this and prints
+/// the table.
+#[test]
+fn generated_games_save_and_continue() {
+    let Some((game_dir, user_dir, games)) = selected("ZH_GEN_SAVES") else {
+        return;
+    };
+    let _turn = machine_lock();
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    for_each_game(&games, |(game, options, rows)| {
+        match save_and_continue(game, options, dirs, rows) {
+            Some(trial) => eprintln!("{}", save_line(game, &trial)),
+            None => eprintln!("skipped: {game} could not be started"),
         }
     });
 }
