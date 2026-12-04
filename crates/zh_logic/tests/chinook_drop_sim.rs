@@ -55,7 +55,7 @@ fn world() -> SimContext {
          Behavior = ChinookAIUpdate ModuleTag_AI\n    NumRopes = 2\n    \
          PerRopeDelayMin = 300\n    PerRopeDelayMax = 600\n    RopeDropSpeed = 600\n    \
          WaitForRopesToDrop = Yes\n  End\n  \
-         Behavior = TransportContain ModuleTag_Contain\n    ContainMax = 5\n    \
+         Behavior = TransportContain ModuleTag_Contain\n    Slots = 5\n    \
          AllowInsideKindOf = INFANTRY\n  End\n  Locomotor = SET_NORMAL Rotor\nEnd\n\
          Object GenericRope\nEnd\n"
     );
@@ -306,10 +306,72 @@ fn the_drop_state_saves_its_ropes() {
 
     // A load into a state that already has ropes is refused, as the reference's.
     let mut busy = states.clone();
+    assert!(!busy.ropes.is_empty());
     assert!(busy
         .xfer(
             state_id::DO_COMBAT_DROP,
             &mut XferLoad::new(save.as_bytes())
         )
         .is_err());
+}
+
+/// The whole AI module of a Chinook in the middle of its drop loads into another
+/// Chinook and saves the same bytes again.
+#[test]
+fn a_chinook_saved_during_its_drop_loads_and_saves_the_same() {
+    let mut sim = world();
+    let (chinook, _) = loaded_chinook(&mut sim);
+    order_drop(&mut sim, chinook);
+    run_until_dropping(&mut sim, chinook);
+    for _ in 0..40 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    assert_eq!(
+        sim.ai_current_state_id(chinook),
+        state_id::DO_COMBAT_DROP as i32
+    );
+    let other = spawn(&mut sim, "Chinook", Coord3D::new(100.0, 300.0, HEIGHT));
+
+    let save = |sim: &mut SimContext, slot: ObjectSlot| {
+        let ms = ai_slot(sim, slot);
+        sim.dispatch_module(ms, |m, sim, _| {
+            let mut save = XferSave::new();
+            m.xfer(&mut save, sim).expect("save");
+            save.as_bytes().to_vec()
+        })
+        .expect("dispatch")
+    };
+    let bytes = save(&mut sim, chinook);
+    let ms = ai_slot(&sim, other);
+    sim.dispatch_module(ms, |m, sim, _| {
+        m.xfer(&mut XferLoad::new(&bytes), sim).expect("load");
+    })
+    .expect("dispatch");
+    // Bytes 7..11 are the frame the module next wakes, which the scheduler of the
+    // world it is loaded into keeps, not the load.
+    let again = save(&mut sim, other);
+    assert_eq!(again.len(), bytes.len());
+    assert_eq!(again[..7], bytes[..7]);
+    assert_eq!(again[11..], bytes[11..]);
+    let ropes = chinook_ai(&mut sim, chinook)
+        .machine
+        .chinook_states
+        .ropes
+        .clone();
+    let loaded = chinook_ai(&mut sim, other)
+        .machine
+        .chinook_states
+        .ropes
+        .clone();
+    assert_eq!(loaded.len(), 2);
+    for (a, b) in ropes.iter().zip(&loaded) {
+        // The headless client made no drawable (id 0), which a load does not find.
+        assert_eq!(a.rope_drawable, Some(DrawableId::INVALID));
+        assert_eq!(b.rope_drawable, None);
+        let logic = |r: &RopeInfo| RopeInfo {
+            rope_drawable: None,
+            ..r.clone()
+        };
+        assert_eq!(logic(a), logic(b));
+    }
 }
