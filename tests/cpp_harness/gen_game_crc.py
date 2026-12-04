@@ -56,6 +56,8 @@ object and the team it is given; `Team::getTeamAsAIGroup` the team, the group an
 `Weapon::positionProjectileForLaunch` the projectile, launcher, slot, barrel and the launcher's first turret angle and pitch;
 `AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
 model condition it is asked about.
+`Pathfinder::processPathfindQueue` the queue's head, tail and ids; `AI::findClosestEnemy` (with `ZH_ORDER_OBJECT`) the seeker, range and
+qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the attacker and, in an indented line, what the call answers.
 """
 
 import argparse
@@ -116,6 +118,12 @@ def drive(debugger, command, result, internal_dict):
 
 RNG = None
 ORDER = []
+
+
+def able_returned(frame, location, internal_dict):
+    # The answer `getAbleToAttackSpecificObject` just gave (0 invalid shot ... see `CanAttackResult`).
+    ORDER.append("  -> returned %d" % (frame.FindRegister("x0").GetValueAsUnsigned() & 0xffffffff))
+    return False
 
 
 def order_hit(frame, location, internal_dict):
@@ -280,6 +288,27 @@ def order_hit(frame, location, internal_dict):
         except Exception as exc:
             ORDER.append('error %r' % (exc,))
             return False
+    if name.startswith("AI::findClosestEnemy"):
+        # The seeker, the range and the qualifiers it asks with.
+        me = frame.EvaluateExpression("(int)((Object*)$x1)->m_id").GetValueAsSigned()
+        if want and str(me) != want:
+            return False
+        ORDER.append("%s me %d range %s qualifiers %#x" % (name, me, frame.EvaluateExpression("(float)$s0").GetValue(),
+                                                          frame.FindRegister("x2").GetValueAsUnsigned() & 0xffffffff))
+        return False
+    if name.startswith("Object::getAbleToAttackSpecificObject"):
+        # The attacker; `able_returned` logs what the call answers (a `CanAttackResult`: 0 not
+        # possible, 1 invalid shot, 2 possible after moving, 3 possible), at the first return
+        # after it. The candidate is not logged (its argument registers are clobbered here).
+        me = frame.EvaluateExpression("(int)((Object*)this)->m_id").GetValueAsSigned()
+        if want and str(me) != want:
+            return False
+        ORDER.append("%s me %d" % (name, me))
+        target = frame.GetThread().GetProcess().GetTarget()
+        bp = target.BreakpointCreateByAddress(frame.GetThread().GetFrameAtIndex(1).GetPC())
+        bp.SetOneShot(True)
+        bp.SetScriptCallbackFunction(__name__ + ".able_returned")
+        return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
         expr = "(int)((Object*)this)->m_id" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
@@ -350,6 +379,15 @@ def order_hit(frame, location, internal_dict):
                 text += " mover %d blocked %d" % (frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned(), frame.EvaluateExpression("(int)path->m_blockedByAlly").GetValueAsSigned())
             else:
                 text += " object %d from %d" % (frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned(), frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned())
+        elif name.startswith("Pathfinder::processPathfindQueue"):
+            # The pathfind queue at the start of the frame: head, tail and the ids between.
+            head = frame.EvaluateExpression("(int)this->m_queuePRHead").GetValueAsSigned()
+            tail = frame.EvaluateExpression("(int)this->m_queuePRTail").GetValueAsSigned()
+            ids, slot = [], head
+            while slot != tail and len(ids) < 60:
+                ids.append(frame.EvaluateExpression("(int)this->m_queuedPathfindRequests[%d]" % slot).GetValueAsSigned())
+                slot = (slot + 1) % 512
+            text += " head %d tail %d queue %s" % (head, tail, ids)
         elif "doPathfind" in name or "requestPath" in name or "aiEnter" in name or "privateEnter" in name or "privateAttackObject" in name:
             owner = frame.EvaluateExpression("(int)this->m_object->m_id")
             text += " object %d" % owner.GetValueAsSigned()
