@@ -954,6 +954,26 @@ mod tests {
     }
 
     #[test]
+    fn the_stolen_building_warnings_of_both_ability_branches_reach_the_queue() {
+        // `SpecialAbilityUpdate.cpp:1035` (the infantry capture) and `:1070` (the Black Lotus
+        // capture) say the same line; the ability's own `EvaBuildingStolen` is the other one.
+        use zh_logic::modules::update::special_ability_update::AbilityFeedback;
+        let queue = EventQueue::new();
+        let mut sink = queue.sink();
+        sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::EvaBuildingBeingStolen);
+        sink.on_special_ability_feedback(ObjectId(4), &AbilityFeedback::EvaBuildingBeingStolen);
+        sink.on_special_ability_feedback(ObjectId(4), &AbilityFeedback::EvaBuildingStolen);
+        assert_eq!(
+            queue.drain(),
+            vec![
+                ClientEvent::Eva("BUILDINGBEINGSTOLEN"),
+                ClientEvent::Eva("BUILDINGBEINGSTOLEN"),
+                ClientEvent::Eva("BUILDINGSTOLEN"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_drawable_flash_the_logic_asks_for_reaches_the_queue_with_its_colour() {
         let queue = EventQueue::new();
         let mut sink = queue.sink();

@@ -874,6 +874,9 @@ pub fn factory(rules: zh_logic::gamelogic::game_logic::ReplayGameRules) -> LanFa
         };
         let mut api = LanApi::new(socket, Box::new(rules), net.local_ip());
         api.set_user_host_names(b"player", b"host");
+        api.set_subnet_broadcasts(net.subnet_broadcasts(false));
+        api.set_discovery_broadcasts(net.subnet_broadcasts(true));
+        api.set_own_addresses(net.own_addresses());
         if let Some(map) = preferred {
             api.preferred_map = map;
         }

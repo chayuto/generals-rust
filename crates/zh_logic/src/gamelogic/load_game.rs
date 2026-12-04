@@ -217,6 +217,8 @@ pub fn load_blocks(
         .iter()
         .any(|b| b.0 == "CHUNK_GameLogic" && matches!(b.1.first(), Some(&(10 | 11))));
     // The map start of a load makes some objects, which take the first ids.
+    // The port's own file, loaded to play on as it was saved.
+    let exact = load_objects && blocks.iter().any(|b| b.0 == EXTRA_BLOCK);
     let map_made = if load_objects {
         sim.remove_all_objects_for_load()
     } else {
@@ -277,7 +279,25 @@ pub fn load_blocks(
                     parts.stores,
                     Some(teams),
                     |players, env| {
+                        // `Player::xfer` adds each upgrade it reads to the head of the
+                        // list and keeps the place of one the player had (an upgrade
+                        // granted at the start), so the list comes out in another
+                        // order. The port's own file gets the order it holds.
+                        if exact {
+                            for index in 0..players.player_count() {
+                                if let Some(p) = players.player_mut(index) {
+                                    p.upgrades.clear();
+                                }
+                            }
+                        }
                         players.xfer(&mut x, teams, env)?;
+                        if exact {
+                            for index in 0..players.player_count() {
+                                if let Some(p) = players.player_mut(index) {
+                                    p.upgrades.reverse();
+                                }
+                            }
+                        }
                         players.load_post_process();
                         Ok(())
                     },
