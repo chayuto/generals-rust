@@ -62,7 +62,7 @@ class UnportedInventoryTest(unittest.TestCase):
             # Unclassified entries do not pass.
             self.assertEqual(run(root, "--check"), 1)
             doc.write_text(
-                doc.read_text(encoding="utf-8").replace("- unclassified:", "- state:"),
+                doc.read_text(encoding="utf-8").replace("- unclassified:", "- client:"),
                 encoding="utf-8",
             )
             self.assertEqual(run(root, "--check"), 0)
@@ -79,6 +79,40 @@ class UnportedInventoryTest(unittest.TestCase):
             # So is a marker that went away.
             (src / "a.rs").write_text("fn f() {}\n", encoding="utf-8")
             self.assertEqual(run(root, "--check"), 1)
+
+    def test_a_state_marker_needs_its_reach_in_the_index_and_the_table(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "crates/x/src"
+            src.mkdir(parents=True)
+            (src / "a.rs").write_text(
+                'fn f(x: &mut T) {\n    x.missing("A::b");\n}\n', encoding="utf-8"
+            )
+            run(root, "--write")
+            doc = root / inv.DOC
+            listed = doc.read_text(encoding="utf-8")
+
+            def check(cls: str, table: str) -> int:
+                doc.write_text(
+                    listed.replace("- unclassified:", f"- {cls}:") + table, encoding="utf-8"
+                )
+                return run(root, "--check")
+
+            head = (
+                f"\n{inv.REACH_HEADING}\n\n"
+                "| File | Marker | Reach | Why |\n|---|---|---|---|\n"
+            )
+            row = "| `x/src/a.rs` | `call: A::b` | {} | a test |\n"
+            # A bare `state` says nothing of its reach.
+            self.assertEqual(check("state", ""), 1)
+            self.assertEqual(check("state/somewhere", ""), 1)
+            # A reach needs its row in the table, with the same reach.
+            self.assertEqual(check("state/skirmish", ""), 1)
+            self.assertEqual(check("state/skirmish", head + row.format("campaign")), 1)
+            self.assertEqual(check("state/campaign", head + row.format("campaign")), 0)
+            self.assertEqual(check("state/out-of-reach", head + row.format("out-of-reach")), 0)
+            # A row for a marker that is gone, or no longer `state`, fails.
+            self.assertEqual(check("client", head + row.format("campaign")), 1)
 
     def test_unknown_is_not_a_class(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,7 +161,7 @@ class UnportedInventoryTest(unittest.TestCase):
                 (root / inv.DOC).write_text(
                     (root / inv.DOC)
                     .read_text(encoding="utf-8")
-                    .replace("- unclassified:", "- state:"),
+                    .replace("- unclassified:", "- client:"),
                     encoding="utf-8",
                 )
                 return run(root, "--check")
