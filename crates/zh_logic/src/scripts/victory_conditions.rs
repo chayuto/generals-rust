@@ -327,6 +327,27 @@ impl Default for VictoryConditions {
     }
 }
 
+impl VictoryConditions {
+    /// What the reference's `VictoryConditions` leaves out of a saved game and a loaded
+    /// game would work out again: which players are defeated and which have won. Without
+    /// it a defeated player is found defeated again after a load, which reveals the map
+    /// to it a second time. Kept in `CHUNK_ZhExtra`.
+    pub fn xfer_state(&mut self, xfer: &mut dyn zh_common::xfer::Xfer) -> Result<(), zh_common::xfer::XferError> {
+        xfer.xfer_unsigned_int(&mut self.end_frame)?;
+        for flag in self
+            .is_defeated
+            .iter_mut()
+            .chain(self.is_victorious.iter_mut())
+            .chain([&mut self.local_player_defeated, &mut self.single_alliance_remaining])
+        {
+            let mut value = zh_common::types::Bool::from(*flag);
+            xfer.xfer_bool(&mut value)?;
+            *flag = value != 0;
+        }
+        Ok(())
+    }
+}
+
 /// `areAllies`: allied both ways, and not the same player.
 pub(crate) fn are_allies(sim: &SimContext, a: PlayerIndex, b: PlayerIndex) -> bool {
     let players = &sim.world.players;

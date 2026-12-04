@@ -242,6 +242,20 @@ units retaliated. All 24 games now match.
 - At least 200 generated games and every scripted-order game match the stock CRC over their
   whole length, run by `zh-sim`.
 - Saves at three checkpoints per game compare block by block, load, and play on matching.
+  Tool (2026-12-04): `python3 tests/cpp_harness/gen_games.py saves --count 200 --seed 1 --jobs 2
+  [--only a,b] [--log FILE]` runs `generated_games_save_and_continue` of
+  `crates/zh_logic/tests/golden_game_crc_long.rs`: save at 25, 50 and 75 percent of the game
+  (down to 100 frames), load into a fresh game, save again and compare block by block, play to
+  the end against the stock digests. `ZH_GAMES_NO_LOCK=1` skips the machine lock. Fixed by it:
+  the next team and prototype ids (lowered by `TeamFactory::loadPostProcess`) and the victory
+  conditions' defeated players (a loaded game revealed the map to a defeated player twice) are
+  now kept in `CHUNK_ZhExtra` (versions 8 and 9). Known differences of the reference's own load
+  that the byte comparison puts back first: the script fade and the order of a player's
+  upgrades. Open, from games g1_001 and g1_002 (7 of 8 saves differ): after a load a team's
+  members come back in another order (`CHUNK_TeamFactory`), and the AI then picks other
+  objects (`aigroups`, `seed`, `objects` differ 100 to 5,000 frames on); for g1_002 at 2700 the
+  AI players' queue lists also grow after a load (`CHUNK_Players`) and the map's embedded
+  size differs at 8200 (`CHUNK_GameStateMap`, 8 bytes). Not run over the ~195 games.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 
