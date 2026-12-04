@@ -28,9 +28,9 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Which `getRelationship` is asked by the stealth filter (targeting and the command button hunt, disguise included) and the booby trap is held by `golden_relation_filters.rs`. `canGarrison` and `canPlayerGarrison` ask the player about the target's own team (`golden_garrison_relations.rs`; no game code calls them yet). `TransportContain::onCapture` reads the old player's entry for the new player's default team and then its player entries, as the reference does (read, no vector). The other calls found in the packets ask at the same level here. Left: the other places that read `m_playerRelations` directly (`SimWorld::player_relation`), which do not see `Player::setTeamRelationship`, and the calls in reference files that have no packet (not checked). Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
 | 11 | Ported (`golden_player_update.rs`, `golden_player_holdings.rs`): `Player::update` (the end of a power sabotage, the academy statistics poll, the local player's retaliation mode message, the income bucket) and `onPowerBrownOutChange` (radar and `POWERED` objects). Left: the academy records of a unit entering a tunnel network, a garrisoned building, a guard order, salvage, a sniped vehicle, a mine laid and the selection and control group messages (found by searching the port for their callers), and the dozer command set's supply center cost; the statistics are neither saved nor in a CRC, only the advice after a game reads them. Not exercised by its vectors: an academy record of a mine or a sniped vehicle, a game without a replay | `AcademyStats::record*`, `findDozerCommandSet` | the advice screen only |
-| 12 | Other module data only behaviours | `WanderAIUpdate`, `AnimationSteeringUpdate` (`WaveGuideUpdate` is ported, `wave_guide_sim.rs`). `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | particular maps and models |
-| 13 | Smaller script stubs. Ported: `aiGuardPosition` of a named unit or one that guards for a count of frames (`object_ai_guard_here`), `createCraterInTerrain` and the pathfind map entry of a blast crater a script places (`place_object`), and `Player::createAi`, `deleteAi`, `AIPlayer::setAIDifficulty` for a script that makes a player a computer player (the frame runs its `update`). Left: | `setReceivingDifficultyBonus` (40), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, saved only) | campaign maps |
-| 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
+| 12 | Ported (`wander_steering_update.rs`): `WanderAIUpdate` (two logic draws, then the move, then `AIUpdateInterface::update`; its `RETAIL_COMPATIBLE_CRC` offsets are behind `retail-crc`) and `AnimationSteeringUpdate` (the turn animation states; nothing saved beyond the version and the update header). Not exercised by the guards: the move the wanderer's draw leads to on retail locomotors, and a drawable's turn animations on retail art. `WaveGuideUpdate`, `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported as before (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | `WanderAIUpdate`, `AnimationSteeringUpdate` | particular maps and models |
+| 13 | Smaller script stubs. Ported: `aiGuardPosition` of a named unit or one that guards for a count of frames (`object_ai_guard_here`), `createCraterInTerrain` and the pathfind map entry of a blast crater a script places (`place_object`), `Player::createAi`, `deleteAi`, `AIPlayer::setAIDifficulty` for a script that makes a player a computer player (the frame runs its `update`), `setReceivingDifficultyBonus` (`doEnableOrDisableObjectDifficultyBonuses`), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, and the colour a transferred name carries; `script_custom_color.rs`), `TEAM_FACE_NAMED`, `UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE`, `RESUME_SUPPLY_TRUCKING`, `DELETE_ALL_UNMANNED`, `SET_CAVE_INDEX` and `TEAM_AFFECT_OBJECT_PANEL_FLAGS` (`golden_script_kill.rs` holds the face and unmanned guards; no vector covers the others: the reference harness never ran them). Left: `WATER_CHANGE_HEIGHT_OVER_TIME` (4; `TerrainLogic::changeWaterHeightOverTime` is ported but the frame loop never runs the terrain's update, so the water would not move), the interface-only `HIDE_COUNTER`, `HIDE_COUNTDOWN_TIMER`, `CAMEO_FLASH`, `TEAM_FLASH_WHITE`, `SET_INFANTRY_LIGHTING_OVERRIDE`, and `SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL` | campaign maps |
+| 14 | Ported (`load_logic.rs` unit test `object_field_tests`): what `Object::xfer` saves of these: `m_indicatorColor`, `m_singleUseCommandUsed` (nothing in the reference sets it) and `m_originalTeamName` (kept as an override only when a save names a team other than the object's own; `setTemporaryTeam`, the brainwash of `PropagandaCenterBehavior`, has no port, so no game makes one). Not exercised: a saved game from the reference with a coloured object or a brainwashed unit; the client does not read the colour yet | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 
 Conditions with no port that retail maps use (2 types, 24 uses):
@@ -391,8 +391,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/gamelogic/load_logic.rs`
 
-- state: comment: Custom indicator colours have no port.
-- state: comment: Single use command buttons have no port.
+- state: comment: A name other than the team's own is kept: `setTemporaryTeam` has no port to make one, but a save can hold it.
 - state: string: no port
 
 ### `crates/zh_logic/src/gamelogic/save_game.rs`
@@ -407,9 +406,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 - state: comment: A module that has no port, or cannot save, is listed with its error: an object with one is not written at all.
 - state: comment: The class has no port.
-- state: comment: `m_indicatorColor`: custom indicator colours have no port.
-- state: comment: `m_originalTeamName`: temporary teams have no port.
-- state: comment: `m_singleUseCommandUsed`: single use command buttons have no port.
+- state: comment: `m_originalTeamName`: the name of the team the object is on, unless a save said otherwise (`setTemporaryTeam` has no port).
 
 ### `crates/zh_logic/src/gamelogic/session.rs`
 
@@ -744,6 +741,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 ### `crates/zh_logic/src/scripts/script_orders.rs`
 
 - not-needed: comment: A transport without a container is left out of both lists.
+- not-needed: comment: `doMoveUnitTowardsNearest`, once the unit and the area are found: the unit's own position stands in for the team's, and it keeps its group.
 
 ### `crates/zh_logic/src/scripts/script_world.rs`
 
@@ -753,7 +751,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - state: call: AcademyStats::recordIncome
 - state: call: BodyModule::getInitialHealth
-- state: call: Object::setCustomIndicatorColor
 - state: call: Object::setTeam
 - state: call: Player::initFromDict
 - state: call: Player::onPowerBrownOutChange
@@ -783,6 +780,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - unknown: comment: What the unit AI asks of code that is not ported yet.
 - unknown: comment: `AIPlayer::onUnitProduced` calls (factory, unit); the AI player is unported.
 - unknown: comment: `AIUpdateInterface::m_lastCommandSource`; the AI update is unported.
+- state: comment: `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of `PropagandaCenterBehavior`, which has no port) does not, so `Non
 - unknown: comment: `chooseBestLocomotorForPosition` is unported: the first entry stays current.
 - unknown: comment: `false`, and nothing done, for a module stand-in.
 - unknown: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
