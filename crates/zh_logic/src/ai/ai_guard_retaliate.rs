@@ -17,10 +17,12 @@
 //! - No state of the machine overrides `isAttack`.
 //!
 //! Not ported: what `loadPostProcess` of the three attack states enters again.
-//! As for [`super::ai_guard`], a unit with `EnterGuard` finds nothing to enter,
-//! and its enter state is the state seam.
+//! As for [`super::ai_guard`], a unit with `EnterGuard` looks for what it can enter,
+//! and its inner state is then the enter state with [`EnterHost::GuardRetaliate`].
 
+use super::ai_guard::{enter_or_attack_filter, is_hijack_guard, possible_to_enter};
 use super::ai_states::attack::{self, AttackState, Host};
+use super::ai_states::contain::{self, EnterData, EnterHost};
 use super::ai_states::movement::{self, InternalMove};
 use crate::ai::ai::{
     allow_reject_buildings, AI_VISIONFACTOR_GUARDINNER, AI_VISIONFACTOR_MOOD,
@@ -64,6 +66,9 @@ use retaliate_state as r;
 /// The movement key of the return state, which is an `AIInternalMoveToState`.
 const MOVE_KEY: StateId = 0x0200_0000;
 
+/// The movement key of the enter state of the inner state.
+pub(crate) const ENTER_KEY: StateId = MOVE_KEY | 1;
+
 pub(super) fn is_move_key(key: StateId) -> bool {
     key & MOVE_KEY != 0
 }
@@ -102,6 +107,8 @@ pub struct RetaliateMachine {
     has_attack: bool,
     /// The inner state has an `m_enterState`.
     has_enter: bool,
+    /// That `AIEnterState`.
+    enter: EnterData,
 }
 
 impl RetaliateMachine {
@@ -139,6 +146,7 @@ impl Default for RetaliateMachine {
             exit: ExitConditions::default(),
             has_attack: false,
             has_enter: false,
+            enter: EnterData::default(),
         }
     }
 }
@@ -166,8 +174,22 @@ impl GuardRetaliate {
         }
     }
 
-    pub(super) fn return_move(&mut self) -> &mut InternalMove {
-        &mut self.get().return_move
+    /// The move of the return state, or of the enter state under [`ENTER_KEY`].
+    pub(super) fn internal_move(&mut self, key: StateId) -> &mut InternalMove {
+        if key == ENTER_KEY {
+            &mut self.get().enter.base
+        } else {
+            &mut self.get().return_move
+        }
+    }
+
+    /// The goal of the enter state: the machine's goal object.
+    pub(crate) fn enter_goal_id(&mut self) -> ObjectId {
+        self.get().goal_object_id
+    }
+
+    pub(crate) fn enter_data(&mut self) -> &mut EnterData {
+        &mut self.get().enter
     }
 
     /// `AIGuardRetaliateState::isAttack`: only a machine without a state says
@@ -323,11 +345,11 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
             return true;
         }
     }
-    if is_enter_guard(sim, owner) {
-        return false;
-    }
+    let enter = is_enter_guard(sim, owner);
+    let hijack = enter && is_hijack_guard(sim, owner);
     let range = std_guard_range(sim, ctx);
     let pos = gm(sim, ctx).position_to_guard;
+    let enterable = if enter { possible_to_enter(sim, owner, &pos, range) } else { Vec::new() };
     let view: &dyn SimView = sim;
     let off_map = |slot: ObjectSlot| {
         view.object(slot)
@@ -335,14 +357,9 @@ fn look_for_inner_target(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     };
     let mut filter = |other: ObjectSlot| {
         view.object(other).is_some()
-            && view.player_relationship(owner, other) == Relationship::Enemies
-            && can_attack(view.able_to_attack_specific_object(
-                owner,
-                ATTACK_NEW_TARGET,
-                other,
-                CommandSourceType::FromAi,
-            ))
-            && allow_reject_buildings(view, owner, other)
+            && enter_or_attack_filter(view, owner, other, enter, hijack, &enterable)
+            // `PartitionFilterRejectBuildings` is an attack guard's only.
+            && (enter || allow_reject_buildings(view, owner, other))
             && off_map(other) == off_map(owner)
     };
     let found = view.closest_object_to_position(
@@ -458,7 +475,7 @@ fn inner_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
         };
         gm(sim, ctx).has_enter = true;
         set_goal_object(sim, ctx, Some(target));
-        return match ai_seams(sim).state_enter(ctx.owner_id, state_id::ENTER) {
+        return match contain::enter_on_enter(sim, ctx, EnterHost::GuardRetaliate) {
             StateReturnType::Continue => StateReturnType::Continue,
             _ => StateReturnType::Success,
         };
@@ -645,7 +662,7 @@ fn state_update(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> StateR
             if gm(sim, ctx).has_attack {
                 attack::update(sim, ctx, Host::Retaliate)
             } else if gm(sim, ctx).has_enter {
-                ai_seams(sim).state_update(ctx.owner_id, state_id::ENTER)
+                contain::enter_update(sim, ctx, EnterHost::GuardRetaliate)
             } else {
                 StateReturnType::Success
             }
@@ -676,7 +693,7 @@ fn state_on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId, status: 
                 attack::on_exit(sim, ctx, Host::Retaliate, status);
                 gm(sim, ctx).has_attack = false;
             } else if gm(sim, ctx).has_enter {
-                ai_seams(sim).state_exit(ctx.owner_id, state_id::ENTER, status);
+                contain::enter_on_exit(sim, ctx, EnterHost::GuardRetaliate);
                 gm(sim, ctx).has_enter = false;
             }
             // The outer state keeps the team's target.

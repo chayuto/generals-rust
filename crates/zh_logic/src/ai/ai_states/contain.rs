@@ -6,7 +6,7 @@
 //! `ActionManager` is asked through [`ai_may_act_on`].
 
 use crate::ai::ai_state_machine::state_id;
-use crate::ai::ai_tn_guard;
+use crate::ai::{ai_guard, ai_guard_retaliate, ai_tn_guard};
 use crate::ai::ai_states::movement::{
     internal_on_enter, internal_on_exit, internal_update, position, set_adjusts_destination,
     InternalMove,
@@ -90,6 +90,10 @@ pub(crate) enum EnterHost {
     Main,
     /// The tunnel network guard machine, whose return state it is.
     TunnelGuard,
+    /// The inner state of the guard machine of a unit with `EnterGuard`.
+    Guard,
+    /// The inner state of the guard-retaliate machine of a unit with `EnterGuard`.
+    GuardRetaliate,
 }
 
 fn enter_goal(
@@ -103,6 +107,14 @@ fn enter_goal(
             let id = ai_tn_guard::goal_id(sim, ctx);
             sim.find_object(id).map(|slot| (id, slot))
         }
+        EnterHost::Guard => {
+            let id = ai(sim, ctx).machine.guard.enter_goal_id();
+            sim.find_object(id).map(|slot| (id, slot))
+        }
+        EnterHost::GuardRetaliate => {
+            let id = ai(sim, ctx).machine.guard_retaliate.enter_goal_id();
+            sim.find_object(id).map(|slot| (id, slot))
+        }
     }
 }
 
@@ -110,6 +122,8 @@ fn enter_data(sim: &mut dyn SimApi, ctx: ModuleContext, host: EnterHost) -> &mut
     match host {
         EnterHost::Main => &mut states(sim, ctx).enter,
         EnterHost::TunnelGuard => ai_tn_guard::enter_data(&mut ai(sim, ctx).machine.tn_guard),
+        EnterHost::Guard => ai(sim, ctx).machine.guard.enter_data(),
+        EnterHost::GuardRetaliate => ai(sim, ctx).machine.guard_retaliate.enter_data(),
     }
 }
 
@@ -117,6 +131,8 @@ fn enter_key(host: EnterHost) -> StateId {
     match host {
         EnterHost::Main => state_id::ENTER,
         EnterHost::TunnelGuard => ai_tn_guard::move_key(),
+        EnterHost::Guard => ai_guard::ENTER_KEY,
+        EnterHost::GuardRetaliate => ai_guard_retaliate::ENTER_KEY,
     }
 }
 
