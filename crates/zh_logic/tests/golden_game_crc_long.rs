@@ -118,9 +118,23 @@ fn reference() -> BTreeMap<String, BTreeMap<u32, Row>> {
     out
 }
 
-/// The games `tests/cpp_harness/gen_games.py record` wrote, one file each.
+/// The games `tests/cpp_harness/gen_games.py record` wrote, one file each, or those
+/// of another generator in `ZH_GEN_DIR` (`gen_orders.py`: `generated_orders`).
 fn generated_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/golden_vectors/generated")
+    match std::env::var("ZH_GEN_DIR") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/golden_vectors/generated")
+        }
+    }
+}
+
+/// A generated game's own replay, when its generator wrote one into `ZH_GEN_REPLAYS`
+/// (`gen_orders.py`: the human's orders); otherwise the game plays the commands of
+/// [`VARIANT_COMMANDS`].
+fn generated_replay(game: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var("ZH_GEN_REPLAYS").ok()?).join(game);
+    path.is_file().then_some(path)
 }
 
 /// `(options string, checkpoints)` of a generated game's file.
@@ -278,7 +292,8 @@ fn compare(
         None => replay_parms(&fs, &loader, &replays.join(game), game_dir, user_dir),
     }?;
     let commands = options.map_or(game, |_| VARIANT_COMMANDS);
-    let bytes = std::fs::read(replays.join(commands)).ok()?;
+    let own = options.and_then(|_| generated_replay(game));
+    let bytes = std::fs::read(own.unwrap_or_else(|| replays.join(commands))).ok()?;
     let last = *reference.keys().next_back().expect("checkpoints");
     // A generated game may play on past the commands' end (see `extend_replay`).
     let bytes = extend_replay(bytes, last + 200);
@@ -584,7 +599,8 @@ fn retail_whole_replays_match_the_ratchet() {
 /// The generated games (`tests/cpp_harness/gen_games.py`), compared and reported but
 /// not ratcheted: `ZH_GEN_CRC=1` takes every file of `docs/golden_vectors/generated`,
 /// `ZH_GEN_CRC=g1_000,g1_001` those named. `gen_games.py compare` runs this and
-/// prints the table.
+/// prints the table; `gen_orders.py compare` runs it on its own folder and replays
+/// (`ZH_GEN_DIR`, `ZH_GEN_REPLAYS`).
 #[test]
 fn generated_games_are_reported() {
     let Ok(wanted) = std::env::var("ZH_GEN_CRC") else {
