@@ -51,6 +51,7 @@ impl SimWorld {
         self.selected_objects.clear();
         self.exit_path_orders.clear();
         self.units_produced.clear();
+        self.radar_feedback.clear();
     }
 
     /// The number of entries in the client-facing event logs, for a bound check.
@@ -89,5 +90,6 @@ impl SimWorld {
             + self.selected_objects.len()
             + self.exit_path_orders.len()
             + self.units_produced.len()
+            + self.radar_feedback.len()
     }
 }

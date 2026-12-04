@@ -141,6 +141,10 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
             return FALSE;
         }
         sim.radar_event(RadarEventCall::Infiltration(other));
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "VEHICLESTOLEN",
+        });
 
         sim.hijack_vehicle(other, ctx.owner_slot);
 
