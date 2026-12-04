@@ -74,6 +74,8 @@ pub enum ShellEvent {
     ContinueCampaign,
     /// The score screen's OK: `setCampaign( "" )`.
     LeaveCampaign,
+    /// An audio event of a menu (`TheAudio->addAudioEvent`).
+    PlaySound(String),
     /// The save screen's save: the game is saved under this name (`TheGameState->saveGame`).
     SaveGame(String),
     /// The load screen's load: the saved game at this path (`TheGameState->loadGame`).
@@ -1548,10 +1550,84 @@ pub fn score_init(h: &mut Host, mgr: &mut WindowManager, layout: LayoutId) {
         let text = h.data.text.text(label);
         h.set_text_of(mgr, &format!("{SCORE}:ButtonContinue"), &text);
     }
+    if let Some(c) = campaign {
+        if let Some(general) = c.general {
+            challenge_win_loss(h, mgr, general, c.victorious);
+        }
+    }
     h.hide(mgr, &format!("{SCORE}:ButtonSaveReplay"), true);
     h.hide(mgr, &format!("{SCORE}:ButtonBuddy"), true);
+    // `initSkirmish` and `finishSinglePlayerInit`: the chat belongs to a network game, and the
+    // academy's advice (`ListboxWarschoolAdvice`, its title) to nothing the port shows.
+    for chat in [
+        "TextEntryChat",
+        "ButtonEmote",
+        "ChatBoxBorder",
+        "ListboxChatWindowScoreScreen",
+    ] {
+        h.hide(mgr, &format!("{SCORE}:{chat}"), true);
+    }
+    if campaign.is_some() {
+        for academy in ["ListboxWarschoolAdvice", "StaticTextWarSchool"] {
+            h.hide(mgr, &format!("{SCORE}:{academy}"), true);
+        }
+        // The buttons the final victory movie hid (`buttonOk`, `buttonContinue`) are back.
+        h.hide(mgr, &format!("{SCORE}:ButtonOk"), false);
+    }
     mgr.layout_hide(layout, false);
     mgr.layout_bring_forward(layout);
+}
+
+/// `displayChallengeWinLoss`: the page of a Generals Challenge mission. The statistics give way
+/// to the general's portrait, a header and his remarks: the defeated general's after a win, the
+/// victorious one's after a loss (`finishSinglePlayerInit`).
+fn challenge_win_loss(h: &mut Host, mgr: &mut WindowManager, general: usize, victorious: bool) {
+    let Some(info) = h.data.generals.get(general) else {
+        return;
+    };
+    let persona = &info.persona;
+    let (image, remarks_label, header_label, sound) = if victorious {
+        (
+            &persona.image_defeated,
+            &persona.str_defeated,
+            "GUI:ChallengeWinText",
+            persona.str_win_sound.clone(),
+        )
+    } else {
+        (
+            &persona.image_victorious,
+            &persona.str_victorious,
+            "GUI:ChallengeLossText",
+            persona.str_loss_sound.clone(),
+        )
+    };
+    let (image, remarks) = (image.clone(), h.data.text.text(remarks_label));
+    // `%s` (or `%ls`) of the header is the general's name.
+    let name = h.data.text.text(&persona.str_bio_name);
+    let template = h.data.text.text(header_label);
+    let header = match template.find('%') {
+        Some(at) => {
+            let rest = &template[at + 1..];
+            let skip = rest.chars().take_while(|c| c.is_ascii_alphabetic()).count().min(2);
+            format!("{}{name}{}", &template[..at], &rest[skip..])
+        }
+        None => template,
+    };
+    h.hide(mgr, &format!("{SCORE}:MainBackdrop"), true);
+    h.hide(mgr, &format!("{SCORE}:GadgetParent"), true);
+    for shown in ["ChallengeWinLossText", "GeneralRemarks", "BigPortrait"] {
+        h.hide(mgr, &format!("{SCORE}:{shown}"), false);
+    }
+    if let Some(w) = h.find(mgr, &format!("{SCORE}:ParentScoreScreen")) {
+        mgr.window_mut(w).enabled_draw[0].image = Some("GeneralsChallengeWinLoss".into());
+    }
+    if let Some(w) = h.find(mgr, &format!("{SCORE}:BigPortrait")) {
+        mgr.window_mut(w).enabled_draw[0].image = Some(image);
+    }
+    h.set_text_of(mgr, &format!("{SCORE}:ChallengeWinLossText"), &header);
+    h.set_text_of(mgr, &format!("{SCORE}:GeneralRemarks"), &remarks);
+    // The general's win sound after a win, his loss sound after a loss.
+    h.cmds.push(Cmd::Event(ShellEvent::PlaySound(sound)));
 }
 
 /// `ScoreScreenSystem`.

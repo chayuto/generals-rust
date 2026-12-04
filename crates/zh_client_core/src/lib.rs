@@ -39,6 +39,7 @@ pub mod in_game_ui;
 mod in_game_ui_tests;
 pub mod input;
 pub mod live_client;
+pub mod placement_ghost;
 pub mod live_effects;
 pub mod look_at;
 #[cfg(test)]
@@ -78,3 +79,4 @@ pub mod window;
 pub mod window_functions;
 pub mod window_script;
 pub mod xlat;
+pub mod w3d_emitter;

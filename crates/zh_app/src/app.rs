@@ -721,6 +721,15 @@ impl<L: Logic> App<L> {
         };
         let mut bar_messages = bar_messages;
         bar_messages.append(&mut self.radar_messages);
+        // A message of the bar that is not a command (`MSG_META_TOGGLE_ATTACKMOVE` of the attack
+        // move button) is appended to `TheMessageStream`: the translators take it from there.
+        let (commands_of_bar, metas): (Vec<_>, Vec<_>) = bar_messages.into_iter().partition(|m| {
+            zh_net::session::is_message_type_within_network_range(m.message_type() as i32)
+        });
+        let bar_messages = commands_of_bar;
+        for m in metas {
+            self.input.stream.list.append_message(m);
+        }
         // TheMessageStream->propagateMessages.
         let in_replay = self.logic.is_replay();
         self.ui.observer_look = self
@@ -739,6 +748,22 @@ impl<L: Logic> App<L> {
             };
             self.input.propagate(&mut host, self.local_player)
         };
+        // `HotKeyManager::executeHotKey`: the buttons of the bar the keys pressed (the click's
+        // sound with them); what they make goes to the stream and the logic like a click's.
+        let presses = std::mem::take(&mut self.ui.hot_key_presses);
+        let mut hot_key_commands = Vec::new();
+        if let (Some(bar), Some(sim)) = (self.control_bar.as_mut(), self.logic.sim()) {
+            for slot in presses {
+                self.sound_clicks += 1;
+                for m in bar.press_slot(sim, &mut self.ui, slot) {
+                    if zh_net::session::is_message_type_within_network_range(m.message_type() as i32) {
+                        hot_key_commands.push(m);
+                    } else {
+                        self.input.stream.list.append_message(m);
+                    }
+                }
+            }
+        }
         // The space bar: `TheTacticalView->userLookAt(TheRadar->getLastEventLoc())`.
         if std::mem::take(&mut self.ui.view_last_radar_event) {
             if let Some(sim) = self.logic.sim() {
@@ -760,6 +785,7 @@ impl<L: Logic> App<L> {
         let frame = self.logic.frame();
         let mut commands = commands;
         commands.extend(network_commands(&bar_messages, self.local_player));
+        commands.extend(network_commands(&hot_key_commands, self.local_player));
         report.commands = commands.len();
         self.sent
             .extend(commands.iter().cloned().map(|c| (frame, c)));
@@ -1084,11 +1110,58 @@ impl<L: Logic> App<L> {
             bar.run_named_timers(timers, frame, &counter);
         }
         self.show_beacon_events();
+        self.run_end_window_commands();
         // `InGameUI::popupMessage` for each message the scripts asked for since.
         if let Some(bar) = self.control_bar.as_mut() {
             while let Some(p) = self.script_client.popups.get(self.popups_shown) {
                 bar.show_popup(&p.message, p.x, p.y, p.width, p.pause);
                 self.popups_shown += 1;
+            }
+        }
+    }
+
+    /// The victory, defeat and game over windows of the scripts (`ScriptActions::doVictory`,
+    /// `doDefeat`, `doLocalDefeat`, `closeWindows`). An observer, or a player who has been shown
+    /// the local defeat window, gets the game over window in place of victory and defeat; an
+    /// observer gets none for a local defeat.
+    fn run_end_window_commands(&mut self) {
+        use crate::end_window_ui::{EndCommand as E, EndWindow as W};
+        let commands = self.script_client.take_end_commands();
+        if commands.is_empty() {
+            return;
+        }
+        let observer = self.logic.sim().is_some_and(|sim| {
+            let players = &sim.world.players;
+            players
+                .player(players.local_player())
+                .is_some_and(|p| p.observer)
+        });
+        let defeat_shown = self
+            .logic
+            .script_ui()
+            .is_some_and(|sv| sv.engine.shown_mp_local_defeat_window);
+        let Some(bar) = self.control_bar.as_mut() else {
+            return;
+        };
+        for command in commands {
+            match command {
+                E::Close => bar.close_end_window(),
+                E::ShowVictory | E::ShowDefeat => {
+                    bar.close_end_window();
+                    bar.show_end_window(if observer || defeat_shown {
+                        W::Observer
+                    } else if command == E::ShowVictory {
+                        W::Victory
+                    } else {
+                        W::Defeat
+                    });
+                }
+                E::ShowLocalDefeat => {
+                    bar.close_end_window();
+                    if !observer {
+                        bar.show_end_window(W::LocalDefeat);
+                    }
+                }
             }
         }
     }
@@ -1160,7 +1233,9 @@ impl<L: Logic> App<L> {
                 .objects
                 .slot_by_id(id)
                 .and_then(|s| sim.world.objects.get(s))
-                .map_or(true, |r| r.is_effectively_dead() != 0)
+                // A unit that went inside a container has its drawable hidden, and a hidden
+                // drawable is deselected (`Drawable::updateHiddenStatus`).
+                .map_or(true, |r| r.is_effectively_dead() != 0 || r.contained_by.is_some())
         };
         self.ui.selected.retain(|&id| !dead(id));
     }

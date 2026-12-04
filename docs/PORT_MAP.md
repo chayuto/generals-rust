@@ -369,6 +369,7 @@
 | `zh_app` | `crates/zh_app/src/campaign.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/campaign_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/control_bar_ui.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/end_window_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/general_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |
@@ -473,6 +474,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/placement_ghost.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose_trail.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/prof.rs` | `implemented` |
@@ -489,6 +491,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/tint_envelope.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/tracer.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/w3d_emitter.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/water.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/window_functions.rs` | `implemented` |

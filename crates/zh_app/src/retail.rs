@@ -360,6 +360,16 @@ impl Retail {
 }
 
 impl Retail {
+    /// Whether the install has the map (the demo campaign's `CampEADemo` is not in it).
+    pub fn has_map(&self, map: &str) -> bool {
+        let loader = self.loader();
+        let options = GameOptions {
+            map: map.as_bytes().to_vec(),
+            ..GameOptions::default()
+        };
+        start_parms(&self.fs, &loader, options, &self.game_dir, &self.user_dir).is_some()
+    }
+
     /// A campaign mission: the map plays as its own scripts set it up (`TheGameInfo` is null in a
     /// single player game, so the sides list names the human, `playerIsHuman`, and the scripts
     /// run), at the campaign's `difficulty`. `map` is the mission's `Map`, a path such as

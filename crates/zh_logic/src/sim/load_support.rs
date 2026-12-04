@@ -71,6 +71,7 @@ impl SimContext {
             self.process_destroy_list();
         }
         self.world.pending_team_member_moves.clear();
+        self.world.pending_team_activations.clear();
         self.new_pathfinder_for_load(&listed, &MapWalls(walls));
         map_made
     }

@@ -113,6 +113,9 @@ impl CommandHost for Host {
     fn ui_is_attack_move_mode(&self) -> bool {
         self.attack_move
     }
+    fn ui_toggle_attack_move_mode(&mut self) {
+        self.attack_move = !self.attack_move;
+    }
     fn ui_set_force_move_mode(&mut self, on: bool) {
         self.force_move = on;
     }
@@ -490,4 +493,25 @@ fn the_space_bars_meta_message_asks_the_host_to_look_at_the_last_radar_event_and
     );
     assert_eq!(h.radar_jumps, 2);
     assert!(types(&out).is_empty(), "the message is destroyed");
+}
+
+#[test]
+fn the_toggle_message_enters_and_leaves_attack_move_mode_and_the_mode_decides_the_click() {
+    // `MSG_META_TOGGLE_ATTACKMOVE` (the key, and the bar's button through the stream) flips the
+    // mode: the next click on the ground is an attack-move, a second toggle makes it a move.
+    let mut h = host();
+    run(&mut h, vec![GameMessage::new(T::MsgMetaToggleAttackmove, 0)]);
+    assert!(h.attack_move, "the first toggle entered the mode");
+    let out = run(
+        &mut h,
+        vec![with_team(), click_msg(T::MsgMouseLeftClick, 1, 2)],
+    );
+    assert_eq!(out[1].message_type(), T::MsgDoAttackmoveto);
+    run(&mut h, vec![GameMessage::new(T::MsgMetaToggleAttackmove, 0)]);
+    assert!(!h.attack_move, "the second toggle left it");
+    let out = run(
+        &mut h,
+        vec![with_team(), click_msg(T::MsgMouseLeftClick, 1, 2)],
+    );
+    assert_eq!(out[1].message_type(), T::MsgDoMoveto);
 }

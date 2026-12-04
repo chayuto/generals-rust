@@ -576,6 +576,33 @@ impl SpecialPowerFacet for SpecialPowerModule {
         1.0 - (ready_frame.wrapping_sub(sim.frame()) as Real) / (reload_time as Real)
     }
 
+    fn percent_ready_peek(&self, sim: &dyn SimView, ctx: ModuleContext) -> Real {
+        if self.paused_count > 0 && self.paused_percent == 1.0 {
+            return 0.99999;
+        }
+        let shared = self.shared_timer_key(sim, ctx);
+        let ready_frame = match shared {
+            Some((team_id, id)) => sim.shared_special_power_ready_frame_peek(team_id, id),
+            None => self.available_on_frame,
+        };
+        // `isReady`.
+        let ready = sim.special_power_uses_delay() == FALSE
+            || match shared {
+                Some(_) => sim.frame() >= ready_frame,
+                None => self.paused_count == 0 && sim.frame() >= self.available_on_frame,
+            };
+        if ready {
+            return 1.0;
+        }
+        if self.paused_count > 0 {
+            return self.paused_percent;
+        }
+        let Some(tmpl) = self.resolve_template(sim) else {
+            return 0.0;
+        };
+        1.0 - (ready_frame.wrapping_sub(sim.frame()) as Real) / (tmpl.reload_time() as Real)
+    }
+
     fn get_ready_frame(&self, sim: &mut dyn SimApi, ctx: ModuleContext) -> UnsignedInt {
         if let Some((team_id, id)) = self.shared_timer_key(sim, ctx) {
             return sim.shared_special_power_ready_frame(team_id, id);
@@ -984,6 +1011,15 @@ macro_rules! impl_special_power_behavior {
             ) -> zh_common::types::Bool {
                 $crate::modules::special_power::special_power_module::SpecialPowerBehaviorImpl::base(self)
                     .is_ready(sim, ctx)
+            }
+
+            fn percent_ready_peek(
+                &self,
+                sim: &dyn $crate::sim::SimView,
+                ctx: $crate::arena::ModuleContext,
+            ) -> zh_common::types::Real {
+                $crate::modules::special_power::special_power_module::SpecialPowerBehaviorImpl::base(self)
+                    .percent_ready_peek(sim, ctx)
             }
 
             fn get_percent_ready(

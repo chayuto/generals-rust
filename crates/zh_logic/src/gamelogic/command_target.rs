@@ -17,7 +17,7 @@ use crate::economy::MAX_PLAYER_COUNT;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{AiCommandParms, AiCommandType};
 use crate::object::weapon_set::{WeaponLockType, WeaponSlotType};
-use crate::player::build_assistant::build_object_with_dozer;
+use crate::player::build_assistant::{build_object_line_now, build_object_with_dozer};
 use crate::player::science_purchase::attempt_to_purchase_science;
 use crate::player::squad::{self, PlayerSquads};
 use crate::player::team::TeamFactory;
@@ -42,6 +42,7 @@ pub const MSG_DO_WEAPON: Int = 1037;
 pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
 pub const MSG_DO_WEAPON_AT_OBJECT: Int = 1039;
 pub const MSG_DOZER_CONSTRUCT: Int = 1049;
+pub const MSG_DOZER_CONSTRUCT_LINE: Int = 1050;
 pub const MSG_DOZER_CANCEL_CONSTRUCT: Int = 1051;
 pub const MSG_PLACE_BEACON: Int = 1089;
 pub const MSG_REMOVE_BEACON: Int = 1090;
@@ -398,7 +399,13 @@ impl SimCommands<'_> {
         let location = coord(msg.arg(1).as_location());
         let angle = msg.arg(2).as_real();
         let unported = &mut self.state.unported;
-        build_object_with_dozer(self.sim, unported, dozer, template, &location, angle);
+        if msg.msg_type == MSG_DOZER_CONSTRUCT {
+            build_object_with_dozer(self.sim, unported, dozer, template, &location, angle);
+        } else {
+            // The end of the line is the fourth argument.
+            let end = coord(msg.arg(3).as_location());
+            build_object_line_now(self.sim, unported, dozer, template, &location, &end, angle);
+        }
     }
 
     /// The player whose beacon the object is: its controller, when the object is
@@ -957,7 +964,7 @@ impl CommandTarget for SimCommands<'_> {
                     self.sim.cancel_construction(msg.player_index, building);
                 }
             }
-            MSG_DOZER_CONSTRUCT => self.dozer_construct(msg),
+            MSG_DOZER_CONSTRUCT | MSG_DOZER_CONSTRUCT_LINE => self.dozer_construct(msg),
             MSG_PLACE_BEACON => self.place_beacon(msg),
             MSG_REMOVE_BEACON => self.remove_beacon(msg),
             MSG_SET_BEACON_TEXT => self.set_beacon_text(msg),
