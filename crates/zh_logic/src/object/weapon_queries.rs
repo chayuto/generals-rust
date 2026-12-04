@@ -301,8 +301,7 @@ pub fn is_source_at_goal_within_attack_range(
 }
 
 fn clip_to_terrain_extent(sim: &dyn SimView, pos: &mut Coord3D) {
-    let fallback = sim.terrain_extent();
-    let bounds = ai_seams(sim).map_extent(fallback, false);
+    let bounds = crate::ai::seams::map_extent(sim, false);
     if pos.x < bounds.lo.x + PATHFIND_CELL_SIZE_F {
         pos.x = bounds.lo.x + PATHFIND_CELL_SIZE_F;
     }

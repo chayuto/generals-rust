@@ -54,7 +54,7 @@ use crate::modules::{
 };
 use crate::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
-use crate::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
+use crate::ai::seams::{NoPathServices, PathServices, SharedAiSeams};
 use crate::modules::module::AiUpdateFacet;
 use crate::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use crate::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
@@ -2918,6 +2918,75 @@ pub enum ActionQuery {
     ConvertToCarBomb,
 }
 
+/// Whether a refused re-entrant call of the reference hook `hook` on `module` is
+/// what the reference does, so that the refusal changes nothing: the reference's
+/// method is empty for that module (the base class, or an empty override), only
+/// other modules act on the hook, the work is client-only, or the module makes up
+/// for the call itself. Diagnostics for `SimWorld::refused_dispatches`.
+pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
+    const OPEN_CONTAIN: [&str; 3] = ["ParachuteContain", "TransportContain", "OpenContain"];
+    match hook {
+        // Overridden only by DozerAIUpdate, WorkerAIUpdate and SpyVisionUpdate.
+        "onDisabledEdge" => {
+            !matches!(module, "DozerAIUpdate" | "WorkerAIUpdate" | "SpyVisionUpdate")
+        }
+        // `RadarUpgrade` asks only the `RadarUpdate`.
+        "extendRadar" => module != "RadarUpdate",
+        // `PowerPlantUpgrade` asks only the `PowerPlantUpdate`.
+        "extendRods" => module != "PowerPlantUpdate",
+        // `FlammableUpdate::tryToIgnite` asks only the `FireSpreadUpdate`.
+        "startFireSpreading" => module != "FireSpreadUpdate",
+        // `ActiveBody::setAflame` only updates the body's particle systems (client).
+        "setAflame" => true,
+        // Only an `AutoHealBehavior` takes `undoUpgrade` from a sniped pilot.
+        "undoUpgrade" => module != "AutoHealBehavior",
+        // The body that is executing gets its veterancy afterwards
+        // (`veterancy_level_changed`).
+        "onVeterancyLevelChanged" => true,
+        // Empty: AutoHealBehavior.h:131, BaseRegenerateUpdate.h:74,
+        // FlammableUpdate.h:93, OpenContain.h:123.
+        "onHealing" => {
+            matches!(module, "AutoHealBehavior" | "BaseRegenerateUpdate" | "FlammableUpdate")
+                || OPEN_CONTAIN.contains(&module)
+        }
+        // Empty: PoisonedBehavior.h:75, AutoHealBehavior.h:132,
+        // BaseRegenerateUpdate.h:75, FlammableUpdate.h:94, OpenContain.h:124.
+        "onBodyDamageStateChange" => {
+            matches!(
+                module,
+                "PoisonedBehavior" | "AutoHealBehavior" | "BaseRegenerateUpdate" | "FlammableUpdate"
+            ) || OPEN_CONTAIN.contains(&module)
+        }
+        // PoisonedBehavior deals itself DAMAGE_UNRESISTABLE, which its `onDamage`
+        // ignores; FlammableUpdate's own flame damage is applied to it afterwards
+        // (`attempt_damage_watching`); OpenContain.h:122 is empty. AutoHealBehavior
+        // executes only in its own update, and its `onDamage` only sets its wake
+        // frame, which the update's return replaces.
+        "onDamage" => {
+            matches!(module, "PoisonedBehavior" | "FlammableUpdate" | "AutoHealBehavior")
+                || OPEN_CONTAIN.contains(&module)
+        }
+        // OpenContain.h:104 is empty and a body has none; TechBuildingBehavior's own
+        // wake-up is applied by its `onDie`, which made the capture.
+        "onCapture" => {
+            module == "TechBuildingBehavior"
+                || module == "GarrisonContain"
+                || module.ends_with("Body")
+                || OPEN_CONTAIN.contains(&module)
+        }
+        // Only an `AutoHealBehavior` stops healing.
+        "stopHealing" => module != "AutoHealBehavior",
+        // The helper refused is the one healing its object's subdual damage: the
+        // amount is negative, which `notifySubdualDamage` ignores
+        // (SubdualDamageHelper.cpp:81).
+        "notifySubdualDamage" => module == "SubdualDamageHelper",
+        // BattleBusSlowDeathBehavior kills its object with DEATH_EXTRA_4, which its own
+        // die mux excludes (BattleBusSlowDeathBehavior.cpp:253).
+        "isDieApplicable" => module == "BattleBusSlowDeathBehavior",
+        _ => false,
+    }
+}
+
 /// Mutable per-match simulation state (`GameLogic`).
 pub struct SimWorld {
     pub frame: UnsignedInt,
@@ -3116,6 +3185,16 @@ pub struct SimWorld {
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
     /// or `build_specific_ai_team` when invoked from inside `ScriptEngine`.
     pub pending_team_actions: Vec<(String, Option<TeamId>)>,
+    /// Diagnostics only, outside the CRC and the save: how often
+    /// [`SimContext::dispatch_module`] refused a call because the module was already
+    /// executing, by `(site, refused module, innermost executing module)`. The site is
+    /// the reference hook named by [`SimContext::dispatch_hook`], else `file:line`.
+    /// The reference re-enters the object there, so every count not
+    /// [`reentry_is_accounted`] is a place where the port may differ.
+    pub refused_dispatches: BTreeMap<(String, String, String), u64>,
+    /// Diagnostics only: the modules `dispatch_module` has taken out, innermost last,
+    /// with their names, so that a refusal can name the module it refused.
+    pub dispatch_stack: Vec<(ModuleSlot, NameKeyType)>,
 }
 
 impl Default for SimWorld {
@@ -3248,6 +3327,8 @@ impl SimWorld {
             beacon_events: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
+            refused_dispatches: BTreeMap::new(),
+            dispatch_stack: Vec::new(),
         }
     }
 
@@ -3432,7 +3513,7 @@ impl SimContext {
             terrain: Box::new(FlatTerrain),
             client: Box::new(NoopClientSink),
             paths: Box::new(NoPathServices),
-            ai_seams: crate::ai::seams::shared(NoAiSeams),
+            ai_seams: crate::ai::seams::shared(crate::ai::seams::CountedNoAiSeams::default()),
         }
     }
 
@@ -3754,6 +3835,7 @@ impl SimContext {
     }
 
     /// Sends an order to the owner's AI module, which is where the AI port reacts to it.
+    #[track_caller]
     fn order_ai(
         &mut self,
         owner: ObjectSlot,
@@ -3779,6 +3861,7 @@ impl SimContext {
     }
 
     /// Runs `f` on the spawn behavior of an object whose spawns are its weapons.
+    #[track_caller]
     fn with_weapon_slaves(
         &mut self,
         owner: ObjectSlot,
@@ -4730,7 +4813,7 @@ impl SimContext {
 
     fn extend_rods(&mut self, owner: ObjectSlot, extend: Bool) {
         for ms in self.behavior_slots(owner) {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("extendRods"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_power_plant_mut() {
                     f.extend_rods(sim, ctx, extend);
                 }
@@ -4750,12 +4833,36 @@ impl SimContext {
 
     /// Dispatches `f` on `mod_slot` via Take-and-Restore, draining any re-entrant [`DeferredSelfOp`]s
     /// and refreshing [`ModuleSidecar`] before restoring ownership to `world.modules`.
+    #[track_caller]
     pub fn dispatch_module<R>(
         &mut self,
         mod_slot: ModuleSlot,
         f: impl FnOnce(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext) -> R,
     ) -> Result<R, TakeError> {
-        let (mut payload, ctx, gen_id) = self.world.modules.take_payload(mod_slot)?;
+        self.dispatch_hook(None, mod_slot, f)
+    }
+
+    /// [`SimContext::dispatch_module`] for the call of the reference hook `hook` (the
+    /// C++ method name) on the modules of an object. A refusal is counted under the
+    /// hook, and [`reentry_is_accounted`] says whether the reference's call would
+    /// have changed anything.
+    #[track_caller]
+    pub fn dispatch_hook<R>(
+        &mut self,
+        hook: Option<&'static str>,
+        mod_slot: ModuleSlot,
+        f: impl FnOnce(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext) -> R,
+    ) -> Result<R, TakeError> {
+        let (mut payload, ctx, gen_id) = match self.world.modules.take_payload(mod_slot) {
+            Ok(taken) => taken,
+            Err(err) => {
+                if err == TakeError::Reentered {
+                    self.note_refused_dispatch(hook, mod_slot, std::panic::Location::caller());
+                }
+                return Err(err);
+            }
+        };
+        self.world.dispatch_stack.push((mod_slot, payload.module_name_key()));
         let out = f(&mut *payload, self, ctx);
 
         loop {
@@ -4786,7 +4893,38 @@ impl SimContext {
             }
         }
         self.world.modules.restore_payload(mod_slot, gen_id, payload);
+        self.world.dispatch_stack.pop();
         Ok(out)
+    }
+
+    /// Counts a refused re-entrant dispatch (diagnostics, outside the game state).
+    fn note_refused_dispatch(
+        &mut self,
+        hook: Option<&'static str>,
+        mod_slot: ModuleSlot,
+        site: &'static std::panic::Location<'static>,
+    ) {
+        let names = &self.rules.name_keys;
+        let stack = &self.world.dispatch_stack;
+        let module = stack
+            .iter()
+            .rev()
+            .find(|(slot, _)| *slot == mod_slot)
+            .map_or("?", |&(_, key)| names.key_to_name(key))
+            .to_owned();
+        let caller = stack
+            .last()
+            .map_or("?", |&(_, key)| names.key_to_name(key))
+            .to_owned();
+        let site = match hook {
+            Some(hook) => hook.to_owned(),
+            None => format!("{}:{}", site.file(), site.line()),
+        };
+        *self
+            .world
+            .refused_dispatches
+            .entry((site, module, caller))
+            .or_insert(0) += 1;
     }
 
     /// The context of `mod_slot` if it is a flight deck, which is a resident AI and
@@ -4799,6 +4937,7 @@ impl SimContext {
     }
 
     /// Calls the parking place in `mod_slot`; `None` when it cannot be asked.
+    #[track_caller]
     fn dispatch_parking<R>(
         &mut self,
         mod_slot: ModuleSlot,
@@ -4875,7 +5014,7 @@ impl SimContext {
             self.update_upgrade_modules(owner);
         }
         if let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let ran = self.dispatch_module(bs, |m, sim, ctx| {
+            let ran = self.dispatch_hook(Some("onVeterancyLevelChanged"), bs, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.on_veterancy_level_changed(sim, ctx, old_level, new_level, provide_feedback);
                 }
@@ -5776,7 +5915,7 @@ impl SimContext {
                 {
                     continue;
                 }
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("onDisabledEdge"), ms, |m, sim, ctx| {
                     m.on_disabled_edge(sim, ctx, becoming_disabled);
                 });
             }
@@ -5868,7 +6007,7 @@ impl SimContext {
                     total = total.wrapping_add(caller_prob);
                     applicable.push((ms, caller_prob));
                 }
-            } else if let Ok(Some(w)) = self.dispatch_module(ms, |m, sim, ctx| {
+            } else if let Ok(Some(w)) = self.dispatch_hook(Some("isDieApplicable"), ms, |m, sim, ctx| {
                 let sd = m.as_slow_death()?;
                 if sd.is_die_applicable(sim, ctx, dmg) != FALSE {
                     Some(sd.get_probability_modifier(sim, ctx, dmg))
@@ -8895,7 +9034,7 @@ impl SimApi for SimContext {
         });
         for ms in slots {
             let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("startFireSpreading"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_fire_spread_mut() {
                     f.start_fire_spreading(sim, ctx);
                     handled = true;
@@ -8910,7 +9049,7 @@ impl SimApi for SimContext {
     fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
         // A body that is executing is skipped: the call changes nothing in the simulation.
         if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(body, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("setAflame"), body, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.set_aflame(sim, ctx, setting);
                 }
@@ -8964,7 +9103,7 @@ impl SimApi for SimContext {
     fn stop_auto_healing(&mut self, owner: ObjectSlot) {
         for ms in self.behavior_slots(owner) {
             let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("stopHealing"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_auto_heal_mut() {
                     f.stop_healing(sim, ctx);
                     handled = true;
@@ -9002,7 +9141,7 @@ impl SimApi for SimContext {
                     *seen = status;
                 }
             }
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onDamage"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_damage_mut() {
                     d.on_damage(sim, ctx, dmg);
                 }
@@ -9024,7 +9163,7 @@ impl SimApi for SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onHealing"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_damage_mut() {
                     d.on_healing(sim, ctx, dmg);
                 }
@@ -9047,7 +9186,7 @@ impl SimApi for SimContext {
                 .collect()
         });
         for ms in slots {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("onBodyDamageStateChange"), ms, |m, sim, ctx| {
                 if let Some(d) = m.as_damage_mut() {
                     d.on_body_damage_state_change(sim, ctx, dmg, old_state, new_state);
                 }
@@ -9240,7 +9379,7 @@ impl SimApi for SimContext {
         else {
             return;
         };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
+        let _ = self.dispatch_hook(Some("notifySubdualDamage"), hs, |m, sim, ctx| {
             if let Some(h) = m.as_helper_mut() {
                 h.notify_subdual_damage(sim, ctx, amount);
             }
@@ -10488,7 +10627,7 @@ impl SimApi for SimContext {
     fn extend_radar_update(&mut self, owner: ObjectSlot) {
         for ms in self.behavior_slots(owner) {
             let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            let _ = self.dispatch_hook(Some("extendRadar"), ms, |m, sim, ctx| {
                 if let Some(f) = m.as_radar_mut() {
                     f.extend_radar(sim, ctx);
                     handled = true;
@@ -11089,7 +11228,7 @@ impl SimApi for SimContext {
         self.record_object_captured(owner, new_team);
         for ms in beh_slots {
             if self.world.modules.is_alive(ms) {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
+                let _ = self.dispatch_hook(Some("onCapture"), ms, |m, sim, ctx| {
                     m.on_capture(sim, ctx, old_team, new_team);
                 });
             }

@@ -39,7 +39,7 @@ use zh_logic::modules::{
 };
 use zh_logic::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use zh_logic::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
-use zh_logic::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
+use zh_logic::ai::seams::{NoPathServices, PathServices, SharedAiSeams};
 use zh_logic::modules::module::AiUpdateFacet;
 use zh_logic::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
