@@ -357,8 +357,11 @@ class Plan:
             self.select(f, [s.dozer])
             self.add(f + 1, "dozer_construct", ("i", second[4]), ("L", s.spot(200, 55)),
                      ("r", 0.0))
-            self.select(f + 900, [s.dozer])
-            self.add(f + 901, "dozer_construct", ("i", barracks[4]), ("L", s.spot(210, -55)),
+            # A dozer given a new structure leaves the first one unfinished: the
+            # second order waits until the slowest first structure is done (frame 900
+            # left the tank general's power plant half built).
+            self.select(f + 1500, [s.dozer])
+            self.add(f + 1501, "dozer_construct", ("i", barracks[4]), ("L", s.spot(210, -55)),
                      ("r", 0.0))
         if "train" in self.wants:
             self.facts["worker"] = s.worker[3]
