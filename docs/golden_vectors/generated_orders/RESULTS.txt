@@ -1,0 +1,54 @@
+gen_orders.py --count 24 --seed 1, recorded and compared 2026-12-04.
+
+Port against stock (gen_orders.py compare):
+game    map                  players  frames  sides                                                     result
+o1_000  silent river         2        11000   ChinaNukeGeneral/M                                        match
+o1_001  sand serpent         2        11000   ChinaInfantryGeneral/M                                    match
+o1_002  winter wolf          2        11000   GLAToxinGeneral/E                                         match
+o1_003  tournamentb          3        11000   AmericaAirForceGeneral/E,ChinaTankGeneral/M               match
+o1_004  alpine assault       2        11000   GLAStealthGeneral/M                                       match
+o1_005  flash fire           2        11000   GLA/E                                                     match
+o1_006  lone eagle           2        11000   AmericaSuperWeaponGeneral/M                               match
+o1_007  winding river        2        11000   China/E                                                   match
+o1_008  wasteland warlords   2        11000   AmericaLaserGeneral/E                                     match
+o1_009  leipzig lowlands     2        11000   GLADemolitionGeneral/M                                    match
+o1_010  dogsofwar            3        11000   America/M,ChinaTankGeneral/E                              match
+o1_011  floodedplains        4        11000   GLADemolitionGeneral/M,AmericaSuperWeaponGeneral/E,GLA/E  match
+o1_012  overland             2        11000   AmericaLaserGeneral/E                                     match
+o1_013  desert fury          2        11000   America/E                                                 match
+o1_014  lights out           3        11000   ChinaNukeGeneral/E,GLAStealthGeneral/E                    match
+o1_015  el scorcho           2        11000   China/E                                                   match
+o1_016  mountainfox          3        11000   AmericaAirForceGeneral/M,GLAToxinGeneral/M                match
+o1_017  dust devil           2        11000   ChinaInfantryGeneral/M                                    match
+o1_018  whiteout             4        11000   AmericaSuperWeaponGeneral/M,GLA/E,ChinaTankGeneral/M      match
+o1_019  twilight flame       3        11000   America/E,GLADemolitionGeneral/M                          match
+o1_020  defcon6              4        11000   ChinaInfantryGeneral/E,GLAToxinGeneral/E,China/M          match
+o1_021  destruction station  3        11000   GLAStealthGeneral/E,ChinaNukeGeneral/E                    match
+o1_022  bombardment beach    2        11000   AmericaAirForceGeneral/E                                  match
+o1_023  final crusade        2        11000   AmericaLaserGeneral/E                                     match
+
+Orders and whether they took effect (gen_orders.py effects):
+o1_000 build         ChinaTankGeneral         silent river       cp=111  | build ok: ChinaPowerPlant built at 1000, ChinaBarracks built at 2200
+o1_001 train         America                  sand serpent       cp=111  | train ok: AmericaVehicleDozer 1 -> 3
+o1_002 infantry      ChinaNukeGeneral         winter wolf        cp=111  | build ok: ChinaPowerPlant built at 900, ChinaBarracks built at 2200; infantry ok: 8 Nuke_ChinaInfantryRedguard; at the rally point at 3500
+o1_003 garrison      AmericaSuperWeaponGeneral tournamentb        cp=111  | build ok: AmericaPowerPlant built at 900, AmericaBarracks built at 2100; infantry ok: 18 SupW_AmericaInfantryRanger; at the rally point never; garrison ok: in building 73 at 4700, 4 held
+o1_004 attack_move   GLA                      alpine assault     cp=111  | build ok: GLASupplyStash built at 1000, GLABarracks built at 2400; infantry ok: 4 GLAInfantryRebel; at the rally point at 3300; attack_move ok: 1283 -> 595 from the target
+o1_005 attack_object GLADemolitionGeneral     flash fire         cp=111  | build ok: GLASupplyStash built at 700, GLABarracks built at 2400; infantry ok: 4 Demo_GLAInfantryRebel; at the rally point at 3400; attack_object ok: 2055 -> 198 from the target
+o1_006 power         ChinaInfantryGeneral     lone eagle         cp=111  | power ok: Early_SuperweaponFrenzy made SuperweaponPing
+o1_007 groups        GLAStealthGeneral        winding river      cp=111  | train ok: Slth_GLAInfantryWorker 1 -> 3; groups ok: group of 3 at the target at 3100
+o1_008 sell          ChinaInfantryGeneral     wasteland warlords cp=111  | build ok: ChinaPowerPlant built at 800, ChinaBarracks built at 2200; sell ok: 534 sold, gone at 3200
+o1_009 combined      ChinaTankGeneral         leipzig lowlands   cp=111  | build ok: ChinaPowerPlant built at 1000, ChinaBarracks built at 2100; train ok: Tank_ChinaVehicleDozer 1 -> 3; infantry ok: 12 Tank_ChinaInfantryRedguard; at the rally point at 3300; garrison not ordered: no garrisonable building; attack_move ok: 2729 -> 1225 from the target; attack_object ok: 2716 -> 1207 from the target; power no new objects from Early_SuperweaponEmergencyRepair (an effect without them); groups ok: group of 3 at the target at 3200; sell ok: 164 sold, gone at 3200
+o1_010 build         AmericaAirForceGeneral   dogsofwar          cp=111  | build ok: AmericaPowerPlant built at 900, AmericaBarracks built at 2100
+o1_011 train         China                    floodedplains      cp=111  | train ok: ChinaVehicleDozer 1 -> 3
+o1_012 infantry      AmericaLaserGeneral      overland           cp=111  | build ok: AmericaPowerPlant built at 1000, AmericaBarracks built at 2100; infantry ok: 4 Lazr_AmericaInfantryRanger; at the rally point at 3300
+o1_013 garrison      GLAToxinGeneral          desert fury        cp=111  | build ok: GLASupplyStash built at 800, GLABarracks built at 2400; infantry ok: 4 Chem_GLAInfantryRebel; at the rally point at 3300; garrison not ordered: no garrisonable building
+o1_014 attack_move   AmericaAirForceGeneral   lights out         cp=111  | build ok: AmericaPowerPlant built at 800, AmericaBarracks built at 2100; infantry ok: 4 AirF_AmericaInfantryRanger; at the rally point at 3400; attack_move ok: 2258 -> 82 from the target
+o1_015 attack_object ChinaNukeGeneral         el scorcho         cp=111  | build ok: ChinaPowerPlant built at 800, ChinaBarracks built at 2100; infantry ok: 8 Nuke_ChinaInfantryRedguard; at the rally point at 3300; attack_object ok: 3362 -> 469 from the target
+o1_016 power         AmericaAirForceGeneral   mountainfox        cp=111  | power no new objects from SpecialPowerSpyDrone (an effect without them)
+o1_017 groups        GLAToxinGeneral          dust devil         cp=111  | train ok: Chem_GLAInfantryWorker 1 -> 3; groups ok: group of 3 at the target at 3200
+o1_018 sell          ChinaInfantryGeneral     whiteout           cp=111  | build ok: ChinaPowerPlant built at 900, ChinaBarracks built at 2100; sell ok: 138 sold, gone at 3200
+o1_019 combined      GLAStealthGeneral        twilight flame     cp=111  | build ok: GLASupplyStash built at 1000, GLABarracks built at 2400; train ok: Slth_GLAInfantryWorker 1 -> 4; infantry ok: 6 Slth_GLAInfantryRebel; at the rally point at 3300; garrison FAILED: never in 177; attack_move ok: 2681 -> 642 from the target; attack_object ok: 2663 -> 641 from the target; power no new objects from Early_SuperweaponEmergencyRepair (an effect without them); groups ok: group of 3 at the target at 3200; sell ok: 222 sold, gone at 3200
+o1_020 build         AmericaSuperWeaponGeneral defcon6            cp=111  | build ok: AmericaPowerPlant built at 900, AmericaBarracks built at 2200
+o1_021 train         GLADemolitionGeneral     destruction statio cp=111  | train ok: Demo_GLAInfantryWorker 1 -> 3
+o1_022 infantry      GLAStealthGeneral        bombardment beach  cp=111  | build ok: GLASupplyStash built at 900, GLABarracks built at 2500; infantry ok: 4 Slth_GLAInfantryRebel; at the rally point at 3300
+o1_023 garrison      ChinaTankGeneral         final crusade      cp=111  | build ok: ChinaPowerPlant built at 1100, ChinaBarracks built at 2200; infantry ok: 8 Tank_ChinaInfantryRedguard; at the rally point at 3300; garrison ok: in building 52 at 5900, 8 held

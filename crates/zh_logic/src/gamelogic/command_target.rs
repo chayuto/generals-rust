@@ -374,9 +374,11 @@ impl SimCommands<'_> {
             return;
         }
         let (player, on) = if cfg!(feature = "retail-crc") {
-            (msg.arg(0).as_int(), msg.arg(1).as_bool())
+            (msg.arg(0).as_int(), msg.arg(1).bytes[0])
         } else {
-            (msg.player_index, msg.arg(0).as_bool())
+            // `getArgument(0)->boolean` is the union's first byte, kept as it is: a
+            // retail-shaped message (player index, flag) read here stores the index.
+            (msg.player_index, msg.arg(0).bytes[0])
         };
         self.sim.set_retaliation_mode(player, on);
     }
