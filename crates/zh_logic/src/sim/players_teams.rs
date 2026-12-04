@@ -928,6 +928,7 @@ impl SimContext {
                 }
             }
         }
+        self.structure_superweapon_detected(structure);
     }
 
     pub(super) fn add_floating_money_text(
