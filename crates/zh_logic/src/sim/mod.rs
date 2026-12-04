@@ -14,6 +14,7 @@ mod pathfind_map;
 mod player_commands;
 mod player_update;
 mod production;
+mod partition_queries;
 mod shroud_vision;
 mod radar_objects;
 pub use radar_objects::{
@@ -106,20 +107,20 @@ use crate::modules::update::projectile_stream_update::ProjectileStreamUpdate;
 use crate::spatial::cave_system::{CaveSystem, CaveTunnelTracker};
 use crate::spatial::crate_system::CrateSystem;
 use crate::spatial::partition_collide::{
-    geom_collides_with_geom, process_contacts, CollideInfo, CollisionHost,
+    CollisionHost,
 };
 use crate::spatial::partition_grid::{PartitionGrid, PartitionObject};
 use crate::modules::module::{SpecialPowerCaller, SpecialPowerFacet};
 use crate::modules::update::horde_update::TerrainDecalType;
 use crate::spatial::partition_query::{
-    measure_distance_squared, DistanceCalculationType, IterOrderType, QueryCenter,
+    DistanceCalculationType, IterOrderType, QueryCenter,
 };
-use crate::spatial::partition_shroud::{CellShroudStatus, ShroudStatusStoreRestore, SightingInfo};
+use crate::spatial::partition_shroud::{CellShroudStatus, SightingInfo};
 use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::ini::{IniError, IniReader};
 use zh_common::math::geometry::{GeometryInfo, GeometryType};
 use zh_common::math::{
-    div_safe_f32, gm_cosf, gm_sinf, gm_sqrtf, real_to_int_ceil, real_to_int_floor, Coord3D, Matrix3D,
+    div_safe_f32, real_to_int_floor, Coord3D, Matrix3D,
     Region3D,
 };
 use zh_common::random_value::PrngState;
@@ -4076,83 +4077,6 @@ impl SimContext {
         }
     }
 
-    /// Sets the map extent, rebuilds the partition grid with `cell_size` over it,
-    /// preserves fogged and permanently revealed cells (`TerrainLogic::setActiveBoundary`),
-    /// and re-registers every object in world list order (`friend_prepareForMapBoundaryAdjust`
-    /// and `friend_notifyOfNewMapBoundary`).
-    pub fn init_partition(&mut self, cell_size: Real, extent: Region3D) {
-        let mut store = ShroudStatusStoreRestore::default();
-        let players = self.partition_player_count();
-        self.world
-            .partition
-            .process_all_pending_undo_shroud_reveals(players);
-        self.world.partition.store_fogged_cells(&mut store, TRUE);
-
-        let slots: Vec<ObjectSlot> = self.world.objects.world_iter().collect();
-        for &slot in &slots {
-            if let Some(id) = self.world.objects.id_of(slot) {
-                self.world.partition.unregister(id);
-            }
-            if let Some(obj) = self.world.objects.get_mut(slot) {
-                obj.partition_last_look.reset();
-                obj.partition_reveal_all_last_look.reset();
-                obj.partition_last_shroud.reset();
-            }
-        }
-
-        self.world.partition.store_fogged_cells(&mut store, FALSE);
-        self.world.map_extent_hi = extent.hi;
-        self.world.partition = PartitionGrid::new(cell_size, extent);
-        self.world.partition.cache_terrain_heights(self.terrain.as_ref());
-        self.world.partition.restore_fogged_cells(&store, FALSE);
-
-        for &slot in &slots {
-            if let Some(id) = self.world.objects.id_of(slot) {
-                self.world.partition.register(id);
-            }
-            self.handle_partition_cell_maintenance(slot);
-            self.update_off_map(slot);
-        }
-
-        self.world.partition.restore_fogged_cells(&store, TRUE);
-    }
-
-    /// `PartitionManager::update`: re-files the dirty objects, refreshes shroud for any
-    /// whose center cell changed (`Object::onPartitionCellChange`), runs the contacts, and
-    /// drains due delayed unlooks (`processPendingUndoShroudRevealQueue`). Call it after
-    /// [`Self::step_sleepy_updates`] and before [`Self::process_destroy_list`].
-    pub fn update_partition(&mut self) {
-        let changed = {
-            let SimContext { rules, world, .. } = self;
-            let SimWorld {
-                partition, objects, ..
-            } = world;
-            partition.update(&|id| partition_object(objects, &rules.thing_factory, id))
-        };
-        for id in changed {
-            if let Some(slot) = self.world.objects.slot_by_id(id) {
-                self.handle_partition_cell_maintenance(slot);
-            }
-        }
-        process_contacts(self);
-        let frame = self.world.frame;
-        let players = self.partition_player_count();
-        self.world
-            .partition
-            .process_pending_undo_shroud_reveals(frame, players);
-    }
-
-    /// Number of active player slots derived from `player_default_teams` (`max_index + 1`).
-    pub fn partition_player_count(&self) -> usize {
-        self.world
-            .player_default_teams
-            .keys()
-            .copied()
-            .filter(|&p| (0..MAX_PLAYER_COUNT as Int).contains(&p))
-            .max()
-            .map_or(0, |m| (m + 1) as usize)
-    }
-
     fn controlling_player_index(&self, team_id: TeamId) -> Option<usize> {
         let idx = self.player_index_for_team(team_id);
         if (0..MAX_PLAYER_COUNT as Int).contains(&idx)
@@ -4274,43 +4198,6 @@ impl SimContext {
         }
         #[cfg(not(feature = "retail-crc"))]
         self.world.team_players.remove(&stand_in);
-    }
-
-    pub(crate) fn search_partition(
-        &self,
-        center: QueryCenter<'_>,
-        radius: Real,
-        rule: DistanceCalculationType,
-    ) -> Vec<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        self.world
-            .partition
-            .iterate_objects_in_range(
-                center,
-                radius,
-                rule,
-                IterOrderType::Fastest,
-                &|id| partition_object(objects, factory, id),
-                &mut |_| true,
-            )
-            .into_iter()
-            .filter_map(|(id, _)| objects.slot_by_id(id))
-            .collect()
-    }
-
-    fn search_partition_from_object(
-        &self,
-        owner: ObjectSlot,
-        radius: Real,
-        rule: DistanceCalculationType,
-    ) -> Vec<ObjectSlot> {
-        let Some(me) = self.world.objects.id_of(owner).and_then(|id| {
-            partition_object(&self.world.objects, &self.rules.thing_factory, id)
-        }) else {
-            return Vec::new();
-        };
-        self.search_partition(QueryCenter::Object(&me), radius, rule)
     }
 
     /// `Object::isAbleToAttack`.
@@ -5980,19 +5867,8 @@ impl SimView for SimContext {
         let ids = self.world.objects.id_of(actor).zip(self.world.objects.id_of(target));
         Some(Bool::from(ids.is_some_and(|(a, t)| answers.contains(&(a, t, query)))))
     }
-
-    fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
-        let top = |slot| {
-            self.world.objects.get(slot).map(|o| {
-                let mut pos = *o.thing.get_position();
-                pos.z += o.geometry.get_max_height_above_position();
-                pos
-            })
-        };
-        match (top(owner), top(other)) {
-            (Some(a), Some(b)) => self.terrain.is_clear_line_of_sight(&a, &b),
-            _ => FALSE,
-        }
+        fn is_clear_line_of_sight(&self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
+        SimContext::is_clear_line_of_sight(self, owner, other)
     }
 
     fn is_in_range_bounding_2d(&self, owner: ObjectSlot, target: ObjectSlot, radius: Real) -> Bool {
@@ -6001,83 +5877,20 @@ impl SimView for SimContext {
                 .contains(&target),
         )
     }
-
-    fn find_objects_near_to_far(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        self.world
-            .partition
-            .iterate_objects_in_range(
-                QueryCenter::Position(*center),
-                radius,
-                DistanceCalculationType::FromCenter2d,
-                IterOrderType::SortedNearToFar,
-                &|id| partition_object(objects, factory, id),
-                &mut |_| true,
-            )
-            .into_iter()
-            .filter_map(|(id, _)| objects.slot_by_id(id))
-            .collect()
+        fn find_objects_near_to_far(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
+        SimContext::find_objects_near_to_far(self, center, radius)
     }
-
-    fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let lookup = |id| partition_object(objects, factory, id);
-        let me = lookup(objects.id_of(owner)?)?;
-        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
-        let found = self.world.partition.get_closest_object(QueryCenter::Object(&me), radius, rule, &lookup, &mut allow);
-        found.id.and_then(|id| objects.slot_by_id(id))
+        fn closest_object_from(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
+        SimContext::closest_object_from(self, owner, radius, rule, filter)
     }
-
-    fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let lookup = |id| partition_object(objects, factory, id);
-        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
-        self.world
-            .partition
-            .iterate_objects_in_range(QueryCenter::Position(*pos), radius, rule, IterOrderType::SortedNearToFar, &lookup, &mut allow)
-            .into_iter()
-            .filter_map(|(id, _)| objects.slot_by_id(id))
-            .collect()
+        fn objects_near_to_far_at(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        SimContext::objects_near_to_far_at(self, pos, radius, rule, filter)
     }
-
-    fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let lookup = |id| partition_object(objects, factory, id);
-        let Some(me) = objects.id_of(owner).and_then(lookup) else {
-            return Vec::new();
-        };
-        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
-        self.world
-            .partition
-            .iterate_objects_in_range(QueryCenter::Object(&me), radius, rule, IterOrderType::SortedNearToFar, &lookup, &mut allow)
-            .into_iter()
-            .filter_map(|(id, _)| objects.slot_by_id(id))
-            .collect()
+        fn objects_from_near_to_far(&self, owner: ObjectSlot, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Vec<ObjectSlot> {
+        SimContext::objects_from_near_to_far(self, owner, radius, rule, filter)
     }
-
-    fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let player = self.player_index_for_team(team_id);
-        let closest = self.world.partition.get_closest_object(
-            QueryCenter::Position(*center),
-            radius,
-            DistanceCalculationType::FromCenter2d,
-            &|id| partition_object(objects, factory, id),
-            &mut |id| {
-                objects.slot_by_id(id).is_some_and(|s| {
-                    self.object_is_kind_of(s, kind) != FALSE
-                        && objects
-                            .get(s)
-                            .is_some_and(|o| self.player_index_for_team(o.team_id) == player)
-                })
-            },
-        );
-        closest.id.and_then(|id| objects.slot_by_id(id))
+        fn find_closest_team_object_of_kind(&self, center: &Coord3D, radius: Real, kind: KindOfType, team_id: TeamId) -> Option<ObjectSlot> {
+        SimContext::find_closest_team_object_of_kind(self, center, radius, kind, team_id)
     }
 
     fn lifetime_die_frame(&self, owner: ObjectSlot) -> Option<UnsignedInt> {
@@ -6361,25 +6174,8 @@ impl SimView for SimContext {
             })
             .map_or(FALSE, |f| f.would_ignite())
     }
-
-    fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let me = objects
-            .id_of(owner)
-            .and_then(|id| partition_object(objects, factory, id))?;
-        let found = self.world.partition.get_closest_object(
-            QueryCenter::Object(&me),
-            range,
-            DistanceCalculationType::FromCenter3d,
-            &|id| partition_object(objects, factory, id),
-            &mut |id| {
-                objects
-                    .slot_by_id(id)
-                    .is_some_and(|slot| self.object_would_ignite(slot) != FALSE)
-            },
-        );
-        found.id.and_then(|id| objects.slot_by_id(id))
+        fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
+        SimContext::closest_would_ignite_object(self, owner, range)
     }
 
     fn has_module_by_name_key(&self, owner: ObjectSlot, mod_name_key: NameKeyType) -> bool {
@@ -6584,12 +6380,8 @@ impl SimView for SimContext {
         let crushable = self.object_crushable_level(victim) as u8;
         Bool::from(level != 0 && level > crushable)
     }
-
-    fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(FALSE, |o| o.thing.is_above_terrain(self.terrain.as_ref()))
+        fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool {
+        SimContext::object_is_above_terrain(self, owner)
     }
 
     fn object_has_ai(&self, owner: ObjectSlot) -> Bool {
@@ -6610,13 +6402,8 @@ impl SimView for SimContext {
             .and_then(|id| self.find_object(id))
             .or(obj.ai_goal_object)
     }
-
-    fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
-        self.search_partition(
-            QueryCenter::Position(*center),
-            radius,
-            DistanceCalculationType::FromCenter2d,
-        )
+        fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
+        SimContext::find_objects_in_range(self, center, radius)
     }
 
     fn estimate_object_damage(&self, owner: ObjectSlot, damage: &DamageInfo) -> Real {
@@ -6647,38 +6434,14 @@ impl SimView for SimContext {
             .and_then(|m| m.as_firing_tracker())
             .map_or(0, |t| t.get_num_consecutive_shots_at_victim(victim))
     }
-
-    fn find_potential_collisions(
+        fn find_potential_collisions(
         &self,
         pos: &Coord3D,
         geom: &GeometryInfo,
         angle: Real,
         use_2d: Bool,
     ) -> Vec<ObjectSlot> {
-        let rule = if use_2d != FALSE {
-            DistanceCalculationType::FromBoundingSphere2d
-        } else {
-            DistanceCalculationType::FromBoundingSphere3d
-        };
-        let probe = CollideInfo {
-            pos: *pos,
-            geometry: geom.clone(),
-            angle,
-        };
-        // "just a little slop"
-        let radius = geom.get_bounding_sphere_radius() * 1.1;
-        let mut found = self.search_partition(QueryCenter::Position(*pos), radius, rule);
-        found.retain(|&other| {
-            self.world.objects.get(other).is_some_and(|o| {
-                let them = CollideInfo {
-                    pos: *o.thing.get_position(),
-                    geometry: o.geometry.clone(),
-                    angle: o.thing.get_orientation(),
-                };
-                geom_collides_with_geom(&probe, &them)
-            })
-        });
-        found
+        SimContext::find_potential_collisions(self, pos, geom, angle, use_2d)
     }
 
     fn ai_is_clearing_mines(&self, owner: ObjectSlot) -> Bool {
@@ -6696,41 +6459,26 @@ impl SimView for SimContext {
     fn find_objects_in_range_of(&self, owner: ObjectSlot, radius: Real) -> Vec<ObjectSlot> {
         self.search_partition_from_object(owner, radius, DistanceCalculationType::FromCenter2d)
     }
-
-    fn find_objects_in_range_bounding_sphere_3d(
+        fn find_objects_in_range_bounding_sphere_3d(
         &self,
         owner: ObjectSlot,
         radius: Real,
     ) -> Vec<ObjectSlot> {
-        self.search_partition_from_object(
-            owner,
-            radius,
-            DistanceCalculationType::FromBoundingSphere3d,
-        )
+        SimContext::find_objects_in_range_bounding_sphere_3d(self, owner, radius)
     }
-
-    fn find_objects_in_range_bounding_sphere_2d_at(
+        fn find_objects_in_range_bounding_sphere_2d_at(
         &self,
         pos: &Coord3D,
         radius: Real,
     ) -> Vec<ObjectSlot> {
-        self.search_partition(
-            QueryCenter::Position(*pos),
-            radius,
-            DistanceCalculationType::FromBoundingSphere2d,
-        )
+        SimContext::find_objects_in_range_bounding_sphere_2d_at(self, pos, radius)
     }
-
-    fn find_objects_in_range_bounding_sphere_3d_at(
+        fn find_objects_in_range_bounding_sphere_3d_at(
         &self,
         pos: &Coord3D,
         radius: Real,
     ) -> Vec<ObjectSlot> {
-        self.search_partition(
-            QueryCenter::Position(*pos),
-            radius,
-            DistanceCalculationType::FromBoundingSphere3d,
-        )
+        SimContext::find_objects_in_range_bounding_sphere_3d_at(self, pos, radius)
     }
 
     fn draw_icon_ui(&self) -> Bool {
@@ -6749,14 +6497,8 @@ impl SimView for SimContext {
     fn ai_cur_locomotor_preferred_height(&self, owner: ObjectSlot) -> Option<Real> {
         self.cur_locomotor(owner).map(|l| l.preferred_height)
     }
-
-    fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let lookup = |id| partition_object(objects, factory, id);
-        let mut allow = |id| objects.slot_by_id(id).is_some_and(&mut *filter);
-        let found = self.world.partition.get_closest_object(QueryCenter::Position(*pos), radius, rule, &lookup, &mut allow);
-        found.id.and_then(|id| objects.slot_by_id(id))
+        fn closest_object_to_position(&self, pos: &Coord3D, radius: Real, rule: DistanceCalculationType, filter: &mut dyn FnMut(ObjectSlot) -> bool) -> Option<ObjectSlot> {
+        SimContext::closest_object_to_position(self, pos, radius, rule, filter)
     }
 
     fn spawn_slaves_use_weapon_against_target(&self, owner: ObjectSlot, attack_type: UnsignedInt, victim: Option<ObjectSlot>, pos: &Coord3D, cmd_source: CommandSourceType) -> Option<CanAttackResult> {
@@ -6862,12 +6604,8 @@ impl SimView for SimContext {
     fn view_party(&self, owner: ObjectSlot) -> Option<crate::pathfinder::ViewParty> {
         self.view_party_of(owner)
     }
-
-    fn object_is_significantly_above_terrain(&self, owner: ObjectSlot) -> Bool {
-        self.world.objects.get(owner).map_or(FALSE, |o| {
-            o.thing
-                .is_significantly_above_terrain(self.terrain.as_ref(), self.rules.global_data.gravity)
-        })
+        fn object_is_significantly_above_terrain(&self, owner: ObjectSlot) -> Bool {
+        SimContext::object_is_significantly_above_terrain(self, owner)
     }
 
     fn player_is_active(&self, team_id: TeamId) -> Bool {
@@ -7028,52 +6766,17 @@ impl SimView for SimContext {
     fn player_index(&self, team_id: TeamId) -> Int {
         self.player_index_for_team(team_id)
     }
-
-    fn partition_distance_squared(
+        fn partition_distance_squared(
         &self,
         owner: ObjectSlot,
         other: Option<ObjectSlot>,
         pos: &Coord3D,
         rule: DistanceCalculationType,
     ) -> Real {
-        let info = |slot| {
-            let id = self.world.objects.id_of(slot)?;
-            partition_object(&self.world.objects, &self.rules.thing_factory, id)
-        };
-        let Some(from) = info(owner) else { return 0.0 };
-        match other.and_then(info) {
-            Some(to) => measure_distance_squared(rule, &from.pos, Some(&from), &to),
-            None => {
-                // A bare position has no geometry.
-                let point = PartitionObject {
-                    id: ObjectId::INVALID,
-                    pos: *pos,
-                    angle: 0.0,
-                    geometry: GeometryInfo::new(GeometryType::Sphere, TRUE, 0.0, 0.0, 0.0),
-                    is_immobile: FALSE,
-                    build_cost: 0,
-                };
-                measure_distance_squared(rule, &from.pos, Some(&from), &point)
-            }
-        }
+        SimContext::partition_distance_squared(self, owner, other, pos, rule)
     }
-
-    fn damage_candidates(&self, pos: &Coord3D, radius: Real) -> Vec<(ObjectSlot, Real)> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        self.world
-            .partition
-            .iterate_objects_in_range(
-                QueryCenter::Position(*pos),
-                radius,
-                DistanceCalculationType::FromBoundingSphere3d,
-                IterOrderType::Fastest,
-                &|id| partition_object(objects, factory, id),
-                &mut |_| true,
-            )
-            .into_iter()
-            .filter_map(|(id, d)| objects.slot_by_id(id).map(|s| (s, d)))
-            .collect()
+        fn damage_candidates(&self, pos: &Coord3D, radius: Real) -> Vec<(ObjectSlot, Real)> {
+        SimContext::damage_candidates(self, pos, radius)
     }
 
     fn projectile_launcher_id(&self, projectile: ObjectSlot) -> Option<ObjectId> {
@@ -7174,14 +6877,8 @@ impl SimView for SimContext {
         }
         obj.ai_enter_target
     }
-
-    fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
-        // `Thing::getHeightAboveTerrain`: the cached `Object::calculateHeightAboveTerrain`,
-        // which measures from the height of the object's layer (a bridge deck, a wall).
-        let Some(obj) = self.world.objects.get(owner) else {
-            return 0.0;
-        };
-        obj.thing.get_height_above_terrain(self.terrain.as_ref())
+        fn object_height_above_terrain(&self, owner: ObjectSlot) -> Real {
+        SimContext::object_height_above_terrain(self, owner)
     }
 
     fn slow_death_scale(&self) -> Real {
@@ -7540,59 +7237,20 @@ impl SimView for SimContext {
         }
         obj.ai_has_locomotor
     }
-
-    fn valid_movement_terrain(&self, layer: PathfindLayerEnum, rider: ObjectSlot, pos: &Coord3D) -> Bool {
-        if let Some(ov) = self.world.valid_movement_terrain_override {
-            return ov;
-        }
-        if let (Some(pathfinder), Some(loco)) = (self.pathfinder(), self.cur_locomotor(rider)) {
-            return Bool::from(pathfinder.valid_movement_terrain(
-                layer,
-                loco.get_legal_surfaces(),
-                pos,
-            ));
-        }
-        // Without a map or a locomotor object: the cells scripted by a test.
-        if pos.x < 0.0
-            || pos.y < 0.0
-            || pos.x > self.world.map_extent_hi.x
-            || pos.y > self.world.map_extent_hi.y
-        {
-            return FALSE;
-        }
-        let cell_x = real_to_int_floor(pos.x / 10.0_f32);
-        let cell_y = real_to_int_floor(pos.y / 10.0_f32);
-        Bool::from(self.pathfind_cell_type(layer, cell_x, cell_y) != PathfindCellType::Impassable)
+        fn valid_movement_terrain(&self, layer: PathfindLayerEnum, rider: ObjectSlot, pos: &Coord3D) -> Bool {
+        SimContext::valid_movement_terrain(self, layer, rider, pos)
     }
 
     fn pathfinder(&self) -> Option<&crate::pathfinder::Pathfinder> {
         self.world.pathfinder.as_deref()
     }
-
-    fn pathfind_cell_type(
+        fn pathfind_cell_type(
         &self,
         layer: PathfindLayerEnum,
         cell_x: Int,
         cell_y: Int,
     ) -> PathfindCellType {
-        if let Some(&ct) = self
-            .world
-            .blocked_pathfind_cells
-            .get(&(layer as Int, cell_x, cell_y))
-        {
-            return ct;
-        }
-        let mapped = self.world.pathfinder.as_ref();
-        if let Some(ct) = mapped.and_then(|p| p.cell_type(layer, cell_x, cell_y)) {
-            return ct;
-        }
-        let max_cx = real_to_int_floor(self.world.map_extent_hi.x / 10.0_f32);
-        let max_cy = real_to_int_floor(self.world.map_extent_hi.y / 10.0_f32);
-        if cell_x < 0 || cell_y < 0 || cell_x >= max_cx || cell_y >= max_cy {
-            PathfindCellType::Impassable
-        } else {
-            PathfindCellType::Clear
-        }
+        SimContext::pathfind_cell_type(self, layer, cell_x, cell_y)
     }
 
     fn get_layer_for_destination(&self, pos: &Coord3D) -> PathfindLayerEnum {
@@ -7745,14 +7403,12 @@ impl SimView for SimContext {
         let contain = self.world.modules.payload(cs)?.as_contain()?;
         contain.best_garrison_position(self, self.world.modules.meta(cs).context(cs), target)
     }
-
-    fn get_highest_layer_for_destination(
+        fn get_highest_layer_for_destination(
         &self,
         pos: &Coord3D,
         only_healthy_bridges: Bool,
     ) -> PathfindLayerEnum {
-        self.terrain
-            .get_highest_layer_for_destination(pos, only_healthy_bridges)
+        SimContext::get_highest_layer_for_destination(self, pos, only_healthy_bridges)
     }
         fn object_vision_range(&self, owner: ObjectSlot) -> Real {
         SimContext::object_vision_range(self, owner)
@@ -7899,40 +7555,16 @@ impl SimView for SimContext {
             .and_then(|m| m.as_ai())
             .map_or((None, Coord3D::default()), |ai| ai.goal_of())
     }
-
-    fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
-        let Some(obj) = self.world.objects.get(crate_slot) else {
-            return false;
-        };
-        obj.behaviors.iter().any(|&(ms, _)| {
-            let ctx = self.world.modules.meta(ms).context(ms);
-            self.world
-                .modules
-                .payload(ms)
-                .and_then(|m| m.as_collide())
-                .is_some_and(|c| c.would_like_to_collide_with(self, ctx, other) != FALSE)
-        })
+        fn would_like_to_collide(&self, crate_slot: ObjectSlot, other: ObjectSlot) -> bool {
+        SimContext::would_like_to_collide(self, crate_slot, other)
     }
-
-    fn would_like_to_collide_as(
+        fn would_like_to_collide_as(
         &self,
         crate_slot: ObjectSlot,
         other: ObjectSlot,
         pick: fn(&dyn CollideFacet) -> Bool,
     ) -> bool {
-        let Some(obj) = self.world.objects.get(crate_slot) else {
-            return false;
-        };
-        obj.behaviors.iter().any(|&(ms, _)| {
-            let ctx = self.world.modules.meta(ms).context(ms);
-            self.world
-                .modules
-                .payload(ms)
-                .and_then(|m| m.as_collide())
-                .is_some_and(|c| {
-                    c.would_like_to_collide_with(self, ctx, other) != FALSE && pick(c) != FALSE
-                })
-        })
+        SimContext::would_like_to_collide_as(self, crate_slot, other, pick)
     }
         fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud {
         SimContext::object_shroud_status(self, owner, player_index)
@@ -7978,31 +7610,15 @@ impl SimView for SimContext {
             .flat_map(|n| self.player_object_slots(n))
             .collect()
     }
-
-    fn estimate_highest_terrain_along_line(
+        fn estimate_highest_terrain_along_line(
         &self,
         start: &Coord3D,
         end: &Coord3D,
     ) -> Option<Real> {
-        crate::spatial::terrain::estimate_highest_terrain_along_line(
-            &self.world.partition,
-            self.terrain.as_ref(),
-            start,
-            end,
-        )
+        SimContext::estimate_highest_terrain_along_line(self, start, end)
     }
-
-    fn find_closest_object_to_position(&self, pos: &Coord3D, radius: Real) -> Option<ObjectSlot> {
-        let objects = &self.world.objects;
-        let factory = &self.rules.thing_factory;
-        let found = self.world.partition.get_closest_object(
-            QueryCenter::Position(*pos),
-            radius,
-            DistanceCalculationType::FromCenter2d,
-            &|id| partition_object(objects, factory, id),
-            &mut |_| true,
-        );
-        found.id.and_then(|id| objects.slot_by_id(id))
+        fn find_closest_object_to_position(&self, pos: &Coord3D, radius: Real) -> Option<ObjectSlot> {
+        SimContext::find_closest_object_to_position(self, pos, radius)
     }
 
     fn contain_is_immune_to_clear(&self, owner: ObjectSlot) -> Bool {
@@ -8083,154 +7699,6 @@ impl SimView for SimContext {
 }
 
 impl SimContext {
-    /// `clientSafeQuickDoesPathExist` from `from`; true without a pathfind map or
-    /// an asking unit.
-    fn has_quick_path(&self, from: Option<(Coord3D, Int)>, to: &Coord3D) -> bool {
-        let Some((from, surfaces)) = from else {
-            return true;
-        };
-        self.world.pathfinder.as_ref().is_none_or(|p| {
-            p.quick_path_exists(self.terrain.as_ref(), surfaces, &from, to)
-        })
-    }
-
-    fn try_find_position(
-        &self,
-        center: &Coord3D,
-        dist: Real,
-        angle: Real,
-        options: &FindPositionOptions,
-    ) -> Option<Coord3D> {
-        let mut pos = Coord3D::new(
-            dist * gm_cosf(angle) + center.x,
-            dist * gm_sinf(angle) + center.y,
-            0.0,
-        );
-        let mut layer = PathfindLayerEnum::Ground;
-        if (options.flags & FPF_USE_HIGHEST_LAYER) != 0 {
-            pos.z = 99999.0;
-            layer = self.terrain.get_highest_layer_for_destination(&pos, FALSE);
-            pos.z = self.terrain.get_layer_height(pos.x, pos.y, layer, None, TRUE);
-            if layer != PathfindLayerEnum::Ground {
-                pos.z += 1.0;
-            }
-        } else {
-            pos.z = self.terrain.get_ground_height(pos.x, pos.y, None);
-        }
-
-        if zh_common::math::gm_fabsf(pos.z - center.z) > options.max_z_delta {
-            return None;
-        }
-        if layer == PathfindLayerEnum::Ground && self.terrain.is_cliff_cell(pos.x, pos.y) != FALSE {
-            return None;
-        }
-        let cell_x = real_to_int_floor(pos.x / 10.0_f32);
-        let cell_y = real_to_int_floor(pos.y / 10.0_f32);
-        let ctype = self.pathfind_cell_type(layer, cell_x, cell_y);
-        if ctype == PathfindCellType::Impassable {
-            return None;
-        }
-        if (options.flags & FPF_CLEAR_CELLS_ONLY) != 0 && ctype != PathfindCellType::Clear {
-            return None;
-        }
-
-        if (options.flags & FPF_IGNORE_WATER) == 0 {
-            let underwater = self.terrain.is_underwater(pos.x, pos.y, None, None) != FALSE;
-            if (options.flags & FPF_WATER_ONLY) != 0 {
-                if !underwater || layer != PathfindLayerEnum::Ground {
-                    return None;
-                }
-            } else if underwater && layer == PathfindLayerEnum::Ground {
-                return None;
-            }
-        }
-
-        if (options.flags & FPF_IGNORE_ALL_OBJECTS) == 0 {
-            // `iteratePotentialCollisions` with a sphere of radius 5.
-            let probe_geom = GeometryInfo::new(GeometryType::Sphere, TRUE, 5.0, 5.0, 5.0);
-            let candidates = if self.world.partition.updated_since_last_reset() {
-                SimView::find_potential_collisions(self, &pos, &probe_geom, angle, TRUE)
-            } else {
-                // Synthetic unit tests where `PartitionGrid` was never updated.
-                let probe = CollideInfo {
-                    pos,
-                    geometry: probe_geom,
-                    angle,
-                };
-                self.world_object_slots()
-                    .into_iter()
-                    .filter(|&other| {
-                        let Some(o) = self.world.objects.get(other) else {
-                            return false;
-                        };
-                        // Riders are taken to be out of the (never built) partition.
-                        if o.contained_by.is_some() {
-                            return false;
-                        }
-                        let opos = o.thing.get_position();
-                        let dx = opos.x - pos.x;
-                        let dy = opos.y - pos.y;
-                        // Within 1.1 sphere radii of the other's bounding circle, and touching.
-                        let gap =
-                            gm_sqrtf(dx * dx + dy * dy) - o.geometry.get_bounding_circle_radius();
-                        if gap >= 5.0_f32 * 1.1_f32 {
-                            return false;
-                        }
-                        let shape = CollideInfo {
-                            pos: *opos,
-                            geometry: o.geometry.clone(),
-                            angle: o.thing.get_orientation(),
-                        };
-                        geom_collides_with_geom(&probe, &shape)
-                    })
-                    .collect()
-            };
-            for other in candidates {
-                if Some(other) == options.ignore_object || Some(other) == options.source_to_path_to_dest {
-                    continue;
-                }
-                // A rider of an enclosing container left the partition when it went in;
-                // a parachute's rider did not, and blocks the spot (generated game g1_015).
-                let Some(o) = self.world.objects.get(other) else {
-                    continue;
-                };
-                if let Some(rel_slot) = options.relationship_object {
-                    let rel = self.player_relationship(rel_slot, other);
-                    let is_unit = o
-                        .thing
-                        .is_kind_of(&self.rules.thing_factory, KindOfType::Infantry)
-                        != FALSE
-                        || o
-                            .thing
-                            .is_kind_of(&self.rules.thing_factory, KindOfType::Vehicle)
-                            != FALSE;
-                    let is_struct = o
-                        .thing
-                        .is_kind_of(&self.rules.thing_factory, KindOfType::Structure)
-                        != FALSE;
-                    if rel != Relationship::Enemies {
-                        if (options.flags & FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS) != 0 && is_unit {
-                            continue;
-                        }
-                        if (options.flags & FPF_IGNORE_ALLY_OR_NEUTRAL_STRUCTURES) != 0 && is_struct
-                        {
-                            continue;
-                        }
-                    } else {
-                        if (options.flags & FPF_IGNORE_ENEMY_UNITS) != 0 && is_unit {
-                            continue;
-                        }
-                        if (options.flags & FPF_IGNORE_ENEMY_STRUCTURES) != 0 && is_struct {
-                            continue;
-                        }
-                    }
-                }
-                return None;
-            }
-        }
-
-        Some(pos)
-    }
 
     /// The end of `Object::onDie` (C++ `Object.cpp` ~4817): a building a rebuild hole
     /// was reconstructing has died, so the hole (its producer) starts over, and every
@@ -11083,16 +10551,8 @@ impl SimApi for SimContext {
             });
         }
     }
-
-    fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
-        let Some(id) = self.world.objects.id_of(owner) else {
-            return;
-        };
-        if present != FALSE {
-            self.world.partition.register(id);
-        } else {
-            self.world.partition.unregister(id);
-        }
+        fn set_in_partition(&mut self, owner: ObjectSlot, present: Bool) {
+        SimContext::set_in_partition(self, owner, present)
     }
 
     fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D) {
@@ -12654,59 +12114,13 @@ impl SimApi for SimContext {
             });
         }
     }
-
     #[cfg_attr(feature = "call-sites", track_caller)]
-    fn find_position_around(
+        fn find_position_around(
         &mut self,
         center: &Coord3D,
         options: &FindPositionOptions,
     ) -> Option<Coord3D> {
-        let extent_hi = self.world.map_extent_hi;
-        if center.x < 0.0 || center.x > extent_hi.x || center.y < 0.0 || center.y > extent_hi.y {
-            return Some(*center);
-        }
-        let two_pi = zh_common::math::TWO_PI;
-        let start_angle = match options.start_angle {
-            Some(a) => a,
-            None => self.rng_logic_real(0.0, two_pi),
-        };
-        // `sourceToPathToDest`: only a spot its AI has a quick path to will do.
-        let path_from = options.source_to_path_to_dest.and_then(|source| {
-            let o = self.world.objects.get(source)?;
-            let (from, ms) = (*o.thing.get_position(), o.ai_slot?);
-            let ai = self.resident_state_mut(ms)?.downcast_mut::<AiUpdate>()?;
-            Some((from, ai.locomotor_set.get_valid_surfaces()))
-        });
-        let ring_spacing = 5.0_f32;
-        let mut dist = options.min_radius;
-        while dist <= options.max_radius {
-            let angle_spacing = if dist == options.min_radius {
-                two_pi
-            } else {
-                (ring_spacing / (dist + 1.0_f32)) * (two_pi / 6.0_f32)
-            };
-            let samples = real_to_int_ceil((two_pi / angle_spacing) / 2.0_f32);
-            for i in 0..samples {
-                let angle_pos = start_angle + angle_spacing * (i as Real);
-                if let Some(found) = self
-                    .try_find_position(center, dist, angle_pos, options)
-                    .filter(|found| self.has_quick_path(path_from, found))
-                {
-                    return Some(found);
-                }
-                if i != 0 {
-                    let angle_neg = start_angle - angle_spacing * (i as Real);
-                    if let Some(found) = self
-                        .try_find_position(center, dist, angle_neg, options)
-                        .filter(|found| self.has_quick_path(path_from, found))
-                    {
-                        return Some(found);
-                    }
-                }
-            }
-            dist += ring_spacing;
-        }
-        None
+        SimContext::find_position_around(self, center, options)
     }
 
     fn pathfinder_add_object(&mut self, owner: ObjectSlot) {
