@@ -143,7 +143,7 @@ def order_hit(frame, location, internal_dict):
     # Logs which function was entered, the owner of an update module, or the callers of the
     # power change: the order in which these happen within the frame (`ZH_ORDER`).
     name = frame.GetFunctionName() or "?"
-    if name.startswith(("State::getMachine", "ObjectModule::getObject")):
+    if name.startswith(("State::getMachine", "ObjectModule::getObject", "Condition::getConditionType")):
         # The breakpoint landed in an inlined accessor at the entry: the function asked
         # about is the frame above it, and `this` is read there.
         frame = frame.GetThread().GetFrameAtIndex(1)
@@ -344,6 +344,11 @@ def order_hit(frame, location, internal_dict):
             + (" <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                     for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "0")) + 1))
                if os.environ.get("ZH_ORDER_DEPTH") else ""))
+        return False
+    if name.startswith("ScriptConditions::evaluateCondition"):
+        # The condition's type (`Condition::ConditionType`) of each evaluation, with the team
+        # whose generic script it is when called from `Team::updateGenericScripts`.
+        ORDER.append("%s type %s" % (name, frame.EvaluateExpression("(int)pCondition->m_conditionType").GetValue()))
         return False
     if name.startswith("ExitConditions::shouldExit"):
         # A guard's exit conditions: the owner it is asked for, the conditions, the center and
