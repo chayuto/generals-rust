@@ -5,7 +5,11 @@
 //! Ported elsewhere: `canDoSpecialPowerAtLocation` without the source requirements, in
 //! `ai::command_button_target::can_do_special_power_at_location` (the form a command button asks).
 //!
-//! Not ported: `canDoSpecialPower`, `canOverrideSpecialPowerDestination`,
+//! `canDoSpecialPower` without the source requirements is
+//! `ai::command_button_target::can_do_special_power`; a group order adds them
+//! ([`special_power_source_ready`]).
+//!
+//! Not ported: `canOverrideSpecialPowerDestination`,
 //! `canFireWeapon` and its forms (client questions, and the last needs the attack
 //! check for a named weapon slot). `canPickUpPrisoner` is compiled out of the
 //! reference. `canBribeUnit` and `canCutBuildingPower` always refuse.
@@ -116,6 +120,28 @@ fn appears_to_contain_friendlies(sim: &dyn SimView, obj: ObjectSlot, other: Obje
 /// `findSpecialPowerModuleInterface(type)->getPercentReady() >= 1`.
 fn power_ready(sim: &mut dyn SimApi, obj: ObjectSlot, power: SpecialPowerType) -> bool {
     let Some(module) = sim.find_special_power_module_of_type(obj, power) else {
+        return false;
+    };
+    let mut percent = 0.0;
+    sim.with_special_power_module(module, &mut |sp, sim, ctx| {
+        percent = sp.get_percent_ready(sim, ctx);
+    });
+    percent >= 1.0
+}
+
+/// The source requirements of `canDoSpecialPower` and `canDoSpecialPowerAtLocation`:
+/// `Object::hasSpecialPower` of the type, then the module of the template with id
+/// `template_id` fully charged.
+pub fn special_power_source_ready(
+    sim: &mut dyn SimApi,
+    obj: ObjectSlot,
+    template_id: UnsignedInt,
+    power: SpecialPowerType,
+) -> bool {
+    if sim.find_special_power_module_of_type(obj, power).is_none() {
+        return false;
+    }
+    let Some(module) = sim.find_special_power_module(obj, template_id) else {
         return false;
     };
     let mut percent = 0.0;
