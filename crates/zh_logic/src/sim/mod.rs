@@ -9530,14 +9530,13 @@ impl SimApi for SimContext {
         detection_frames: UnsignedInt,
         with_fx: Bool,
     ) {
-        let Some((old_team, contained, under_const, sold, ai_slot, contain_slot)) =
+        let Some((old_team, contained, under_const, sold, contain_slot)) =
             self.world.objects.get(owner).map(|obj| {
                 (
                     obj.team_id,
                     obj.contained_by.is_some(),
                     obj.status.test(ObjectStatusType::UnderConstruction.as_i32()) != FALSE,
                     obj.status.test(ObjectStatusType::Sold.as_i32()) != FALSE,
-                    obj.ai_slot,
                     obj.contain_slot,
                 )
             })
@@ -9566,14 +9565,9 @@ impl SimApi for SimContext {
         self.trigger_defection(owner, detection_frames, with_fx);
         self.set_object_team(owner, new_team);
         self.handle_partition_cell_maintenance(owner);
+        // `aiIdle` only: the locomotor keeps its goal (a hunt given before the idle
+        // state's first update still moves towards the old path's end).
         self.ai_idle(owner, CommandSourceType::FromAi);
-        if let Some(ai_ms) = ai_slot {
-            let _ = self.dispatch_module(ai_ms, |m, sim, ctx| {
-                if let Some(ai) = m.as_ai_mut() {
-                    ai.set_locomotor_goal_none(sim, ctx);
-                }
-            });
-        }
         let kick_out = contain_slot.is_some_and(|cs| {
             self.world
                 .modules

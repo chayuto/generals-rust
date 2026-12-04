@@ -33,6 +33,7 @@ use crate::ai::seams::MapTerrain;
 use crate::modules::module::{CanMakeType, CommandSourceType};
 use crate::modules::update::ai_update::{AiCommandParms, AiCommandType, AiUpdate, DerivedAi};
 use crate::modules::update::dozer_ai_update::{new_task, DOZER_TASK_BUILD};
+use crate::modules::update::worker_ai_update;
 use crate::pathfinder::pathfind_cell::CellType;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::player::seams::PlayerIndex;
@@ -353,7 +354,7 @@ mod construct_tests {
 
 /// `DozerAIUpdate::construct` and `WorkerAIUpdate::construct` of a new building
 /// (`is_rebuild` for a rebuild hole's worker: no checks, no cost). The worker leaves
-/// its supply truck state in `new_task`.
+/// its supply truck state once the building exists, as the reference does.
 pub(crate) fn dozer_construct(
     sim: &mut SimContext,
     dozer: ObjectSlot,
@@ -418,6 +419,12 @@ pub(crate) fn dozer_construct(
         let object = sim.world.objects.get_mut(slot)?;
         object.producer_id = dozer_id;
         object.builder_id = dozer_id;
+    }
+    // The worker leaves its supply truck state here, before the cost, the terrain
+    // and `newTask` (whose own call then finds it a dozer already): the idle state's
+    // random draw comes before `findPositionAround`'s.
+    if worker {
+        worker_ai_update::exiting_supply_truck_state(sim, ctx);
     }
     if !is_rebuild {
         let cost = sim.unit_cost_to_build(team, what);
