@@ -601,6 +601,33 @@ impl TeamFactory {
         self.prototypes.get_mut(&id)
     }
 
+    /// A listed prototype named `name` with one team of id `id`, owned by player 0.
+    #[cfg(test)]
+    pub(crate) fn add_bare_team_for_test(&mut self, name: &str, id: TeamId) {
+        self.unique_prototype_id = self.unique_prototype_id.wrapping_add(1);
+        let prototype = self.unique_prototype_id;
+        let template = TeamTemplateInfo::default();
+        let team = Team::new(prototype, id, &template);
+        // A key of its own per prototype, as a real name key would be.
+        self.by_name.insert(NameKeyType(prototype as i32), prototype);
+        self.prototypes.insert(
+            prototype,
+            TeamPrototype {
+                id: prototype,
+                name: name.to_owned(),
+                owner: 0,
+                singleton: true,
+                production_condition_always_false: false,
+                production_condition_script: None,
+                retrieved_generic_scripts: false,
+                generic_scripts: [None; MAX_GENERIC_SCRIPTS],
+                template,
+                attack_priority_name: String::new(),
+                instances: vec![team],
+            },
+        );
+    }
+
     /// Prototype ids of `m_prototypes`, in its order.
     pub fn listed_prototypes(&self) -> impl Iterator<Item = TeamPrototypeId> + '_ {
         self.by_name.values().copied()
