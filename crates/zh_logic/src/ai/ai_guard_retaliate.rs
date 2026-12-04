@@ -128,8 +128,8 @@ impl RetaliateMachine {
     /// again, and the two scan times of states that are not the current one): the port's
     /// extra block holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)?;
+        let mut version: XferVersion = 3;
+        xfer.xfer_version(&mut version, 3)?;
         let mut flags = Bool::from(self.has_attack) | Bool::from(self.has_enter) << 1;
         xfer.xfer_bool(&mut flags)?;
         self.has_attack = flags & 1 != 0;
@@ -138,6 +138,12 @@ impl RetaliateMachine {
         xfer.xfer_unsigned_int(&mut self.next_return_scan)?;
         if version >= 2 {
             self.exit.xfer(xfer)?;
+        }
+        if version >= 3 {
+            // The return state is an `AIInternalMoveToState` whose `xfer` saves only its
+            // scan time; a loaded unit on its way back headed for the map's corner.
+            self.return_move.xfer(xfer)?;
+            xfer.xfer_bool(&mut self.return_move.try_one_more_repath)?;
         }
         Ok(())
     }
