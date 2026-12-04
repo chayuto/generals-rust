@@ -495,8 +495,15 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
     // The shroud of the local player.
     let settings = ShroudSettings::from_global(&sim.rules.global_data);
     out.fog_light = settings.fogged_light_fraction();
-    if let Some(n) = src.local_player {
-        let t = ShroudTexture::from_sim(sim, n, settings);
+    // With no local player every cell is clear, but the texture is still drawn: `W3DShroud` exists
+    // whenever the terrain does, and its border pixel (`m_boderShroudLevel`, the shroud level) is
+    // what blacks out the terrain beyond the map's playable area, with a bilinear edge one cell
+    // wide.
+    {
+        let t = match src.local_player {
+            Some(n) => ShroudTexture::from_sim(sim, n, settings),
+            None => ShroudTexture::all_clear(sim, settings),
+        };
         let (offset, scale) = t.uv_transform();
         out.shroud = Some(ShroudFrame {
             width: t.texture_width,
