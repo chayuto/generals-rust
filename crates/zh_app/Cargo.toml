@@ -20,6 +20,9 @@ zh_net = { path = "../zh_net" }
 zh_render = { path = "../zh_render" }
 zh_video = { path = "../zh_video" }
 # Owner decision 2026-12-02 (docs/OPEN_DECISIONS.md item 12): winit is approved for this crate only,
-# pinned exactly. Only the `rwh_06` window handles are built: no x11 or wayland, since the window
-# path is macOS first.
+# pinned exactly. Only the `rwh_06` window handles are built on macOS. winit refuses to build on
+# Linux without a display backend, so Linux builds (CI, and the planned Linux client) add x11.
 winit = { version = "=0.30.12", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "=0.30.12", default-features = false, features = ["rwh_06", "x11"] }
