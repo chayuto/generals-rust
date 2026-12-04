@@ -30,7 +30,7 @@ use zh_logic::rules::combat_types::{ArmorSetType, DamageType, DeathType, WeaponS
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::modules::update::physics_update::physics_mut;
-use zh_logic::sim::{armor_set_flags_from_u8, MockSimApi, SimApi, SimView};
+use zh_logic::sim::{armor_set_flags_from_u8, SimApi, SimContext, SimView};
 
 const STATIC_OBJS_INI: &str = "\
 Object Cr52_SpawnedUnit
@@ -445,9 +445,9 @@ impl BehaviorModule for StubHijackerBehavior {
     }
 }
 
-fn attach_stub_ai(api: &mut MockSimApi, slot: ObjectSlot) {
-    let key = api.ctx.rules.name_keys.name_to_key("AIUpdateInterface");
-    api.ctx.world.attach_module(
+fn attach_stub_ai(api: &mut SimContext, slot: ObjectSlot) {
+    let key = api.rules.name_keys.name_to_key("AIUpdateInterface");
+    api.world.attach_module(
         slot,
         NameKeyType(902),
         ModuleDataId::INVALID,
@@ -460,9 +460,9 @@ fn attach_stub_ai(api: &mut MockSimApi, slot: ObjectSlot) {
     );
 }
 
-fn attach_stub_hijacker(api: &mut MockSimApi, slot: ObjectSlot) {
-    let key = api.ctx.rules.name_keys.name_to_key("HijackerUpdate");
-    api.ctx.world.attach_module(
+fn attach_stub_hijacker(api: &mut SimContext, slot: ObjectSlot) {
+    let key = api.rules.name_keys.name_to_key("HijackerUpdate");
+    api.world.attach_module(
         slot,
         NameKeyType(903),
         ModuleDataId::INVALID,
@@ -473,15 +473,14 @@ fn attach_stub_hijacker(api: &mut MockSimApi, slot: ObjectSlot) {
 }
 
 /// `if (PhysicsBehavior* phys = obj->getPhysics()) phys->addVelocityTo(&vel);`
-fn add_velocity(api: &mut MockSimApi, slot: ObjectSlot, velocity: Coord3D) {
+fn add_velocity(api: &mut SimContext, slot: ObjectSlot, velocity: Coord3D) {
     if let Some(p) = physics_mut(api, slot) {
         p.add_velocity(&velocity);
     }
 }
 
-fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D, angle: Real) -> ObjectSlot {
+fn spawn(api: &mut SimContext, name: &str, team: TeamId, pos: Coord3D, angle: Real) -> ObjectSlot {
     let id = api
-        .ctx
         .rules
         .thing_factory
         .find_template_id(name)
@@ -498,13 +497,13 @@ fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D, angle: Re
     slot
 }
 
-fn destroy_if_live(api: &mut MockSimApi, slot: ObjectSlot) {
+fn destroy_if_live(api: &mut SimContext, slot: ObjectSlot) {
     if api.object(slot).is_some_and(|o| !o.is_destroyed()) {
-        api.ctx.destroy_object_now(slot);
+        api.destroy_object_now(slot);
     }
 }
 
-fn first_collide_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
+fn first_collide_module(api: &SimContext, slot: ObjectSlot) -> ModuleSlot {
     api.object(slot)
         .expect("object alive")
         .behaviors
@@ -514,8 +513,8 @@ fn first_collide_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
         .expect("missing Collide module")
 }
 
-fn collide_flags(api: &mut MockSimApi, ms: ModuleSlot) -> (i32, i32, i32, i32) {
-    api.ctx
+fn collide_flags(api: &mut SimContext, ms: ModuleSlot) -> (i32, i32, i32, i32) {
+    api
         .dispatch_module(ms, |m, _sim, _ctx| {
             let c = m.as_collide().expect("collide facet");
             (
@@ -528,12 +527,11 @@ fn collide_flags(api: &mut MockSimApi, ms: ModuleSlot) -> (i32, i32, i32, i32) {
         .expect("dispatch collide flags")
 }
 
-fn collide_would(api: &mut MockSimApi, ms: ModuleSlot, target: Option<ObjectSlot>) -> i32 {
+fn collide_would(api: &mut SimContext, ms: ModuleSlot, target: Option<ObjectSlot>) -> i32 {
     let Some(t) = target else {
         return 0;
     };
     let ok = api
-        .ctx
         .dispatch_module(ms, |m, sim, ctx| {
             m.as_collide()
                 .expect("collide facet")
@@ -544,13 +542,13 @@ fn collide_would(api: &mut MockSimApi, ms: ModuleSlot, target: Option<ObjectSlot
 }
 
 fn collide_exec(
-    api: &mut MockSimApi,
+    api: &mut SimContext,
     ms: ModuleSlot,
     target: Option<ObjectSlot>,
     loc: &Coord3D,
     normal: &Coord3D,
 ) {
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, ctx| {
             m.as_collide_mut()
                 .expect("collide facet")
@@ -559,10 +557,10 @@ fn collide_exec(
         .expect("dispatch on_collide");
 }
 
-fn snapshot_mod(api: &mut MockSimApi, ms: ModuleSlot) -> (u32, String) {
+fn snapshot_mod(api: &mut SimContext, ms: ModuleSlot) -> (u32, String) {
     let mut xc = XferCrc::new();
     let mut xs = XferSave::new();
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, _ctx| {
             m.crc(&mut xc);
             m.xfer(&mut xs, sim).expect("xfer save");
@@ -571,9 +569,9 @@ fn snapshot_mod(api: &mut MockSimApi, ms: ModuleSlot) -> (u32, String) {
     (xc.get_crc(), encode_hex_bytes(xs.as_bytes()))
 }
 
-fn snapshot_load_and_resave(api: &mut MockSimApi, ms: ModuleSlot, xfer_hex: &str) -> String {
+fn snapshot_load_and_resave(api: &mut SimContext, ms: ModuleSlot, xfer_hex: &str) -> String {
     let bytes = decode_hex_bytes(xfer_hex).expect("valid xfer hex");
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, _ctx| {
             let mut xl = XferLoad::new(&bytes);
             m.xfer(&mut xl, sim).expect("xfer load");
@@ -608,11 +606,11 @@ fn check_xfer(actual_hex: &str, expected_hex: &str, rt_hex: &str, label: &str, s
     }
 }
 
-fn is_destroyed_i32(api: &MockSimApi, slot: ObjectSlot) -> i32 {
+fn is_destroyed_i32(api: &SimContext, slot: ObjectSlot) -> i32 {
     i32::from(api.object(slot).map_or(true, |o| o.is_destroyed()))
 }
 
-fn body_health(api: &MockSimApi, slot: ObjectSlot) -> Real {
+fn body_health(api: &SimContext, slot: ObjectSlot) -> Real {
     let bs = api.object(slot).unwrap().body_slot.unwrap();
     match api.module_sidecar(bs) {
         ModuleSidecar::Body { health, .. } => health,
@@ -620,19 +618,19 @@ fn body_health(api: &MockSimApi, slot: ObjectSlot) -> Real {
     }
 }
 
-fn apply_unresistable_damage(api: &mut MockSimApi, slot: ObjectSlot, amount: Real) {
+fn apply_unresistable_damage(api: &mut SimContext, slot: ObjectSlot, amount: Real) {
     let mut d = DamageInfo::default();
     d.input.damage_type = DamageType::Unresistable;
     d.input.death_type = DeathType::NoneType;
     d.input.amount = amount;
-    api.ctx.attempt_damage_on(slot, &mut d);
+    api.attempt_damage_on(slot, &mut d);
 }
 
-fn object_shroud_range(api: &MockSimApi, slot: ObjectSlot) -> Real {
+fn object_shroud_range(api: &SimContext, slot: ObjectSlot) -> Real {
     api.object_shroud_clearing_range(slot)
 }
 
-fn test_salvage_armor_mask(api: &MockSimApi, slot: ObjectSlot) -> u32 {
+fn test_salvage_armor_mask(api: &SimContext, slot: ObjectSlot) -> u32 {
     let obj = api.object(slot).unwrap();
     let flags = if let Some(bs) = obj.body_slot {
         if let ModuleSidecar::Body { armor_set_bits, .. } = api.module_sidecar(bs) {
@@ -683,7 +681,7 @@ fn verify_seed0_diagnostics(diag_json: &str) {
 
 #[test]
 fn wp52_collide_crates_module_registry_parity() {
-    let api = MockSimApi::new();
+    let api = SimContext::new();
     for name in [
         "ConvertToCarBombCrateCollide",
         "ConvertToHijackedVehicleCrateCollide",
@@ -697,7 +695,7 @@ fn wp52_collide_crates_module_registry_parity() {
         "VeterancyCrateCollide",
     ] {
         assert!(
-            api.ctx
+            api
                 .rules
                 .module_registry
                 .find_descriptor(name, ModuleType::Behavior)
@@ -725,7 +723,7 @@ fn squish_tests_the_victim_circle_as_a_square() {
         assert_eq!(dead, crushed, "offset {offset}");
         destroy_if_live(&mut api, victim);
         destroy_if_live(&mut api, tank);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
     }
 }
 
@@ -736,7 +734,7 @@ fn squish_tests_the_victim_circle_as_a_square() {
 #[test]
 fn pilot_boards_vehicles_of_another_team_of_its_player() {
     let mut api = harness_world();
-    api.ctx
+    api
         .rules
         .load_thing_templates_from_ini(&mut IniReader::new(
             "pilot_d2.ini",
@@ -761,36 +759,36 @@ fn pilot_boards_vehicles_of_another_team_of_its_player() {
         .expect("load pilot template");
     // A second team of player 1, as the team a dead vehicle's pilot is created in.
     let sibling = TeamId(3);
-    api.ctx.world.team_is_neutral.insert(sibling, FALSE);
-    api.ctx.world.team_players.insert(sibling, 1);
+    api.world.team_is_neutral.insert(sibling, FALSE);
+    api.world.team_players.insert(sibling, 1);
     let at = Coord3D::new(300.0, 300.0, 0.0);
     let pilot = spawn(&mut api, "Cr52_Pilot", sibling, at, 0.0);
     api.set_veterancy_level(pilot, VeterancyLevel::Veteran, FALSE, FALSE);
     let own = spawn(&mut api, "Cr52_TrainableVeh", TeamId(1), at, 0.0);
     let enemy = spawn(&mut api, "Cr52_TrainableVeh", TeamId(2), at, 0.0);
-    api.ctx.update_partition();
+    api.update_partition();
     let module = first_collide_module(&api, pilot);
     assert_eq!(collide_would(&mut api, module, Some(own)), 1, "same player");
     assert_eq!(collide_would(&mut api, module, Some(enemy)), 0, "other player");
 }
 
 /// The harness world: partition, rules, templates and three teams.
-fn harness_world() -> MockSimApi {
-    let mut api = MockSimApi::new();
+fn harness_world() -> SimContext {
+    let mut api = SimContext::new();
 
     // The harness world: 20-unit partition cells over its 1000 by 1000 terrain.
-    api.ctx.init_partition(
+    api.init_partition(
         20.0,
         Region3D {
             lo: Coord3D::new(0.0, 0.0, 0.0),
             hi: Coord3D::new(1000.0, 1000.0, 100.0),
         },
     );
-    api.ctx.rules.fx_list_names.insert("FX_CrateExec".to_owned());
-    api.ctx.rules.fx_list_names.insert("FX_CarBomb".to_owned());
-    api.ctx.rules.ocl_names.insert("OCL_EjectEmpty".to_owned());
+    api.rules.fx_list_names.insert("FX_CrateExec".to_owned());
+    api.rules.fx_list_names.insert("FX_CarBomb".to_owned());
+    api.rules.ocl_names.insert("OCL_EjectEmpty".to_owned());
 
-    api.ctx
+    api
         .rules
         .upgrade_center
         .load_from_ini(
@@ -799,23 +797,23 @@ fn harness_world() -> MockSimApi {
                 b"Upgrade Upg_MoneyBoost\n  Type = PLAYER\nEnd\n",
                 IniLoadType::Overwrite,
             ),
-            &mut api.ctx.rules.name_keys,
+            &mut api.rules.name_keys,
         )
         .expect("load Upg_MoneyBoost");
 
     for wpn_text in [WPN_LASER_INI, WPN_SINGLE_INI, WPN_CARBOMB_INI] {
         let mut wt = WeaponTemplate::new();
         wt.parse_ini_block(wpn_text).expect("parse weapon");
-        api.ctx.rules.weapon_store.add_template(wt);
+        api.rules.weapon_store.add_template(wt);
     }
 
     for loco_text in [LOCO_GROUND_INI, LOCO_AIR_INI] {
         let mut lt = LocomotorTemplate::new();
         lt.parse_ini_block(loco_text).expect("parse locomotor");
-        api.ctx.rules.locomotor_store.add_template(lt);
+        api.rules.locomotor_store.add_template(lt);
     }
 
-    api.ctx
+    api
         .rules
         .load_thing_templates_from_ini(&mut IniReader::new(
             "static_d2.ini",
@@ -827,19 +825,19 @@ fn harness_world() -> MockSimApi {
     let team_a = TeamId(0);
     let team_b = TeamId(1);
     let team_c = TeamId(2);
-    api.ctx.world.team_is_neutral.insert(team_a, TRUE);
-    api.ctx.world.team_is_neutral.insert(team_b, FALSE);
-    api.ctx.world.team_is_neutral.insert(team_c, FALSE);
-    api.ctx.world.team_players.insert(team_a, 0);
-    api.ctx.world.team_players.insert(team_b, 1);
-    api.ctx.world.team_players.insert(team_c, 2);
-    api.ctx
+    api.world.team_is_neutral.insert(team_a, TRUE);
+    api.world.team_is_neutral.insert(team_b, FALSE);
+    api.world.team_is_neutral.insert(team_c, FALSE);
+    api.world.team_players.insert(team_a, 0);
+    api.world.team_players.insert(team_b, 1);
+    api.world.team_players.insert(team_c, 2);
+    api
         .world.set_player_relation(0, 1, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(1, 0, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(0, 2, Relationship::Neutral);
-    api.ctx
+    api
         .world.set_player_relation(2, 0, Relationship::Neutral);
     api
 }
@@ -860,10 +858,9 @@ fn wp52_collide_crates_golden_vectors() {
     let team_c = TeamId(2);
 
     let upg_mask = api
-        .ctx
         .rules
         .upgrade_center
-        .lookup_upgrade("Upg_MoneyBoost", &api.ctx.rules.name_keys)
+        .lookup_upgrade("Upg_MoneyBoost", &api.rules.name_keys)
         .expect("Upg_MoneyBoost registered")
         .upgrade_mask()
         .clone();
@@ -882,13 +879,13 @@ fn wp52_collide_crates_golden_vectors() {
     for line in &lines {
         let seed = get_u32(line, "seed").expect("seed");
         let frame0 = get_u32(line, "frame").expect("frame");
-        api.ctx.world.frame = frame0;
+        api.world.frame = frame0;
 
         let rel_bc = rel_from_i32(get_i32(line, "rel_bc").expect("rel_bc"));
-        api.ctx.world.set_player_relation(1, 2, rel_bc);
-        api.ctx.world.set_player_relation(2, 1, rel_bc);
+        api.world.set_player_relation(1, 2, rel_bc);
+        api.world.set_player_relation(2, 1, rel_bc);
     for p in 0..16 {
-        api.ctx.world.players.player_mut(p).expect("player").upgrades_completed.clear();
+        api.world.players.player_mut(p).expect("player").upgrades_completed.clear();
     }
 
         let cb_sel = get_u32(line, "cb_sel").expect("cb_sel");
@@ -1049,7 +1046,7 @@ fn wp52_collide_crates_golden_vectors() {
             vt_add_s = if vt_add { "Yes" } else { "No" },
             vt_plt_s = if vt_plt { "Yes" } else { "No" },
         );
-        api.ctx
+        api
             .rules
             .load_thing_templates_from_ini(&mut IniReader::new(
                 "dyn_d2.ini",
@@ -1155,7 +1152,7 @@ fn wp52_collide_crates_golden_vectors() {
         destroy_if_live(&mut api, cb_crate);
         destroy_if_live(&mut api, cb_tgt);
         destroy_if_live(&mut api, cb_decoy);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 2. ConvertToHijackedVehicleCrateCollide (PKT-202)
         let hj_pos = Coord3D { x: 20.0, y: 10.0, z: 0.0 };
@@ -1261,7 +1258,7 @@ fn wp52_collide_crates_golden_vectors() {
         destroy_if_live(&mut api, hj_crate);
         destroy_if_live(&mut api, hj_tgt);
         destroy_if_live(&mut api, hj_decoy);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 3. FireWeaponCollide (PKT-215)
         let fw_pos = Coord3D { x: 30.0, y: 10.0, z: 0.0 };
@@ -1276,9 +1273,9 @@ fn wp52_collide_crates_golden_vectors() {
         let m_fw = first_collide_module(&api, fw_obj);
         let fw_arg = if fw_gnd { None } else { Some(fw_tgt) };
         collide_exec(&mut api, m_fw, fw_arg, &col_loc, &col_norm);
-        api.ctx.world.frame = frame0 + 5;
+        api.world.frame = frame0 + 5;
         collide_exec(&mut api, m_fw, fw_arg, &col_loc, &col_norm);
-        let now_fw = api.ctx.world.frame;
+        let now_fw = api.world.frame;
         let (fw_crc, fw_xfer) = snapshot_mod(&mut api, m_fw);
         let fw_rt = snapshot_load_and_resave(&mut api, m_fw, &fw_xfer);
         let (fw_ammo, fw_wstatus, fw_next_fire, fw_last_fire, fw_ever) = {
@@ -1295,7 +1292,6 @@ fn wp52_collide_crates_golden_vectors() {
                 "Wpn_CollideSingle"
             };
             let wt = api
-                .ctx
                 .rules
                 .weapon_store
                 .find_weapon_template(wpn_name)
@@ -1342,8 +1338,8 @@ fn wp52_collide_crates_golden_vectors() {
 
         destroy_if_live(&mut api, fw_obj);
         destroy_if_live(&mut api, fw_tgt);
-        api.ctx.process_destroy_list();
-        api.ctx.world.frame = frame0;
+        api.process_destroy_list();
+        api.world.frame = frame0;
 
         // 4. HealCrateCollide (PKT-219)
         let hl_crate = spawn(
@@ -1430,13 +1426,13 @@ fn wp52_collide_crates_golden_vectors() {
         for o in [hl_crate, hl_u1, hl_u2, hl_u3, hl_u4, hl_en] {
             destroy_if_live(&mut api, o);
         }
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 5. MoneyCrateCollide (PKT-224)
-        let player_c = api.ctx.player_index(team_c);
-        api.ctx.set_player_cash(player_c, mn_m0);
+        let player_c = api.player_index(team_c);
+        api.set_player_cash(player_c, mn_m0);
         if mn_upg {
-            api.ctx
+            api
                 .world.players.player_mut(player_c).expect("player").upgrades_completed
                 .set_flags(&upg_mask);
         }
@@ -1466,10 +1462,10 @@ fn wp52_collide_crates_golden_vectors() {
         );
         destroy_if_live(&mut api, mn_crate);
         destroy_if_live(&mut api, mn_picker);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 6. SalvageCrateCollide (PKT-240)
-        api.ctx.set_player_cash(player_c, 0);
+        api.set_player_cash(player_c, 0);
         let sv_pos = Coord3D { x: 60.0, y: 10.0, z: 0.0 };
         let sv_crate = spawn(&mut api, &t_salv, team_b, sv_pos, 0.0);
         let sv_tmpl = match sv_sel {
@@ -1493,9 +1489,9 @@ fn wp52_collide_crates_golden_vectors() {
         let m_sv = first_collide_module(&api, sv_crate);
         let (_, _, sv_is_sv, _) = collide_flags(&mut api, m_sv);
         let sv_would = collide_would(&mut api, m_sv, Some(sv_picker));
-        api.ctx.world.rng.init_random_with_seed(sv_rng);
+        api.world.rng.init_random_with_seed(sv_rng);
         collide_exec(&mut api, m_sv, Some(sv_picker), &col_loc, &col_norm);
-        let sv_post_rng_crc = api.ctx.world.rng.get_game_logic_random_seed_crc();
+        let sv_post_rng_crc = api.world.rng.get_game_logic_random_seed_crc();
         let sv_dest = is_destroyed_i32(&api, sv_crate);
         let sv_armor_mask = test_salvage_armor_mask(&api, sv_picker);
         let sv_wpn_mask = {
@@ -1543,7 +1539,7 @@ fn wp52_collide_crates_golden_vectors() {
         );
         destroy_if_live(&mut api, sv_crate);
         destroy_if_live(&mut api, sv_picker);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 7. ShroudCrateCollide (PKT-241)
         let sh_pos = Coord3D { x: 70.0, y: 10.0, z: 0.0 };
@@ -1553,7 +1549,7 @@ fn wp52_collide_crates_golden_vectors() {
         let sh_would = collide_would(&mut api, m_sh, Some(sh_picker));
         collide_exec(&mut api, m_sh, Some(sh_picker), &col_loc, &col_norm);
         assert_eq!(
-            api.ctx.world.partition.shroud_status(2, 0, 0),
+            api.world.partition.shroud_status(2, 0, 0),
             zh_logic::spatial::CellShroudStatus::Fogged,
             "seed {seed} ShroudCrateCollide should reveal map for picker's player"
         );
@@ -1572,7 +1568,7 @@ fn wp52_collide_crates_golden_vectors() {
         );
         destroy_if_live(&mut api, sh_crate);
         destroy_if_live(&mut api, sh_picker);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 8. SquishCollide (PKT-246)
         let sq_self_pos = Coord3D {
@@ -1648,7 +1644,7 @@ fn wp52_collide_crates_golden_vectors() {
         destroy_if_live(&mut api, sq_self);
         destroy_if_live(&mut api, sq_crusher);
         destroy_if_live(&mut api, sq_decoy);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 9. UnitCrateCollide (PKT-250)
         let un_pos = Coord3D {
@@ -1661,7 +1657,7 @@ fn wp52_collide_crates_golden_vectors() {
         let un_before: BTreeSet<ObjectSlot> = api.world_object_slots().into_iter().collect();
         let m_un = first_collide_module(&api, un_crate);
         let un_would = collide_would(&mut api, m_un, Some(un_picker));
-        api.ctx.world.rng.init_random_with_seed(un_rng);
+        api.world.rng.init_random_with_seed(un_rng);
         collide_exec(&mut api, m_un, Some(un_picker), &col_loc, &col_norm);
         let un_dest = is_destroyed_i32(&api, un_crate);
         let un_created: Vec<ObjectSlot> = api
@@ -1677,7 +1673,7 @@ fn wp52_collide_crates_golden_vectors() {
         for _ in 0..un_created.len() {
             let _ = api.rng_logic_real(0.0, 1.0);
         }
-        let un_post_rng_crc = api.ctx.world.rng.get_game_logic_random_seed_crc();
+        let un_post_rng_crc = api.world.rng.get_game_logic_random_seed_crc();
         let un_first_pos = un_created
             .first()
             .and_then(|s| api.object(*s).map(|o| *o.thing.get_position()))
@@ -1710,7 +1706,7 @@ fn wp52_collide_crates_golden_vectors() {
         }
         destroy_if_live(&mut api, un_crate);
         destroy_if_live(&mut api, un_picker);
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
 
         // 10. VeterancyCrateCollide (PKT-254)
         let vt_pos = Coord3D {
@@ -1778,7 +1774,7 @@ fn wp52_collide_crates_golden_vectors() {
         );
 
         // The harness updates the partition here.
-        api.ctx.update_partition();
+        api.update_partition();
         api.object_mut(vt_crate).unwrap().ai_goal_object =
             Some(if vt_goal { vt_tgt } else { vt_decoy });
         let m_vt = first_collide_module(&api, vt_crate);
@@ -1831,6 +1827,6 @@ fn wp52_collide_crates_golden_vectors() {
         for o in [vt_crate, vt_decoy, vt_tgt, vt_in, vt_masked, vt_out, vt_enemy] {
             destroy_if_live(&mut api, o);
         }
-        api.ctx.process_destroy_list();
+        api.process_destroy_list();
     }
 }

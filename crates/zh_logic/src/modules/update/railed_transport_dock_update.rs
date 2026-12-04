@@ -363,7 +363,7 @@ mod tests {
     use super::*;
     use crate::arena::{ModuleDataId, ModuleSlot};
     use crate::modules::module_data::DataOnly;
-    use crate::sim::MockSimApi;
+    use crate::sim::SimContext;
     use zh_common::types::NameKeyType;
     use zh_common::xfer::{XferLoad, XferSave};
 
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn unloading_an_empty_dock_starts_nothing() {
-        let mut sim = MockSimApi::new();
+        let mut sim = SimContext::new();
         let mut dock = RailedTransportDockUpdate::new(data());
         dock.unload_count = 3;
         dock.unload_all(&mut sim, context());
@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn xfer_round_trips_every_field() {
-        let sim = MockSimApi::new();
+        let sim = SimContext::new();
         let mut dock = RailedTransportDockUpdate::new(data());
         dock.docking_object_id = ObjectId(12);
         dock.pull_inside_distance_per_frame = 2.5;

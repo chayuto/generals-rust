@@ -381,7 +381,7 @@ fn dead_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext) -> StateReturnType {
 mod dead_state_tests {
     use super::*;
     use crate::arena::{ModuleDataId, ModuleSlot, ObjectSlot};
-    use crate::sim::MockSimApi;
+    use crate::sim::SimContext;
     use zh_common::types::{NameKeyType, ObjectId};
 
     /// `AIDeadState::onEnter` ends with `notifyOfObjectCreationOrDestruction`
@@ -392,9 +392,9 @@ mod dead_state_tests {
     /// did not, and the group list differed (`g1_061`, checkpoint 6100).
     #[test]
     fn entering_the_dead_state_notes_the_frame_the_unit_counts_changed() {
-        let mut sim = MockSimApi::new();
-        sim.ctx.world.frame = 6077;
-        assert_eq!(sim.ctx.world.object_count_changed_frame, 0);
+        let mut sim = SimContext::new();
+        sim.world.frame = 6077;
+        assert_eq!(sim.world.object_count_changed_frame, 0);
         let ctx = ModuleContext {
             mod_slot: ModuleSlot::INVALID,
             owner_slot: ObjectSlot::INVALID,
@@ -403,7 +403,7 @@ mod dead_state_tests {
             template_data_id: ModuleDataId::INVALID,
         };
         dead_on_enter(&mut sim, ctx);
-        assert_eq!(sim.ctx.world.object_count_changed_frame, 6077);
+        assert_eq!(sim.world.object_count_changed_frame, 6077);
     }
 }
 

@@ -22,7 +22,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::special_power_types::SpecialPowerType;
-use zh_logic::sim::{MockSimApi, SimApi, SimView};
+use zh_logic::sim::{SimApi, SimContext, SimView};
 
 struct NoopSciLookup;
 impl ScienceTextLookup for NoopSciLookup {
@@ -31,39 +31,39 @@ impl ScienceTextLookup for NoopSciLookup {
     }
 }
 
-fn load_rules_ini(api: &mut MockSimApi, text: &str) {
+fn load_rules_ini(api: &mut SimContext, text: &str) {
     let bytes = text.as_bytes();
     let mut r = IniReader::new("rules.ini", bytes, IniLoadType::Overwrite);
     r.load_blocks(None, |block_name, reader| {
         if block_name.eq_ignore_ascii_case("Upgrade") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
-            api.ctx
+            api
                 .rules
                 .upgrade_center
-                .parse_upgrade_definition(reader, &mut api.ctx.rules.name_keys)
+                .parse_upgrade_definition(reader, &mut api.rules.name_keys)
         } else if block_name.eq_ignore_ascii_case("Science") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
             let mut noop = NoopSciLookup;
-            api.ctx.rules.science_store.parse_science_definition(
+            api.rules.science_store.parse_science_definition(
                 reader,
-                &mut api.ctx.rules.name_keys,
+                &mut api.rules.name_keys,
                 &mut noop,
             )?;
             Ok(())
         } else if block_name.eq_ignore_ascii_case("SpecialPower") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
-            api.ctx.rules.special_power_store.parse_special_power_definition(
+            api.rules.special_power_store.parse_special_power_definition(
                 reader,
-                &api.ctx.rules.science_store,
-                &mut api.ctx.rules.name_keys,
+                &api.rules.science_store,
+                &mut api.rules.name_keys,
             )
         } else if block_name.eq_ignore_ascii_case("CrateData") {
             let _kw = reader.next_token(zh_common::ini::SEPS_DEFAULT)?;
-            api.ctx.rules.crate_system.parse_crate_template_definition(
+            api.rules.crate_system.parse_crate_template_definition(
                 reader,
                 IniLoadType::Overwrite,
-                &api.ctx.rules.science_store,
-                &mut api.ctx.rules.name_keys,
+                &api.rules.science_store,
+                &mut api.rules.name_keys,
             )
         } else {
             Err(zh_common::ini::IniError::UnknownToken)
@@ -72,17 +72,16 @@ fn load_rules_ini(api: &mut MockSimApi, text: &str) {
     .expect("parse rules INI");
 }
 
-fn load_objects_only(api: &mut MockSimApi, text: &str) {
+fn load_objects_only(api: &mut SimContext, text: &str) {
     let mut r_obj = IniReader::new("mem.ini", text.as_bytes(), IniLoadType::Overwrite);
-    api.ctx
+    api
         .rules
         .load_thing_templates_from_ini(&mut r_obj)
         .expect("parse Object INI");
 }
 
-fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D, angle: Real) -> ObjectSlot {
+fn spawn(api: &mut SimContext, name: &str, team: TeamId, pos: Coord3D, angle: Real) -> ObjectSlot {
     let id = api
-        .ctx
         .rules
         .thing_factory
         .find_template_id(name)
@@ -90,7 +89,7 @@ fn spawn(api: &mut MockSimApi, name: &str, team: TeamId, pos: Coord3D, angle: Re
     api.spawn_object(id, team, pos, angle)
 }
 
-fn first_die_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
+fn first_die_module(api: &SimContext, slot: ObjectSlot) -> ModuleSlot {
     api.object(slot)
         .expect("object alive")
         .behaviors
@@ -100,10 +99,10 @@ fn first_die_module(api: &MockSimApi, slot: ObjectSlot) -> ModuleSlot {
         .expect("missing Die module")
 }
 
-fn snapshot_mod(api: &mut MockSimApi, ms: ModuleSlot) -> (u32, String) {
+fn snapshot_mod(api: &mut SimContext, ms: ModuleSlot) -> (u32, String) {
     let mut xc = XferCrc::new();
     let mut xs = XferSave::new();
-    api.ctx
+    api
         .dispatch_module(ms, |m, sim, _ctx| {
             m.crc(&mut xc);
             m.xfer(&mut xs, sim).expect("xfer save");
@@ -157,23 +156,23 @@ fn wp52_die_golden_vectors() {
     let lines = extract_vector_lines(&json_text);
     assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
 
-    let mut api = MockSimApi::new();
-    api.ctx.rules.fx_list_names.insert("FX_DieMain".to_owned());
-    api.ctx.rules.fx_list_names.insert("FX_DieUpg".to_owned());
-    api.ctx.rules.ocl_names.insert("OCL_DieTest".to_owned());
-    api.ctx.rules.ocl_names.insert("OCL_EjectAir".to_owned());
-    api.ctx.rules.ocl_names.insert("OCL_EjectGround".to_owned());
+    let mut api = SimContext::new();
+    api.rules.fx_list_names.insert("FX_DieMain".to_owned());
+    api.rules.fx_list_names.insert("FX_DieUpg".to_owned());
+    api.rules.ocl_names.insert("OCL_DieTest".to_owned());
+    api.rules.ocl_names.insert("OCL_EjectAir".to_owned());
+    api.rules.ocl_names.insert("OCL_EjectGround".to_owned());
 
     // The neutral player's team: `TeamId(0)` is a null `Team*`, which has no player.
     let team_a = TeamId(1);
-    api.ctx.world.team_players.insert(team_a, 0);
-    api.ctx.world.neutral_team_id = team_a;
+    api.world.team_players.insert(team_a, 0);
+    api.world.neutral_team_id = team_a;
     let team_b = TeamId(2); // Active non-neutral
-    api.ctx.world.team_is_neutral.insert(team_a, TRUE);
-    api.ctx.world.team_is_neutral.insert(team_b, FALSE);
-    api.ctx
+    api.world.team_is_neutral.insert(team_a, TRUE);
+    api.world.team_is_neutral.insert(team_b, FALSE);
+    api
         .world.set_player_relation(0, 2, Relationship::Enemies);
-    api.ctx
+    api
         .world.set_player_relation(2, 0, Relationship::Enemies);
 
     let rules_ini = "Upgrade UpgDieA\n  Type = OBJECT\n  BuildTime = 1.0\n  BuildCost = 100\nEnd\n\
@@ -322,35 +321,31 @@ fn wp52_die_golden_vectors() {
         VeterancyLevel::Heroic,
     ];
 
-    let mut r_nk = std::mem::take(&mut api.ctx.rules.name_keys);
+    let mut r_nk = std::mem::take(&mut api.rules.name_keys);
     let sci_die = api
-        .ctx
         .rules
         .science_store
         .friend_lookup_science("SCI_WP52_DIE", &mut r_nk)
         .expect("SCI_WP52_DIE");
-    api.ctx.rules.name_keys = r_nk;
+    api.rules.name_keys = r_nk;
     let upg_conf_mask = api
-        .ctx
         .rules
         .upgrade_center
-        .lookup_upgrade("UpgDieConflict", &api.ctx.rules.name_keys)
+        .lookup_upgrade("UpgDieConflict", &api.rules.name_keys)
         .expect("UpgDieConflict")
         .upgrade_mask()
         .clone();
     let upg_rem_mask = api
-        .ctx
         .rules
         .upgrade_center
-        .lookup_upgrade("UpgDieRemove", &api.ctx.rules.name_keys)
+        .lookup_upgrade("UpgDieRemove", &api.rules.name_keys)
         .expect("UpgDieRemove")
         .upgrade_mask()
         .clone();
     let upg_drone_mask = api
-        .ctx
         .rules
         .upgrade_center
-        .lookup_upgrade("UpgDieDrone", &api.ctx.rules.name_keys)
+        .lookup_upgrade("UpgDieDrone", &api.rules.name_keys)
         .expect("UpgDieDrone")
         .upgrade_mask()
         .clone();
@@ -358,13 +353,13 @@ fn wp52_die_golden_vectors() {
     for line in lines {
         let seed = get_u32(line, "seed").expect("seed");
         let frame0 = get_u32(line, "frame").expect("frame");
-        api.ctx.world.frame = frame0;
+        api.world.frame = frame0;
 
     for p in 0..16 {
-        api.ctx.world.players.player_mut(p).expect("player").upgrades_completed.clear();
+        api.world.players.player_mut(p).expect("player").upgrades_completed.clear();
     }
         for p in 0..16 {
-            let player = api.ctx.world.players.player_mut(p).expect("player");
+            let player = api.world.players.player_mut(p).expect("player");
             player.sciences.clear();
         }
 
@@ -480,7 +475,6 @@ fn wp52_die_golden_vectors() {
         let fx_rem_pre = api.object_has_upgrade(o_fx, &upg_rem_mask) != FALSE;
         let fx_mod = first_die_module(&api, o_fx);
         let fx_active_init = api
-            .ctx
             .dispatch_module(fx_mod, |m, _, _| {
                 m.as_upgrade().unwrap().is_already_upgraded() != FALSE
             })
@@ -489,7 +483,6 @@ fn wp52_die_golden_vectors() {
             api.grant_upgrade(o_fx, "UpgDieA", FALSE);
         }
         let fx_active_after = api
-            .ctx
             .dispatch_module(fx_mod, |m, _, _| {
                 m.as_upgrade().unwrap().is_already_upgraded() != FALSE
             })
@@ -499,19 +492,18 @@ fn wp52_die_golden_vectors() {
             api.grant_upgrade(o_fx, "UpgDieConflict", FALSE);
         }
         if fx_conf_ply {
-            let player_b = api.ctx.player_index(team_b);
-            api.ctx
+            let player_b = api.player_index(team_b);
+            api
                 .world.players.player_mut(player_b).expect("player").upgrades_completed
                 .set_flags(&upg_conf_mask);
         }
-        api.ctx.world.triggered_fx_lists.clear();
+        api.world.triggered_fx_lists.clear();
         let mut fx_dmg = DamageInfo::default();
         fx_dmg.input.damage_type = DamageType::Explosion;
         fx_dmg.input.death_type = DeathType::Normal;
         fx_dmg.input.amount = 50.0;
         api.dispatch_on_die(o_fx, &fx_dmg);
         let fx_fired = api
-            .ctx
             .world
             .triggered_fx_lists
             .iter()
@@ -532,7 +524,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(fx_hex, get_str(line, "fx_xfer").unwrap(), "seed {seed} fx_xfer");
 
         // 3) CreateObjectDie
-        api.ctx.world.spawned_ocls.clear();
+        api.world.spawned_ocls.clear();
         let o_co = spawn(
             &mut api,
             "D52_CreateObj",
@@ -542,7 +534,7 @@ fn wp52_die_golden_vectors() {
         );
         api.dispatch_on_die(o_co, &dmg);
         let co_spawned = i32::from(
-            api.ctx
+            api
                 .world
                 .spawned_ocls
                 .iter()
@@ -555,7 +547,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(co_hex, get_str(line, "co_xfer").unwrap(), "seed {seed} co_xfer");
 
         // 4) EjectPilotDie
-        api.ctx.world.spawned_ocls.clear();
+        api.world.spawned_ocls.clear();
         let ej_z = if eject_air { 50.0 } else { 0.0 };
         let o_ej = spawn(
             &mut api,
@@ -571,13 +563,13 @@ fn wp52_die_golden_vectors() {
             other => panic!("unexpected ej_spawned {other}"),
         };
         assert!(
-            api.ctx
+            api
                 .world
                 .spawned_ocls
                 .iter()
                 .any(|(n, _, _, _)| n == expected_ej_ocl),
             "seed {seed} ej_spawned expected {expected_ej_ocl}, got {:?}",
-            api.ctx.world.spawned_ocls
+            api.world.spawned_ocls
         );
         let ej_mod = first_die_module(&api, o_ej);
         let (ej_crc, ej_hex) = snapshot_mod(&mut api, ej_mod);
@@ -585,7 +577,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(ej_hex, get_str(line, "ej_xfer").unwrap(), "seed {seed} ej_xfer");
 
         // 5) CreateCrateDie
-        api.ctx.world.crate_spawns.clear();
+        api.world.crate_spawns.clear();
         let crate_tmpl_name = format!("D52_Crate_{crate_tmpl_idx}");
         let o_cr = spawn(
             &mut api,
@@ -616,7 +608,7 @@ fn wp52_die_golden_vectors() {
                 0.0,
             )),
             3 => {
-                api.ctx
+                api
                     .player_of_team_mut(team_a)
                     .expect("player")
                     .push_science(sci_die);
@@ -629,7 +621,7 @@ fn wp52_die_golden_vectors() {
                 ))
             }
             4 => {
-                api.ctx
+                api
                     .player_of_team_mut(team_a)
                     .expect("player")
                     .push_science(sci_die);
@@ -645,9 +637,9 @@ fn wp52_die_golden_vectors() {
         };
         let mut cr_dmg = fx_dmg.clone();
         cr_dmg.input.source_id = o_killer
-            .and_then(|s| api.ctx.world.objects.id_of(s))
+            .and_then(|s| api.world.objects.id_of(s))
             .unwrap_or(ObjectId::INVALID);
-        api.ctx.world.rng.init_random_with_seed(crate_rng_seed);
+        api.world.rng.init_random_with_seed(crate_rng_seed);
         let before = api.world_object_slots();
         api.dispatch_on_die(o_cr, &cr_dmg);
         // The harness lists the objects the die made: they must exist here too,
@@ -667,7 +659,6 @@ fn wp52_die_golden_vectors() {
             assert_eq!((at.x, at.y), (60.0, 70.0), "seed {seed} crate place");
         }
         let got_crates: Vec<&str> = api
-            .ctx
             .world
             .crate_spawns
             .iter()
@@ -676,7 +667,7 @@ fn wp52_die_golden_vectors() {
         let exp_crates = get_str_vec(line, "crates");
         assert_eq!(got_crates, exp_crates, "seed {seed} crates");
         assert_eq!(
-            api.ctx.world.rng.get_game_logic_random_seed_crc(),
+            api.world.rng.get_game_logic_random_seed_crc(),
             get_u32(line, "crate_post_rng_crc").unwrap(),
             "seed {seed} crate_post_rng_crc"
         );
@@ -723,10 +714,10 @@ fn wp52_die_golden_vectors() {
         crush_dmg.input.death_type = DeathType::Crushed;
         crush_dmg.input.amount = 50.0;
         crush_dmg.input.source_id = o_crusher
-            .and_then(|s| api.ctx.world.objects.id_of(s))
+            .and_then(|s| api.world.objects.id_of(s))
             .unwrap_or(ObjectId::INVALID);
 
-        api.ctx.world.rng.init_random_with_seed(crush_rng_seed);
+        api.world.rng.init_random_with_seed(crush_rng_seed);
         api.dispatch_on_die(o_crush, &crush_dmg);
         let (crush_post_front, crush_post_back) = {
             let bs = api.object(o_crush).unwrap().body_slot.unwrap();
@@ -762,7 +753,7 @@ fn wp52_die_golden_vectors() {
             "seed {seed} crush"
         );
         assert_eq!(
-            api.ctx.world.rng.get_game_logic_random_seed_crc(),
+            api.world.rng.get_game_logic_random_seed_crc(),
             get_u32(line, "crush_post_rng_crc").unwrap(),
             "seed {seed} crush_post_rng_crc"
         );
@@ -776,7 +767,7 @@ fn wp52_die_golden_vectors() {
         );
 
         // 7) DamDie
-        api.ctx.world.dam_break_events.clear();
+        api.world.dam_break_events.clear();
         let o_wg1 = spawn(&mut api, "WP52_WaveGuide", team_a, Coord3D::default(), 0.0);
         let o_wg2 = spawn(&mut api, "WP52_WaveGuide", team_b, Coord3D::default(), 0.0);
         let o_nw = spawn(&mut api, "WP52_NonWave", team_b, Coord3D::default(), 0.0);
@@ -806,7 +797,7 @@ fn wp52_die_golden_vectors() {
             "seed {seed} dam"
         );
         assert_eq!(
-            !api.ctx.world.dam_break_events.is_empty(),
+            !api.world.dam_break_events.is_empty(),
             !wg1_dis,
             "seed {seed} dam_break_events"
         );
@@ -816,7 +807,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(dam_hex, get_str(line, "dam_xfer").unwrap(), "seed {seed} dam_xfer");
 
         // 8) RebuildHoleExposeDie
-        api.ctx.world.rebuild_hole_events.clear();
+        api.world.rebuild_hole_events.clear();
         let rh_team = if rh_neutral { team_a } else { team_b };
         let o_rh = spawn(
             &mut api,
@@ -832,20 +823,19 @@ fn wp52_die_golden_vectors() {
             api.set_status(o_rh, ObjectStatusType::UnderConstruction);
         }
         api.dispatch_on_die(o_rh, &fx_dmg);
-        let rh_spawned = !api.ctx.world.rebuild_hole_events.is_empty();
+        let rh_spawned = !api.world.rebuild_hole_events.is_empty();
         assert_eq!(
             i32::from(rh_spawned),
             get_i32(line, "rh_spawned").unwrap(),
             "seed {seed} rh_spawned"
         );
         if rh_spawned {
-            let (_, hole_id, _) = api.ctx.world.rebuild_hole_events[0];
+            let (_, hole_id, _) = api.world.rebuild_hole_events[0];
             let hole_slot = api.find_object(hole_id).expect("hole spawned");
             let hole_rad = api.object(hole_slot).unwrap().geometry.get_major_radius();
             let hole_max = api.object_max_health(hole_slot);
             let hole_bs = api.object(hole_slot).unwrap().body_slot.unwrap();
             let hole_hp = api
-                .ctx
                 .dispatch_module(hole_bs, |m, _, _| m.as_body().unwrap().get_health())
                 .unwrap();
             assert_eq!(
@@ -870,11 +860,11 @@ fn wp52_die_golden_vectors() {
         assert_eq!(rh_hex, get_str(line, "rh_xfer").unwrap(), "seed {seed} rh_xfer");
 
         // 9) SpecialPowerCompletionDie
-        api.ctx.world.special_power_completed_events.clear();
+        api.world.special_power_completed_events.clear();
         let o_sp = spawn(&mut api, "D52_SP", team_b, Coord3D::default(), 0.0);
         let sp_mod = first_die_module(&api, o_sp);
         if sp_set_creator {
-            api.ctx
+            api
                 .dispatch_module(sp_mod, |m, _, _| {
                     let d = m.as_die_mut().unwrap();
                     d.set_creator(ObjectId(sp_creator_id));
@@ -889,7 +879,7 @@ fn wp52_die_golden_vectors() {
         let o_sp_rt = spawn(&mut api, "D52_SP", team_b, Coord3D::default(), 0.0);
         let sp_rt_mod = first_die_module(&api, o_sp_rt);
         let bytes = decode_hex_bytes(&sp_hex).expect("sp hex");
-        api.ctx
+        api
             .dispatch_module(sp_rt_mod, |m, sim, _| {
                 let mut xl = XferLoad::new(&bytes);
                 m.xfer(&mut xl, sim).expect("sp load");
@@ -905,13 +895,13 @@ fn wp52_die_golden_vectors() {
         api.dispatch_on_die(o_sp, &fx_dmg);
         if sp_set_creator {
             assert_eq!(
-                api.ctx.world.special_power_completed_events,
+                api.world.special_power_completed_events,
                 vec![(ObjectId(sp_creator_id), SpecialPowerType::CashHack)],
                 "seed {seed} sp_completed"
             );
         } else {
             assert!(
-                api.ctx.world.special_power_completed_events.is_empty(),
+                api.world.special_power_completed_events.is_empty(),
                 "seed {seed} sp_completed empty"
             );
         }
@@ -935,8 +925,8 @@ fn wp52_die_golden_vectors() {
         let ud_prod_pre = o_prod.is_some_and(|p| api.object_has_upgrade(p, &upg_drone_mask) != FALSE);
         let o_ud = spawn(&mut api, "D52_UpgDie", team_b, Coord3D::default(), 0.0);
         if let Some(p) = o_prod {
-            let pid = api.ctx.world.objects.id_of(p).unwrap();
-            api.ctx.world.objects.get_mut(o_ud).unwrap().producer_id = pid;
+            let pid = api.world.objects.id_of(p).unwrap();
+            api.world.objects.get_mut(o_ud).unwrap().producer_id = pid;
         }
         api.dispatch_on_die(o_ud, &fx_dmg);
         let ud_prod_post = o_prod.is_some_and(|p| api.object_has_upgrade(p, &upg_drone_mask) != FALSE);
@@ -952,13 +942,13 @@ fn wp52_die_golden_vectors() {
 
         // Clean up objects before next seed
         for s in api.world_object_slots() {
-            api.ctx.destroy_object_now(s);
+            api.destroy_object_now(s);
         }
-        api.ctx.world.spawned_ocls.clear();
-        api.ctx.world.triggered_fx_lists.clear();
-        api.ctx.world.crate_spawns.clear();
-        api.ctx.world.dam_break_events.clear();
-        api.ctx.world.rebuild_hole_events.clear();
-        api.ctx.world.special_power_completed_events.clear();
+        api.world.spawned_ocls.clear();
+        api.world.triggered_fx_lists.clear();
+        api.world.crate_spawns.clear();
+        api.world.dam_break_events.clear();
+        api.world.rebuild_hole_events.clear();
+        api.world.special_power_completed_events.clear();
     }
 }
