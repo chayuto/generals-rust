@@ -102,6 +102,9 @@ pub struct PartitionGrid {
     updated_since_last_reset: bool,
     /// `m_radiusVec`: offsets `(x, y)` by minimum ring distance.
     radius_vec: Vec<Vec<(Int, Int)>>,
+    /// `PartitionCell::m_hiTerrainZ` of each cell, in the order of `cells`; empty until
+    /// `cache_terrain_heights` (`PM_CACHE_TERRAIN_HEIGHT`).
+    terrain_hi: Vec<Real>,
     pub(crate) shroud: Shroud,
 }
 
@@ -137,6 +140,7 @@ impl PartitionGrid {
             contacts: Vec::new(),
             updated_since_last_reset: false,
             radius_vec: Vec::new(),
+            terrain_hi: Vec::new(),
             shroud: Shroud::new(cell_count_x, cell_count_y),
         };
         grid.calc_radius_vec();
@@ -582,6 +586,25 @@ impl PartitionGrid {
     // ------------------------------------------------------------------
 
     /// The effective cell size (at least 1).
+    /// `PartitionManager::init`'s `calcHeights` for every cell: the highest ground of each,
+    /// kept as the reference keeps it, so later changes to the terrain are not seen.
+    pub fn cache_terrain_heights(&mut self, terrain: &dyn crate::object::thing::ThingTerrainAccess) {
+        let mut hi = vec![0.0; self.cells.len()];
+        for y in 0..self.cell_count_y {
+            for x in 0..self.cell_count_x {
+                if let Some(index) = self.cell_index(x, y) {
+                    hi[index] = crate::spatial::terrain::cell_highest_ground(self, terrain, x, y);
+                }
+            }
+        }
+        self.terrain_hi = hi;
+    }
+
+    /// `PartitionCell::getHiTerrain`, once `cache_terrain_heights` has run.
+    pub fn cached_terrain_hi(&self, index: usize) -> Option<Real> {
+        self.terrain_hi.get(index).copied()
+    }
+
     pub fn cell_size(&self) -> Real {
         self.cell_size
     }

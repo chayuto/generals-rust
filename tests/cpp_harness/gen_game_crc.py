@@ -268,6 +268,11 @@ def order_hit(frame, location, internal_dict):
                 return False
             bits = owner.EvaluateExpression("condition.m_bits")
             text += " condition bits set %s" % [k for k in range(bits.GetNumChildren()) if bits.GetChildAtIndex(k).GetValue() == "true"]
+        elif name.startswith("checkTerrainExtreme"):
+            # A cell on a terrain-extreme line: its coordinates and its cached highest ground.
+            vals = [frame.EvaluateExpression(f) for f in
+                    ("(int)cell->m_cellX", "(int)cell->m_cellY", "(float)cell->m_hiTerrainZ")]
+            text += " cell %d %d hi %s" % (vals[0].GetValueAsSigned(), vals[1].GetValueAsSigned(), vals[2].GetValue())
         elif name.startswith(("Thing::setTransformMatrix", "Object::setTransformMatrix")):
             # The object and the 3x4 matrix it is given (rows of the `Matrix3D`).
             import lldb, struct
@@ -279,6 +284,16 @@ def order_hit(frame, location, internal_dict):
             at = frame.FindRegister("x1").GetValueAsUnsigned()
             text += " object %d matrix %s" % (object_id, ", ".join(
                 "%.6f" % struct.unpack("<f", process.ReadMemory(at + 4 * i, 4, err))[0] for i in range(12)))
+            # From a dumb projectile's update, its flight path: the victim, the step and the ends.
+            caller = frame.GetThread().GetFrameAtIndex(1)
+            if (caller.GetFunctionName() or "").startswith("DumbProjectileBehavior::update"):
+                fields = ["(int)this->m_currentFlightPathStep", "(int)this->m_victimID"]
+                for end in ("m_flightPathStart", "m_flightPathEnd"):
+                    fields += ["(float)this->%s.%s" % (end, axis) for axis in "xyz"]
+                vals = [caller.EvaluateExpression(f) for f in fields]
+                text += " step %s victim %s start %s end %s" % (
+                    vals[0].GetValue(), vals[1].GetValue(),
+                    [v.GetValue() for v in vals[2:5]], [v.GetValue() for v in vals[5:8]])
         elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
             # The object and the team it joins (`team` is null for none).
             text += " object %d team %d" % (
