@@ -520,6 +520,33 @@ pub fn map_extent(sim: &(impl SimView + ?Sized), maximum_pathfind: bool) -> Regi
     }
 }
 
+/// Whether the [`NoAiSeams`] answer of `method` is also the reference's answer in a
+/// real game, because the port does that work itself: a hook whose default leaves
+/// the question to the port (`replaces_*`, `next_mood_target`, `closest_repulsor`,
+/// `can_act_on`), a recorder (`group_order`, `begin_assault`, the team targets), or
+/// a question the port answers first and asks the seam only for a harness
+/// (`sneaky_targeting_offset` after the jet's own answer; the base
+/// `getSneakyTargetingOffset` is FALSE, and `is_aircraft_that_adjusts_destination`,
+/// whose real check and adjustment `SimApi::adjust_aircraft_target` makes). Every
+/// other method counted in a real game is a gap: its constant stands in for code.
+pub fn is_tap(method: &str) -> bool {
+    matches!(
+        method,
+        "replaces_searches"
+            | "replaces_attack_path"
+            | "replaces_state"
+            | "next_mood_target"
+            | "closest_repulsor"
+            | "can_act_on"
+            | "group_order"
+            | "begin_assault"
+            | "offer_team_target"
+            | "drop_team_target"
+            | "sneaky_targeting_offset"
+            | "is_aircraft_that_adjusts_destination"
+    )
+}
+
 /// The calls counted by the seams of `sim` (see [`CountedNoAiSeams`]).
 pub fn seam_call_counts(seams: &SharedAiSeams) -> Vec<(&'static str, u64)> {
     lock(seams).call_counts()

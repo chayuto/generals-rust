@@ -155,15 +155,29 @@ fn step_traced(
 /// Diagnostics outside the game state: the re-entrant module calls the port refused
 /// (the reference runs them) and the AI seam methods answered by a constant.
 fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) {
-    let refused = &sim.world.refused_dispatches;
-    eprintln!("zh-sim: refused re-entrant dispatches: {}", refused.len());
-    for ((file, line, module), count) in refused {
-        eprintln!("  dispatch {file}:{line} {module}: {count}");
+    let (accounted, open): (Vec<_>, Vec<_>) = sim
+        .world
+        .refused_dispatches
+        .iter()
+        .partition(|((site, module, _), _)| zh_logic::sim::reentry_is_accounted(site, module));
+    eprintln!("zh-sim: refused re-entrant dispatches the port may miss: {}", open.len());
+    for ((site, module, caller), count) in open {
+        eprintln!("  dispatch {site} {module} (from {caller}): {count}");
     }
-    let seams = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams);
-    eprintln!("zh-sim: AI seam calls answered by a stand-in: {}", seams.len());
-    for (method, count) in seams {
+    eprintln!("zh-sim: refused re-entrant dispatches that change nothing: {}", accounted.len());
+    for ((site, module, caller), count) in accounted {
+        eprintln!("  accounted {site} {module} (from {caller}): {count}");
+    }
+    let (taps, gaps): (Vec<_>, Vec<_>) = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams)
+        .into_iter()
+        .partition(|(method, _)| zh_logic::ai::seams::is_tap(method));
+    eprintln!("zh-sim: AI seam calls answered by a constant stand-in: {}", gaps.len());
+    for (method, count) in gaps {
         eprintln!("  seam {method}: {count}");
+    }
+    eprintln!("zh-sim: AI seam calls the port answers itself (taps): {}", taps.len());
+    for (method, count) in taps {
+        eprintln!("  tap {method}: {count}");
     }
 }
 

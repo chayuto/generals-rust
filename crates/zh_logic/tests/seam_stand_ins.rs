@@ -55,3 +55,69 @@ fn map_extent_without_terrain_logic_asks_the_seam() {
     assert_eq!(got.hi.x, 300.0);
     assert_eq!(calls(&sim, "map_extent"), 1);
 }
+
+use zh_common::types::{NameKeyType, TeamId};
+use zh_logic::arena::{FacetMask, ModuleDataId};
+use zh_logic::modules::BehaviorModule;
+use zh_logic::scheduler::SleepyUpdatePhase;
+use zh_logic::sim::{reentry_is_accounted, SimApi};
+
+struct Named(NameKeyType);
+
+impl BehaviorModule for Named {
+    fn module_name_key(&self) -> NameKeyType {
+        self.0
+    }
+
+    fn xfer(
+        &mut self,
+        _xfer: &mut dyn zh_common::xfer::Xfer,
+        _sim: &dyn zh_logic::sim::SimView,
+    ) -> Result<(), zh_common::xfer::XferError> {
+        Ok(())
+    }
+}
+
+/// A module that, while executing, makes the sim call the hook `extendRadar` on its
+/// own object: the refusal is counted under the hook with both module names.
+fn refusals_while_executing(name: &str) -> Vec<((String, String, String), u64)> {
+    let mut sim = SimContext::new();
+    let key = sim.rules.name_keys.name_to_key(name);
+    let tag = sim.rules.name_keys.name_to_key("ModuleTag_01");
+    let owner = <SimContext as SimApi>::spawn_object(
+        &mut sim,
+        Default::default(),
+        TeamId(1),
+        Coord3D::default(),
+        0.0,
+    );
+    let slot = sim.world.attach_module(
+        owner,
+        tag,
+        ModuleDataId::INVALID,
+        FacetMask::UPDATE,
+        SleepyUpdatePhase::Normal,
+        Box::new(Named(key)),
+    );
+    sim.dispatch_module(slot, |_, api, ctx| api.extend_radar_update(ctx.owner_slot))
+        .expect("the module runs");
+    sim.world.refused_dispatches.into_iter().collect()
+}
+
+#[test]
+fn a_refused_reentrant_hook_is_counted_and_classified() {
+    let radar = refusals_while_executing("RadarUpdate");
+    let key = (
+        "extendRadar".to_owned(),
+        "RadarUpdate".to_owned(),
+        "RadarUpdate".to_owned(),
+    );
+    assert_eq!(radar, vec![(key, 1)]);
+    // The reference's `extendRadar` would have run on the radar: a possible miss.
+    assert!(!reentry_is_accounted("extendRadar", "RadarUpdate"));
+
+    let upgrade = refusals_while_executing("RadarUpgrade");
+    assert_eq!(upgrade.len(), 1);
+    // `RadarUpgrade` asks only the `RadarUpdate`: refusing the upgrade itself is exact.
+    assert!(reentry_is_accounted("extendRadar", "RadarUpgrade"));
+}
