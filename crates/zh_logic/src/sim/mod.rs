@@ -2613,6 +2613,10 @@ pub trait SimApi: SimView {
     fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int);
     /// `ContainModuleInterface::markAllPassengersDetected`.
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot);
+    /// `ContainModuleInterface::orderAllPassengersToIdle` (`CMD_FROM_AI`).
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot);
+    /// `ContainModuleInterface::orderAllPassengersToHackInternet` (`CMD_FROM_AI`).
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot);
     /// `ContainModuleInterface::orderAllPassengersToExit`.
     fn contain_order_all_to_exit(
         &mut self,
@@ -13205,6 +13209,28 @@ impl SimApi for SimContext {
         });
     }
 
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) {
+        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
+            return;
+        };
+        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            if let Some(contain) = m.as_contain_mut() {
+                contain.order_all_passengers_to_idle(sim, ctx);
+            }
+        });
+    }
+
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
+        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
+            return;
+        };
+        let _ = self.dispatch_module(ms, |m, sim, ctx| {
+            if let Some(contain) = m.as_contain_mut() {
+                contain.order_all_passengers_to_hack_internet(sim, ctx);
+            }
+        });
+    }
+
     /// `orderAllPassengersToExit`. The contain module does not run meanwhile: a
     /// rider's exit state calls back into it.
     fn contain_order_all_to_exit(
@@ -14676,6 +14702,12 @@ impl SimApi for MockSimApi {
     }
     fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {
         self.ctx.contain_mark_all_detected(owner);
+    }
+    fn contain_order_all_to_idle(&mut self, owner: ObjectSlot) {
+        self.ctx.contain_order_all_to_idle(owner);
+    }
+    fn contain_order_all_to_hack_internet(&mut self, owner: ObjectSlot) {
+        self.ctx.contain_order_all_to_hack_internet(owner);
     }
     fn contain_order_all_to_exit(
         &mut self,
