@@ -21,7 +21,7 @@ use crate::player::build_assistant::ObjectSellInfo;
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::gamelogic::save_object::{module_list, save_object, ObjectSaveEnv};
 use crate::modules::behavior::propaganda_tower_behavior::PropagandaTowerBehavior;
-use crate::modules::update::ai_update::AiCall;
+use crate::modules::update::ai_update::{AiCall, AiUpdate};
 use crate::object::weapon_set::WeaponSetConditionType;
 use crate::rules::kind_of::KindOfType;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
@@ -641,6 +641,23 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
     let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
     for &slot in &slots {
         sim.call_ai(slot, &call);
+    }
+    // The object keeps a copy of its AI's last command source (which other modules read
+    // through `ai_last_command_source`) and attitude; the module's loaded values are the
+    // ones the saved game had.
+    for &slot in &slots {
+        let Some(ai) = sim.world.objects.get(slot).and_then(|o| o.ai_slot) else {
+            continue;
+        };
+        let mut read = None;
+        let _ = sim.dispatch_module(ai, |module, _, _| {
+            let ai = module.as_any_mut().and_then(|any| any.downcast_mut::<AiUpdate>());
+            read = ai.map(|ai| (ai.last_command_source, ai.attitude));
+        });
+        if let (Some((source, attitude)), Some(object)) = (read, sim.world.objects.get_mut(slot)) {
+            object.ai_last_command_source = source;
+            object.ai_attitude = attitude;
+        }
     }
     // A chinook's AI mirrors whether its contain module has riders waiting to board
     // or leave; the reference asks the module each time, so no block holds it.

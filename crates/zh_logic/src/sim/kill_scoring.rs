@@ -261,6 +261,13 @@ impl SimContext {
             p.level_up = level_up;
             p.rank_level = new_level;
         }
+        // `Player.cpp:2778`: `m_levelUp` is never 0, so every change of rank tells the local
+        // player `EVA_GeneralLevelUp`. The control bar's own refresh is the client's.
+        if index == self.world.local_player_index {
+            self.world.radar_feedback.push(super::RadarFeedback::Eva {
+                message: "GENERALLEVELUP",
+            });
+        }
         true
     }
 }

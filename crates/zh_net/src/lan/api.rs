@@ -155,6 +155,10 @@ pub struct LanApi {
     local_ip: u32,
     broadcast_addr: u32,
     subnet_broadcasts: Vec<u32>,
+    /// The broadcast address of every active subnet, for the discovery messages.
+    discovery_broadcasts: Vec<u32>,
+    /// The machine's own interface addresses (`LANInterfaceDevice::isLocalHostAddress`).
+    own_addresses: Vec<u32>,
     in_lobby: bool,
     is_in_lan_menu: bool,
     lobby_players: Vec<LanPlayer>,
@@ -194,6 +198,8 @@ impl LanApi {
             local_ip,
             broadcast_addr: BROADCAST_ADDR,
             subnet_broadcasts: Vec::new(),
+            discovery_broadcasts: Vec::new(),
+            own_addresses: Vec::new(),
             in_lobby: true,
             is_in_lan_menu: true,
             lobby_players: Vec::new(),
@@ -224,6 +230,24 @@ impl LanApi {
     /// none, everything goes to `INADDR_BROADCAST`.
     pub fn set_subnet_broadcasts(&mut self, addrs: Vec<u32>) {
         self.subnet_broadcasts = addrs;
+    }
+
+    /// The broadcast address of every active subnet: where `MSG_REQUEST_LOCATIONS`,
+    /// `MSG_GAME_ANNOUNCE` and `MSG_LOBBY_ANNOUNCE` go (`getSubnetBroadcastAddresses( 0, ... )`).
+    pub fn set_discovery_broadcasts(&mut self, addrs: Vec<u32>) {
+        self.discovery_broadcasts = addrs;
+    }
+
+    /// The addresses of this machine's interfaces. A packet from one of them is the machine's
+    /// own (a broadcast comes back, and a second interface's copy of it too).
+    pub fn set_own_addresses(&mut self, addrs: Vec<u32>) {
+        self.own_addresses = addrs;
+    }
+
+    /// `LANInterfaceDevice::isLocalHostAddress`: the loopback network or an address of one of
+    /// this machine's interfaces.
+    fn is_local_host_address(&self, ip: u32) -> bool {
+        is_local_host_address(ip) || (ip != 0 && self.own_addresses.contains(&ip))
     }
 
     pub fn set_user_host_names(&mut self, user: &[u8], host: &[u8]) {
@@ -300,7 +324,7 @@ impl LanApi {
     /// `LANAPI::AmIHost`.
     pub fn am_i_host(&self) -> bool {
         self.my_game()
-            .is_some_and(|g| g.ip(0) == self.local_ip || is_local_host_address(g.ip(0)))
+            .is_some_and(|g| g.ip(0) == self.local_ip || self.is_local_host_address(g.ip(0)))
     }
 
     /// `LookupGame`.
@@ -462,11 +486,27 @@ impl LanApi {
                 self.transport
                     .queue_send(self.broadcast_addr, LOBBY_PORT, &bytes);
             }
-        } else if self.subnet_broadcasts.is_empty() {
-            self.transport
-                .queue_send(self.broadcast_addr, LOBBY_PORT, &bytes);
         } else {
-            for dst in self.subnet_broadcasts.clone() {
+            // `broadcastFilterIP`: the subnet of this machine's address, or every active subnet
+            // for the messages that find games and players.
+            let discovery = matches!(
+                kind,
+                Some(
+                    MessageType::RequestLocations
+                        | MessageType::GameAnnounce
+                        | MessageType::LobbyAnnounce
+                )
+            );
+            let list = if discovery && !self.discovery_broadcasts.is_empty() {
+                self.discovery_broadcasts.clone()
+            } else {
+                self.subnet_broadcasts.clone()
+            };
+            if list.is_empty() {
+                self.transport
+                    .queue_send(self.broadcast_addr, LOBBY_PORT, &bytes);
+            }
+            for dst in list {
                 self.transport.queue_send(dst, LOBBY_PORT, &bytes);
             }
         }
@@ -852,7 +892,7 @@ impl LanApi {
         self.pump_transport();
         while let Some(m) = self.transport.take_incoming() {
             let sender = m.addr;
-            if sender == self.local_ip || is_local_host_address(sender) {
+            if sender == self.local_ip || self.is_local_host_address(sender) {
                 continue;
             }
             let Some(msg) = LanMessage::from_bytes(&m.data) else {
@@ -1003,7 +1043,7 @@ impl LanApi {
     }
 
     fn handle_game_announce(&mut self, msg: &LanMessage, sender: u32) {
-        if sender == self.local_ip || is_local_host_address(sender) {
+        if sender == self.local_ip || self.is_local_host_address(sender) {
             return;
         }
         if self.my_game().is_some_and(|g| g.in_progress) {
@@ -1059,7 +1099,7 @@ impl LanApi {
 
     fn handle_request_join(&mut self, msg: &LanMessage, sender: u32) {
         let game_ip = msg.game_to_join_ip();
-        if game_ip != self.local_ip && !is_local_host_address(game_ip) {
+        if game_ip != self.local_ip && !self.is_local_host_address(game_ip) {
             return;
         }
         let mut reply = self.new_message(MessageType::RequestLocations);
@@ -1141,7 +1181,7 @@ impl LanApi {
 
     fn handle_join_accept(&mut self, msg: &LanMessage, sender: u32) {
         let player_ip = msg.joined_player_ip();
-        if player_ip != self.local_ip && !is_local_host_address(player_ip) {
+        if player_ip != self.local_ip && !self.is_local_host_address(player_ip) {
             return;
         }
         if self.pending_action != PendingAction::Join {
@@ -1186,7 +1226,7 @@ impl LanApi {
 
     fn handle_join_deny(&mut self, msg: &LanMessage) {
         let player_ip = msg.joined_player_ip();
-        if (player_ip == self.local_ip || is_local_host_address(player_ip))
+        if (player_ip == self.local_ip || self.is_local_host_address(player_ip))
             && self.pending_action == PendingAction::Join
         {
             let name = msg.body_game_name();

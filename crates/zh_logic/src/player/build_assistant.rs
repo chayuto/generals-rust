@@ -465,7 +465,8 @@ pub(crate) fn dozer_construct(
 }
 
 /// `Player::onStructureConstructionComplete` (`onStructureCreated` is empty). The
-/// academy, control bar and Eva calls are left to the client.
+/// academy and control bar calls are left to the client; the Eva lines are
+/// `SimContext::structure_superweapon_detected`.
 pub fn on_structure_construction_complete(
     cx: &mut BuildContext<'_>,
     structure: ObjectSlot,
@@ -482,6 +483,7 @@ pub fn on_structure_construction_complete(
     if cx.sim.world.players.player(player).is_some_and(|p| p.ai.is_some()) {
         crate::ai::ai_player::on_structure_produced(cx, player, structure);
     }
+    cx.sim.structure_superweapon_detected(structure);
 }
 
 /// `BuildAssistant::LocalLegalToBuildOptions`.

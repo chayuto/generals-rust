@@ -201,6 +201,27 @@ impl Thing {
         self.cached_angle = angle;
     }
 
+    /// The cached heights above the terrain and above the terrain or water, with the
+    /// flags that say which are valid. A valid height is moved with the object's own
+    /// height only, so it outlives a change of the ground under it and is part of the
+    /// game's state (the port's extra save block keeps it).
+    pub fn altitude_cache(&self) -> (Int, Real, Real) {
+        (
+            self.cache_flags.get() & (VALID_ALTITUDE_TERRAIN | VALID_ALTITUDE_SEALEVEL),
+            self.cached_altitude_above_terrain.get(),
+            self.cached_altitude_above_terrain_or_water.get(),
+        )
+    }
+
+    /// Puts back what [`Self::altitude_cache`] gave.
+    pub fn restore_altitude_cache(&mut self, (flags, terrain, water): (Int, Real, Real)) {
+        let kept = self.cache_flags.get() & VALID_DIRVECTOR;
+        let heights = flags & (VALID_ALTITUDE_TERRAIN | VALID_ALTITUDE_SEALEVEL);
+        self.cache_flags.set(kept | heights);
+        self.cached_altitude_above_terrain.set(terrain);
+        self.cached_altitude_above_terrain_or_water.set(water);
+    }
+
     #[inline]
     pub const fn get_transform_matrix(&self) -> &Matrix3D {
         &self.transform

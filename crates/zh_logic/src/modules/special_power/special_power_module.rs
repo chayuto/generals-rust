@@ -10,11 +10,45 @@ use crate::rules::science::{ScienceType, SCIENCE_INVALID};
 use crate::rules::special_power::SpecialPowerTemplate;
 use crate::rules::special_power_types::SpecialPowerType;
 use crate::modules::module::SpecialPowerCaller;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, Int, NameKeyType, Real, TeamId, UnsignedInt, XferVersion, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferError};
+
+/// The own, ally and enemy `EVA_SuperweaponLaunched_*` lines of a special power type
+/// (`SpecialPowerModule::aboutToDoSpecialPower`).
+fn superweapon_launched_lines(t: SpecialPowerType) -> Option<[&'static str; 3]> {
+    use SpecialPowerType as P;
+    Some(match t {
+        P::ParticleUplinkCannon | P::SupwParticleUplinkCannon | P::LazrParticleUplinkCannon => [
+            "SUPERWEAPONLAUNCHED_OWN_PARTICLECANNON",
+            "SUPERWEAPONLAUNCHED_ALLY_PARTICLECANNON",
+            "SUPERWEAPONLAUNCHED_ENEMY_PARTICLECANNON",
+        ],
+        P::NeutronMissile | P::NukeNeutronMissile | P::SupwNeutronMissile => [
+            "SUPERWEAPONLAUNCHED_OWN_NUKE",
+            "SUPERWEAPONLAUNCHED_ALLY_NUKE",
+            "SUPERWEAPONLAUNCHED_ENEMY_NUKE",
+        ],
+        P::ScudStorm => [
+            "SUPERWEAPONLAUNCHED_OWN_SCUDSTORM",
+            "SUPERWEAPONLAUNCHED_ALLY_SCUDSTORM",
+            "SUPERWEAPONLAUNCHED_ENEMY_SCUDSTORM",
+        ],
+        P::GpsScrambler | P::SlthGpsScrambler => [
+            "SUPERWEAPONLAUNCHED_OWN_GPS_SCRAMBLER",
+            "SUPERWEAPONLAUNCHED_ALLY_GPS_SCRAMBLER",
+            "SUPERWEAPONLAUNCHED_ENEMY_GPS_SCRAMBLER",
+        ],
+        P::SneakAttack => [
+            "SUPERWEAPONLAUNCHED_OWN_SNEAK_ATTACK",
+            "SUPERWEAPONLAUNCHED_ALLY_SNEAK_ATTACK",
+            "SUPERWEAPONLAUNCHED_ENEMY_SNEAK_ATTACK",
+        ],
+        _ => return None,
+    })
+}
 
 /// Shared INI configuration parsed for `SpecialPowerModuleData`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -403,6 +437,19 @@ impl SpecialPowerModule {
         };
         let power_name = self.get_power_name(sim, ctx);
         sim.notify_special_power_triggered(team_id, &power_name, ctx.owner_id);
+        // `TheEva->setShouldPlay(EVA_SuperweaponLaunched_*)`: every player hears it, by whose
+        // the power is (`SpecialPowerModule.cpp:575-660`).
+        let power_type = self
+            .resolve_template(&*sim)
+            .map(|t| t.special_power_type());
+        if let Some([own, ally, enemy]) = power_type.and_then(superweapon_launched_lines) {
+            sim.radar_event(RadarEventCall::EvaByRelation {
+                team: team_id,
+                own,
+                ally,
+                enemy,
+            });
+        }
     }
 
     pub fn create_view_object(&self, sim: &mut dyn SimApi, ctx: ModuleContext, location: &Coord3D) {

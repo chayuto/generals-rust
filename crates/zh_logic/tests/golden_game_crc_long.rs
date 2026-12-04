@@ -466,6 +466,16 @@ fn save_of(
     session.save(&inputs).expect("save")
 }
 
+/// Every object's record, for a probe to compare beyond the save.
+fn objects_debug(session: &mut GameSession<'_>) -> String {
+    let (sim, _) = session.save_parts();
+    let objects = &sim.world.objects;
+    objects
+        .world_iter()
+        .filter_map(|slot| Some(format!("{:?} {:#?}\n", objects.id_of(slot)?, objects.get(slot)?)))
+        .collect()
+}
+
 /// The first block (and byte of it) at which two saves differ.
 fn first_block_difference(a: &[u8], b: &[u8]) -> Option<String> {
     let (Ok(a), Ok(b)) = (read_blocks(a), read_blocks(b)) else {
@@ -508,16 +518,11 @@ fn fade_of(session: &mut GameSession<'_>) -> Fade {
 
 /// Puts back what the reference's load changes without that being state of the game, so
 /// that a save after a load can be compared with the one it was loaded from: the fade of
-/// the screen (`ScriptEngine::xfer` starts a fade in from black when none is active) and
-/// the order of each player's upgrades (`Player::xfer` adds each as it reads it, to the
-/// head of the list, so the list comes out reversed).
+/// the screen (`ScriptEngine::xfer` starts a fade in from black when none is active).
+/// (The order of each player's upgrades, which `Player::xfer` changes, an exact load
+/// keeps as the file had it.)
 fn undo_reference_load_changes(session: &mut GameSession<'_>, fade: Fade) {
-    let (sim, parts) = session.save_parts();
-    for index in 0..16 {
-        if let Some(player) = sim.world.players.player_mut(index) {
-            player.upgrades.reverse();
-        }
-    }
+    let (_, parts) = session.save_parts();
     let e = &mut parts.scripts.engine;
     (
         e.fade,
@@ -559,6 +564,12 @@ fn save_and_continue(
         Err(_) => save_frames(last).to_vec(),
     };
     let dump = std::env::var("ZH_GEN_SAVES_DUMP").ok();
+    // `ZH_GEN_SAVES_PROBE=a,b` saves both games at those frames too and prints where the
+    // continued game's save first differs from the unsaved game's.
+    let probes: Vec<u32> = std::env::var("ZH_GEN_SAVES_PROBE")
+        .map(|list| list.split(',').filter_map(|n| n.parse().ok()).collect())
+        .unwrap_or_default();
+    let mut probed: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
     let mut files: BTreeMap<u32, (Vec<u8>, Fade)> = BTreeMap::new();
     let base = with_game(&fs, game, Some(options), dirs, full, |started| {
         let (path, map) = (&started.map_path, &started.map);
@@ -567,6 +578,14 @@ fn save_and_continue(
             if frames.contains(&at) {
                 let file = save_of(session, (path, map), dirs.1);
                 files.insert(at, (file, fade_of(session)));
+            }
+            if probes.contains(&at) {
+                probed.insert(at, save_of(session, (path, map), dirs.1));
+                if let Some(dir) = &dump {
+                    let stem = format!("{dir}/{}_probe{at}", game.trim_end_matches(".rep"));
+                    std::fs::write(format!("{stem}.unsaved.dbg"), objects_debug(session))
+                        .expect("dump");
+                }
             }
         })
     })?;
@@ -593,7 +612,24 @@ fn save_and_continue(
                 }
                 // `ZH_LONG_CRC_DUMP` keeps the continued game's checkpoints apart.
                 let name = format!("{game}.load{n}");
-                let found = play(&mut started.session, &name, last, reference, |_| {});
+                let path = started.map_path.clone();
+                let found = play(&mut started.session, &name, last, reference, |session| {
+                    let at = session.frame();
+                    let Some(unsaved) = probed.get(&at).filter(|_| at > n) else {
+                        return;
+                    };
+                    let file = save_of(session, (&path, &map), dirs.1);
+                    let differs = first_block_difference(unsaved, &file);
+                    eprintln!("probe {game} load{n} at {at}: {}", differs.as_deref().unwrap_or("same"));
+                    if let Some(dir) = &dump {
+                        let stem = format!("{dir}/{}_{n}_probe{at}", game.trim_end_matches(".rep"));
+                        std::fs::write(format!("{stem}.unsaved"), unsaved).expect("dump");
+                        std::fs::write(format!("{stem}.loaded"), &file).expect("dump");
+                        let stem = format!("{dir}/{}_probe{at}", game.trim_end_matches(".rep"));
+                        std::fs::write(format!("{stem}.load{n}.dbg"), objects_debug(session))
+                            .expect("dump");
+                    }
+                });
                 (differs, Some(found))
             });
             let (differs, found) = tried?;
