@@ -263,8 +263,11 @@ units retaliated. All 24 games now match.
   conditions. A
   load copies each AI's last command source to the object, which other modules read.
   `ZH_GEN_SAVES_PROBE=a,b` saves both games at those frames and prints the first differing
-  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. g1_002 saved at
-  5500 now plays on to its end matching.
+  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. A load gives each
+  weapon the template its saved name finds (`Weapon::xfer`; a weapon the new object was made
+  with kept its plain template, so an upgraded Dragon Tank fired plain flames after a load),
+  and an exact load keeps each propaganda tower's list in the file's order. The six saves of
+  g1_001 (4500, 9000, 13500) and g1_002 (2700, 5500, 8200) now play on to their ends matching.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 
