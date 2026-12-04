@@ -940,17 +940,40 @@ impl CommandHost for AppHost<'_> {
             _ => IssuedOrder::default(),
         }
     }
-    fn can_selected_attack(&self, target: Option<ObjectId>, _force: bool) -> CanAttackResult {
-        // The selection can shoot at an enemy it can see (`CanAttackResult` of the weapon sets is
-        // not ported to the client side yet): any enemy, with at least one armed unit selected.
-        let Some(t) = target.and_then(|t| self.view_of(t)).and_then(|d| d.object) else {
+    fn can_selected_attack(&self, target: Option<ObjectId>, force: bool) -> CanAttackResult {
+        // `InGameUI::getCanSelectedObjectsAttack` with `SELECTION_ANY`: the best answer of
+        // `ActionManager::getCanAttackObject` over the selection.
+        use zh_logic::modules::module::CommandSourceType;
+        use zh_logic::object::weapon_set::{ATTACK_FORCED_BIT, ATTACK_NEW_TARGET};
+        let Some(sim) = self.sim else {
             return CanAttackResult::NotPossible;
         };
-        if t.relationship == Relationship::Enemies && !t.effectively_dead {
-            CanAttackResult::Possible
-        } else {
-            CanAttackResult::NotPossible
-        }
+        let world = &sim.world;
+        let Some(target_slot) = target.and_then(|t| world.objects.slot_by_id(t)) else {
+            return CanAttackResult::NotPossible;
+        };
+        use zh_logic::object::weapon_set::CanAttackResult as Logic;
+        let attack_type = if force { ATTACK_FORCED_BIT } else { ATTACK_NEW_TARGET };
+        self.ui
+            .selected
+            .iter()
+            .filter_map(|id| world.objects.slot_by_id(*id))
+            .map(|slot| {
+                zh_logic::player::action_manager::get_can_attack_object(
+                    sim,
+                    slot,
+                    target_slot,
+                    CommandSourceType::FromPlayer,
+                    attack_type,
+                )
+            })
+            .max_by_key(|r| *r as i32)
+            .map_or(CanAttackResult::NotPossible, |r| match r {
+                Logic::NotPossible => CanAttackResult::NotPossible,
+                Logic::InvalidShot => CanAttackResult::InvalidShot,
+                Logic::PossibleAfterMoving => CanAttackResult::PossibleAfterMoving,
+                Logic::Possible => CanAttackResult::Possible,
+            })
     }
     fn command_select_count(&self) -> Int {
         self.ui.selected.len() as Int

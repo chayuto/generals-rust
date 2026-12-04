@@ -439,9 +439,9 @@ fn can_land_at_airfield(sim: &mut dyn SimApi, obj: ObjectSlot, airfield: ObjectS
     allowed
 }
 
-/// `getCanAttackObject`.
+/// `getCanAttackObject`. It only reads the world, so the client asks it for the attack cursor.
 pub fn get_can_attack_object(
-    sim: &mut dyn SimApi,
+    sim: &dyn SimView,
     obj: ObjectSlot,
     target: ObjectSlot,
     command: CommandSourceType,
