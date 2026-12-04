@@ -62,6 +62,9 @@ qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the
 `Pathfinder::checkForAdjust` and `Pathfinder::checkDestination` (with `ZH_ORDER_OBJECT`) the cell tried and, for
 `checkDestination`, each cell of the footprint: type, flags, zone, goal and position unit; `PartitionManager::tryPosition`
 the center, ring and angle tried (the last one logged in a `findPositionAround` is the one taken).
+`ZH_ORDER_EXPR=<expr>;<expr>` adds those expressions' values, evaluated in the entered function,
+to each line the generic path writes (`*(unsigned long*)&this->getObject()->m_disabledMask`); a
+leading `^` evaluates one in the caller's frame.
 """
 
 import argparse
@@ -130,6 +133,16 @@ def able_returned(frame, location, internal_dict):
     return False
 
 
+def order_extra(frame):
+    # The values of the `ZH_ORDER_EXPR` expressions in `frame`. A leading `^` evaluates one
+    # in the caller's frame (the function a breakpoint on an inlined helper such as
+    # `getObject` lands in).
+    import os
+    return "".join(" [%s = %s]" % (e, (frame.GetThread().GetFrameAtIndex(1) if e.startswith("^") else frame)
+                                   .EvaluateExpression(e.lstrip("^")).GetValue())
+                   for e in os.environ.get("ZH_ORDER_EXPR", "").split(";") if e.strip())
+
+
 def order_hit(frame, location, internal_dict):
     # Logs which function was entered, the owner of an update module, or the callers of the
     # power change: the order in which these happen within the frame (`ZH_ORDER`).
@@ -147,7 +160,8 @@ def order_hit(frame, location, internal_dict):
         o = frame.EvaluateExpression("(int)this->m_owner->m_id").GetValueAsSigned()
         if want and str(o) != want:
             return False
-        ORDER.append("%s object %d sleepUntil %d smSleepTill %d" % (name, o, frame.EvaluateExpression("(int)this->m_sleepUntil").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_turretStateMachine->m_sleepTill").GetValueAsSigned()))
+        ORDER.append("%s object %d sleepUntil %d smSleepTill %d" % (name, o, frame.EvaluateExpression("(int)this->m_sleepUntil").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_turretStateMachine->m_sleepTill").GetValueAsSigned())
+                     + order_extra(frame))
         return False
     if name.startswith("AIUpdateInterface::update"):
         o = frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned()
@@ -362,7 +376,9 @@ def order_hit(frame, location, internal_dict):
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
-    mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(5))
+    # `ZH_ORDER_EXPR`: expressions (separated by `;`) evaluated in the entered frame.
+    extra = order_extra(frame)
+    mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(3))
                         if "locoUpdate_moveTowardsPosition" in (f.GetFunctionName() or "")), None)
     if "putOnSortedOpenList" in name:
         # A cell joining the search's open list: where it is and what it costs so far.
@@ -575,7 +591,7 @@ def order_hit(frame, location, internal_dict):
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                      for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
-    ORDER.append(text)
+    ORDER.append(text + extra)
     return False
 
 

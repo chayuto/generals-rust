@@ -2483,6 +2483,8 @@ pub trait SimApi: SimView {
     fn record_cleared_garrisoned_building(&mut self, owner: ObjectSlot);
     fn physics_set_is_in_free_fall(&mut self, owner: ObjectSlot, in_free_fall: Bool);
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
+    /// `getDozerAIInterface()->cancelAllTasks()`; nothing for an AI without a dozer machine.
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot);
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType);
     fn ai_move_to_position(
         &mut self,
@@ -2809,13 +2811,41 @@ impl SpecialPowerObjectAccess for PowerUser<'_> {
     }
 }
 
-/// `ObjectShroudStatus`; `Clear` covers every status below fogged. Used by
+/// `ObjectShroudStatus`, without the invalid states. Used by
 /// [`SimView::object_shroud_status`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectShroud {
     Clear,
+    /// Some of the object's cells are clear and some are not.
+    PartialClear,
     Fogged,
     Shrouded,
+}
+
+impl ObjectShroud {
+    /// The status the counts of an object's cells give (`PartitionData::getShroudedStatus`,
+    /// `PartitionManager.cpp:1610`): shrouded when every cell is, clear only when no cell is
+    /// shrouded or fogged, partially clear when some cell is clear and some is not. `None`
+    /// when every cell is fogged or shrouded: the object's kind decides.
+    pub fn from_cells(cells: &[CellShroudStatus]) -> Option<ObjectShroud> {
+        let shrouded = cells
+            .iter()
+            .filter(|&&s| s == CellShroudStatus::Shrouded)
+            .count();
+        let fogged = cells
+            .iter()
+            .filter(|&&s| s == CellShroudStatus::Fogged)
+            .count();
+        if shrouded == cells.len() {
+            Some(ObjectShroud::Shrouded)
+        } else if shrouded + fogged == cells.len() {
+            None
+        } else if shrouded == 0 && fogged == 0 {
+            Some(ObjectShroud::Clear)
+        } else {
+            Some(ObjectShroud::PartialClear)
+        }
+    }
 }
 
 /// An `ActionManager` question a test may answer.
@@ -7943,11 +7973,8 @@ impl SimView for SimContext {
             .filter_map(|&cell| partition.shroud_cell(cell))
             .map(|c| c.status(player_index as usize))
             .collect();
-        if statuses.iter().any(|&s| s == CellShroudStatus::Clear) {
-            return ObjectShroud::Clear;
-        }
-        if statuses.iter().all(|&s| s == CellShroudStatus::Shrouded) {
-            return ObjectShroud::Shrouded;
+        if let Some(status) = ObjectShroud::from_cells(&statuses) {
+            return status;
         }
         // Fogged cells: only a structure stays in sight under fog. A mine of
         // someone not neutral does not. The reference also asks that the player
@@ -9152,6 +9179,24 @@ impl SimApi for SimContext {
         }
         if disabled_type != DisabledType::Held {
             self.pause_all_special_powers(owner, FALSE);
+        }
+        // `contain->friend_getRider()` was given the type in `setDisabledUntil`; a type set
+        // `FOREVER` is taken off it here (`Object.cpp:2368`).
+        if self
+            .world
+            .objects
+            .get(owner)
+            .is_some_and(|o| o.disabled_till_frame[idx as usize] == 0x3fff_ffff)
+        {
+            let mut rider = None;
+            self.with_contain(owner, &mut |m, sim, _| {
+                if let Some(contain) = m.as_contain() {
+                    rider = contain.get_rider_slot(sim);
+                }
+            });
+            if let Some(rider) = rider {
+                self.clear_disabled(rider, disabled_type);
+            }
         }
         self.with_weapon_slaves(owner, |spawn, sim| {
             spawn.order_slaves_to_clear_disabled(sim, disabled_type);
@@ -12413,6 +12458,10 @@ impl SimApi for SimContext {
         if let Some(p) = physics_update::physics_mut(self, owner) {
             p.set_flag(physics_update::IS_IN_FREEFALL, in_free_fall);
         }
+    }
+
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        self.call_ai(owner, &AiCall::CancelAllDozerTasks);
     }
 
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
@@ -16251,6 +16300,10 @@ impl SimApi for MockSimApi {
 
     fn ai_idle(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         self.ctx.ai_idle(owner, cmd_source);
+    }
+
+    fn ai_cancel_all_dozer_tasks(&mut self, owner: ObjectSlot) {
+        self.ctx.ai_cancel_all_dozer_tasks(owner);
     }
 
     fn ai_hunt(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {

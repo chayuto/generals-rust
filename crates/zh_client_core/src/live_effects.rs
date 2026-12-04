@@ -288,7 +288,12 @@ impl SimHost<'_> {
             position: *rec.thing.get_position(),
             shrouded: self
                 .player
-                .is_some_and(|p| self.sim.object_shroud_status(slot, p) != ObjectShroud::Clear),
+                .is_some_and(|p| {
+                    !matches!(
+                        self.sim.object_shroud_status(slot, p),
+                        ObjectShroud::Clear | ObjectShroud::PartialClear
+                    )
+                }),
         })
     }
 }
@@ -662,7 +667,12 @@ impl LiveEffects {
                 sim.world
                     .objects
                     .slot_by_id(*victim)
-                    .is_some_and(|s| sim.object_shroud_status(s, p) != ObjectShroud::Clear)
+                    .is_some_and(|s| {
+                        !matches!(
+                            sim.object_shroud_status(s, p),
+                            ObjectShroud::Clear | ObjectShroud::PartialClear
+                        )
+                    })
             });
             if obscured {
                 continue;
