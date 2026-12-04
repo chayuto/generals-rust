@@ -3,12 +3,14 @@
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
 //! `tests/golden_s11_container_states.rs`.
 //!
-//! `CombatDropKillFX` is client only and left out. Not ported: the score and
-//! experience the rappeller gets for the enemies it kills inside, which no
-//! vector holds. Not held by the vectors: a drop to or from a bridge, and
+//! `CombatDropKillFX` is client only and left out. The score and experience the
+//! rappeller gets for the enemies it kills inside (`scoreTheKill`) are held by
+//! `tests/rappel_kill_scoring_sim.rs`, not by the vectors, whose sides are not
+//! playable. Not held by the vectors: a drop to or from a bridge, and
 //! stealthed enemies inside.
 
 use crate::arena::{ModuleContext, ObjectSlot};
+use crate::combat::damage::DamageInfo;
 use crate::modules::contain::open_contain::kill_object;
 use crate::modules::module::CommandSourceType;
 use crate::modules::update::ai_update::{
@@ -147,7 +149,7 @@ fn arrive(sim: &mut dyn SimApi, ctx: ModuleContext, bldg: ObjectSlot) {
 }
 
 /// `killEnemiesInContainer` with `findEnemyInContainer`.
-fn kill_enemies_in_container(sim: &mut dyn SimApi, killer: ObjectSlot, bldg: ObjectSlot) -> Int {
+pub fn kill_enemies_in_container(sim: &mut dyn SimApi, killer: ObjectSlot, bldg: ObjectSlot) -> Int {
     let mut killed = 0;
     while killed < MAX_TO_KILL {
         let enemy = sim
@@ -167,7 +169,11 @@ fn kill_enemies_in_container(sim: &mut dyn SimApi, killer: ObjectSlot, bldg: Obj
         if let Some(holder) = holder {
             sim.contain_remove(holder, enemy, FALSE);
         }
-        // Not ported: the reference credits `killer` here (`scoreTheKill`).
+        // `killer->scoreTheKill(enemy)`, before the kill: the skill points, the bounty and
+        // the killer's experience.
+        if let Some(killer_id) = sim.object(killer).map(|o| o.id) {
+            sim.notify_object_killed(enemy, killer_id, &DamageInfo::default());
+        }
         kill_object(sim, enemy, DamageType::Unresistable, DeathType::Normal);
         killed += 1;
     }

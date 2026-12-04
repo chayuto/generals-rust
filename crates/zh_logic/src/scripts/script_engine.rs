@@ -624,7 +624,7 @@ pub trait ScriptWorld {
         all: bool,
     ) -> bool;
 
-    // Not ported.
+    // Conditions the host answers.
 
     /// `ScriptConditions::evaluateTeamIsContained`.
     fn team_is_contained(&mut self, found: Option<ScriptTeamId>, team: &Parameter, all: bool)

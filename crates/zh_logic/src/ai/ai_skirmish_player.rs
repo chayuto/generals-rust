@@ -6,7 +6,6 @@
 //!
 //! Team building (`doTeamBuilding`, `processTeamBuilding`, `startTraining`,
 //! `buildSpecificAITeam`, `recruitSpecificAITeam`) lives in `ai_team_queue.rs`.
-//! `queueDozer`'s override is counted in `BuildContext::unported`.
 //!
 //! Golden tests: `crates/zh_logic/tests/golden_ai_new_map.rs`
 //! (`docs/golden_vectors/AiNewMap.json`, recorded from the running reference engine

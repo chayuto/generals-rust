@@ -1132,7 +1132,8 @@ pub fn process_damage_to_contained<C: ContainBehavior + ?Sized>(
     }
 }
 
-/// `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is unported).
+/// `OpenContain::scatterToNearbyPosition` (`AIUpdateInterface::ignoreObstacle` is
+/// `SimApi::ai_ignore_obstacle`).
 pub fn scatter_to_nearby_position(sim: &mut dyn SimApi, container: ObjectSlot, rider: ObjectSlot) {
     let Some((c_pos, min_radius, c_layer)) = sim.object(container).map(|o| {
         (
@@ -1358,8 +1359,13 @@ pub fn update_open_contain<C: ContainBehavior + ?Sized>(
 ) -> UpdateSleepTime {
     c.open_core_mut().player_entered_mask = 0;
 
-    // `monitorConditionChanges`.
-    if let Some(current) = sim.object(ctx.owner_slot).map(|o| o.model_condition.clone()) {
+    // `monitorConditionChanges`: the drawable's flags, which carry the night and snow
+    // states of a dark or snowy map from the start (generated game g1_070: a supply
+    // crate dropped on a snowy map is first put at its parachute's position).
+    if let Some(current) = sim
+        .object(ctx.owner_slot)
+        .map(|o| crate::object::model_bones::drawable_conditions(sim.rules(), o))
+    {
         if current != c.open_core().condition_state {
             c.redeploy(sim, ctx);
             c.open_core_mut().condition_state = current;

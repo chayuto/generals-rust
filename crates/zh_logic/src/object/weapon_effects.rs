@@ -19,7 +19,6 @@ use super::weapon::{
     WEAPON_AFFECTS_NOT_SIMILAR, WEAPON_AFFECTS_SELF, WEAPON_AFFECTS_SUICIDE,
 };
 use super::weapon_fire;
-use crate::ai::seams::ai_seams;
 use crate::arena::ObjectSlot;
 use crate::combat::damage::DamageInfo;
 use crate::combat::locomotor_set::LocomotorSetType;
@@ -158,7 +157,7 @@ fn aim_at(sim: &mut dyn SimApi, source: ObjectSlot, shot: &Shot<'_>) -> Aim {
         };
     }
     // A bridge is aimed at the nearer of its two attack points.
-    let points = ai_seams(sim).bridge_attack_points(id_of(sim, v), &pos);
+    let points = crate::ai::seams::bridge_attack_points(sim, id_of(sim, v), &pos);
     let mut dist_sqr = distance(None, &points[0]);
     pos = points[0];
     let second = distance(None, &points[1]);

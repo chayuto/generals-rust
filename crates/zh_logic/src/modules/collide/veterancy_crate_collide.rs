@@ -245,6 +245,10 @@ impl CrateCollideImpl for VeterancyCrateCollide {
                 let _ = gain_exp_for_level(sim, slot, levels_to_gain, can_scale);
             }
         }
+        // A pilot's name passes to the vehicle it climbs into.
+        if self.is_pilot != FALSE {
+            sim.transfer_object_name(ctx.owner_slot, other);
+        }
         TRUE
     }
 }

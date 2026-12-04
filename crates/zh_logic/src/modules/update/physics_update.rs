@@ -11,8 +11,8 @@
 //! could not answer. The functions here are the C++ member functions; each does
 //! nothing for an object without physics.
 //!
-//! Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only),
-//! `TheScriptEngine->transferObjectName` and the AI's side of `processCollision`.
+//! Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only)
+//! and the AI's side of `processCollision`.
 
 use crate::object::weapon_fire;
 use crate::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
@@ -1139,6 +1139,8 @@ pub fn on_collide(
                 o.private_status |= PRIVATE_STATUS_CAPTURED;
             }
             sim.defect_object(other, team, 0, TRUE);
+            // The infantry's name passes to the vehicle, for the designer's scripts.
+            sim.transfer_object_name(owner, other);
             sim.destroy_object(owner);
         }
         return;

@@ -16,7 +16,7 @@ use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use zh_common::core::state_machine::{StateExitType, StateId, StateReturnType};
 use zh_common::math::{Coord3D, ICoord2D, Region3D};
-use zh_common::types::{Bool, Int, ObjectId, Real, UnsignedInt, FALSE};
+use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 use zh_common::xfer::{Xfer, XferError};
 
 /// `TheAI->pathfinder()` as far as the frame step and the AI orders use it. The
@@ -332,26 +332,8 @@ pub trait AiSeams: Send {
     fn map_extent(&mut self, extent: Region3D, _maximum_pathfind: bool) -> Region3D {
         extent
     }
-    /// `ActionManager::canDoSpecialPower` and its location and object forms.
-    fn can_do_special_power(
-        &mut self,
-        _owner: ObjectId,
-        _power: UnsignedInt,
-        _target: (Option<ObjectId>, Option<Coord3D>),
-        _options: UnsignedInt,
-    ) -> Bool {
-        FALSE
-    }
     /// `BuildAssistant::sellObject`.
     fn sell_object(&mut self, _owner: ObjectId) {}
-    /// `findSpecialPowerWithOverridableDestinationActive` and the call on it.
-    fn override_special_power_destination(
-        &mut self,
-        _owner: ObjectId,
-        _power_type: Int,
-        _location: &Coord3D,
-    ) {
-    }
     /// `AIUpdateInterface::getSneakyTargetingOffset` (`JetAIUpdate`, S17): where
     /// shots at `victim` go while it is dodging.
     fn sneaky_targeting_offset(&mut self, _victim: ObjectId) -> Option<Coord3D> {
@@ -466,9 +448,7 @@ forward! {
     begin_assault(owner: ObjectId, victim: Option<ObjectId>);
     offer_team_target(owner: ObjectId, victim: ObjectId);
     drop_team_target(owner: ObjectId, victim: ObjectId);
-    can_do_special_power(owner: ObjectId, power: UnsignedInt, target: (Option<ObjectId>, Option<Coord3D>), options: UnsignedInt) -> Bool;
     sell_object(owner: ObjectId);
-    override_special_power_destination(owner: ObjectId, power_type: Int, location: &Coord3D);
 }
 
 impl LocomotorSeams for SeamsGuard {
@@ -483,6 +463,19 @@ impl LocomotorSeams for SeamsGuard {
 
     fn ground_or_structure_height(&mut self, x: Real, y: Real) -> Real {
         lock(&self.0).ground_or_structure_height(x, y)
+    }
+}
+
+/// `TerrainLogic::getBridgeAttackPoints` of the bridge object `id` at `pos`: from the
+/// bridge record, else from the seams (a test's tape; the default is `pos` twice).
+pub fn bridge_attack_points(
+    sim: &(impl SimView + ?Sized),
+    id: ObjectId,
+    pos: &Coord3D,
+) -> [Coord3D; 2] {
+    match sim.bridge_attack_points_of(id) {
+        Some(points) => points,
+        None => ai_seams(sim).bridge_attack_points(id, pos),
     }
 }
 

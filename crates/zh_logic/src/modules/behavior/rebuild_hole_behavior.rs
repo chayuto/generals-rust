@@ -3,9 +3,6 @@
 //!
 //! Packet: `packets/phase5/PKT-293_RebuildHoleBehavior.md`.
 //! Golden test: `crates/zh_logic/tests/golden_rebuild_hole_behavior.rs`.
-//!
-//! Not ported: the script engine's `transferObjectName` (the simulation holds no
-//! object names).
 
 use std::any::Any;
 
@@ -222,6 +219,10 @@ impl UpdateFacet for RebuildHoleBehavior {
                 .is_some_and(|o| o.status.test(ObjectStatusType::UnderConstruction.as_i32()) == 0)
         });
         if finished {
+            // The hole's name passes to the new building.
+            if let Some(building) = reconstructing {
+                sim.transfer_object_name(hole, building);
+            }
             if let Some(worker) = worker {
                 sim.destroy_object(worker);
             }

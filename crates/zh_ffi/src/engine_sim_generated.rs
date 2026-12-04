@@ -468,6 +468,9 @@ impl SimView for EngineSim<'_> {
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
         not_wired("bridge_is_passable")
     }
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
+        not_wired("bridge_attack_points_of")
+    }
     fn neutral_team_id(&self) -> TeamId {
         not_wired("neutral_team_id")
     }
@@ -1137,6 +1140,9 @@ impl SimApi for EngineSim<'_> {
     fn trigger_damage_fx( &mut self, damage_fx_name: &str, damage_type: DamageType, damage_amount: Real, source: ObjectId, victim: ObjectSlot, ) {
         not_wired("trigger_damage_fx")
     }
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        not_wired("transfer_object_name")
+    }
     fn defect_object( &mut self, owner: ObjectSlot, new_team: TeamId, detection_frames: UnsignedInt, with_fx: Bool, ) {
         not_wired("defect_object")
     }
@@ -1709,6 +1715,12 @@ impl SimApi for EngineSim<'_> {
     }
     fn ai_set_path_extra_distance(&mut self, owner: ObjectSlot, distance: Real) {
         not_wired("ai_set_path_extra_distance")
+    }
+    fn ai_set_desired_speed(&mut self, owner: ObjectSlot, speed: Real) {
+        not_wired("ai_set_desired_speed")
+    }
+    fn ai_rappel_into( &mut self, owner: ObjectSlot, target: Option<ObjectId>, pos: &Coord3D, cmd_source: CommandSourceType, ) {
+        not_wired("ai_rappel_into")
     }
     fn ai_set_attitude(&mut self, owner: ObjectSlot, attitude: AttitudeType) {
         not_wired("ai_set_attitude")
