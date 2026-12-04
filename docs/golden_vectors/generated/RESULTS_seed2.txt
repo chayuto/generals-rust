@@ -34,7 +34,7 @@ g2_031  eastern everglades    3        36000   GLA/M,ChinaInfantryGeneral/M     
 g2_032  green pastures        6        18000   ChinaTankGeneral/H,ChinaNukeGeneral/H,AmericaLaserGeneral/M,GLAToxinGeneral/M,GLADemolitionGeneral/H,AmericaSuperWeaponGeneral/E  match
 g2_033  fallen empire         2        36000   ChinaTankGeneral/E                                                                                                                match
 g2_034  flash fire            2        11000   GLAStealthGeneral/M,GLA/E                                                                                                         match
-g2_035  tournament city       5        36000   AmericaAirForceGeneral/H,America/M,China/E,ChinaNukeGeneral/H,China/M                                                             first difference at frame 4200 (seed,aigroups)
+g2_035  tournament city       5        36000   AmericaAirForceGeneral/H,America/M,China/E,ChinaNukeGeneral/H,China/M                                                             match
 g2_036  tournament urban      4        45000   ChinaTankGeneral/M,GLADemolitionGeneral/H,AmericaAirForceGeneral/H,GLA/E                                                          match
 g2_037  destruction station   5        18000   America/E,AmericaLaserGeneral/M,ChinaInfantryGeneral/M,GLAToxinGeneral/H                                                          match
 g2_038  tournament continent  4        36000   AmericaSuperWeaponGeneral/E,GLA/E,GLAToxinGeneral/M,ChinaTankGeneral/E                                                            match
