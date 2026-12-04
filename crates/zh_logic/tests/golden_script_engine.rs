@@ -2266,3 +2266,35 @@ fn client_actions_go_to_the_client() {
         ]
     );
 }
+
+#[test]
+fn named_timer_actions_go_to_the_client_with_their_parameters() {
+    // `doDisplayCountdownTimer`, `doDisplayCounter`, `doHideCountdownTimer`, `doHideCounter` and
+    // the two display switches: the name and the text label go out as given, none is unported.
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    let named = |name: &str, label: &str| {
+        let mut p = vec![Parameter::new(ParameterType::Script, 0); 2];
+        p[0].string_val = name.to_owned();
+        p[1].string_val = label.to_owned();
+        p
+    };
+    let one = |name: &str| named(name, "")[..1].to_vec();
+    let sent = [
+        (at::DISPLAY_COUNTDOWN_TIMER, named("Wave", "SCRIPT:Wave")),
+        (at::DISPLAY_COUNTER, named("Kills", "SCRIPT:Kills")),
+        (at::HIDE_COUNTDOWN_TIMER, one("Wave")),
+        (at::HIDE_COUNTER, one("Kills")),
+        (at::DISABLE_COUNTDOWN_TIMER_DISPLAY, Vec::new()),
+        (at::ENABLE_COUNTDOWN_TIMER_DISPLAY, Vec::new()),
+    ];
+    for (kind, parms) in &sent {
+        engine.execute_action(&mut world, &mut action(*kind, parms.clone()));
+    }
+    assert_eq!(world.unported, 0);
+    let want: Vec<_> = sent
+        .into_iter()
+        .map(|(k, p)| ScriptUiCommand::Action(k, p))
+        .collect();
+    assert_eq!(world.ui, want);
+}

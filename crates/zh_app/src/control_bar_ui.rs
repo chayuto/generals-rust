@@ -381,6 +381,57 @@ impl ControlBarUi {
         self
     }
 
+    /// The named timer part of the in game UI for one frame: the scripts' timer actions since the
+    /// last call (`addNamedTimer` with `TheGameText->fetch` of the label, `removeNamedTimer`,
+    /// `showNamedTimerDisplay`), then each line from its counter (`counter` is
+    /// `ScriptEngine::getCounter(name)->value`, 0 for a counter that does not exist).
+    pub fn run_named_timers(
+        &mut self,
+        commands: Vec<crate::script_ui::TimerCommand>,
+        logic_frame: u32,
+        counter: &dyn Fn(&str) -> i32,
+    ) {
+        use crate::script_ui::TimerCommand;
+        for command in commands {
+            match command {
+                TimerCommand::Add {
+                    name,
+                    label,
+                    countdown,
+                } => {
+                    let text = self.text.text.fetch(&label);
+                    self.in_game_ui.add_named_timer(&name, &text, countdown);
+                }
+                TimerCommand::Remove(name) => self.in_game_ui.remove_named_timer(&name),
+                TimerCommand::Show(show) => self.in_game_ui.show_named_timer_display(show),
+            }
+        }
+        self.in_game_ui.update_named_timers(logic_frame, counter);
+    }
+
+    /// The `InGameUI` INI block's named timer values (position, flash, fonts), when the block was
+    /// read.
+    pub fn with_in_game_ui_ini(mut self, ini: &zh_assets::client_ini::InGameUi) -> Self {
+        let c = &mut self.in_game_ui.config;
+        if !ini.named_timer_normal_font.is_empty() {
+            c.named_timer_position = (ini.named_timer_position.x, ini.named_timer_position.y);
+            c.named_timer_flash_duration = ini.named_timer_flash_duration;
+            c.named_timer_flash_color = ini.named_timer_flash_color;
+            c.named_timer_normal_color = ini.named_timer_normal_color;
+            c.named_timer_normal_font = (
+                ini.named_timer_normal_font.clone(),
+                ini.named_timer_normal_point_size,
+                ini.named_timer_normal_bold,
+            );
+            c.named_timer_ready_font = (
+                ini.named_timer_ready_font.clone(),
+                ini.named_timer_ready_point_size,
+                ini.named_timer_ready_bold,
+            );
+        }
+        self
+    }
+
     /// `InGameUI::message` for the labels the UI has queued since the last call (`TheGameText`
     /// text, as `UI::message` fetches it), and `InGameUI::update`'s fading of the older ones.
     pub fn feed_messages(&mut self, labels: &[String], frame: u32) {

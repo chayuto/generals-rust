@@ -60,6 +60,7 @@ struct ClientData {
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
     language: zh_assets::client_ini::game::GlobalLanguage,
     headers: std::collections::BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
+    in_game_ui: zh_assets::client_ini::InGameUi,
     /// What the control bar reads of each player template.
     templates_info: Vec<(String, crate::bar_host::TemplateInfo)>,
     audio: crate::sound::AudioData,
@@ -93,6 +94,7 @@ impl ClientData {
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
             language: loader.stores.client.language.clone(),
             headers: loader.stores.client.ui.header_templates.clone(),
+            in_game_ui: loader.stores.client.in_game_ui.clone(),
             templates_info: (0..loader.stores.player_templates.player_template_count())
                 .filter_map(|i| loader.stores.player_templates.get_nth_player_template(i))
                 .map(|t| {
@@ -235,6 +237,7 @@ impl Retail {
         .map(|bar| {
             bar.with_art(art, data.schemes.clone())
                 .with_language(data.language.clone(), data.headers.clone())
+                .with_in_game_ui_ini(&data.in_game_ui)
         });
         // Sound, when it is asked for: the device (or a null output) and the manager.
         if self.audio.enabled {

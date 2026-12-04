@@ -57,6 +57,8 @@ pub struct ScriptView<'a> {
     pub ui: &'a [zh_logic::scripts::script_engine::ScriptUiCommand],
     pub waypoints: &'a [(String, zh_common::math::Coord3D)],
     pub named: &'a [(String, zh_common::types::ObjectId)],
+    /// The counters and timers the scripts keep, for the named timers on the screen.
+    pub engine: &'a zh_logic::scripts::script_engine::ScriptEngine,
 }
 
 pub trait Logic {
@@ -165,6 +167,7 @@ impl Logic for SessionLogic<'_> {
             ui: &state.scripts.ui,
             waypoints: &state.waypoints,
             named: &state.named_objects,
+            engine: &state.scripts.engine,
         })
     }
     fn frame(&self) -> UnsignedInt {
@@ -859,6 +862,18 @@ impl<L: Logic> App<L> {
                 .pump(sv.ui, &mut self.view, &waypoint, &object);
         }
         self.script_client.update(dt, &mut self.view);
+        // The named timers: the scripts' actions, then each line from its counter.
+        let timers = self.script_client.take_timer_commands();
+        let frame = self.logic.frame();
+        if let Some(bar) = self.control_bar.as_mut() {
+            let sv = self.logic.script_ui();
+            let counter = |name: &str| {
+                sv.as_ref()
+                    .and_then(|v| v.engine.counter(name))
+                    .map_or(0, |c| c.value)
+            };
+            bar.run_named_timers(timers, frame, &counter);
+        }
         // `InGameUI::popupMessage` for each message the scripts asked for since.
         if let Some(bar) = self.control_bar.as_mut() {
             while let Some(p) = self.script_client.popups.get(self.popups_shown) {
