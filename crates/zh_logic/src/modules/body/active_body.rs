@@ -68,6 +68,42 @@ fn kill_bike_pilot(sim: &mut dyn SimApi, bike: ObjectSlot, dmg: &DamageInfo) {
     kill_object(sim, rider, DamageType::Unresistable, crate::rules::DeathType::Normal);
 }
 
+/// `DAMAGE_KILL_GARRISONED` in `ActiveBody::attemptDamage` (vendor/GeneralsX
+/// `GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp:447`): up to
+/// `floor(amount)` living occupants of a garrisonable container that is not immune to
+/// clear-building attacks are killed, in list order (generated game g1_047).
+fn kill_garrisoned(sim: &mut dyn SimApi, building: ObjectSlot, dmg: &DamageInfo) {
+    use crate::modules::contain::open_contain::kill_object;
+    let kills_to_make = zh_common::math::gamemath::real_to_int_floor(dmg.input.amount);
+    if sim.object_has_contain(building) == FALSE
+        || sim.contain_count(building) == 0
+        || sim.contain_is_garrisonable(building) == FALSE
+        || sim.contain_is_immune_to_clear(building) != FALSE
+    {
+        return;
+    }
+    let killer = dmg.input.source_id;
+    let damaged = sim.find_object(killer).is_some();
+    let mut killed: Int = 0;
+    for id in sim.contain_items(building) {
+        if killed >= kills_to_make {
+            break;
+        }
+        let Some(occupant) = sim.find_object(id) else {
+            continue;
+        };
+        if sim.object(occupant).is_none_or(|o| o.is_effectively_dead() != FALSE) {
+            continue;
+        }
+        if damaged {
+            sim.notify_object_killed(occupant, killer, dmg);
+        }
+        kill_object(sim, occupant, DamageType::Unresistable, crate::rules::DeathType::Normal);
+        killed += 1;
+        sim.record_cleared_garrisoned_building(occupant);
+    }
+}
+
 impl ActiveBodyModuleData {
     pub const fn new(tag_key: NameKeyType, module_name_key: NameKeyType) -> Self {
         Self {
@@ -831,6 +867,7 @@ impl BodyFacet for ActiveBody {
                 allow_modifier = false;
             }
             DamageType::KillGarrisoned => {
+                kill_garrisoned(sim, ctx.owner_slot, dmg);
                 already_handled = true;
                 allow_modifier = false;
             }
