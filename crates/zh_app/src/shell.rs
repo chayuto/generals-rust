@@ -857,6 +857,22 @@ impl Shell {
         None
     }
 
+    /// The tooltip of a map preview's marker under the mouse (`MapSelectorTooltip`): the first
+    /// window from the one under the cursor up that is a map preview decides. Its label, with a
+    /// delay of 0 (`setCursorTooltip(text, -1)` takes the default).
+    fn marker_tip(&self) -> Option<&'static str> {
+        let (x, y) = self.hover?;
+        let mut at = self.mgr.get_window_under_cursor(x, y, true);
+        while let Some(id) = at {
+            if let Some(view) = self.data.previews.get(&id) {
+                let pos = self.mgr.win_get_screen_position(id);
+                return crate::map_preview::marker_tooltip(view, pos, (x, y));
+            }
+            at = self.mgr.window(id).parent;
+        }
+        None
+    }
+
     /// `GameWindowManager::winProcessMouseEvent` sets `TheMouse->setCursorTooltip` to the text the
     /// window's `TOOLTIPTEXT` names, after its `TOOLTIPDELAY`; `Mouse::drawTooltip` draws it in a
     /// box 20 pixels right of the cursor (left of it near the edge), the text in the tooltip font.
@@ -866,14 +882,20 @@ impl Shell {
             self.tip_win = target;
             self.tip_since = self.time_ms;
         }
-        let (Some(id), Some((mx, my))) = (target, self.hover) else {
+        let Some((mx, my)) = self.hover else {
             return;
         };
-        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        let (label, delay) = match (target, self.marker_tip()) {
+            (Some(id), _) => (
+                self.mgr.window(id).tooltip_label.clone(),
+                self.mgr.window(id).tooltip_delay.max(0) as u32,
+            ),
+            (None, Some(label)) => (label.to_owned(), 0),
+            (None, None) => return,
+        };
         if self.time_ms.wrapping_sub(self.tip_since) < delay {
             return;
         }
-        let label = self.mgr.window(id).tooltip_label.clone();
         let (width, height) = self.size;
         let Some(ui) = self.text.as_mut() else { return };
         let Some(text) = ui.text.get(&label).map(str::to_owned) else {
@@ -934,12 +956,17 @@ impl Shell {
             self.tip_win = target;
             self.tip_since = self.time_ms;
         }
-        let id = target?;
-        let delay = self.mgr.window(id).tooltip_delay.max(0) as u32;
+        let (label, delay) = match (target, self.marker_tip()) {
+            (Some(id), _) => (
+                self.mgr.window(id).tooltip_label.clone(),
+                self.mgr.window(id).tooltip_delay.max(0) as u32,
+            ),
+            (None, Some(label)) => (label.to_owned(), 0),
+            (None, None) => return None,
+        };
         if self.time_ms.wrapping_sub(self.tip_since) < delay {
             return None;
         }
-        let label = self.mgr.window(id).tooltip_label.clone();
         self.text.as_ref()?.text.get(&label).map(str::to_owned)
     }
 

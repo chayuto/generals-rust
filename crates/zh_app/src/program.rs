@@ -22,6 +22,7 @@
 
 use zh_assets::client_ini::image::ImageCollection;
 use zh_client_core::input::KEY_ESC;
+use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::sim::SimContext;
 use zh_render::{view_projection, Extras, Image, OverlayQuad, OverlayTexture, Scene, TextureKey};
 
@@ -143,6 +144,20 @@ pub fn shell_data(
         default_money = 1;
     }
     let fs = retail.fs.clone();
+    // The kinds the map scan needs of the map's objects (`ParseObjectDataChunk`): the templates
+    // that are tech buildings or supply sources on the preview, by name.
+    let mut preview_kinds: std::collections::BTreeMap<String, map_cache::PreviewKind> =
+        std::collections::BTreeMap::new();
+    for t in loader.rules.thing_factory.templates_in_first_order() {
+        let kind = if t.is_kind_of(KindOfType::TechBuilding) != 0 {
+            map_cache::PreviewKind::Tech
+        } else if t.is_kind_of(KindOfType::SupplySourceOnPreview) != 0 {
+            map_cache::PreviewKind::Supply
+        } else {
+            continue;
+        };
+        preview_kinds.insert(t.get_name().to_owned(), kind);
+    }
     ShellData {
         lan_factory: Some(crate::lan_menus::factory(
             zh_logic::gamelogic::game_logic::ReplayGameRules::new(loader),
@@ -156,7 +171,9 @@ pub fn shell_data(
         colors,
         money,
         default_money,
-        map_loader: Some(Box::new(move |text| map_cache::scan(&fs, text))),
+        map_loader: Some(Box::new(move |text| {
+            map_cache::scan(&fs, text, &|name| preview_kinds.get(name).copied())
+        })),
         campaign: crate::campaign::CampaignManager::new(&loader.stores.client.campaigns),
         generals: loader
             .stores

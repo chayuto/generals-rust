@@ -7,10 +7,15 @@
 //! dictionary's `mapName` key names, followed by ` (N)` for a multiplayer map. A map without that
 //! key shows its file name.
 //!
+//! The tech building and supply source positions the preview marks (`m_techPositions`,
+//! `m_supplyPositions`) come from the map's objects whose template has `KINDOF_TECH_BUILDING` or
+//! `KINDOF_SUPPLY_SOURCE_ON_PREVIEW`; [`preview_markers`] collects them through a lookup of the
+//! templates' kinds that the caller passes (`ParseObjectDataChunk`).
+//!
 //! Not done: the `MapCache.ini` file the reference keeps between runs (the maps are read at each
 //! start of the menu), the map's CRC and size, the preview images and the user map directory.
 
-use zh_assets::map;
+use zh_assets::map::{self, MapObjectEntry};
 use zh_common::core::dict::DictValue;
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_common::io::big_file_system::BigFileSystem;
@@ -32,6 +37,45 @@ pub struct MapInfo {
     pub extent: (f32, f32),
     /// The start spots `Player_1_Start`, `Player_2_Start`, ... as `(x, y)` in world units.
     pub spots: Vec<(f32, f32)>,
+    /// `m_techPositions` as `(x, y)`, in the order the objects come in the file.
+    pub tech: Vec<(f32, f32)>,
+    /// `m_supplyPositions` as `(x, y)`, in the order the objects come in the file.
+    pub supply: Vec<(f32, f32)>,
+}
+
+/// What a map object's template makes it on the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewKind {
+    /// `KINDOF_TECH_BUILDING`.
+    Tech,
+    /// `KINDOF_SUPPLY_SOURCE_ON_PREVIEW`.
+    Supply,
+}
+
+/// `ParseObjectDataChunk`'s collection of the preview markers: an object that is a waypoint
+/// (it has an int `waypointID`) is not one; otherwise a tech building goes to the tech list, and
+/// failing that a supply source to the supply list. `kind_of` looks a template up by the
+/// object's name and says what it is, or `None` for an unknown template or one that is neither.
+pub fn preview_markers(
+    objects: &[MapObjectEntry],
+    kind_of: &dyn Fn(&str) -> Option<PreviewKind>,
+) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
+    let (mut tech, mut supply) = (Vec::new(), Vec::new());
+    for o in objects {
+        let is_waypoint = o
+            .properties
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("waypointID") && matches!(v, DictValue::Int(_)));
+        if is_waypoint {
+            continue;
+        }
+        match kind_of(&o.name) {
+            Some(PreviewKind::Tech) => tech.push((o.location[0], o.location[1])),
+            Some(PreviewKind::Supply) => supply.push((o.location[0], o.location[1])),
+            None => {}
+        }
+    }
+    (tech, supply)
 }
 
 /// `MAP_XY_FACTOR`: the width of a height map square in world units.
@@ -47,7 +91,12 @@ pub fn start_spot_count(waypoint_names: &[String]) -> i32 {
 }
 
 /// Reads one map file into its list entry; `None` for a file that is not a map.
-pub fn read_map_info(name: &str, bytes: &[u8], text: &MenuText) -> Option<MapInfo> {
+pub fn read_map_info(
+    name: &str,
+    bytes: &[u8],
+    text: &MenuText,
+    kind_of: &dyn Fn(&str) -> Option<PreviewKind>,
+) -> Option<MapInfo> {
     let visual = map::parse(bytes).ok()?;
     let waypoint_names: Vec<String> = visual
         .objects
@@ -101,6 +150,7 @@ pub fn read_map_info(name: &str, bytes: &[u8], text: &MenuText) -> Option<MapInf
     } else {
         base
     };
+    let (tech, supply) = preview_markers(&visual.objects, kind_of);
     Some(MapInfo {
         name: name.to_owned(),
         display_name,
@@ -109,11 +159,17 @@ pub fn read_map_info(name: &str, bytes: &[u8], text: &MenuText) -> Option<MapInf
         name_tag,
         extent,
         spots,
+        tech,
+        supply,
     })
 }
 
 /// Every map of the archives, multiplayer or not, sorted by display name.
-pub fn scan(fs: &BigFileSystem, text: &MenuText) -> Vec<MapInfo> {
+pub fn scan(
+    fs: &BigFileSystem,
+    text: &MenuText,
+    kind_of: &dyn Fn(&str) -> Option<PreviewKind>,
+) -> Vec<MapInfo> {
     let mut out: Vec<MapInfo> = Vec::new();
     for key in fs.get_file_list_in_directory("Maps\\", "*.map") {
         let path = key.as_str();
@@ -124,7 +180,7 @@ pub fn scan(fs: &BigFileSystem, text: &MenuText) -> Vec<MapInfo> {
         let Some(f) = fs.open_file(path, 0, ArchiveFilter::All) else {
             continue;
         };
-        if let Some(info) = read_map_info(name, f.as_bytes(), text) {
+        if let Some(info) = read_map_info(name, f.as_bytes(), text, kind_of) {
             if !out.iter().any(|m| m.name.eq_ignore_ascii_case(&info.name)) {
                 out.push(info);
             }
@@ -137,6 +193,38 @@ pub fn scan(fs: &BigFileSystem, text: &MenuText) -> Vec<MapInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn object(name: &str, x: f32, y: f32, props: Vec<(String, DictValue)>) -> MapObjectEntry {
+        MapObjectEntry {
+            location: [x, y, 0.0],
+            angle: 0.0,
+            flags: 0,
+            name: name.to_owned(),
+            properties: props,
+        }
+    }
+
+    #[test]
+    fn tech_and_supply_objects_are_collected_and_waypoints_and_others_are_not() {
+        let kinds = |n: &str| match n {
+            "CivHospital" => Some(PreviewKind::Tech),
+            "SupplyPile" => Some(PreviewKind::Supply),
+            _ => None,
+        };
+        let waypoint = vec![("waypointID".to_owned(), DictValue::Int(7))];
+        let objects = vec![
+            object("CivHospital", 100.0, 200.0, vec![]),
+            object("SupplyPile", 300.0, 400.0, vec![]),
+            object("Tree", 1.0, 2.0, vec![]),
+            // A waypoint is never a marker, even if its name had a kind.
+            object("CivHospital", 5.0, 6.0, waypoint),
+            object("SupplyPile", 500.0, 600.0, vec![]),
+            object("CivHospital", 700.0, 800.0, vec![]),
+        ];
+        let (tech, supply) = preview_markers(&objects, &kinds);
+        assert_eq!(tech, vec![(100.0, 200.0), (700.0, 800.0)]);
+        assert_eq!(supply, vec![(300.0, 400.0), (500.0, 600.0)]);
+    }
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()

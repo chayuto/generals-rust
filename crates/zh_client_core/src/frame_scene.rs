@@ -297,10 +297,14 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         let p = Coord3D::new(pose.0[0], pose.0[1], pose.0[2]);
         let yaw = pose.1;
         let owner = sim.player_of_team(rec.team_id);
-        let color = owner.map_or(0, |pl| pl.color);
+        let player_color = owner.map_or(0, |pl| pl.color);
+        let color = crate::house_color::indicator_color(rec.indicator_color, player_color);
         let looked_at = match src.local_player {
             Some(n) => owner.is_some_and(|pl| pl.index == n),
-            None => color & 0xff_ffff != 0xff_ffff && *focus_color.get_or_insert(color) == color,
+            None => {
+                player_color & 0xff_ffff != 0xff_ffff
+                    && *focus_color.get_or_insert(player_color) == player_color
+            }
         };
         if looked_at {
             out.focus.push([p.x, p.y, p.z]);
