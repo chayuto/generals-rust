@@ -91,6 +91,11 @@ impl UpdateFacet for ObjectDefectionHelper {
             if let Some(obj_mut) = sim.object_mut(ctx.owner_slot) {
                 obj_mut.set_undetected_defector(FALSE);
             }
+            // The timer has run out: one white flash (the ding is the client's audio).
+            if self.do_defector_fx != FALSE {
+                sim.client()
+                    .on_drawable_flash(ctx.owner_id, Some([1.0, 1.0, 1.0]));
+            }
             return UpdateSleepTime::FOREVER;
         }
         let dead_or_firing = obj.is_effectively_dead() != FALSE
@@ -110,7 +115,9 @@ impl UpdateFacet for ObjectDefectionHelper {
             self.defection_detection_flash_phase += 0.5_f32
                 * (1.0_f32 - ((time_left as Real) / (DEFECTION_DETECTION_TIME_MAX as Real)));
             let this_phase = (self.defection_detection_flash_phase as Int) & 1;
-            let _ = (last_phase, this_phase);
+            if last_phase != 0 && this_phase == 0 {
+                sim.client().on_drawable_flash(ctx.owner_id, None);
+            }
         }
         UpdateSleepTime::NONE
     }

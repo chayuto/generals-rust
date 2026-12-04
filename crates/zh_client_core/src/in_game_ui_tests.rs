@@ -244,6 +244,43 @@ fn named_timers_format_countdowns_and_counters() {
 }
 
 #[test]
+fn a_countdown_at_zero_takes_the_ready_font_and_flashes() {
+    let mut ui = InGameUi::default();
+    ui.config.named_timer_flash_duration = 15.0;
+    ui.add_named_timer("T", "Wave", true);
+    ui.add_named_timer("C", "Kills", false);
+    ui.update_named_timers(1, &|n| if n == "T" { 30 * 5 } else { 0 });
+    let t = &ui.named_timers["T"];
+    assert!(!t.ready_font && !t.flash_now);
+    // The counter is no countdown: it never takes the ready font nor flashes.
+    assert!(!ui.named_timers["C"].ready_font && !ui.named_timers["C"].flash_now);
+    // At zero: the ready font and `0:00`; the first toggle (the flag starts true) gives the
+    // flash colour once 15 frames have passed since frame 0.
+    ui.update_named_timers(10, &|_| 0);
+    assert_eq!(ui.named_timers["T"].line, "Wave 0:00");
+    assert!(ui.named_timers["T"].ready_font);
+    assert!(!ui.named_timers["T"].flash_now, "frame 10 < 0 + 15");
+    ui.update_named_timers(15, &|_| 0);
+    assert!(ui.named_timers["T"].flash_now);
+    assert_eq!(
+        ui.named_timer_color(&ui.named_timers["T"]),
+        ui.config.named_timer_flash_color
+    );
+    ui.update_named_timers(20, &|_| 0);
+    assert!(ui.named_timers["T"].flash_now, "held until frame 30");
+    ui.update_named_timers(30, &|_| 0);
+    assert!(!ui.named_timers["T"].flash_now);
+    assert_eq!(
+        ui.named_timer_color(&ui.named_timers["T"]),
+        ui.config.named_timer_normal_color
+    );
+    // Restarted: back to the normal font.
+    ui.update_named_timers(31, &|_| 30 * 9);
+    assert!(!ui.named_timers["T"].ready_font);
+    assert_eq!(ui.named_timers["T"].line, "Wave 0:09");
+}
+
+#[test]
 fn selection_list_keeps_the_newest_first_and_marks_the_bar_dirty() {
     let mut ui = InGameUi::default();
     let mut bar = ControlBar::new();

@@ -509,6 +509,9 @@ pub trait ClientSink: Send {
         _expiration_frame: UnsignedInt,
     ) {
     }
+    /// `Drawable::flashAsSelected`: the drawable of `id` flashes, in `color` (red, green and blue
+    /// from 0 to 1) or, with none, the way a selection flashes.
+    fn on_drawable_flash(&mut self, _id: ObjectId, _color: Option<[Real; 3]>) {}
     /// `Drawable::setTerrainDecal`. A drawable ignores the type it already has.
     fn on_terrain_decal(&mut self, _id: ObjectId, _decal: TerrainDecalType) {}
     /// `Drawable::setTerrainDecalSize`.
@@ -3098,6 +3101,16 @@ pub struct SimWorld {
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
     /// `Team::m_enteredOrExited` of the teams, until their next `updateState`.
     pub teams_entered_exited: Vec<TeamId>,
+    /// `Drawable::m_captionText` of the objects `MSG_SET_BEACON_TEXT` named. The
+    /// drawable is the client's; the message reaches it through the logic, so the
+    /// client reads the text back here. In no CRC.
+    pub drawable_captions: BTreeMap<ObjectId, String>,
+    /// The beacons `BeaconClientUpdate::hideBeacon` hid for the local player
+    /// (`MSG_REMOVE_BEACON` of a teammate's beacon). In no CRC.
+    pub hidden_beacons: BTreeSet<ObjectId>,
+    /// What `GameLogic::onPlaceBeacon` tells the client, in order, until the client takes it.
+    /// In no CRC.
+    pub beacon_events: Vec<BeaconEvent>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
     pub pending_structures_produced: Vec<(Int, ObjectId)>,
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
@@ -3230,6 +3243,9 @@ impl SimWorld {
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
             teams_entered_exited: Vec::new(),
+            drawable_captions: BTreeMap::new(),
+            hidden_beacons: BTreeSet::new(),
+            beacon_events: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
         }
@@ -3368,6 +3384,26 @@ impl SimWorld {
             list.retain(|&s| s != slot);
         }
     }
+}
+
+/// The client's half of `GameLogic::onPlaceBeacon`: the in game messages, sounds and radar event
+/// it raises. `pos` is where the beacon was asked for, moved to the map's edge when it was off it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BeaconEvent {
+    /// The player is at `MaxBeaconsPerPlayer` and is the local player: `GUI:TooManyBeacons` and
+    /// the `BeaconPlacementFailed` sound.
+    TooMany { player: Int, pos: Coord3D },
+    /// No template, or the player was defeated: `GUI:BeaconPlacementFailed` and the sound.
+    PlacementFailed { player: Int, pos: Coord3D },
+    /// A beacon of the local player or a teammate (or any, for an observer): `GUI:BeaconPlaced`
+    /// with the player's name, the `BeaconPlaced` sound, a radar information event and, for an
+    /// ally of the local player (`eva`), `EVA_BeaconDetected`.
+    Placed {
+        player: Int,
+        beacon: ObjectId,
+        pos: Coord3D,
+        eva: bool,
+    },
 }
 
 /// Top-level three-layer simulation context (`RulesRegistry` + `SimWorld` + `ClientSink`).
@@ -9692,6 +9728,10 @@ impl SimApi for SimContext {
         });
         if kick_out {
             self.contain_remove_all(owner, TRUE);
+        }
+        // `Object::defect`: the new recruit flashes (the first of the flashes the helper cues).
+        if let Some(id) = self.world.objects.id_of(owner) {
+            self.client.on_drawable_flash(id, None);
         }
         self.defect_parked_and_mines(owner, new_team, detection_frames);
     }

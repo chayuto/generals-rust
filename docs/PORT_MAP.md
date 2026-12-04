@@ -439,6 +439,7 @@
 | `zh_audio` | `crates/zh_audio/src/music.rs` | `implemented` |
 | `zh_audio` | `crates/zh_audio/src/output.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/camera.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/client_update.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/command_xlat_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/control_bar.rs` | `implemented` |
@@ -485,6 +486,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/shadow_volume.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/shroud.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/terrain_mesh.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/tint_envelope.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/tracer.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/transitions.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/water.rs` | `implemented` |

@@ -73,6 +73,14 @@ pub enum ClientEvent {
     },
     /// `on_wave_guide`.
     WaveGuide { guide: ObjectId, event: WaveEvent },
+    /// `on_drawable_flash`.
+    Flash {
+        id: ObjectId,
+        color: Option<[Real; 3]>,
+    },
+    /// `on_special_ability_feedback` with `AbilityFeedback::CaptureFlash`: `SpecialAbilityUpdate`
+    /// of `source` flashes the building it captures in the user's colour and ticks.
+    CaptureFlash { source: ObjectId, target: ObjectId },
 }
 
 /// A [`zh_logic::sim::WaveGuideEvent`] kept past the call.
@@ -115,6 +123,25 @@ pub struct EventQueue(Arc<Mutex<Vec<ClientEvent>>>); // determinism-ok: client-s
 struct EventSink(EventQueue);
 
 impl ClientSink for EventSink {
+    fn on_drawable_flash(&mut self, id: ObjectId, color: Option<[Real; 3]>) {
+        self.push(ClientEvent::Flash { id, color });
+    }
+
+    fn on_special_ability_feedback(
+        &mut self,
+        source: ObjectId,
+        feedback: &zh_logic::modules::update::special_ability_update::AbilityFeedback<'_>,
+    ) {
+        use zh_logic::modules::update::special_ability_update::AbilityFeedback as A;
+        // The rest of the ability's feedback (sounds, EVA, texts) is not the client's yet.
+        if let A::CaptureFlash(target) = feedback {
+            self.push(ClientEvent::CaptureFlash {
+                source,
+                target: *target,
+            });
+        }
+    }
+
     fn on_wave_guide(&mut self, guide: ObjectId, event: &zh_logic::sim::WaveGuideEvent<'_>) {
         use zh_logic::sim::WaveGuideEvent as W;
         let event = match event {
@@ -241,6 +268,8 @@ pub struct EffectStats {
 struct Tracked {
     state: StateId,
     systems: Vec<u32>,
+    /// The bone of each system, in the same order.
+    bones: Vec<String>,
 }
 
 /// The particle effects of a game.
@@ -270,6 +299,12 @@ pub struct LiveEffects {
     /// A wave reached the end of its path: the radar's terrain is to be read again
     /// (`TheRadar->refreshTerrain`). The app takes it with `std::mem::take`.
     pub radar_refresh: bool,
+    /// The drawables the logic asked to flash (`Drawable::flashAsSelected`), until the app takes
+    /// them with `std::mem::take`.
+    pub flashes: Vec<(ObjectId, Option<[Real; 3]>)>,
+    /// `(user, target)` of the captures that flashed their building (`SpecialAbilityUpdate`), until
+    /// the app takes them with `std::mem::take`.
+    pub capture_flashes: Vec<(ObjectId, ObjectId)>,
 }
 
 /// The ground and the shroud as the particle systems ask for them.
@@ -411,6 +446,8 @@ impl LiveEffects {
             flood: crate::flood_water::FloodWater::default(),
             wave_sprays: BTreeMap::new(),
             radar_refresh: false,
+            flashes: Vec::new(),
+            capture_flashes: Vec::new(),
         }
     }
 
@@ -573,8 +610,15 @@ impl LiveEffects {
                 is_detonation,
             } = event
             else {
-                if let ClientEvent::WaveGuide { guide, event } = event {
-                    self.wave_event(sim, frame, guide, event);
+                match event {
+                    ClientEvent::WaveGuide { guide, event } => {
+                        self.wave_event(sim, frame, guide, event)
+                    }
+                    ClientEvent::Flash { id, color } => self.flashes.push((id, color)),
+                    ClientEvent::CaptureFlash { source, target } => {
+                        self.capture_flashes.push((source, target))
+                    }
+                    ClientEvent::WeaponFire { .. } => {}
                 }
                 continue;
             };
@@ -738,6 +782,46 @@ impl LiveEffects {
         found
     }
 
+    /// `AnimatedParticleSysBoneClientUpdate::clientUpdate` for the drawables that have the module:
+    /// `W3DModelDraw::updateBonesForClientParticleSystems` puts each bone system of each draw
+    /// module on its bone as the animation has it now. The reference sets the position and the
+    /// turn about z and then replaces the whole local transform with the bone's world transform
+    /// (so that is all this does), and the system stops following its parent. Returns the
+    /// systems moved.
+    pub fn update_animated_bone_systems(
+        &mut self,
+        sim: &SimContext,
+        client: &LiveClient,
+        assets: &mut ModelAssets,
+    ) -> usize {
+        let mut moved = 0;
+        for d in client.drawables().iter() {
+            if !d.has_animated_bone_updates() {
+                continue;
+            }
+            for index in 0..d.modules.len() {
+                let Some(t) = self.tracked.get(&(d.object, index)) else {
+                    continue;
+                };
+                let pairs: Vec<(u32, String)> =
+                    t.systems.iter().copied().zip(t.bones.iter().cloned()).collect();
+                for (id, bone) in pairs {
+                    // The root is bone 0 in the reference, which it leaves alone.
+                    let Some(m) = client.module_bone_transform(sim, d.object, index, &bone, assets)
+                    else {
+                        continue;
+                    };
+                    if let Some(system) = self.particles.system_mut(id) {
+                        system.set_local_transform(&zh_common::math::Matrix3D { rows: m.0 });
+                        system.skip_parent_xfrm = true;
+                        moved += 1;
+                    }
+                }
+            }
+        }
+        moved
+    }
+
     /// The `ParticleSysBone` systems of each module's current state: made on entering the
     /// state, destroyed on leaving it or when the drawable goes.
     fn update_model_systems(
@@ -771,6 +855,7 @@ impl LiveEffects {
                 }
                 let info = spec.state(cur);
                 let mut systems = Vec::new();
+                let mut bones = Vec::new();
                 for (bone, system) in &info.particle_bones {
                     let Some(id) = self.particles.create_particle_system(system, true) else {
                         continue;
@@ -801,6 +886,7 @@ impl LiveEffects {
                         s.attach_to_drawable(d.object.0 as u32);
                     }
                     systems.push(id);
+                    bones.push(bone.clone());
                     self.stats.model_systems += 1;
                 }
                 self.tracked.insert(
@@ -808,6 +894,7 @@ impl LiveEffects {
                     Tracked {
                         state: cur,
                         systems,
+                        bones,
                     },
                 );
             }
@@ -832,6 +919,43 @@ impl LiveEffects {
 mod tests {
     use super::*;
     use zh_common::ini::{IniLoadType, IniReader};
+
+    #[test]
+    fn a_capture_flash_of_an_ability_reaches_the_queue_with_its_user_and_target() {
+        use zh_logic::modules::update::special_ability_update::AbilityFeedback;
+        let queue = EventQueue::new();
+        let mut sink = queue.sink();
+        sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::CaptureFlash(ObjectId(9)));
+        sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::EvaCashStolen);
+        assert_eq!(
+            queue.drain(),
+            vec![ClientEvent::CaptureFlash {
+                source: ObjectId(3),
+                target: ObjectId(9)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_drawable_flash_the_logic_asks_for_reaches_the_queue_with_its_colour() {
+        let queue = EventQueue::new();
+        let mut sink = queue.sink();
+        sink.on_drawable_flash(ObjectId(7), None);
+        sink.on_drawable_flash(ObjectId(8), Some([1.0, 1.0, 1.0]));
+        assert_eq!(
+            queue.drain(),
+            vec![
+                ClientEvent::Flash {
+                    id: ObjectId(7),
+                    color: None
+                },
+                ClientEvent::Flash {
+                    id: ObjectId(8),
+                    color: Some([1.0, 1.0, 1.0])
+                },
+            ]
+        );
+    }
 
     #[test]
     fn particle_sys_bones_of_a_state_are_read_and_copied_from_the_default() {

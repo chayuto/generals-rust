@@ -588,6 +588,7 @@ fn retail_probe_orders_match_the_reference() {
             .with(ReplayArg::location(to.x, to.y, to.z));
         let game = CommandGame {
             scripts: &mut session.state.scripts.engine,
+            players: None,
         };
         dispatch_game_command(sim, game, &mut session.commands, &message);
         rally.push(format!(
