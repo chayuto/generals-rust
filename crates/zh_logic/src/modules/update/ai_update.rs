@@ -2694,6 +2694,9 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
         _ => layer_of(sim, owner),
     };
     // The states transferred inside the module are post processed before it.
+    for turret in 0..MAX_TURRETS {
+        turrets::load_post_process(sim, ctx, turret);
+    }
     // The reference enters a guard state again; a game the port saved holds that
     // state whole, and entering it would move its goal and look for targets.
     if !exact {
