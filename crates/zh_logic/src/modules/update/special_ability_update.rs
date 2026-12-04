@@ -7,7 +7,7 @@
 //! A unit's targeted ability: approach, face, unpack, prepare, trigger, pack.
 //! The module orders `AIUpdateInterface` through
 //! [`crate::modules::module::AiUpdateFacet`] and reads `isIdle`/`isMoving` back.
-//! Sounds, EVA lines, radar events, lasers, particle systems and drawable
+//! Sounds, EVA lines, lasers, particle systems and drawable
 //! effects go to [`crate::sim::ClientSink`] as [`AbilityFeedback`].
 //!
 //! Kept quirks:
@@ -34,7 +34,7 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::special_power::SpecialPowerTemplate;
 use crate::rules::special_power_types::SpecialPowerType;
-use crate::sim::{RulesRegistry, SimApi, SimView};
+use crate::sim::{RadarEventCall, RulesRegistry, SimApi, SimView};
 use crate::spatial::partition_query::shrink;
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
@@ -82,7 +82,8 @@ pub enum AbilityFeedback<'a> {
     EvaBuildingBeingStolen,
     EvaBuildingStolen,
     EvaCashStolen,
-    /// `Radar::tryInfiltrationEvent`.
+    /// `Radar::tryInfiltrationEvent`: the radar event itself is raised in the
+    /// simulation; this is the client's message and sound.
     Infiltration(Option<ObjectId>),
     /// The house colour flash and tick of a capture.
     CaptureFlash(ObjectId),
@@ -866,6 +867,9 @@ impl SpecialAbilityUpdate {
                 }
                 let id = target.and_then(|t| sim.object(t)).map(|o| o.id);
                 feedback(sim, ctx, &AbilityFeedback::Infiltration(id));
+                if let Some(target) = target {
+                    sim.radar_event(RadarEventCall::Infiltration(target));
+                }
             }
             P::HackerDisableBuilding
             | P::BlackLotusCaptureBuilding
@@ -890,6 +894,7 @@ impl SpecialAbilityUpdate {
                     }
                     let id = sim.object(target).map(|o| o.id);
                     feedback(sim, ctx, &AbilityFeedback::Infiltration(id));
+                    sim.radar_event(RadarEventCall::Infiltration(target));
                 }
             }
             _ => {}

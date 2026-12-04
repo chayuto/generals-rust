@@ -10,7 +10,7 @@ use crate::modules::collide::crate_collide::{
 use crate::modules::module::{BehaviorModule, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::kind_of::KindOfType;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use zh_common::ini::{IniError, IniReader};
 use zh_common::types::{Bool, NameKeyType, FALSE, TRUE};
 
@@ -105,6 +105,7 @@ impl CrateCollideImpl for SabotageSuperweaponCrateCollide {
         if sabotage_goal_matches(sim, ctx.owner_slot, other) == FALSE {
             return FALSE;
         }
+        sim.radar_event(RadarEventCall::Infiltration(other));
         self.base
             .do_sabotage_feedback_fx(sim, ctx, other, SabotageVictimType::Superweapon);
         sim.reset_special_power_timer(other, 0);

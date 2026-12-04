@@ -4,7 +4,8 @@
 //! Packet: `packets/phase5/PKT-283_OverchargeBehavior.md`.
 //! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
 //!
-//! Not modelled: the "overcharge exhausted" message and radar event shown to the local player.
+//! Not modelled: the "overcharge exhausted" message shown to the local player (its radar
+//! event is raised, see `tests/radar_events_sim.rs`).
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::combat::damage::DamageInfo;
@@ -14,7 +15,8 @@ use crate::modules::module::{
 };
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::combat_types::{DamageType, DeathType};
-use crate::sim::{SimApi, SimView};
+use crate::player::radar::RadarEventType;
+use crate::sim::{is_locally_controlled, radar_create_event_at, SimApi, SimView};
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader};
 use zh_common::types::{Bool, NameKeyType, Real, TeamId, UpdateSleepTime, FALSE, TRUE};
@@ -129,6 +131,10 @@ impl UpdateFacet for OverchargeBehavior {
                 < sim.object_max_health(owner) * self.data.not_allowed_when_health_below_percent
             {
                 self.enable(sim, ctx, FALSE);
+                // The local player's own: the message (the client's) and a radar event.
+                if is_locally_controlled(sim, owner) {
+                    radar_create_event_at(sim, owner, RadarEventType::Information);
+                }
             }
         }
         UpdateSleepTime::NONE

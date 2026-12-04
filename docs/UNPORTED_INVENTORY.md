@@ -96,12 +96,17 @@ game, with the campaign-only ones named. Each `state` marker of the index carrie
 `state` and holds every such marker to one row below, with the same reach. Evidence: the C++
 callers, the retail INI, the maps of MapsZH.big and the two .scb files of Data/Scripts.
 
-Count (2026-12-04): 11 skirmish, 11 campaign, 23 out of reach. Before
-this pass the index had 51 `state` markers with no reach; the hijacker guard, the academy
-counts of dozer-built structures and tunnel entries, and the radar re-adds of a disguise and
-a car bomb were ported, and four stale remarks corrected. The skirmish rows left are the
-save and load work, bridge repair by a dozer, the radar events, `UNIT_HEALTH` on an object
-with no body and a team destroyed with members.
+Count (2026-12-05): 7 skirmish, 12 campaign, 23 out of reach. The skirmish rows left are all the
+save and load work. The four rows that were not: bridge repair by a dozer is out of reach in the
+reference itself (`ActionManager::canRepairObject` refuses a `BRIDGE` and a `BRIDGE_TOWER`, "repairing
+bridges is cut", and `privateRepair` and the bored dozer's search are the only ways into a repair
+task; `dozer_build_sim.rs`); the radar events the logic raises are ported (`SimApi::radar_event`,
+`sim/radar_objects.rs`, `radar_events_sim.rs`: under attack, infiltration by 11 callers, construction,
+upgrade, overcharge, stealth discovered and neutralized, battle plan, the unit-lost jump event, and the
+three radar script actions; the messages, sounds and EVA lines of them are the client's; the beacon
+placement that makes an information event is not ported with the beacon); `UNIT_HEALTH` on an object
+with no body module is false, as in the reference (`script_unit_health_sim.rs`); and a destroyed
+team's remaining members are given no team by the frame (`detach_destroyed_team_members`).
 
 | File | Marker | Reach | Why |
 |---|---|---|---|
@@ -125,7 +130,6 @@ with no body and a team destroyed with members.
 | `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches of` | campaign | As above. |
 | `modules/behavior/neuton_blast_behavior.rs` | `comment: Not modelled` | out-of-reach | No retail INI lists `NeutonBlastBehavior`. |
 | `modules/update/deliver_payload_ai_update.rs` | `comment: Not ported: the delivery decal` | skirmish | The decal, sound and FX are the client's; loading a save is left. Owned by the save and load work. |
-| `modules/update/dozer_ai_update.rs` | `comment: Not here: the repair of bridges` | skirmish | Left: a dozer repairing a bridge (a human order on a map with bridges) and loading a save; sounds, the idle worker list, messages and radar events are the client's. |
 | `modules/update/hack_internet_ai_update.rs` | `comment: Finding the waypoint again` | skirmish | Loading a save. Owned by the save and load work. |
 | `modules/update/particle_uplink_cannon_update.rs` | `comment: Not ported: a launch along a waypoint path` | campaign | `NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` (19 uses: MD_GLA03, MD_GLA03_END, GC_SuperWeaponsGeneral, GC_LaserGeneral). |
 | `player/build_assistant.rs` | `call: Player::onUnitCreated in buildObjectNow` | out-of-reach | All 192 retail `DOZER_CONSTRUCT` buttons build a `STRUCTURE`, and the AI builds structures. |
@@ -137,8 +141,6 @@ with no body and a team destroyed with members.
 | `scripts/script_world.rs` | `call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player` | campaign | A campaign map's computer player; skirmish players take the ported path. |
 | `scripts/script_world.rs` | `call: AIPlayer::newMap` | out-of-reach | Nothing calls `Player::new_map`; `AIPlayer::newMap` is ported in `ai_player.rs`. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
 | `scripts/script_world.rs` | `call: AcademyStats::recordIncome` | out-of-reach | Reached from `Player::init` and `initFromDict` only, which run on the start world. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
-| `scripts/script_world.rs` | `call: BodyModule::getInitialHealth` | skirmish | Left: `UNIT_HEALTH` (in SkirmishScripts.scb) on an object with no body module, such as a hulk. |
-| `scripts/script_world.rs` | `call: Object::setTeam` | skirmish | Left: a team destroyed with members still in it, from a script action. |
 | `scripts/script_world.rs` | `call: Player::initFromDict` | out-of-reach | `initFromDict` runs on the start world. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
 | `scripts/script_world.rs` | `call: Player::onPowerBrownOutChange` | out-of-reach | Only `PlayerList::update` on a `PlayerWorld` calls it, and the frame uses `update_players` with `FrameSeams::power_brown_out_change`. |
 | `scripts/script_world.rs` | `call: ScriptEngine::runScript` | out-of-reach | Team scripts run from the team states, which only the script host updates, with its script list. |
@@ -148,7 +150,7 @@ with no body and a team destroyed with members.
 | `scripts/script_world.rs` | `call: team generic script` | out-of-reach | As above. |
 | `scripts/script_world.rs` | `comment: Campaigns are not ported` | campaign | Only a campaign is a challenge campaign (`GC_*`). |
 | `sim/mod.rs` | `comment: `Object::setTeam` writes` | out-of-reach | As above: `setTemporaryTeam`. |
-| `sim/radar_objects.rs` | `comment: Not ported: the re-adds of a map boundary change` | skirmish | Left: the radar events the logic raises (16 C++ files; a save holds them). The boundary change (`MAP_SWITCH_BORDER`) and script colors (`NAMED_CUSTOM_COLOR`) are campaign scripts. |
+| `sim/radar_objects.rs` | `comment: Not ported: the re-adds of a map boundary change` | campaign | The boundary change (`MAP_SWITCH_BORDER`) and script colors (`NAMED_CUSTOM_COLOR`) are campaign scripts. The events the logic raises are ported (`radar_events_sim.rs`). |
 | `spatial/partition_grid.rs` | `comment: Not ported: threat and value maps` | out-of-reach | The maps are read by `SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE` alone, which no retail map or script file uses; ghost objects are the client's; cached heights hold no state. |
 
 
@@ -497,7 +499,7 @@ with no body and a team destroyed with members.
 
 ### `crates/zh_logic/src/modules/behavior/overcharge_behavior.rs`
 
-- client: comment: Not modelled: the "overcharge exhausted" message and radar event shown to the local player.
+- client: comment: Not modelled: the "overcharge exhausted" message shown to the local player (its radar event is raised, see `tests/radar_events_sim.rs`).
 
 ### `crates/zh_logic/src/modules/behavior/poisoned_behavior.rs`
 
@@ -576,7 +578,7 @@ with no body and a team destroyed with members.
 
 ### `crates/zh_logic/src/modules/update/dozer_ai_update.rs`
 
-- state/skirmish: comment: Not here: the repair of bridges (`canRepairObject` refuses a bridge and its towers), loading a save, building sounds, the idle worker list, messages,
+- client: comment: Not here: loading a save, building sounds, the idle worker list, messages.
 - not-needed: comment: The order to start building (`DozerAIInterface::construct`) is not here: its caller creates the building and hands it to [`new_task`].
 
 ### `crates/zh_logic/src/modules/update/emp_update.rs`
@@ -644,7 +646,7 @@ with no body and a team destroyed with members.
 
 ### `crates/zh_logic/src/modules/update/stealth_detector_update.rs`
 
-- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: the radar events, messages, EVA and sounds on a discovery, the
+- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: the messages, EVA and sounds on a discovery (its radar events
 
 ### `crates/zh_logic/src/modules/update/stealth_update.rs`
 
@@ -743,8 +745,6 @@ with no body and a team destroyed with members.
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - state/out-of-reach: call: AcademyStats::recordIncome
-- state/skirmish: call: BodyModule::getInitialHealth
-- state/skirmish: call: Object::setTeam
 - state/out-of-reach: call: Player::initFromDict
 - state/out-of-reach: call: Player::onPowerBrownOutChange
 - state/out-of-reach: call: ScriptEngine::runScript
@@ -770,7 +770,7 @@ with no body and a team destroyed with members.
 
 ### `crates/zh_logic/src/sim/radar_objects.rs`
 
-- state/skirmish: comment: Not ported: the re-adds of a map boundary change and a script's own indicator color, and the events the simulation raises.
+- state/campaign: comment: Not ported: the re-adds of a map boundary change and a script's own indicator color.
 
 ### `crates/zh_logic/src/sim/script_queries.rs`
 

@@ -15,6 +15,9 @@ mod player_commands;
 mod player_update;
 mod production;
 mod radar_objects;
+pub use radar_objects::{
+    create_event_at as radar_create_event_at, is_locally_controlled, RadarEventCall,
+};
 pub mod relations;
 mod script_queries;
 
@@ -2425,6 +2428,10 @@ pub trait SimApi: SimView {
     fn record_structure_production(&mut self, structure: ObjectSlot);
     /// `TheRadar->removeObject` and `addObject` of an object whose look changed.
     fn radar_readd_object(&mut self, owner: ObjectSlot);
+    /// A call of `TheRadar` that raises an event (`Radar::createEvent`,
+    /// `createPlayerEvent`, `tryEvent`, `tryUnderAttackEvent`,
+    /// `tryInfiltrationEvent`). `true` when an event was made.
+    fn radar_event(&mut self, call: RadarEventCall) -> Bool;
     /// `recalcApparentControllingPlayer` of the object's contain module.
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot);
     /// `SpawnBehaviorInterface::revealSlaves`.
@@ -3175,6 +3182,10 @@ pub struct SimWorld {
     pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
+    /// The members a destroyed team still held (`~Team` gives each `setTeam(nullptr)`), with
+    /// the team: the frame hands them no team once the player lists are done
+    /// ([`SimContext::detach_destroyed_team_members`]).
+    pub detached_team_members: Vec<(ObjectId, TeamId)>,
     /// `Team::m_enteredOrExited` of the teams, until their next `updateState`.
     pub teams_entered_exited: Vec<TeamId>,
     /// `Drawable::m_captionText` of the objects `MSG_SET_BEACON_TEXT` named. The
@@ -3328,6 +3339,7 @@ impl SimWorld {
             trigger_areas_changed_frame: 0,
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
+            detached_team_members: Vec::new(),
             teams_entered_exited: Vec::new(),
             drawable_captions: BTreeMap::new(),
             hidden_beacons: BTreeSet::new(),
@@ -5387,6 +5399,7 @@ impl SimContext {
     pub fn attempt_damage_on(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {
         self.attempt_body_damage(target, dmg);
         self.apply_shock_wave(target, dmg);
+        self.radar_object_damaged(target, dmg);
     }
 
     /// The shock wave half of `Object::attemptDamage`: units on the ground are thrown.
@@ -9253,6 +9266,7 @@ impl SimApi for SimContext {
             }
         }
         self.handle_partition_cell_maintenance(owner);
+        self.radar_object_died(owner, dmg);
         self.reconstruction_lost(owner);
     }
 
@@ -9853,6 +9867,7 @@ impl SimApi for SimContext {
         let _ = self.with_production(owner, |p, sim, ctx| {
             p.cancel_and_refund_all_production(sim, ctx);
         });
+        self.radar_object_defecting(owner, old_team, new_team);
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.set_undetected_defector(Bool::from(detection_frames > 0));
         }
@@ -12245,6 +12260,10 @@ impl SimApi for SimContext {
 
     fn radar_readd_object(&mut self, owner: ObjectSlot) {
         self.radar_readd(owner);
+    }
+
+    fn radar_event(&mut self, call: RadarEventCall) -> Bool {
+        self.radar_raise(call)
     }
 
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {

@@ -51,6 +51,10 @@ fn world() -> SimContext {
            GeometryIsSmall = No\n  BuildTime = 3.0\n  VisionRange = 100.0\n  \
            Body = ActiveBody ModuleTag_Body\n    MaxHealth = 200\n    InitialHealth = 200\n  End\n  \
            Behavior = PreorderCreate ModuleTag_Pre\n  End\n\
+           End\n\
+           Object Tower\n  KindOf = STRUCTURE IMMOBILE BRIDGE_TOWER\n  Geometry = CYLINDER\n  \
+           GeometryMajorRadius = 6.0\n  GeometryHeight = 10.0\n  \
+           Body = ActiveBody ModuleTag_Body\n    MaxHealth = 200\n    InitialHealth = 200\n  End\n\
            End\n";
     let mut reader = IniReader::new("object.ini", ini.as_bytes(), IniLoadType::Overwrite);
     sim.rules
@@ -131,6 +135,7 @@ fn under_construction(sim: &SimContext, building: ObjectSlot) -> bool {
 
 fn builds_to_completion(builder: &str) {
     let mut sim = world();
+    sim.world.local_player_index = 1;
     let building = spawn(&mut sim, "Barracks", 200.0, 200.0, true);
     let unit = spawn(&mut sim, builder, 60.0, 80.0, false);
     run_frame(&mut sim, &mut NoFrameSeams);
@@ -169,6 +174,13 @@ fn builds_to_completion(builder: &str) {
     );
     assert_eq!(sim.object_construction_percent(building), -1.0);
     assert_eq!(sim.object_health(building), 200.0);
+    // The local player's builder leaves a radar event at the building.
+    let event = sim.world.radar.event(0).expect("event");
+    assert_eq!(
+        event.event_type,
+        zh_logic::player::radar::RadarEventType::Construction
+    );
+    assert_eq!((event.world_loc.x, event.world_loc.y), (200.0, 200.0));
     // The building's create modules heard that it is complete.
     let condition = &sim.object(building).expect("building").model_condition;
     assert_ne!(
@@ -220,4 +232,27 @@ fn a_bored_dozer_repairs_a_damaged_building() {
         run_frame(&mut sim, &mut NoFrameSeams);
     }
     assert_eq!(sim.object_health(building), 200.0);
+}
+
+/// `ActionManager::canRepairObject` refuses a bridge tower, so neither the order
+/// to repair one nor a bored dozer starts a repair: the repair of bridges in
+/// `DozerAIUpdate` (scaffold, `findGoodBuildOrRepairPositionAndTarget`) has no
+/// caller in the retail game.
+#[test]
+fn a_dozer_never_repairs_a_bridge_tower() {
+    let mut sim = world();
+    let tower = spawn(&mut sim, "Tower", 150.0, 150.0, false);
+    let unit = spawn(&mut sim, "Dozer", 90.0, 150.0, false);
+    sim.body_internal_change_health(tower, -80.0);
+    run_frame(&mut sim, &mut NoFrameSeams);
+    let (ms, ctx) = ai_of(&sim, unit);
+    let mut parms = AiCommandParms::new(AiCommandType::Repair, CommandSourceType::FromPlayer);
+    parms.obj = sim.object(tower).map(|o| o.id);
+    ai_update::execute(&mut sim, ctx, &AiCall::Command(parms));
+    assert_eq!(brain(&mut sim, ms).current_task, DOZER_TASK_INVALID);
+    for _ in 0..700 {
+        run_frame(&mut sim, &mut NoFrameSeams);
+    }
+    assert_eq!(sim.object_health(tower), 120.0);
+    assert_eq!(brain(&mut sim, ms).current_task, DOZER_TASK_INVALID);
 }
