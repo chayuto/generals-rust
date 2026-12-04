@@ -58,6 +58,27 @@ cargo run --release -p zh_app --bin zh-app -- --window --skirmish "tournament de
 
 `--mute`, `--volume F`, `--no-intro` and `--no-shell-map` are also accepted; `zh-app --help` lists the rest.
 
+#### Playing across two Macs (LAN)
+
+Both Macs need the retail install, a build of this repository and to be on the same subnet (the same Wi-Fi network or switch). On each:
+
+```bash
+cargo run --release -p zh_app --bin zh-app -- --window --lan-name YOURNAME
+```
+
+Then choose Multiplayer, then Network. The first Mac to choose Host makes a game; the other Mac's lobby lists it a moment later (select it and choose Join). Everyone ticks Accept and the host starts. The game uses UDP port 8086 for the lobby and 8088 for the game, as the original does, and finds games by broadcasting to the subnet, so a network that blocks broadcast between clients (a guest Wi-Fi, some "client isolation" settings) will show an empty games list. The address a Mac uses is that of its first active wired or Wi-Fi interface; a VPN or Docker bridge is skipped.
+
+Expect macOS to ask "Do you want the application zh-app to accept incoming network connections?" the first time; choose Allow on both Macs, or the other Mac's packets are dropped silently (Settings, Network, Firewall, Options lets you allow it later). Both Macs must run the same build and the same game data.
+
+To try the same path on a single Mac, start two copies as different instances; they talk over the real interface (the subnet's broadcast and the Mac's own address), with ports of their own:
+
+```bash
+cargo run --release -p zh_app --bin zh-app -- --window --lan-same-host 0 --lan-name One
+cargo run --release -p zh_app --bin zh-app -- --window --lan-same-host 1 --lan-name Two
+```
+
+(`--lan-loopback N` is the variant that never leaves `127.0.0.1`, for tests.) The test `cargo test -p zh_app --test lan_real_interface` runs a host, a join, a start and 400 frames of lockstep that way, and skips with a message on a machine with no active network interface.
+
 ---
 
 ## 1. Project Goals & Two-Stage Roadmap
