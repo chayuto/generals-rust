@@ -15,9 +15,9 @@
 //! drawables are the client's ([`crate::sim::ClientSink::on_rope_create`]); the
 //! state keeps their ids for the save. Guard test: `tests/chinook_drop_sim.rs`.
 //!
-//! Left out: the rotor wash (client random stream and particles); healing at an
-//! airfield (no `ParkingPlaceBehavior` facet, so the airfield is always
-//! forgotten). `getBuildingToNotPathAround` is left to its seam.
+//! Left out: the rotor wash (client random stream and particles).
+//! `getBuildingToNotPathAround` is left to its seam. Healing at an airfield:
+//! `chinook_airfield_heal_sim.rs`.
 //!
 //! The reference's passenger dumping is kept: an order to move and evacuate
 //! always unloads, whether or not anyone asked to get out.
@@ -405,7 +405,7 @@ pub fn do_command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandPar
     use AiCommandType as C;
     let owner = ctx.owner_slot;
     if cfg!(feature = "retail-crc") || !matches!(parms.cmd, C::Evacuate | C::Exit) {
-        chinook(sim, ctx).airfield_for_healing = ObjectId::INVALID;
+        set_airfield_for_healing(sim, ctx, ObjectId::INVALID);
     }
     if !ai_update::is_allowed_to_respond(sim, ctx, parms) {
         return;
@@ -503,7 +503,7 @@ fn get_repaired(
     if !ai_may_act_on(sim, query, ctx.owner_id, depot, source) {
         return;
     }
-    chinook(sim, ctx).airfield_for_healing = depot;
+    set_airfield_for_healing(sim, ctx, depot);
     let slot = sim.find_object(depot);
     let Some(mut pos) = slot
         .and_then(|s| sim.object(s))
@@ -647,12 +647,76 @@ fn share_victim(sim: &mut dyn SimApi, ctx: ModuleContext) {
     }
 }
 
+/// `getPP`: the airfield with this id while it lives, and the first of its
+/// behaviours with a parking place interface (unlike the jet's, a sold airfield
+/// still serves).
+fn get_pp(sim: &dyn SimApi, id: ObjectId) -> Option<ObjectSlot> {
+    let slot = sim.find_object(id)?;
+    let airfield = sim.object(slot)?;
+    if airfield.is_effectively_dead() != FALSE
+        || sim.object_is_kind_of(slot, KindOfType::FsAirfield) == FALSE
+    {
+        return None;
+    }
+    airfield.parking_slot.map(|_| slot)
+}
+
+/// `pp->setHealee(getObject(), add)`.
+fn set_healee(sim: &mut dyn SimApi, ctx: ModuleContext, airfield: ObjectSlot, add: Bool) {
+    let owner = ctx.owner_slot;
+    sim.with_parking_place(airfield, &mut |pp, sim, pctx| {
+        pp.set_healee(sim, pctx, owner, add);
+    });
+}
+
+/// `setAirfieldForHealing`: leaves the old airfield's healing list first.
+fn set_airfield_for_healing(sim: &mut dyn SimApi, ctx: ModuleContext, id: ObjectId) {
+    let old = chinook(sim, ctx).airfield_for_healing;
+    if old != ObjectId::INVALID && old != id {
+        if let Some(airfield) = get_pp(sim, old) {
+            set_healee(sim, ctx, airfield, FALSE);
+        }
+    }
+    chinook(sim, ctx).airfield_for_healing = id;
+}
+
+/// The healing part of `ChinookAIUpdate::update`: landed at the airfield it
+/// heals, and once whole it takes off (and, outside a retail build, heads for
+/// the airfield's rally point).
+fn heal_at_airfield(sim: &mut dyn SimApi, ctx: ModuleContext, waiting: bool) {
+    let airfield_id = chinook(sim, ctx).airfield_for_healing;
+    let Some(airfield) = get_pp(sim, airfield_id) else {
+        set_airfield_for_healing(sim, ctx, ObjectId::INVALID);
+        return;
+    };
+    let owner = ctx.owner_slot;
+    let landed = status(sim, ctx) == LANDED;
+    let healed = landed
+        && (cfg!(feature = "retail-crc") || !waiting)
+        && chinook(sim, ctx).pending.is_none()
+        && sim.object_health(owner) == sim.object_max_health(owner);
+    if !healed {
+        set_healee(sim, ctx, airfield, Bool::from(landed));
+        return;
+    }
+    set_healee(sim, ctx, airfield, FALSE);
+    set_my_state(sim, ctx, s::TAKING_OFF, None, None, CommandSourceType::FromAi);
+    if !cfg!(feature = "retail-crc") {
+        if let Some(rally) = sim.exit_rally_point(airfield) {
+            let mut parms =
+                AiCommandParms::new(AiCommandType::MoveToPosition, CommandSourceType::FromAi);
+            parms.pos = rally;
+            ai_update::execute_command(sim, ctx, &parms);
+        }
+    }
+}
+
 /// `ChinookAIUpdate::update`.
 pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
-    // `getPP` never finds a parking place, see the module's notes.
-    chinook(sim, ctx).airfield_for_healing = ObjectId::INVALID;
-    if sim.object_has_contain(ctx.owner_slot) != FALSE {
-        let waiting = chinook(sim, ctx).passengers_waiting;
+    let has_contain = sim.object_has_contain(ctx.owner_slot) != FALSE;
+    let waiting = has_contain && chinook(sim, ctx).passengers_waiting;
+    heal_at_airfield(sim, ctx, waiting);
+    if has_contain {
         // `SupplyTruckAIUpdate::isIdle`, which is the base's: the held back
         // order and the waiting passengers do not count.
         if ai(sim, ctx).is_base_idle() != FALSE {
@@ -661,7 +725,10 @@ pub fn update(sim: &mut dyn SimApi, ctx: ModuleContext) -> UpdateSleepTime {
                 ai_update::execute_command(sim, ctx, &parms);
             } else if waiting && flight != LANDED {
                 set_my_state(sim, ctx, s::LANDING, None, None, CommandSourceType::FromAi);
-            } else if !waiting && flight == LANDED {
+            } else if !waiting
+                && flight == LANDED
+                && chinook(sim, ctx).airfield_for_healing == ObjectId::INVALID
+            {
                 set_my_state(sim, ctx, s::TAKING_OFF, None, None, CommandSourceType::FromAi);
             }
         }
