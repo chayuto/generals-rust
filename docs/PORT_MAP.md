@@ -369,6 +369,7 @@
 | `zh_app` | `crates/zh_app/src/campaign.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/campaign_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/control_bar_ui.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/end_window_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/general_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/host.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/input_chain.rs` | `implemented` |

@@ -242,8 +242,8 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_client_core/src/frame_scene.rs`
 
-- client: comment: Stand-in for a box without a model: a multiplicative blob the size of its footprint, under the decal pipeline.
 - client: comment: The layers: the terrain (not here, it is the mesh), the roads (`W3DRoadBuffer`), the decal shadows (`W3DProjectedShadowManager`), the objects' models
+- client: comment: Without models loaded at all: a multiplicative blob the size of the footprint, under the decal pipeline, as the stand-in of the box.
 
 ### `crates/zh_client_core/src/fx_nuggets.rs`
 
