@@ -197,6 +197,22 @@ def order_hit(frame, location, internal_dict):
             return False
         ORDER.append("%s owner %d team %d common %d teamTarget %d nextScan %d goal %d %s" % (
             name, *(v.GetValueAsSigned() for v in values), [v.GetError().GetCString() for v in values if v.GetError().Fail()]))
+        if os.environ.get("ZH_HUNT_GOAL_PROBE"):
+            # What `findClosestEnemy`'s filters would ask about the current goal (the
+            # filters themselves are inlined, so no breakpoint sees them).
+            goal = "((Object*)this->m_huntMachine->getGoalObject())"
+            probes = [frame.EvaluateExpression(e) for e in (
+                "(int)%s->getRelationship(%s)" % (owner, goal),
+                "(int)%s->m_team->getRelationship(%s->m_team)" % (owner, goal),
+                "(int)%s->getControllingPlayer()->getRelationship(%s->m_team)" % (owner, goal),
+                "(int)%s->getAbleToAttackSpecificObject((AbleToAttackType)0, %s, (CommandSourceType)2, (WeaponSlotType)-1)" % (owner, goal),
+                "(int)%s->m_privateStatus" % goal, "(int)%s->m_team->m_id" % goal,
+                "(int)%s->m_status.m_bits.test(16)" % goal,
+                "(int)%s->m_status.m_bits.test(17)" % goal,
+                "(int)%s->m_status.m_bits.test(43)" % goal,
+                "(int)%s->isEffectivelyDead()" % goal, "(int)%s->isOffMap()" % owner)]
+            ORDER.append("  goal relation object %d team %d player %d canAttack %d private %d team %d stealthed %d detected %d disguised %d dead %d meOffMap %d %s" % (
+                *(v.GetValueAsSigned() for v in probes), [v.GetError().GetCString()[:120] for v in probes if v.GetError().Fail()]))
         return False
     if name.startswith("AIAttackApproachTargetState::computePath"):
         # The owner, the victim it remembers and the one it has, and the last recompute.
