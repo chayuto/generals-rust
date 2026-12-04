@@ -172,6 +172,8 @@ impl CrateCollideImpl for ConvertToCarBombCrateCollide {
                 .unwrap_or_default();
             sim.trigger_fx_list(fx_name, &pos);
         }
+        // The terrorist's name passes to the car, for the designer's scripts.
+        sim.transfer_object_name(ctx.owner_slot, other);
         let vision = sim.object_vision_range(ctx.owner_slot);
         sim.set_vision_range(other, vision);
         let crate_shroud = sim.object_shroud_clearing_range(ctx.owner_slot);

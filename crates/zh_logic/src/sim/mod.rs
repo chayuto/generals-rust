@@ -2016,6 +2016,12 @@ pub trait SimApi: SimView {
         source: ObjectId,
         victim: ObjectSlot,
     );
+    /// `TheScriptEngine->transferObjectName(from->getName(), to)`: the name of `from`
+    /// (none, nothing happens) passes to `to`. The names live with the script engine,
+    /// outside the simulation, so the pair waits in
+    /// [`SimWorld::transferred_object_names`] and the engine takes it, in order,
+    /// before it next looks at a name.
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot);
     fn defect_object(
         &mut self,
         owner: ObjectSlot,
@@ -9520,6 +9526,13 @@ impl SimApi for SimContext {
         ));
     }
 
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        let ids = (self.world.objects.id_of(from), self.world.objects.id_of(to));
+        if let (Some(from), Some(to)) = ids {
+            self.world.transferred_object_names.push((from, to));
+        }
+    }
+
     fn defect_object(
         &mut self,
         owner: ObjectSlot,
@@ -15394,6 +15407,10 @@ impl SimApi for MockSimApi {
     ) {
         self.ctx
             .trigger_damage_fx(damage_fx_name, damage_type, damage_amount, source, victim);
+    }
+
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        self.ctx.transfer_object_name(from, to);
     }
 
     fn defect_object(

@@ -153,6 +153,9 @@ impl CrateCollideImpl for ConvertToHijackedVehicleCrateCollide {
             sim.ai_idle(other, CommandSourceType::FromAi);
         }
 
+        // The hijacker's name passes to the vehicle, for the designer's scripts.
+        sim.transfer_object_name(ctx.owner_slot, other);
+
         let target_vet = sim.object_veterancy_level(other);
         let jacker_vet = sim.object_veterancy_level(ctx.owner_slot);
         let highest = if target_vet.as_i32() >= jacker_vet.as_i32() {

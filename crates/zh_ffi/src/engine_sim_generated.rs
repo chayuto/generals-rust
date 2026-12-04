@@ -1140,6 +1140,9 @@ impl SimApi for EngineSim<'_> {
     fn trigger_damage_fx( &mut self, damage_fx_name: &str, damage_type: DamageType, damage_amount: Real, source: ObjectId, victim: ObjectSlot, ) {
         not_wired("trigger_damage_fx")
     }
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+        not_wired("transfer_object_name")
+    }
     fn defect_object( &mut self, owner: ObjectSlot, new_team: TeamId, detection_frames: UnsignedInt, with_fx: Bool, ) {
         not_wired("defect_object")
     }

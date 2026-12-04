@@ -40,7 +40,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 14 | Saving what the above would hold | indicator colour, original team name, single use buttons | saved games |
 | 15 | Ported (`golden_garrison_fire_points.rs`, `garrison_fire_sim.rs`): garrison fire points, loaded from the `FIREPOINT` bones per damage state, asked by weapon choice and the attack aim. Left: the `STATION` bones of a non-enclosing garrison. Not exercised by its vectors: retail art (the vectors give both sides the same bones), and a target that only a fire point reaches, which the port's approach test refuses first (not checked against the reference) | `GarrisonContain::loadGarrisonPoints`, `loadStationGarrisonPoints`, `attemptBestFirePointPosition` | any game with garrisoned buildings |
 | 16 | Partly ported (`weapon_queries.rs`, `bridge_attack_points_sim.rs`): the weapon's approach spot and aim at a bridge read the bridge's two attack points (`TerrainLogic::getBridgeAttackPoints`, `terrain/bridge.rs`). Left, where live code asks the seams and a game runs with `NoAiSeams`: the aircraft branch of the approach spot asks `is_aircraft_that_adjusts_destination` (answers false) before `adjustTargetDestination`, which the pathfinder has (`goals.rs`) and nothing calls for it; a group special power asks `canDoSpecialPower` (answers false, so the order never fires), and the destination override, `beginAssault`, `offerTeamTarget` and a jet's sneaky targeting offset are no-ops. A test answers all of them from a tape. | `Weapon::computeApproachTarget`, `AIGroup::groupDoSpecialPower` | air attacks, group special powers |
-| 17 | Partly ported (`script_engine.rs`, `script_action_create.rs`): `ScriptEngine::transferObjectName` for a unit made by script. Left: the callers in code that replaces an object. The object creation list records the pair (`SimWorld::transferred_object_names`) and nothing reads it; rebuild holes, hijack, car bomb, veterancy crates and physics collisions do not record it. A script that names a unit loses the name when the unit is replaced (a pilot ejected from a named vehicle, a rebuild hole). | `ScriptEngine::transferObjectName` | campaign maps |
+| 17 | Ported (`script_engine.rs`, `script_action_create.rs`, `object_name_transfer_sim.rs`): `ScriptEngine::transferObjectName` for a unit made by script and from every caller that replaces an object: the object creation list (an ejected pilot), `RebuildHoleExposeDie`, `RebuildHoleBehavior`, the hijack, car bomb and pilot veterancy crates, and an infantry taking over an unmanned vehicle (`PhysicsBehavior::onCollide`). The simulation records each pair (`SimApi::transfer_object_name`) and the script engine takes them in order before it next looks at a name (its update and the team generic scripts). Not exercised: the crates and the physics takeover in a test of their own, and the custom indicator colour, which the port does not hold (row 14) | `ScriptEngine::transferObjectName` | campaign maps |
 
 Conditions with no port that retail maps use (2 types, 24 uses):
 `CAMERA_MOVEMENT_FINISHED` 14 (`TheTacticalView->isCameraMovementFinished()`) and
@@ -444,10 +444,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 - client: comment: Not modelled: the drawable's poisoned tint (client only).
 
-### `crates/zh_logic/src/modules/behavior/rebuild_hole_behavior.rs`
-
-- state: comment: Not ported: the script engine's `transferObjectName` (the simulation holds no object names).
-
 ### `crates/zh_logic/src/modules/contain/garrison_contain.rs`
 
 - client: comment: Unported subsystems this module touches: - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled, so effect drawabl
@@ -581,7 +577,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/physics_update.rs`
 
-- client: comment: Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only), `TheScriptEngine->transferObjectName` and the AI's side of `proce
+- client: comment: Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only) and the AI's side of `processCollision`.
 
 ### `crates/zh_logic/src/modules/update/production_update.rs`
 
