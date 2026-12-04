@@ -58,6 +58,8 @@ object and the team it is given; `Team::getTeamAsAIGroup` the team, the group an
 model condition it is asked about.
 `Pathfinder::processPathfindQueue` the queue's head, tail and ids; `AI::findClosestEnemy` (with `ZH_ORDER_OBJECT`) the seeker, range and
 qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the attacker and, in an indented line, what the call answers.
+`ZH_ORDER_EXPR=<expr>;<expr>` adds those expressions' values, evaluated in the entered function,
+to each line the generic path writes (`*(unsigned long*)&this->getObject()->m_disabledMask`).
 """
 
 import argparse
@@ -297,6 +299,9 @@ def order_hit(frame, location, internal_dict):
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
+    # `ZH_ORDER_EXPR`: expressions (separated by `;`) evaluated in the entered frame.
+    extra = "".join(" [%s = %s]" % (e, frame.EvaluateExpression(e).GetValue())
+                    for e in os.environ.get("ZH_ORDER_EXPR", "").split(";") if e.strip())
     mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(3))
                         if "locoUpdate_moveTowardsPosition" in (f.GetFunctionName() or "")), None)
     if "putOnSortedOpenList" in name:
@@ -499,7 +504,7 @@ def order_hit(frame, location, internal_dict):
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                      for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
-    ORDER.append(text)
+    ORDER.append(text + extra)
     return False
 
 
