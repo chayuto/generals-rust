@@ -36,6 +36,7 @@
 //! bound and the radius-ring precision follow the retail branches. The golden
 //! vectors cover only the default branches.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use zh_common::math::geometry::{GeometryInfo, GeometryType};
@@ -71,7 +72,7 @@ enum DirtyStatus {
 
 /// The filing state of one registration (`PartitionData`).
 #[derive(Debug, Clone)]
-struct Entry {
+pub(crate) struct Entry {
     dirty: DirtyStatus,
     /// `m_coiArrayCount`. Set at the first filing; geometry cannot change before
     /// then without a re-registration.
@@ -80,6 +81,9 @@ struct Entry {
     touched: Vec<usize>,
     /// `m_lastCell`: the cell under the object's center at its last filing.
     last_cell: Option<usize>,
+    /// `m_doneFlag`: the value of the search counter when a search last reached
+    /// this registration (see [`PartitionGrid::iter_flag`]).
+    pub(crate) done_flag: Cell<Int>,
 }
 
 /// The cell grid of `PartitionManager`.
@@ -102,7 +106,16 @@ pub struct PartitionGrid {
     updated_since_last_reset: bool,
     /// `m_radiusVec`: offsets `(x, y)` by minimum ring distance.
     radius_vec: Vec<Vec<(Int, Int)>>,
+    /// `PartitionCell::m_hiTerrainZ` of each cell, in the order of `cells`; empty until
+    /// `cache_terrain_heights` (`PM_CACHE_TERRAIN_HEIGHT`).
+    terrain_hi: Vec<Real>,
     pub(crate) shroud: Shroud,
+    /// `static Int theIterFlag` of `getClosestObjects`: one counter for every search,
+    /// raised as each begins and read again for each object. A search that runs
+    /// inside another one's filter (a contact weapon's range check against a
+    /// structure, `iteratePotentialCollisions`) raises it under the outer search,
+    /// which then skips every object the inner one reached.
+    pub(crate) iter_flag: Cell<Int>,
 }
 
 impl PartitionGrid {
@@ -137,7 +150,9 @@ impl PartitionGrid {
             contacts: Vec::new(),
             updated_since_last_reset: false,
             radius_vec: Vec::new(),
+            terrain_hi: Vec::new(),
             shroud: Shroud::new(cell_count_x, cell_count_y),
+            iter_flag: Cell::new(1),
         };
         grid.calc_radius_vec();
         grid
@@ -159,6 +174,7 @@ impl PartitionGrid {
                 capacity: None,
                 touched: Vec::new(),
                 last_cell: None,
+                done_flag: Cell::new(0),
             },
         );
         self.module_list.push(id);
@@ -582,6 +598,25 @@ impl PartitionGrid {
     // ------------------------------------------------------------------
 
     /// The effective cell size (at least 1).
+    /// `PartitionManager::init`'s `calcHeights` for every cell: the highest ground of each,
+    /// kept as the reference keeps it, so later changes to the terrain are not seen.
+    pub fn cache_terrain_heights(&mut self, terrain: &dyn crate::object::thing::ThingTerrainAccess) {
+        let mut hi = vec![0.0; self.cells.len()];
+        for y in 0..self.cell_count_y {
+            for x in 0..self.cell_count_x {
+                if let Some(index) = self.cell_index(x, y) {
+                    hi[index] = crate::spatial::terrain::cell_highest_ground(self, terrain, x, y);
+                }
+            }
+        }
+        self.terrain_hi = hi;
+    }
+
+    /// `PartitionCell::getHiTerrain`, once `cache_terrain_heights` has run.
+    pub fn cached_terrain_hi(&self, index: usize) -> Option<Real> {
+        self.terrain_hi.get(index).copied()
+    }
+
     pub fn cell_size(&self) -> Real {
         self.cell_size
     }
@@ -622,6 +657,11 @@ impl PartitionGrid {
     }
 
     /// The objects of a cell in list order (head first).
+    /// The registration of `id` (its `PartitionData`).
+    pub(crate) fn entry(&self, id: ObjectId) -> Option<&Entry> {
+        self.entries.get(&id)
+    }
+
     pub fn cell_objects(&self, index: usize) -> impl Iterator<Item = ObjectId> + '_ {
         self.cells
             .get(index)
@@ -785,7 +825,7 @@ impl PartitionGrid {
             let touched = (0..t)
                 .map(|_| r.i32().and_then(|v| usize::try_from(v).ok()))
                 .collect::<Option<Vec<_>>>()?;
-            entries.insert(id, Entry { dirty, capacity, touched, last_cell });
+            entries.insert(id, Entry { dirty, capacity, touched, last_cell, done_flag: Cell::new(0) });
         }
         // The same objects must be registered.
         if entries.len() != self.entries.len() || !entries.keys().all(|id| self.entries.contains_key(id)) {

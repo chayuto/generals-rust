@@ -3835,6 +3835,7 @@ impl SimContext {
         self.world.partition.store_fogged_cells(&mut store, FALSE);
         self.world.map_extent_hi = extent.hi;
         self.world.partition = PartitionGrid::new(cell_size, extent);
+        self.world.partition.cache_terrain_heights(self.terrain.as_ref());
         self.world.partition.restore_fogged_cells(&store, FALSE);
 
         for &slot in &slots {
@@ -13021,6 +13022,7 @@ impl SimApi for SimContext {
         self.world
             .selected_objects
             .push((id, create_new, player_mask, local));
+        crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
     }
 
     fn ai_get_healed(
