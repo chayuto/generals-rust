@@ -782,6 +782,33 @@ impl<'a> Program<'a> {
         }
     }
 
+    /// Starts one mission of a campaign as the menus do after the difficulty is chosen: the
+    /// campaign and mission become current and `StartCampaign` runs (the briefing comes up, or
+    /// the match starts at once for a challenge, played as the general whose campaign it is).
+    /// Returns false when the campaign or the mission is not in the INI files.
+    pub fn start_campaign_mission(
+        &mut self,
+        campaign: &str,
+        mission: &str,
+        difficulty: crate::campaign::Difficulty,
+    ) -> bool {
+        let data = &mut self.shell.data;
+        data.campaign.set_campaign_and_mission(campaign, mission);
+        data.campaign.difficulty = difficulty;
+        if let Some(g) = data
+            .generals
+            .iter()
+            .find(|g| g.persona.str_campaign.eq_ignore_ascii_case(campaign))
+        {
+            data.campaign.challenge_template = g.template;
+        }
+        if data.campaign.current_mission().is_none() {
+            return false;
+        }
+        self.begin_campaign_mission(false);
+        true
+    }
+
     /// Counts the briefing down once it is the top screen, and starts the mission after it.
     fn tick_briefing(&mut self, dt: f32) {
         let Some(left) = self.briefing_wait else {
@@ -916,6 +943,27 @@ impl<'a> Program<'a> {
                 .ui
                 .push(zh_logic::scripts::script_engine::ScriptUiCommand::SetVictorious(victorious));
             scripts.exit_requested = true;
+        }
+    }
+
+    /// Test hook: what the scripts' `VICTORY` or `DEFEAT` action does, short of the mission
+    /// actually being decided: the windows close, the input locks, the message is asked for and
+    /// the end game timer starts, so the mission exits when the timer runs out
+    /// (`ScriptActions::doVictory`, `ScriptEngine::update`).
+    pub fn force_script_victory(&mut self, victorious: bool) {
+        use zh_logic::scripts::script_engine::ScriptUiCommand as C;
+        if let Some(game) = self.game.as_mut() {
+            // A message box that holds the game (the tutorial's) is answered first, as a player
+            // would: the logic, and so the end game timer, stands still while it is up.
+            if let Some(bar) = game.control_bar.as_mut() {
+                bar.close_popup();
+            }
+            let scripts = &mut game.logic.session.state.scripts;
+            scripts.ui.push(C::CloseWindows);
+            scripts.ui.push(C::DisableInput);
+            scripts.ui.push(if victorious { C::ShowVictory } else { C::ShowDefeat });
+            scripts.ui.push(C::SetVictorious(victorious));
+            scripts.engine.start_end_game_timer();
         }
     }
 
