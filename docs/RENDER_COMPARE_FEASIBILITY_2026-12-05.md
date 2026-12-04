@@ -325,3 +325,74 @@ Nothing here was run, so each of these needs checking in the probe:
 - `-noFPSLimit` also uncaps the logic rate in a non-headless replay.
 - The screenshot file name and directory on macOS (the backslash path).
 - `MSG_SET_REPLAY_CAMERA` is present in the replay corpus.
+
+## 9. Results of the first runs (2026-12-05, option A)
+
+The owner approved option A only (`AGENTS.md` section 3 rule 5 carries the exception). The
+harness is `tests/cpp_harness/gen_render_ref.py`; the port side is `render_replay` with
+`ZH_CAMERA_FILE`. Images stayed in scratch and were deleted; only numbers are recorded here.
+
+### Probe
+
+- `SDL_VIDEODRIVER=offscreen` works with the stock binary and no rebuild. DXVK 2.6.0 makes its
+  swapchain on the headless surface: `VK_FORMAT_B8G8R8A8_SRGB`, `IMMEDIATE`, 1024 x 768,
+  3 images. No Vulkan or DXVK error; `SDL_SetWindowPosition ... not supported` is harmless.
+- No window, no Dock icon and no focus change: the list of non-background processes was the
+  same before, during and after every run. The harness checks it every 2 s and kills its own
+  lldb session if a new app appears.
+- A run to frame 150 takes about 15 s of wall time.
+- `-win -xres 1024 -yres 768` draws the tactical view into the top **1024 x 614** of the back
+  buffer (`m_height` = 614, view plane aspect 5:3); the bottom 154 rows are the control bar's
+  place. Taking the shot at the entry of `W3DInGameUI::draw` gives the world with no UI.
+- The screenshot lands as `<user data>/Screenshots\sshot_*.png` (the literal backslash), found
+  by a glob.
+- Two runs of the same frame and camera differ in 6 pixels of 786,432 (an animated light).
+- The options file is `Options_Instance02.ini` on this machine (instance 2), so the harness
+  writes the same scratch options to every instance's file. Cloud shadows, light map and other
+  LOD settings follow the `StaticGameLOD` preset; `UseCloudMap` is read only with
+  `StaticGameLOD = Custom`.
+
+### First comparison: `macos_2p_vanilla_map.rep`, frame 150
+
+Camera pinned with `set3DCameraLookAt` from (60, 2250, 330) towards (60, 2680, 0): only hills and
+flat ground, no objects. The port drew with `ZH_NO_OBJECTS=1` and the reference's transform, view
+plane, near (10) and far (835) clip. Error is the mean absolute channel difference (0-255),
+"over" the share of pixels whose error is over 24.
+
+| Reference | Whole 1024 x 614 view: error / over | Interior with terrain on both sides: error / over | Interior mean brightness, reference / port |
+|---|---|---|---|
+| High preset (cloud shadows on) | 55.3 / 71.8 % | 20-30 per region | 0.86 |
+| `StaticGameLOD = Custom`, no cloud shadows | 48.7 / 54.6 % | 15.1 / 17.5 % | 0.925 |
+
+With the cloud shadows off and the port scaled by 0.925 the interior error is 13.0; over 8 x 8
+pixel blocks it is 5.1. Shifting the port by one pixel does not help (best at no shift), so the
+geometry lines up. The default camera of the same frame, with the supply depot and the port's
+models, gives 40.2 / 60.3 %.
+
+### Visible differences, with likely causes
+
+1. **Map border.** The reference is black outside the playable area, with a soft edge about
+   50 px wide; the port draws the border cells' terrain. Likely the permanent shroud of the
+   area outside the map boundary (the shroud texture's border), which `render_replay` without
+   `--player` does not draw. This is most of the whole-frame error (the left and top regions are
+   at 80-100).
+2. **Cloud shadows.** The High preset draws moving cloud shadows (`m_useCloudMap`, the cloud
+   texture as a second terrain pass); the port has none. They darken the reference by about
+   14 % on average.
+3. **Overall brightness.** Without clouds the port is still about 7.5 % brighter. Candidates:
+   the light map (`m_useLightMap`, a noise texture multiplied over the terrain), the terrain
+   lighting (ambient and diffuse from the map's time of day), or the sRGB swapchain format on
+   the reference side (the back buffer it reads is `A8R8G8B8`, so likely not).
+4. **Texture detail.** The remaining error is high-frequency: crack lines and grain differ at
+   the pixel level, not in position. Likely texture filtering and mip selection (the reference's
+   `TextureFilter` default is bilinear) and the D3D9 half-pixel offset.
+5. **Objects (default camera).** The depot is in the same place and size. The light tower shows
+   a white light cone in the port where the reference shows a small red light. Shadows of the
+   poles and crates fall the same way on both.
+
+### Not yet
+
+- Option flags for the light map and the time of day, to split item 3.
+- A port-side border shroud to remove item 1, then a whole-frame number that means something.
+- Water, roads and shadows views (other maps or frames), and the default-camera comparison
+  with the reference's own camera per frame.
