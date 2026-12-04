@@ -81,6 +81,9 @@ pub enum ClientEvent {
     /// `on_special_ability_feedback` with `AbilityFeedback::CaptureFlash`: `SpecialAbilityUpdate`
     /// of `source` flashes the building it captures in the user's colour and ticks.
     CaptureFlash { source: ObjectId, target: ObjectId },
+    /// `on_special_ability_feedback` with an `Eva*` line: `TheEva->setShouldPlay`, by its
+    /// `Eva.ini` event name.
+    Eva(&'static str),
 }
 
 /// A [`zh_logic::sim::WaveGuideEvent`] kept past the call.
@@ -133,12 +136,17 @@ impl ClientSink for EventSink {
         feedback: &zh_logic::modules::update::special_ability_update::AbilityFeedback<'_>,
     ) {
         use zh_logic::modules::update::special_ability_update::AbilityFeedback as A;
-        // The rest of the ability's feedback (sounds, EVA, texts) is not the client's yet.
-        if let A::CaptureFlash(target) = feedback {
-            self.push(ClientEvent::CaptureFlash {
+        // The rest of the ability's feedback (sounds, texts) is not the client's yet; the
+        // infiltration's message and sound are the radar's (`RadarFeedback`).
+        match feedback {
+            A::CaptureFlash(target) => self.push(ClientEvent::CaptureFlash {
                 source,
                 target: *target,
-            });
+            }),
+            A::EvaBuildingBeingStolen => self.push(ClientEvent::Eva("BUILDINGBEINGSTOLEN")),
+            A::EvaBuildingStolen => self.push(ClientEvent::Eva("BUILDINGSTOLEN")),
+            A::EvaCashStolen => self.push(ClientEvent::Eva("CASHSTOLEN")),
+            _ => {}
         }
     }
 
@@ -299,6 +307,9 @@ pub struct LiveEffects {
     /// A wave reached the end of its path: the radar's terrain is to be read again
     /// (`TheRadar->refreshTerrain`). The app takes it with `std::mem::take`.
     pub radar_refresh: bool,
+    /// The announcer's lines the logic asked for (`TheEva->setShouldPlay`) since the app last
+    /// took them with `std::mem::take`.
+    pub eva: Vec<&'static str>,
     /// The drawables the logic asked to flash (`Drawable::flashAsSelected`), until the app takes
     /// them with `std::mem::take`.
     pub flashes: Vec<(ObjectId, Option<[Real; 3]>)>,
@@ -446,6 +457,7 @@ impl LiveEffects {
             flood: crate::flood_water::FloodWater::default(),
             wave_sprays: BTreeMap::new(),
             radar_refresh: false,
+            eva: Vec::new(),
             flashes: Vec::new(),
             capture_flashes: Vec::new(),
         }
@@ -474,6 +486,7 @@ impl LiveEffects {
         self.flood = crate::flood_water::FloodWater::default();
         self.wave_sprays.clear();
         self.radar_refresh = false;
+        self.eva.clear();
     }
 
     /// One system of `name` made now, at `position` (world, or the guide's local space when
@@ -618,6 +631,7 @@ impl LiveEffects {
                     ClientEvent::CaptureFlash { source, target } => {
                         self.capture_flashes.push((source, target))
                     }
+                    ClientEvent::Eva(message) => self.eva.push(message),
                     ClientEvent::WeaponFire { .. } => {}
                 }
                 continue;
@@ -929,10 +943,13 @@ mod tests {
         sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::EvaCashStolen);
         assert_eq!(
             queue.drain(),
-            vec![ClientEvent::CaptureFlash {
-                source: ObjectId(3),
-                target: ObjectId(9)
-            }]
+            vec![
+                ClientEvent::CaptureFlash {
+                    source: ObjectId(3),
+                    target: ObjectId(9)
+                },
+                ClientEvent::Eva("CASHSTOLEN"),
+            ]
         );
     }
 

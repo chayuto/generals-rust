@@ -106,6 +106,10 @@ impl CrateCollideImpl for SabotageSuperweaponCrateCollide {
             return FALSE;
         }
         sim.radar_event(RadarEventCall::Infiltration(other));
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "BUILDINGSABOTAGED",
+        });
         self.base
             .do_sabotage_feedback_fx(sim, ctx, other, SabotageVictimType::Superweapon);
         sim.reset_special_power_timer(other, 0);

@@ -642,7 +642,7 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_logic/src/modules/update/production_update.rs`
 
-- client: comment: Not modelled, none of which reaches saved state or the logic PRNG: the voice and research sounds, the Eva message, the "upgrade complete" text and rad
+- client: comment: Not modelled, none of which reaches saved state or the logic PRNG: the voice sounds and `ControlBar::markUIDirty`.
 
 ### `crates/zh_logic/src/modules/update/stealth_detector_update.rs`
 

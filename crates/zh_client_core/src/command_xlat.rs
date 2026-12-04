@@ -203,6 +203,9 @@ pub trait CommandHost {
     fn toggle_player_observer(&mut self) -> bool {
         false
     }
+    /// `MSG_META_VIEW_LAST_RADAR_EVENT`: `TheTacticalView->userLookAt` the place of
+    /// `TheRadar->getLastEventLoc`, when there is one. The radar's events are the host's.
+    fn view_last_radar_event(&mut self) {}
     /// `TheGameClient->findDrawableByID(id)` and the position of the drawable.
     fn command_object_position(&self, _target: ObjectId) -> Coord3D {
         Coord3D::default()
@@ -923,6 +926,11 @@ impl ClientTranslator for CommandTranslator {
                 if ctx.host.toggle_player_observer() {
                     return DestroyMessage;
                 }
+            }
+            // "You don't need radar for the space bar. That's silly."
+            T::MsgMetaViewLastRadarEvent => {
+                ctx.host.view_last_radar_event();
+                return DestroyMessage;
             }
             T::MsgMetaBeginForcemove => ctx.host.ui_set_force_move_mode(true),
             T::MsgMetaEndForcemove => ctx.host.ui_set_force_move_mode(false),

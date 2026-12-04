@@ -376,6 +376,28 @@ impl Radar {
         (ul, lr)
     }
 
+    /// `W3DRadar::drawHeroIcon`: the rectangle (left, top, right, bottom, in pixels) the hero
+    /// reticle of `icon` pixels covers for an object at `pos`, over the map's picture whose upper
+    /// left corner is `ul` and whose size is `size`. `radarToPixel` turns the cell into a pixel (the
+    /// y axis upside down), and the icon is centred on it, one pixel to the right.
+    pub fn hero_icon_rect(
+        &self,
+        pos: &Coord3D,
+        ul: ICoord2D,
+        size: ICoord2D,
+        icon: ICoord2D,
+    ) -> [Int; 4] {
+        let cell_x = (pos.x / (self.map_extent.width() / RADAR_CELL_WIDTH as Real)) as Int;
+        let cell_y = (pos.y / (self.map_extent.height() / RADAR_CELL_HEIGHT as Real)) as Int;
+        // `radarToPixel` adds the corner to the float before it truncates.
+        let x = ((cell_x.wrapping_mul(size.x)) as f32 / RADAR_CELL_WIDTH as f32 + ul.x as f32) as Int;
+        let y = ((RADAR_CELL_HEIGHT as f32 - 1.0 - cell_y as f32) * size.y as f32
+            / RADAR_CELL_HEIGHT as f32
+            + ul.y as f32) as Int;
+        let (x, y) = (x - (icon.x / 2 - 1), y - icon.y / 2);
+        [x, y, x + icon.x, y + icon.y]
+    }
+
     /// `Radar::localPixelToRadar`: a pixel of the radar window (`size`) to the logical radar
     /// cell; `None` outside the map's picture.
     pub fn local_pixel_to_radar(&self, pixel: ICoord2D, size: ICoord2D) -> Option<ICoord2D> {
@@ -488,6 +510,12 @@ impl Radar {
         if self.next_free_event >= MAX_RADAR_EVENTS {
             self.next_free_event = 0;
         }
+    }
+
+    /// The create frame and place of the last event, for [`newest_event_loc`].
+    pub fn last_event(&self) -> Option<(UnsignedInt, Coord3D)> {
+        self.last_event
+            .map(|i| (self.events[i].create_frame, self.events[i].world_loc))
     }
 
     /// `Radar::getLastEventLoc`.
@@ -744,4 +772,195 @@ impl Radar {
         color.green = (color.green + (target.green - color.green) * t).clamp(0.0, 1.0);
         color.blue = (color.blue + (target.blue - color.blue) * t).clamp(0.0, 1.0);
     }
+}
+
+// ------------------------------------------------------------------ what the logic's events tell
+
+/// What a radar event tells the player beside its marker: the in game message, the sound and the
+/// announcer's line (`Radar::tryUnderAttackEvent`, `tryInfiltrationEvent`, and `drawEvents`'s
+/// `RadarEvent` sound).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RadarReaction {
+    /// `tryUnderAttackEvent` made an event.
+    UnderAttack(UnderAttackReaction),
+    /// `tryInfiltrationEvent` made an event.
+    Infiltration,
+    /// `W3DRadar::drawEvents` plays `RadarEvent` the first time it draws an event.
+    EventDrawn,
+    /// `StealthDetectorUpdate` revealed an enemy to the local player: the discovered sound,
+    /// `MESSAGE:StealthDiscovered` and the unit's `EnemyDetectionEvaEvent`.
+    StealthDiscovered { eva: Option<&'static str> },
+    /// An enemy detector revealed the local player's unit: the neutralized sound,
+    /// `MESSAGE:StealthNeutralized` and the unit's `OwnDetectionEvaEvent`.
+    StealthNeutralized { eva: Option<&'static str> },
+}
+
+impl RadarReaction {
+    /// The `TheInGameUI->message` label of the reaction.
+    pub fn message(&self) -> Option<&'static str> {
+        match self {
+            RadarReaction::UnderAttack(UnderAttackReaction::None) => None,
+            RadarReaction::UnderAttack(UnderAttackReaction::Unit { harvester: true }) => {
+                Some("RADAR:HarvesterUnderAttack")
+            }
+            RadarReaction::UnderAttack(UnderAttackReaction::Unit { harvester: false }) => {
+                Some("RADAR:UnitUnderAttack")
+            }
+            RadarReaction::UnderAttack(UnderAttackReaction::Structure { .. }) => {
+                Some("RADAR:StructureUnderAttack")
+            }
+            RadarReaction::UnderAttack(UnderAttackReaction::Other) => Some("RADAR:UnderAttack"),
+            RadarReaction::Infiltration => Some("RADAR:Infiltration"),
+            RadarReaction::EventDrawn => None,
+            RadarReaction::StealthDiscovered { .. } => Some("MESSAGE:StealthDiscovered"),
+            RadarReaction::StealthNeutralized { .. } => Some("MESSAGE:StealthNeutralized"),
+        }
+    }
+
+    /// The announcer's `Eva.ini` event (`TheEva->setShouldPlay`) of the reaction.
+    pub fn eva(&self) -> Option<&'static str> {
+        match self {
+            RadarReaction::UnderAttack(UnderAttackReaction::Structure { eva_base: true, .. }) => {
+                Some("BASEUNDERATTACK")
+            }
+            RadarReaction::UnderAttack(UnderAttackReaction::Structure {
+                eva_ally: true, ..
+            }) => Some("ALLYUNDERATTACK"),
+            RadarReaction::StealthDiscovered { eva } | RadarReaction::StealthNeutralized { eva } => *eva,
+            _ => None,
+        }
+    }
+}
+
+impl From<zh_logic::sim::UnderAttackKind> for UnderAttackReaction {
+    fn from(kind: zh_logic::sim::UnderAttackKind) -> Self {
+        use zh_logic::sim::UnderAttackKind as K;
+        match kind {
+            K::Unit { harvester } => UnderAttackReaction::Unit { harvester },
+            K::Structure { eva_base, eva_ally } => {
+                UnderAttackReaction::Structure { eva_base, eva_ally }
+            }
+            K::Other => UnderAttackReaction::Other,
+        }
+    }
+}
+
+/// A radar event the logic raised, as the client draws it (the same list `W3DRadar` walks).
+pub fn event_from_logic(e: &zh_logic::player::radar::RadarEvent) -> RadarEvent {
+    let color = |c: zh_common::math::RGBAColorInt| RgbaInt {
+        red: c.red as Int,
+        green: c.green as Int,
+        blue: c.blue as Int,
+        alpha: c.alpha as Int,
+    };
+    use zh_logic::player::radar::RadarEventType as L;
+    RadarEvent {
+        kind: match e.event_type {
+            L::Invalid => RadarEventType::Invalid,
+            L::Construction => RadarEventType::Construction,
+            L::Upgrade => RadarEventType::Upgrade,
+            L::UnderAttack => RadarEventType::UnderAttack,
+            L::Information => RadarEventType::Information,
+            L::BeaconPulse => RadarEventType::BeaconPulse,
+            L::Infiltration => RadarEventType::Infiltration,
+            L::BattlePlan => RadarEventType::BattlePlan,
+            L::StealthDiscovered => RadarEventType::StealthDiscovered,
+            L::StealthNeutralized => RadarEventType::StealthNeutralized,
+            L::Fake => RadarEventType::Fake,
+        },
+        active: e.active != 0,
+        create_frame: e.create_frame,
+        die_frame: e.die_frame,
+        fade_frame: e.fade_frame,
+        color1: color(e.color1),
+        color2: color(e.color2),
+        world_loc: e.world_loc,
+        radar_loc: e.radar_loc,
+        sound_played: e.sound_played != 0,
+    }
+}
+
+/// The place of the newer of two last events (`Radar::getLastEventLoc` of one list; the logic's
+/// and the client's events are two lists here, each with its last event's create frame and
+/// place). The client's wins a tie.
+pub fn newest_event_loc(
+    logic: Option<(UnsignedInt, Coord3D)>,
+    client: Option<(UnsignedInt, Coord3D)>,
+) -> Option<Coord3D> {
+    match (logic, client) {
+        (Some(l), Some(c)) => Some(if l.0 > c.0 { l.1 } else { c.1 }),
+        (Some(l), None) => Some(l.1),
+        (None, Some(c)) => Some(c.1),
+        (None, None) => None,
+    }
+}
+
+/// One line of an event's marker, in pixels, with its colour (RGBA bytes) at each end
+/// (`TheDisplay->drawLine(start, end, 1, startColor, endColor)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventLine {
+    pub from: ICoord2D,
+    pub to: ICoord2D,
+    pub from_color: [u8; 4],
+    pub to_color: [u8; 4],
+}
+
+/// `W3DRadar::drawSingleGenericEvent` and `drawSingleBeaconEvent`: the three sides of the
+/// triangle an event is drawn as at logic frame `frame`, in a radar area whose upper left pixel is
+/// `ul` and whose size is `size` (`radarToPixel`). The triangle is largest when the event is new,
+/// shrinks to a least size over one and a half seconds and turns as it does (the other way for a
+/// beacon, which is a tenth of the size); its colours fade to nothing over the last half second.
+/// `None` for an event that is not drawn (inactive, or the fake one).
+pub fn event_marker(
+    e: &RadarEvent,
+    frame: UnsignedInt,
+    ul: ICoord2D,
+    size: ICoord2D,
+) -> Option<[EventLine; 3]> {
+    use zh_common::math::{gm_cosf, gm_sinf, PI};
+    if !e.active || e.kind == RadarEventType::Fake || e.kind == RadarEventType::Invalid {
+        return None;
+    }
+    let beacon = e.kind == RadarEventType::BeaconPulse;
+    let width = size.x as Real;
+    let max_event_size = if beacon { width / 10.0 } else { width / 2.0 };
+    let min_event_size = 6;
+    let time_to_small = FPS as Real * 1.5;
+    let total_angles_to_spin = 2.0 * PI;
+    let frame_diff = frame.wrapping_sub(e.create_frame) as Real;
+    let event_size = ((max_event_size * (1.0 - frame_diff / time_to_small)) as Int)
+        .max(min_event_size) as Real;
+    let spin = total_angles_to_spin * (frame_diff / time_to_small);
+    let add_angle = if beacon { -spin } else { spin };
+    let corner = |angle: Real| ICoord2D {
+        x: ((gm_cosf(angle) * event_size) + e.radar_loc.x as Real) as Int,
+        y: ((gm_sinf(angle) * event_size) + e.radar_loc.y as Real) as Int,
+    };
+    let to_pixel = |p: ICoord2D| ICoord2D {
+        x: ((p.x as Real * size.x as Real / RADAR_CELL_WIDTH as Real) + ul.x as Real) as Int,
+        y: (((RADAR_CELL_HEIGHT as Real - 1.0 - p.y as Real) * size.y as Real
+            / RADAR_CELL_HEIGHT as Real)
+            + ul.y as Real) as Int,
+    };
+    let tri = [
+        to_pixel(corner(0.0 - add_angle)),
+        to_pixel(corner(2.0 * PI / 3.0 - add_angle)),
+        to_pixel(corner(-2.0 * PI / 3.0 - add_angle)),
+    ];
+    let fade = |c: RgbaInt| -> [u8; 4] {
+        let mut a = c.alpha as Real;
+        if frame > e.fade_frame {
+            let span = e.die_frame.wrapping_sub(e.fade_frame).max(1) as Real;
+            a *= 1.0 - frame.wrapping_sub(e.fade_frame) as Real / span;
+        }
+        [c.red as u8, c.green as u8, c.blue as u8, a.clamp(0.0, 255.0) as u8]
+    };
+    let (start, end) = (fade(e.color1), fade(e.color2));
+    let line = |from: ICoord2D, to: ICoord2D| EventLine {
+        from,
+        to,
+        from_color: start,
+        to_color: end,
+    };
+    Some([line(tri[0], tri[1]), line(tri[1], tri[2]), line(tri[2], tri[0])])
 }

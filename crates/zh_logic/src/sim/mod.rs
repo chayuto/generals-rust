@@ -16,7 +16,8 @@ mod player_update;
 mod production;
 mod radar_objects;
 pub use radar_objects::{
-    create_event_at as radar_create_event_at, is_locally_controlled, RadarEventCall,
+    create_event_at as radar_create_event_at, is_locally_controlled, RadarEventCall, RadarFeedback,
+    UnderAttackKind,
 };
 pub mod relations;
 mod script_queries;
@@ -3198,6 +3199,9 @@ pub struct SimWorld {
     /// What `GameLogic::onPlaceBeacon` tells the client, in order, until the client takes it.
     /// In no CRC.
     pub beacon_events: Vec<BeaconEvent>,
+    /// What the radar's callers tell the player beside an event (message, sound, EVA line), in
+    /// order, until the client has read the frame. In no CRC and no save.
+    pub radar_feedback: Vec<radar_objects::RadarFeedback>,
     /// `(player, structure_id)` structures completed synchronously during step 10.
     pub pending_structures_produced: Vec<(Int, ObjectId)>,
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
@@ -3344,6 +3348,7 @@ impl SimWorld {
             drawable_captions: BTreeMap::new(),
             hidden_beacons: BTreeSet::new(),
             beacon_events: Vec::new(),
+            radar_feedback: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
             refused_dispatches: BTreeMap::new(),

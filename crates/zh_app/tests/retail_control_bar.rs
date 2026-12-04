@@ -1618,3 +1618,87 @@ fn the_promotions_window_and_shortcut_bar_draw_over_the_frame() {
         std::fs::write(path, png(1280, 720, &open)).unwrap();
     }
 }
+
+#[test]
+fn a_radar_event_the_logic_raised_is_drawn_with_its_message_and_the_space_bar_looks_at_it() {
+    use zh_client_core::radar::{RadarReaction, UnderAttackReaction};
+    use zh_logic::sim::{RadarEventCall, SimApi};
+    let Some(renderer) = zh_render::Renderer::new() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let Some(mut app) = start_sized(1280, 720, true) else {
+        return;
+    };
+    tick(&mut app, 60);
+    give_radar(&mut app);
+    tick(&mut app, 2);
+    let window = app.control_bar.as_ref().unwrap().radar_rect().unwrap();
+    let red_pixels = |img: &[u8]| {
+        let mut n = 0;
+        for y in window.1..window.1 + window.3 {
+            for x in window.0..window.0 + window.2 {
+                let i = ((y * 1280 + x) * 4) as usize;
+                if img[i] > 200 && img[i + 1] < 80 && img[i + 2] < 80 {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let before = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+
+    // The logic's under attack call for one of the player's own objects.
+    let player = app.local_player;
+    let victim = objects_of(&app.logic.session.state.sim, player)[0];
+    let at = position(&app.logic.session.state.sim, victim);
+    {
+        let sim = &mut app.logic.session.state.sim;
+        let slot = sim.world.objects.slot_by_id(victim).expect("the object");
+        assert_eq!(
+            sim.radar_event(RadarEventCall::UnderAttack(slot)),
+            zh_common::types::TRUE
+        );
+        assert_eq!(sim.world.radar_feedback.len(), 1);
+    }
+    tick(&mut app, 1);
+    // The client took the logic's event and the message and sound that go with it.
+    let radar = app.radar.as_ref().unwrap();
+    assert!(
+        radar.reactions.iter().any(|(r, p)| {
+            matches!(r, RadarReaction::UnderAttack(k) if *k != UnderAttackReaction::None)
+                && dist2d(*p, at) < 1.0
+        }),
+        "reactions: {:?}",
+        radar.reactions
+    );
+    assert!(
+        radar.reactions.iter().any(|(r, _)| *r == RadarReaction::EventDrawn),
+        "the first drawing of an event plays RadarEvent"
+    );
+    let after = zh_app::render::draw(&mut app, &renderer, 1280, 720).unwrap();
+    assert!(
+        red_pixels(&after) > red_pixels(&before) + 5,
+        "the event marker is red: {} against {}",
+        red_pixels(&after),
+        red_pixels(&before)
+    );
+    if let Ok(path) = std::env::var("ZH_BAR_PNG") {
+        std::fs::write(path, png(1280, 720, &after)).unwrap();
+    }
+
+    // The space bar: the camera goes back to the event from wherever it is.
+    let here = app.view.pos;
+    app.view
+        .look_at(Coord3D::new(here.x + 600.0, here.y + 600.0, here.z));
+    let away = app.view.pos;
+    assert!(dist2d(away, at) > 300.0);
+    app.input(InputEvent::KeyDown(zh_client_core::input::KEY_SPACE));
+    app.input(InputEvent::KeyUp(zh_client_core::input::KEY_SPACE));
+    tick(&mut app, 2);
+    assert!(
+        dist2d(app.view.pos, at) < 5.0,
+        "the camera is at {:?}, the event at {at:?}",
+        app.view.pos
+    );
+}
