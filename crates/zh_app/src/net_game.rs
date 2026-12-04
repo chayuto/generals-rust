@@ -396,6 +396,14 @@ impl<L: NetInner> Logic for NetLogic<L> {
         self.inner.sim()
     }
 
+    fn drain_client_events(&mut self) {
+        self.inner.drain_client_events();
+    }
+
+    fn map_bytes(&self) -> Option<&[u8]> {
+        self.inner.map_bytes()
+    }
+
     fn is_replay(&self) -> bool {
         false
     }

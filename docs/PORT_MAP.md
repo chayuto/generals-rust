@@ -496,6 +496,7 @@
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/math/gamemath.rs` | `implemented` |
+| `zh_common` | `crates/zh_common/src/retail_gate.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/types.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/armor_upgrade.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/default_production_exit.rs` | `implemented` |
@@ -580,6 +581,7 @@
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/scripts/script_world_actions.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/bridges.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/client_events.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/kill_scoring.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/load_support.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |

@@ -414,6 +414,31 @@ impl LiveEffects {
         }
     }
 
+    /// The logic's event logs were drained after this frame (`SimWorld::drain_client_events`):
+    /// they start empty again, so the cursors into them start at 0.
+    pub fn events_drained(&mut self) {
+        self.fx_cursor = 0;
+        self.damage_cursor = 0;
+    }
+
+    /// A different game replaces the one these effects followed (a saved game was loaded): every
+    /// system, particle, tracer, scorch, pending sound and flood is dropped, and the cursors into
+    /// the logic's logs start at 0, so the new game's first effects are played. The templates,
+    /// the FX lists and the event queue stay.
+    pub fn reset_for_new_game(&mut self) {
+        self.particles.reset();
+        self.events.drain();
+        self.events_drained();
+        self.tracked.clear();
+        self.tracers.clear();
+        self.scorches = Scorches::default();
+        self.sounds.clear();
+        self.last_fx = None;
+        self.flood = crate::flood_water::FloodWater::default();
+        self.wave_sprays.clear();
+        self.radar_refresh = false;
+    }
+
     /// One system of `name` made now, at `position` (world, or the guide's local space when
     /// attached to it).
     fn wave_system(
@@ -824,6 +849,63 @@ mod tests {
                 ("fire02".to_owned(), "FireSmall".to_owned())
             ]
         );
+    }
+
+    /// Effects that follow a game, with one empty FX list `FX_A`, and a sim that triggered it
+    /// `n` times.
+    fn effects_and_sim(n: usize) -> (LiveEffects, SimContext) {
+        let mut lists = BTreeMap::new();
+        lists.insert("FX_A".to_owned(), FxList::default());
+        let effects = LiveEffects::new(
+            &BTreeMap::new(),
+            &lists,
+            ParticleSettings::default(),
+            EventQueue::new(),
+        );
+        (effects, sim_with_fx(n))
+    }
+
+    fn sim_with_fx(n: usize) -> SimContext {
+        use zh_logic::sim::SimApi;
+        let mut sim = SimContext::default();
+        for _ in 0..n {
+            sim.trigger_fx_list("FX_A", &Coord3D::new(1.0, 2.0, 0.0));
+        }
+        sim
+    }
+
+    fn step(effects: &mut LiveEffects, sim: &SimContext) {
+        let mut assets = ModelAssets::new(|_: &str| None);
+        effects.update(sim, &LiveClient::default(), &mut assets, sim.world.frame);
+    }
+
+    #[test]
+    fn an_effect_triggered_after_a_saved_game_is_loaded_is_played() {
+        let (mut effects, old) = effects_and_sim(3);
+        step(&mut effects, &old);
+        assert_eq!(effects.stats.triggered, 3);
+
+        // The loaded game's log starts empty and is shorter than what the effects had read.
+        let new = sim_with_fx(1);
+        step(&mut effects, &new);
+        assert_eq!(effects.stats.triggered, 3, "the old cursor drops the new effect");
+
+        effects.reset_for_new_game();
+        step(&mut effects, &new);
+        assert_eq!(effects.stats.triggered, 4, "after the reset the new game's effect plays");
+    }
+
+    #[test]
+    fn effects_after_the_logic_logs_are_drained_are_played() {
+        use zh_logic::sim::SimApi;
+        let (mut effects, mut sim) = effects_and_sim(3);
+        step(&mut effects, &sim);
+        sim.world.drain_client_events();
+        effects.events_drained();
+        assert_eq!(sim.world.client_event_count(), 0);
+        sim.trigger_fx_list("FX_A", &Coord3D::new(0.0, 0.0, 0.0));
+        step(&mut effects, &sim);
+        assert_eq!(effects.stats.triggered, 4);
     }
 
     #[test]

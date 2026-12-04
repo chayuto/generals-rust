@@ -7,6 +7,7 @@
 //! 3. [`ClientSink`] (write-only visual/audio notifications, no-op in headless simulation)
 
 mod bridges;
+mod client_events;
 mod kill_scoring;
 mod load_support;
 mod pathfind_map;
