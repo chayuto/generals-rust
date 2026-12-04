@@ -468,6 +468,9 @@ impl SimView for EngineSim<'_> {
     fn bridge_is_passable(&self, bridge_id: ObjectId) -> Bool {
         not_wired("bridge_is_passable")
     }
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
+        not_wired("bridge_attack_points_of")
+    }
     fn neutral_team_id(&self) -> TeamId {
         not_wired("neutral_team_id")
     }

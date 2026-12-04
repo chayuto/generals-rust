@@ -3,7 +3,7 @@
 //!
 //! Packet PKT-399. Golden test: `crates/zh_logic/tests/golden_s13_weapon_firing.rs`.
 //!
-//! Questions only unported code can answer go through [`crate::ai::seams::AiSeams`]: bridge
+//! Questions only the pathfinder and the terrain can answer go through [`crate::ai::seams::AiSeams`]: bridge
 //! records and the destination adjustment of aircraft. Line of sight is asked of the terrain.
 
 use zh_common::math::geometry::{GeometryInfo, GeometryType};
@@ -104,7 +104,7 @@ fn vector_to(
 fn bridge_attack_points(sim: &dyn SimView, bridge: ObjectSlot) -> [Coord3D; 2] {
     let pos = position_of(sim, bridge);
     let id = sim.object(bridge).map_or(ObjectId::INVALID, |o| o.id);
-    ai_seams(sim).bridge_attack_points(id, &pos)
+    crate::ai::seams::bridge_attack_points(sim, id, &pos)
 }
 
 /// The attack point of a bridge that is nearer to `source`'s bounding sphere.

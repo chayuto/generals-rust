@@ -486,6 +486,19 @@ impl LocomotorSeams for SeamsGuard {
     }
 }
 
+/// `TerrainLogic::getBridgeAttackPoints` of the bridge object `id` at `pos`: from the
+/// bridge record, else from the seams (a test's tape; the default is `pos` twice).
+pub fn bridge_attack_points(
+    sim: &(impl SimView + ?Sized),
+    id: ObjectId,
+    pos: &Coord3D,
+) -> [Coord3D; 2] {
+    match sim.bridge_attack_points_of(id) {
+        Some(points) => points,
+        None => ai_seams(sim).bridge_attack_points(id, pos),
+    }
+}
+
 pub fn ai_seams(sim: &(impl SimView + ?Sized)) -> SeamsGuard {
     SeamsGuard::new(sim.shared_ai_seams())
 }
