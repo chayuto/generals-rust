@@ -44,6 +44,25 @@ pub struct DrawGroup {
 pub struct MeshDraw {
     pub vertices: Vec<DrawVertex>,
     pub groups: Vec<DrawGroup>,
+    /// Whether a volume shadow is built from these triangles: the first pass of a mesh that
+    /// is neither alpha nor translucent, or is flagged `CAST_SHADOW` ([`casts_volume_shadow`]).
+    pub casts_shadow: bool,
+}
+
+/// `W3DShadowGeometryManager::Load_Geom` (via `MeshClass::Is_Alpha`/`Is_Translucent` as
+/// `MeshClass::Init` sets them from pass 0): a mesh casts unless one of its polygons is
+/// alpha tested (translucent) or blended (`DSTBLEND != ZERO` or `SRCBLEND != ONE` without the
+/// alpha test), and a mesh flagged `CAST_SHADOW` casts regardless.
+pub fn casts_volume_shadow(mesh: &PreparedMesh) -> bool {
+    if mesh.cast_shadow {
+        return true;
+    }
+    let Some(pass) = mesh.passes.first() else {
+        return true;
+    };
+    !pass.shaders.iter().any(|&bits| {
+        shader::alpha_test(bits) || shader::dst_blend(bits) != 0 || shader::src_blend(bits) != 1
+    })
 }
 
 /// One drawable's triangles and the colour it was made with.
@@ -101,6 +120,7 @@ pub fn draw_mesh(
     house_color: i32,
 ) -> Vec<MeshDraw> {
     let recolor = is_colored(house_color) && is_house_color_mesh(&mesh.name);
+    let casts = casts_volume_shadow(mesh);
     let mut out = Vec::new();
     for (pass_index, pass) in mesh.passes.iter().enumerate() {
         let uv = pass.stages[0].uv.as_ref();
@@ -166,7 +186,11 @@ pub fn draw_mesh(
                 });
             groups[at].indices.extend_from_slice(tri);
         }
-        out.push(MeshDraw { vertices, groups });
+        out.push(MeshDraw {
+            vertices,
+            groups,
+            casts_shadow: casts && pass_index == 0,
+        });
     }
     out
 }

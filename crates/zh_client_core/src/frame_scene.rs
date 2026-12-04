@@ -32,7 +32,9 @@ use crate::pose_trail::move_draw;
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use crate::scorch::scorch_draw;
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
-use crate::shadow_volume::{light_position, object_volume, SHADOW_EXTRUSION_BUFFER};
+use crate::shadow_volume::{
+    draw_bounds, extrusion_floor, light_position, object_volume, SHADOW_EXTRUSION_BUFFER,
+};
 use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use crate::terrain_mesh::{MeshOptions, TerrainMesh};
 use crate::tracer::tracer_draw;
@@ -442,9 +444,16 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                 }
             } else if src.map.sun_position[2] > 0.0 {
                 // `W3DVolumetricShadow`: the volume of each model of the drawable, down to the
-                // lowest ground of the map.
-                let floor = src.map.min_height - SHADOW_EXTRUSION_BUFFER;
+                // floor `updateOptimalExtrusionPadding` finds under its reach.
                 for d in &drawn {
+                    let floor = draw_bounds(d).map_or(
+                        src.map.min_height - SHADOW_EXTRUSION_BUFFER,
+                        |b| {
+                            extrusion_floor(b, p.z, src.map.sun_position, |x, y| {
+                                src.sim.terrain.get_ground_height(x, y, None)
+                            })
+                        },
+                    );
                     out.shadow_volumes
                         .extend(object_volume(d, src.map.sun_position, floor));
                 }

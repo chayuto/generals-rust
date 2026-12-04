@@ -26,7 +26,6 @@ use std::collections::BTreeMap;
 
 use zh_common::math::{gm_floorf, gm_sqrtf};
 
-use crate::mesh_prep::shader;
 use crate::model_scene::ObjectDraw;
 
 /// `SUN_DISTANCE_FROM_GROUND` of `W3DShadow.cpp`.
@@ -67,15 +66,13 @@ pub fn light_position(light_pos: V3) -> V3 {
     ]
 }
 
-/// The triangles of a model that cast: those drawn opaque or alpha tested (`initFromHLOD` leaves
-/// out alpha and translucent meshes unless they are flagged to cast).
+/// The triangles of a model that cast: the meshes marked to (`initFromHLOD` leaves out alpha
+/// and translucent meshes, alpha tested ones among them, unless they are flagged to cast; see
+/// [`crate::model_scene::casts_volume_shadow`]).
 pub fn caster_triangles(draw: &ObjectDraw) -> Vec<[V3; 3]> {
     let mut out = Vec::new();
-    for mesh in &draw.meshes {
+    for mesh in draw.meshes.iter().filter(|m| m.casts_shadow) {
         for g in &mesh.groups {
-            if shader::dst_blend(g.shader) != 0 {
-                continue;
-            }
             for t in g.indices.chunks_exact(3) {
                 let p = |i: u32| mesh.vertices[i as usize].pos;
                 out.push([p(t[0]), p(t[1]), p(t[2])]);
@@ -105,8 +102,10 @@ pub fn silhouette_edges(tris: &[[V3; 3]], light: V3) -> Vec<(V3, V3)> {
             (points.len() - 1) as u32
         })
     };
-    // An edge by its ordered corner ids: how many lit and unlit polygons use it.
-    let mut edges: BTreeMap<(u32, u32), (u32, u32)> = BTreeMap::new();
+    // An edge by its ordered corner ids: how many lit and unlit polygons use it, and its corners
+    // in the winding of a lit polygon (`constructVolume` extrudes it in that order, so that every
+    // side of the volume faces out and the stencil counts of a ray through it cancel).
+    let mut edges: BTreeMap<(u32, u32), (u32, u32, (u32, u32))> = BTreeMap::new();
     for t in tris {
         let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
         if dot(n, n) < 1e-12 {
@@ -119,8 +118,11 @@ pub fn silhouette_edges(tris: &[[V3; 3]], light: V3) -> Vec<(V3, V3)> {
             if a == b {
                 continue;
             }
-            let e = edges.entry((a.min(b), a.max(b))).or_default();
+            let e = edges.entry((a.min(b), a.max(b))).or_insert((0, 0, (a, b)));
             if lit {
+                if e.0 == 0 {
+                    e.2 = (a, b);
+                }
                 e.0 += 1;
             } else {
                 e.1 += 1;
@@ -128,9 +130,9 @@ pub fn silhouette_edges(tris: &[[V3; 3]], light: V3) -> Vec<(V3, V3)> {
         }
     }
     edges
-        .into_iter()
-        .filter(|&(_, (lit, unlit))| lit > 0 && (unlit > 0 || lit == 1))
-        .map(|((a, b), _)| (points[a as usize], points[b as usize]))
+        .into_values()
+        .filter(|&(lit, unlit, _)| lit > 0 && (unlit > 0 || lit == 1))
+        .map(|(_, _, (a, b))| (points[a as usize], points[b as usize]))
         .collect()
 }
 
@@ -159,6 +161,100 @@ pub fn extrude_edges(edges: &[(V3, V3)], light: V3, floor_z: f32) -> Vec<V3> {
         out.extend_from_slice(&[p, fp, fq, p, fq, q]);
     }
     out
+}
+
+/// `SHADOW_SAMPLING_INTERVAL` (`MAP_XY_FACTOR * 2`): the step along a shadow's reach.
+pub const SHADOW_SAMPLING_INTERVAL: f32 = 20.0;
+/// `MAX_SHADOW_EXTRUSION_UNDER_OBJECT_BEFORE_CLAMP`.
+pub const MAX_SHADOW_EXTRUSION_UNDER_OBJECT: f32 = 5.0;
+/// `MAX_EXTRUSION_LENGTH` (`512 * MAP_XY_FACTOR`).
+pub const MAX_EXTRUSION_LENGTH: f32 = 5120.0;
+
+/// Where the ray from `start` along the unit vector `dir` first meets the ground, marched in
+/// steps of a unit (`Cast_Ray` on the terrain); `None` when it starts under the ground or does
+/// not meet it within [`MAX_EXTRUSION_LENGTH`].
+fn ground_hit(start: V3, dir: V3, height: &impl Fn(f32, f32) -> f32) -> Option<V3> {
+    if start[2] <= height(start[0], start[1]) {
+        return None;
+    }
+    let mut t = 0.0;
+    while t < MAX_EXTRUSION_LENGTH {
+        t += 1.0;
+        let p = [
+            start[0] + dir[0] * t,
+            start[1] + dir[1] * t,
+            start[2] + dir[2] * t,
+        ];
+        if p[2] <= height(p[0], p[1]) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// `W3DVolumetricShadow::updateOptimalExtrusionPadding`: the height a volume is extruded down
+/// to. From each top corner of the model's bounds the light ray is followed to the ground, and the
+/// ground under that reach is sampled every [`SHADOW_SAMPLING_INTERVAL`]: the lowest height not
+/// more than [`MAX_SHADOW_EXTRUSION_UNDER_OBJECT`] under the object's base is the floor (the base
+/// itself when the ground only rises). The volume then ends inside a hill instead of coming out
+/// on its far side. The shortening of the shadow over a cliff (`setShadowLengthScale`) is not
+/// ported: the sampling stops there.
+pub fn extrusion_floor(
+    bounds: (V3, V3),
+    base_z: f32,
+    light: V3,
+    height: impl Fn(f32, f32) -> f32,
+) -> f32 {
+    let (lo, hi) = bounds;
+    let corners = [
+        [hi[0], hi[1], hi[2]],
+        [lo[0], hi[1], hi[2]],
+        [lo[0], lo[1], hi[2]],
+        [hi[0], lo[1], hi[2]],
+    ];
+    let mut ground = base_z;
+    for c in corners {
+        let ray = sub(c, light);
+        let len = gm_sqrtf(ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]);
+        if len <= 0.0 {
+            continue;
+        }
+        let dir = [ray[0] / len, ray[1] / len, ray[2] / len];
+        let Some(hit) = ground_hit(c, dir, &height) else {
+            continue;
+        };
+        let shadow = [hit[0] - c[0], hit[1] - c[1]];
+        let reach = gm_sqrtf(shadow[0] * shadow[0] + shadow[1] * shadow[1]);
+        let steps = (reach / SHADOW_SAMPLING_INTERVAL).ceil().max(1.0) as i32; // determinism-ok: client drawing, not logic
+        let step = 1.0 / steps as f32;
+        let mut t = step;
+        for _ in 0..steps {
+            let h = height(c[0] + shadow[0] * t, c[1] + shadow[1] * t);
+            if h < base_z - MAX_SHADOW_EXTRUSION_UNDER_OBJECT {
+                break;
+            }
+            if h < ground {
+                ground = h;
+            }
+            t += step;
+        }
+    }
+    ground - SHADOW_EXTRUSION_BUFFER
+}
+
+/// The bounds of a drawn model's vertices; `None` without any.
+pub fn draw_bounds(draw: &ObjectDraw) -> Option<(V3, V3)> {
+    let mut it = draw
+        .meshes
+        .iter()
+        .flat_map(|m| m.vertices.iter().map(|v| v.pos));
+    let first = it.next()?;
+    Some(it.fold((first, first), |(lo, hi), p| {
+        (
+            [lo[0].min(p[0]), lo[1].min(p[1]), lo[2].min(p[2])],
+            [hi[0].max(p[0]), hi[1].max(p[1]), hi[2].max(p[2])],
+        )
+    }))
 }
 
 /// The shadow volume of a drawn model: triangles of the sides, open at the top and bottom.
@@ -224,6 +320,39 @@ mod tests {
     }
 
     #[test]
+    fn the_floor_is_the_base_on_rising_ground_and_follows_a_gentle_dip() {
+        let light = [-10000.0, 0.0, 10000.0];
+        let bounds = ([0.0, 0.0, 0.0], [10.0, 10.0, 20.0]);
+        // Rising ground: the volume ends at the base.
+        let rising = extrusion_floor(
+            bounds,
+            0.0,
+            light,
+            |x, _| if x > 0.0 { x * 0.5 } else { 0.0 },
+        );
+        assert!(
+            (rising - (0.0 - SHADOW_EXTRUSION_BUFFER)).abs() < 1e-4,
+            "{rising}"
+        );
+        // A dip of 3 within the reach is followed; a drop of 50 is not.
+        let dip = extrusion_floor(bounds, 0.0, light, |x, _| if x > 15.0 { -3.0 } else { 0.0 });
+        assert!(
+            (dip - (-3.0 - SHADOW_EXTRUSION_BUFFER)).abs() < 1e-4,
+            "{dip}"
+        );
+        let cliff = extrusion_floor(
+            bounds,
+            0.0,
+            light,
+            |x, _| if x > 15.0 { -50.0 } else { 0.0 },
+        );
+        assert!(
+            (cliff - (0.0 - SHADOW_EXTRUSION_BUFFER)).abs() < 1e-4,
+            "{cliff}"
+        );
+    }
+
+    #[test]
     fn a_volume_reaches_the_floor_along_the_light_ray() {
         let light = [0.0, 0.0, 1000.0];
         let edges = [([10.0, 0.0, 5.0], [10.0, 4.0, 5.0])];
@@ -256,15 +385,15 @@ mod tests {
             shader,
             indices: vec![0, 1, 2],
         };
-        let draw = |shader: u32| ObjectDraw {
+        let draw = |casts: bool| ObjectDraw {
             meshes: vec![MeshDraw {
                 vertices: verts.clone(),
-                groups: vec![group(shader)],
+                groups: vec![group(0)],
+                casts_shadow: casts,
             }],
             ..ObjectDraw::default()
         };
-        let additive = crate::shadow::ADDITIVE_SHADER_BITS;
-        assert_eq!(caster_triangles(&draw(0)).len(), 1);
-        assert!(caster_triangles(&draw(additive)).is_empty());
+        assert_eq!(caster_triangles(&draw(true)).len(), 1);
+        assert!(caster_triangles(&draw(false)).is_empty());
     }
 }

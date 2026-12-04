@@ -143,6 +143,7 @@ pub fn decal_draw(d: &Decal, ground: &dyn Ground) -> ObjectDraw {
     };
     ObjectDraw {
         meshes: vec![MeshDraw {
+            casts_shadow: false,
             vertices,
             groups: vec![DrawGroup {
                 texture: Some(d.texture.to_ascii_lowercase()),
