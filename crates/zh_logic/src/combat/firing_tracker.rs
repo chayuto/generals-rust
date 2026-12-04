@@ -109,6 +109,12 @@ pub trait FiringTrackerHost {
     fn add_rapid_fire_voice(&mut self, object_id: ObjectId) -> UnsignedInt;
     fn remove_audio_event(&mut self, handle: UnsignedInt);
     fn set_wake_frame(&mut self, wake_delay: UpdateSleepTime);
+    /// `Weapon::getPossibleNextShotFrame` of the object's current weapon as it is now:
+    /// the reference reads the fired weapon itself, after a weapon bonus change has
+    /// moved it. `None` keeps the value the shot was reported with.
+    fn current_weapon_possible_next_shot_frame(&self) -> Option<UnsignedInt> {
+        None
+    }
 }
 
 /// Tracks consecutive shots, continuous-fire speed-up/cooldown, idle auto-reload, and looping
@@ -269,9 +275,12 @@ impl FiringTracker {
 
         let coast = weapon_fired.continuous_fire_coast_frames;
         if coast != 0 {
-            self.frame_to_start_cooldown = weapon_fired
-                .possible_next_shot_frame
-                .wrapping_add(coast);
+            // `weaponFired->getPossibleNextShotFrame()`: the faerie fire bonus set or
+            // cleared above has already moved the weapon's next shot.
+            let next = host
+                .current_weapon_possible_next_shot_frame()
+                .unwrap_or(weapon_fired.possible_next_shot_frame);
+            self.frame_to_start_cooldown = next.wrapping_add(coast);
         } else {
             self.frame_to_start_cooldown = 0;
         }
@@ -534,6 +543,12 @@ struct SimFiringTrackerHost<'a> {
 impl FiringTrackerHost for SimFiringTrackerHost<'_> {
     fn current_frame(&self) -> UnsignedInt {
         self.sim.frame()
+    }
+
+    fn current_weapon_possible_next_shot_frame(&self) -> Option<UnsignedInt> {
+        let set = &self.sim.object(self.ctx.owner_slot)?.weapon_set;
+        set.get_weapon_in_weapon_slot(set.get_cur_weapon_slot())
+            .map(|w| w.when_we_can_fire_again)
     }
 
     fn object_id(&self) -> ObjectId {

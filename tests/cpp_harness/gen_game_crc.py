@@ -54,10 +54,17 @@ given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distanc
 object and the team it is given; `Team::getTeamAsAIGroup` the team, the group and the team's first member;
 `ScriptActions::doTeamGuardArea` the script's team and area names and the team that runs it.
 `Weapon::positionProjectileForLaunch` the projectile, launcher, slot, barrel and the launcher's first turret angle and pitch;
-`AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
+`AIUpdateInterface::requestPath` the destination asked for and whether it is final; with `ZH_ORDER_PATH=1`, `AIUpdateInterface::update` also logs the object's optimized path nodes, its cached point on the path and `s_useFixedPathfinding`; `AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
 model condition it is asked about.
 `Pathfinder::processPathfindQueue` the queue's head, tail and ids; `AI::findClosestEnemy` (with `ZH_ORDER_OBJECT`) the seeker, range and
 qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the attacker and, in an indented line, what the call answers.
+`Pathfinder::adjustDestination` (with `ZH_ORDER_OBJECT`) the unit, the destination it is given and eight callers;
+`Pathfinder::checkForAdjust` and `Pathfinder::checkDestination` (with `ZH_ORDER_OBJECT`) the cell tried and, for
+`checkDestination`, each cell of the footprint: type, flags, zone, goal and position unit; `PartitionManager::tryPosition`
+the center, ring and angle tried (the last one logged in a `findPositionAround` is the one taken).
+`ZH_ORDER_EXPR=<expr>;<expr>` adds those expressions' values, evaluated in the entered function,
+to each line the generic path writes (`*(unsigned long*)&this->getObject()->m_disabledMask`); a
+leading `^` evaluates one in the caller's frame.
 """
 
 import argparse
@@ -126,10 +133,25 @@ def able_returned(frame, location, internal_dict):
     return False
 
 
+def order_extra(frame):
+    # The values of the `ZH_ORDER_EXPR` expressions in `frame`. A leading `^` evaluates one
+    # in the caller's frame (the function a breakpoint on an inlined helper such as
+    # `getObject` lands in).
+    import os
+    return "".join(" [%s = %s]" % (e, (frame.GetThread().GetFrameAtIndex(1) if e.startswith("^") else frame)
+                                   .EvaluateExpression(e.lstrip("^")).GetValue())
+                   for e in os.environ.get("ZH_ORDER_EXPR", "").split(";") if e.strip())
+
+
 def order_hit(frame, location, internal_dict):
     # Logs which function was entered, the owner of an update module, or the callers of the
     # power change: the order in which these happen within the frame (`ZH_ORDER`).
     name = frame.GetFunctionName() or "?"
+    if name.startswith(("State::getMachine", "ObjectModule::getObject", "Condition::getConditionType")):
+        # The breakpoint landed in an inlined accessor at the entry: the function asked
+        # about is the frame above it, and `this` is read there.
+        frame = frame.GetThread().GetFrameAtIndex(1)
+        name = frame.GetFunctionName() or "?"
     text = name
     import os
     want = os.environ.get("ZH_ORDER_OBJECT")
@@ -143,7 +165,8 @@ def order_hit(frame, location, internal_dict):
         o = frame.EvaluateExpression("(int)this->m_owner->m_id").GetValueAsSigned()
         if want and str(o) != want:
             return False
-        ORDER.append("%s object %d sleepUntil %d smSleepTill %d" % (name, o, frame.EvaluateExpression("(int)this->m_sleepUntil").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_turretStateMachine->m_sleepTill").GetValueAsSigned()))
+        ORDER.append("%s object %d sleepUntil %d smSleepTill %d" % (name, o, frame.EvaluateExpression("(int)this->m_sleepUntil").GetValueAsSigned(), frame.EvaluateExpression("(int)this->m_turretStateMachine->m_sleepTill").GetValueAsSigned())
+                     + order_extra(frame))
         return False
     if name.startswith("AIUpdateInterface::update"):
         o = frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned()
@@ -154,6 +177,25 @@ def order_hit(frame, location, internal_dict):
                          "(int)this->m_locomotorGoalType", "(int)this->m_waitingForPath", "(this->m_path != 0)", "(this->m_curLocomotor != 0)",
                          "(int)this->m_stateMachine->getCurrentStateID()", "(int)this->m_movementComplete", "(int)this->m_isMoving",
                          "(int)this->m_isBlocked", "(int)this->m_blockedFrames", "(int)this->m_isBlockedAndStuck", "(int)this->m_pathTimestamp")))
+        if os.environ.get("ZH_ORDER_PATH"):
+            # The object's path: the optimized nodes from the first (`m_nextOpti` chain), the
+            # cached point on the path and its input, and the cache's countdown.
+            node = frame.EvaluateExpression("this->m_path->m_path")
+            points = []
+            while node.GetValueAsUnsigned() and len(points) < 80:
+                place = node.GetChildMemberWithName("m_pos")
+                points.append("(%s %s)" % (place.GetChildMemberWithName("x").GetValue(),
+                                           place.GetChildMemberWithName("y").GetValue()))
+                node = node.GetChildMemberWithName("m_nextOpti")
+            cached = frame.EvaluateExpression("this->m_path->m_cpopOut.posOnPath")
+            cin = frame.EvaluateExpression("this->m_path->m_cpopIn")
+            ORDER.append("path optimized nodes " + " ".join(points)
+                         + " fixedPathfinding %d" % frame.EvaluateExpression("(int)s_useFixedPathfinding").GetValueAsSigned()
+                         + " cpopOut (%s %s) cpopIn (%s %s) valid %d countdown %d" % (
+                             cached.GetChildMemberWithName("x").GetValue(), cached.GetChildMemberWithName("y").GetValue(),
+                             cin.GetChildMemberWithName("x").GetValue(), cin.GetChildMemberWithName("y").GetValue(),
+                             frame.EvaluateExpression("(int)this->m_path->m_cpopValid").GetValueAsSigned(),
+                             frame.EvaluateExpression("(int)this->m_path->m_cpopCountdown").GetValueAsSigned()))
         return False
     allow_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(9))
                         if "PartitionFilter" in (f.GetFunctionName() or "") and "::allow(" in (f.GetFunctionName() or "")), None)
@@ -191,6 +233,48 @@ def order_hit(frame, location, internal_dict):
         process = frame.GetThread().GetProcess()
         data = frame.EvaluateExpression("(unsigned long)((ThingTemplate*)$x1)->m_nameString.m_data").GetValueAsUnsigned()
         ORDER.append("%s template %s" % (name, process.ReadCStringFromMemory(data + 4, 80, err) if data else "(null)"))
+        return False
+    if name.startswith("PartitionManager::tryPosition"):
+        # The ring and angle tried around the center (the last one logged is the one taken).
+        ORDER.append("tryPosition center %s %s %s dist %s angle %s" % (
+            *(frame.EvaluateExpression("((float*)$x1)[%d]" % k).GetValue() for k in range(3)),
+            frame.FindRegister("s0").GetValue(), frame.FindRegister("s1").GetValue()))
+        return False
+    if name.startswith("Pathfinder::adjustDestination"):
+        # The unit and the destination it is given.
+        o = frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d dest %s %s %s" % (name.split("(")[0], o, *(
+            frame.EvaluateExpression("((float*)$x3)[%d]" % k).GetValue() for k in range(3))) + "".join(
+            " <- " + (frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?").split("(")[0]
+            for i in range(1, 9)))
+        return False
+    check_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(2))
+                        if (f.GetFunctionName() or "").startswith(("Pathfinder::checkForAdjust", "Pathfinder::checkDestination"))), None)
+    if check_frame is not None:
+        # The breakpoint can land in `getCell`, inlined at the entry.
+        frame, name = check_frame, check_frame.GetFunctionName()
+        # The cell tried (with `ZH_ORDER_OBJECT`, only that unit's) and, for
+        # `checkDestination`, each cell it looks at: type, flags, goal and position unit, zone.
+        args = [frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+            "obj ? (int)obj->m_id : 0", "cellX", "cellY", "(int)layer", "iRadius",
+            "(int)" + ("center" if "Adjust" in name else "centerInCell"))]
+        if want and str(args[0]) != want:
+            return False
+        text = "%s object %d cell %d %d layer %d radius %d center %d" % (name.split("(")[0], *args)
+        if "Destination" in name:
+            above = args[4] + (1 if args[5] else 0)
+            for i in range(args[1] - args[4], args[1] + above):
+                for j in range(args[2] - args[4], args[2] + above):
+                    cell = "this->m_map[%d][%d]" % (i, j)
+                    has = frame.EvaluateExpression("(int)(%s.m_info != 0)" % cell).GetValueAsSigned()
+                    vals = [frame.EvaluateExpression("(int)%s.%s" % (cell, f)).GetValueAsSigned()
+                            for f in ("m_type", "m_flags", "m_zone")]
+                    units = [frame.EvaluateExpression("(int)%s.m_info->%s" % (cell, f)).GetValueAsSigned()
+                             for f in ("m_goalUnitID", "m_posUnitID")] if has else [0, 0]
+                    text += " [%d,%d t%d f%d z%d goal %d pos %d]" % (i, j, *vals, *units)
+        ORDER.append(text)
         return False
     if name.startswith("AIHuntState::update"):
         # The hunter, its team, whether the team attacks a common target and which one it has,
@@ -291,12 +375,79 @@ def order_hit(frame, location, internal_dict):
         bp.SetOneShot(True)
         bp.SetScriptCallbackFunction(__name__ + ".able_returned")
         return False
+    if name.startswith("AIGuardReturnState::update"):
+        o = frame.EvaluateExpression("(int)this->m_machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d nextReturnScanTime %s" % (
+            name, o, frame.EvaluateExpression("(int)this->m_nextReturnScanTime").GetValue()))
+        return False
+    if name.startswith(("AIInternalMoveToState::update", "AIMoveToState::update",
+                        "AIFollowPathState::update")):
+        # A movement state: the unit it moves, and the timers the update reads.
+        o = frame.EvaluateExpression("(int)this->m_machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        extra = ""
+        if name.startswith("AIInternalMoveToState"):
+            extra = " waitingForPath %s pathTimestamp %s" % (
+                frame.EvaluateExpression("(int)this->m_waitingForPath").GetValue(),
+                frame.EvaluateExpression("(int)this->m_pathTimestamp").GetValue())
+        callers = " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?") for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
+        ORDER.append("%s object %d%s <- %s" % (name, o, extra, callers))
+        return False
+    if name.startswith("StateMachine::internalSetState"):
+        # A state machine of this unit entering a state: the new state's id, the machine's
+        # name and the one it leaves.
+        o = frame.EvaluateExpression("(int)this->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d machine %s new %s from %s" % (
+            name, o, frame.EvaluateExpression("this->m_name.m_data->m_ascii").GetSummary(),
+            frame.EvaluateExpression("(int)newStateID").GetValue(),
+            frame.EvaluateExpression("(int)(this->m_currentState ? this->m_currentState->m_ID : -1)").GetValue())
+            + (" <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
+                                    for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "0")) + 1))
+               if os.environ.get("ZH_ORDER_DEPTH") else ""))
+        return False
+    if name.startswith("ScriptConditions::evaluateCondition"):
+        # The condition's type (`Condition::ConditionType`) of each evaluation, with the team
+        # whose generic script it is when called from `Team::updateGenericScripts`.
+        ORDER.append("%s type %s" % (name, frame.EvaluateExpression("(int)pCondition->m_conditionType").GetValue()))
+        return False
+    if name.startswith("ExitConditions::shouldExit"):
+        # A guard's exit conditions: the owner it is asked for, the conditions, the center and
+        # radius it measures from, and the goal object's id and place.
+        o = frame.EvaluateExpression("(int)machine->m_owner->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        vals = [frame.EvaluateExpression(e).GetValue() for e in (
+            "(int)this->m_conditionsToConsider", "(float)this->m_center.x", "(float)this->m_center.y",
+            "(float)this->m_radiusSqr", "(int)machine->getGoalObject()->m_id",
+            "(float)machine->getGoalObject()->getPosition()->x", "(float)machine->getGoalObject()->getPosition()->y")]
+        ORDER.append("%s object %d conditions %s center %s %s radiusSqr %s goal %s at %s %s" % ((name, o) + tuple(vals)))
+        return False
+    if name.startswith(("AIUpdateInterface::setLocomotorGoal", "AIUpdateInterface::doLocomotor", "AIUpdateInterface::setCompletedWaypoint")):
+        o = frame.EvaluateExpression("(int)this->m_object->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        callers = " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?") for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
+        ORDER.append("%s object %d <- %s" % (name, o, callers))
+        return False
+    if name.startswith("Locomotor::locoUpdate_maintainCurrentPosition"):
+        o = frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d" % (name, o))
+        return False
     if want:
         # Only the entries whose object (`this`, or the owner of `this`) has this id.
         expr = "(int)((Object*)this)->m_id" if name.startswith(("Object::", "Thing::")) else "(int)this->getObject()->getID()"
         value = frame.EvaluateExpression(expr)
         if value.GetError().Success() and str(value.GetValueAsSigned()) != want:
             return False
+    # `ZH_ORDER_EXPR`: expressions (separated by `;`) evaluated in the entered frame.
+    extra = order_extra(frame)
     mover_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(3))
                         if "locoUpdate_moveTowardsPosition" in (f.GetFunctionName() or "")), None)
     if "putOnSortedOpenList" in name:
@@ -337,7 +488,12 @@ def order_hit(frame, location, internal_dict):
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()
     else:
-        if "queueForPath" in name or "requestAttackPath" in name:
+        if name.startswith("AIUpdateInterface::requestPath"):
+            # The destination the state asks for (the second argument, x1, points at it).
+            text += " destination %s %s %s final %d" % (
+                *(frame.EvaluateExpression("((float*)$x1)[%d]" % i).GetValue() for i in range(3)),
+                frame.FindRegister("x2").GetValueAsUnsigned() & 0xff)
+        elif "queueForPath" in name or "requestAttackPath" in name:
             text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
         elif name.startswith(("Object::getRelationship", "AIUpdateInterface::isAttacking", "AIUpdateInterface::isBusy", "AIUpdateInterface::isMoving")):
             # `this` (and the other object, for a relationship) by id.
@@ -460,6 +616,12 @@ def order_hit(frame, location, internal_dict):
                 text += " step %s victim %s start %s end %s" % (
                     vals[0].GetValue(), vals[1].GetValue(),
                     [v.GetValue() for v in vals[2:5]], [v.GetValue() for v in vals[5:8]])
+        elif name.startswith("Thing::setOrientation"):
+            # The object and the angle it is given (`s0`).
+            object_id = frame.EvaluateExpression("(int)((Object*)this)->m_id").GetValueAsSigned()
+            if want and str(object_id) != want:
+                return False
+            text += " object %d angle %s" % (object_id, frame.FindRegister("s0").GetValue())
         elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
             # The object and the team it joins (`team` is null for none).
             text += " object %d team %d" % (
@@ -499,7 +661,7 @@ def order_hit(frame, location, internal_dict):
             text += " object %d" % owner.GetValueAsSigned()
         text += " <- " + " <- ".join((frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?")
                                      for i in range(1, int(os.environ.get("ZH_ORDER_DEPTH", "4")) + 1))
-    ORDER.append(text)
+    ORDER.append(text + extra)
     return False
 
 

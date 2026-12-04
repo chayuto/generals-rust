@@ -226,6 +226,10 @@ impl GameScripts {
     /// `Player::update` takes them.
     pub fn update_generic_scripts(&mut self, sim: &mut SimContext, game: ScriptGame<'_>, player: Int) {
         self.deliver_events(sim);
+        // `Player::update` runs after the objects' updates, and the reference heard
+        // of every object made or starting to die there as it happened: a count
+        // condition of a generic script sees this frame's changes.
+        self.notify_counted_changes(sim);
         let Some(prototypes) = sim
             .world
             .players
