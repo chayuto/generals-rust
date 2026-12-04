@@ -249,13 +249,20 @@ units retaliated. All 24 games now match.
   the end against the stock digests. `ZH_GAMES_NO_LOCK=1` skips the machine lock. Fixed by it:
   the next team and prototype ids (lowered by `TeamFactory::loadPostProcess`) and the victory
   conditions' defeated players (a loaded game revealed the map to a defeated player twice) are
-  now kept in `CHUNK_ZhExtra` (versions 8 and 9). Known differences of the reference's own load
-  that the byte comparison puts back first: the script fade and the order of a player's
-  upgrades. Open, from games g1_001 and g1_002 (7 of 8 saves differ): after a load a team's
-  members come back in another order (`CHUNK_TeamFactory`), and the AI then picks other
-  objects (`aigroups`, `seed`, `objects` differ 100 to 5,000 frames on); for g1_002 at 2700 the
-  AI players' queue lists also grow after a load (`CHUNK_Players`) and the map's embedded
-  size differs at 8200 (`CHUNK_GameStateMap`, 8 bytes). Not run over the ~195 games.
+  now kept in `CHUNK_ZhExtra` (versions 8 and 9). The byte comparison puts back the script
+  fade first (the reference's load starts a fade); an exact load keeps the file's upgrade
+  order itself. 2026-12-05: `CHUNK_ZhExtra` version 10 holds the player and AI player members
+  no `xfer` writes (attacked frame, retaliation mode, enemy check frame and current enemy,
+  supply source check, repair dozer origin), the frame an object was last made or destroyed
+  (the counting conditions' cache key), each team prototype's copy of its production
+  condition, and version 11 each object's cached heights above the ground (valid ones outlive
+  a building lowering the ground). The hidden AI state (version 6) adds `m_guardMode` and a
+  dozer's idle state; the guard and retaliate machines (version 2) their exit conditions. A
+  load copies each AI's last command source to the object, which other modules read.
+  `ZH_GEN_SAVES_PROBE=a,b` saves both games at those frames and prints the first differing
+  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. Open: g1_002
+  saved at 5500 differs at 6500: in frame 6299 the unsaved game gives object 208 (a humvee in
+  AI group 3406) a command from the AI that the loaded game does not.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 

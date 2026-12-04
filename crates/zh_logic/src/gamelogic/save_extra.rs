@@ -32,8 +32,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 
 /// The fields follow in the order `save_extra` writes them; each version appends.
 /// Version 10 added the player and computer player members no `xfer` writes and the
-/// frame an object was last made or destroyed, and the copies of the production conditions.
-const VERSION: XferVersion = 10;
+/// frame an object was last made or destroyed, and the copies of the production conditions;
+/// version 11 each object's cached heights.
+const VERSION: XferVersion = 11;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -424,6 +425,37 @@ pub fn save_extra(
     // condition's data and frame.
     let mut production = team_extra.production;
     xfer_production(x, &mut production)?;
+
+    // Version 11: each object's cached heights above the terrain and above the terrain
+    // or water and which are valid (`Thing::m_cacheFlags`); a valid one outlives a
+    // change of the ground.
+    xfer_altitude_caches(sim, x)
+}
+
+/// The count, then per object its id, flags, height above the terrain and height
+/// above the terrain or water.
+fn xfer_altitude_caches(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let objects = &mut sim.world.objects;
+    let slots: Vec<_> = objects.world_iter().collect();
+    let mut count = slots.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for at in 0..count as usize {
+        let saving = slots.get(at).copied().filter(|_| x.mode() != XferMode::Load);
+        let mut id = saving.and_then(|s| objects.id_of(s)).unwrap_or(ObjectId::INVALID);
+        x.xfer_object_id(&mut id)?;
+        let (mut flags, mut terrain, mut water) = saving
+            .and_then(|s| objects.get(s))
+            .map_or((0, 0.0, 0.0), |o| o.thing.altitude_cache());
+        x.xfer_int(&mut flags)?;
+        x.xfer_real(&mut terrain)?;
+        x.xfer_real(&mut water)?;
+        if x.mode() == XferMode::Load {
+            let slot = objects.slot_by_id(id);
+            if let Some(object) = slot.and_then(|s| objects.get_mut(s)) {
+                object.thing.restore_altitude_cache((flags, terrain, water));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -736,6 +768,9 @@ pub fn load_extra(
         let mut production = Vec::new();
         xfer_production(x, &mut production)?;
         restore_production_conditions(sim, scripts, teams, production)?;
+    }
+    if version >= 11 {
+        xfer_altitude_caches(sim, x)?;
     }
     Ok(())
 }
