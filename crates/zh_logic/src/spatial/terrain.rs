@@ -190,7 +190,6 @@ pub fn estimate_highest_terrain_along_line(
 ) -> Option<zh_common::types::Real> {
     use zh_common::types::{Int, Real};
     const HUGE_DIST: Real = 1_000_000.0;
-    const MAP_XY_FACTOR: Real = 10.0;
 
     let (mut x, mut y) = grid.world_to_cell(pos.x, pos.y);
     let (end_x, end_y) = grid.world_to_cell(pos_other.x, pos_other.y);
@@ -209,29 +208,14 @@ pub fn estimate_highest_terrain_along_line(
         (delta_y, delta_y / 2, delta_x, delta_y)
     };
 
-    let cell_size = grid.cell_size();
-    let lo = grid.world_extents().lo;
-    let step = cell_size / zh_common::math::gm_ceilf(cell_size / MAP_XY_FACTOR);
     let mut highest = -HUGE_DIST;
     let mut valid = false;
     for _ in 0..=numpixels {
-        if grid.cell_index(x, y).is_some() {
+        if let Some(index) = grid.cell_index(x, y) {
             valid = true;
-            let x_base = lo.x + (x as Real) * cell_size;
-            let y_base = lo.y + (y as Real) * cell_size;
-            let mut cell_high = -HUGE_DIST;
-            let mut yy: Real = 0.0;
-            while yy <= cell_size {
-                let mut xx: Real = 0.0;
-                while xx <= cell_size {
-                    let h = terrain.get_ground_height(x_base + xx, y_base + yy, None);
-                    if h > cell_high {
-                        cell_high = h;
-                    }
-                    xx += step;
-                }
-                yy += step;
-            }
+            let cell_high = grid
+                .cached_terrain_hi(index)
+                .unwrap_or_else(|| cell_highest_ground(grid, terrain, x, y));
             if cell_high > highest {
                 highest = cell_high;
             }
@@ -246,4 +230,92 @@ pub fn estimate_highest_terrain_along_line(
         y += yinc2;
     }
     valid.then_some(highest)
+}
+
+/// `calcHeights`: the highest ground over the samples of a partition cell, which are a
+/// grid step apart and include both edges.
+pub fn cell_highest_ground(
+    grid: &crate::spatial::partition_grid::PartitionGrid,
+    terrain: &dyn crate::object::thing::ThingTerrainAccess,
+    x: zh_common::types::Int,
+    y: zh_common::types::Int,
+) -> zh_common::types::Real {
+    use zh_common::types::Real;
+    const HUGE_DIST: Real = 1_000_000.0;
+    const MAP_XY_FACTOR: Real = 10.0;
+    let cell_size = grid.cell_size();
+    let lo = grid.world_extents().lo;
+    let step = cell_size / zh_common::math::gm_ceilf(cell_size / MAP_XY_FACTOR);
+    let x_base = lo.x + (x as Real) * cell_size;
+    let y_base = lo.y + (y as Real) * cell_size;
+    let mut high = -HUGE_DIST;
+    let mut yy: Real = 0.0;
+    while yy <= cell_size {
+        let mut xx: Real = 0.0;
+        while xx <= cell_size {
+            let h = terrain.get_ground_height(x_base + xx, y_base + yy, None);
+            if h > high {
+                high = h;
+            }
+            xx += step;
+        }
+        yy += step;
+    }
+    high
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::object::thing::ThingTerrainAccess;
+    use crate::spatial::partition_grid::PartitionGrid;
+    use std::cell::Cell;
+    use zh_common::math::{Coord3D, Matrix3D, Region3D};
+    use zh_common::types::{Bool, Real};
+
+    /// Ground of one height everywhere, which a test can change.
+    struct Ground(Cell<Real>);
+
+    impl ThingTerrainAccess for Ground {
+        fn get_ground_height(&self, _x: Real, _y: Real, _normal: Option<&mut Coord3D>) -> Real {
+            self.0.get()
+        }
+        fn is_underwater(
+            &self,
+            _x: Real,
+            _y: Real,
+            _water_z: Option<&mut Real>,
+            _terrain_z: Option<&mut Real>,
+        ) -> Bool {
+            0
+        }
+        fn align_on_terrain(
+            &self,
+            _angle: Real,
+            _pos: &Coord3D,
+            _stick_to_ground: Bool,
+            _mtx: &mut Matrix3D,
+        ) -> crate::pathfinder::pathfind_constants::PathfindLayerEnum {
+            crate::pathfinder::pathfind_constants::PathfindLayerEnum::Ground
+        }
+    }
+
+    /// `PM_CACHE_TERRAIN_HEIGHT`: a partition cell's highest ground is read once, when the
+    /// partition starts, so ground that moves afterwards (a flattened building site) does not
+    /// move the flight paths of shells that cross it (generated game g1_076).
+    #[test]
+    fn terrain_extremes_come_from_the_heights_cached_at_the_start() {
+        let extent = Region3D {
+            lo: Coord3D::new(0.0, 0.0, 0.0),
+            hi: Coord3D::new(400.0, 400.0, 100.0),
+        };
+        let ground = Ground(Cell::new(40.0));
+        let mut grid = PartitionGrid::new(40.0, extent);
+        let (from, to) = (Coord3D::new(10.0, 10.0, 0.0), Coord3D::new(300.0, 100.0, 0.0));
+        // Without the cache the ground is read as it is now.
+        assert_eq!(estimate_highest_terrain_along_line(&grid, &ground, &from, &to), Some(40.0));
+        grid.cache_terrain_heights(&ground);
+        ground.0.set(10.0);
+        assert_eq!(estimate_highest_terrain_along_line(&grid, &ground, &from, &to), Some(40.0));
+    }
 }

@@ -53,6 +53,9 @@ given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distanc
 `AIGroup::remove` log the object and the group; `Object::setTeam` (also `setOrRestoreTeam`, `setTemporaryTeam`) the
 object and the team it is given; `Team::getTeamAsAIGroup` the team, the group and the team's first member;
 `ScriptActions::doTeamGuardArea` the script's team and area names and the team that runs it.
+`Weapon::positionProjectileForLaunch` the projectile, launcher, slot, barrel and the launcher's first turret angle and pitch;
+`Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
+model condition it is asked about.
 """
 
 import argparse
@@ -337,6 +340,50 @@ def order_hit(frame, location, internal_dict):
             at = frame.FindRegister(register).GetValueAsUnsigned()
             text += " at %s" % ", ".join("%.4f" % struct.unpack("<f", process.ReadMemory(at + 4 * i, 4, err))[0]
                                          for i in range(3))
+        elif name.startswith("Weapon::positionProjectileForLaunch"):
+            # The projectile, the launcher (by id), the slot and barrel, and the angle and
+            # pitch of the launcher's first turret.
+            fields = ["(int)projectile->m_id", "(int)launcher->m_id", "(int)wslot", "(int)specificBarrelToUse",
+                      "(float)launcher->m_ai->m_turretAI[0]->m_angle", "(float)launcher->m_ai->m_turretAI[0]->m_pitch"]
+            vals = [frame.EvaluateExpression(f) for f in fields]
+            text += " projectile %d launcher %d slot %d barrel %d turret angle %s pitch %s" % (
+                vals[0].GetValueAsSigned(), vals[1].GetValueAsSigned(), vals[2].GetValueAsSigned(),
+                vals[3].GetValueAsSigned(), vals[4].GetValue(), vals[5].GetValue())
+        elif name.startswith(("Module::getModuleData", "W3DModelDraw::getProjectileLaunchOffset")):
+            # The model condition flags it is asked about, as the words of the bit set.
+            thread = frame.GetThread()
+            owner = next((f for f in (thread.GetFrameAtIndex(i) for i in range(0, 4))
+                          if (f.GetFunctionName() or "").startswith("W3DModelDraw::getProjectileLaunchOffset")), None)
+            if owner is None:
+                return False
+            bits = owner.EvaluateExpression("condition.m_bits")
+            text += " condition bits set %s" % [k for k in range(bits.GetNumChildren()) if bits.GetChildAtIndex(k).GetValue() == "true"]
+        elif name.startswith("checkTerrainExtreme"):
+            # A cell on a terrain-extreme line: its coordinates and its cached highest ground.
+            vals = [frame.EvaluateExpression(f) for f in
+                    ("(int)cell->m_cellX", "(int)cell->m_cellY", "(float)cell->m_hiTerrainZ")]
+            text += " cell %d %d hi %s" % (vals[0].GetValueAsSigned(), vals[1].GetValueAsSigned(), vals[2].GetValue())
+        elif name.startswith(("Thing::setTransformMatrix", "Object::setTransformMatrix")):
+            # The object and the 3x4 matrix it is given (rows of the `Matrix3D`).
+            import lldb, struct
+            process = frame.GetThread().GetProcess()
+            err = lldb.SBError()
+            object_id = frame.EvaluateExpression("(int)((Object*)this)->m_id").GetValueAsSigned()
+            if want and str(object_id) != want:
+                return False
+            at = frame.FindRegister("x1").GetValueAsUnsigned()
+            text += " object %d matrix %s" % (object_id, ", ".join(
+                "%.6f" % struct.unpack("<f", process.ReadMemory(at + 4 * i, 4, err))[0] for i in range(12)))
+            # From a dumb projectile's update, its flight path: the victim, the step and the ends.
+            caller = frame.GetThread().GetFrameAtIndex(1)
+            if (caller.GetFunctionName() or "").startswith("DumbProjectileBehavior::update"):
+                fields = ["(int)this->m_currentFlightPathStep", "(int)this->m_victimID"]
+                for end in ("m_flightPathStart", "m_flightPathEnd"):
+                    fields += ["(float)this->%s.%s" % (end, axis) for axis in "xyz"]
+                vals = [caller.EvaluateExpression(f) for f in fields]
+                text += " step %s victim %s start %s end %s" % (
+                    vals[0].GetValue(), vals[1].GetValue(),
+                    [v.GetValue() for v in vals[2:5]], [v.GetValue() for v in vals[5:8]])
         elif name.startswith(("Object::setTeam", "Object::setOrRestoreTeam", "Object::setTemporaryTeam")):
             # The object and the team it joins (`team` is null for none).
             text += " object %d team %d" % (
