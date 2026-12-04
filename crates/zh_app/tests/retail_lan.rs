@@ -14,6 +14,11 @@ use zh_common::math::Coord3D;
 use zh_common::types::ObjectId;
 use zh_logic::sim::SimContext;
 
+/// The two games of each test talk over loopback against the reference's real-time join and
+/// keep-alive limits; run side by side under a loaded machine, four copies miss them. One test
+/// at a time.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const DT: f32 = 1.0 / 30.0;
 
 fn step(ps: &mut [&mut Program], n: usize) {
@@ -223,6 +228,7 @@ fn start_lan_game<'a>(
 
 #[test]
 fn two_instances_host_and_join_start_and_run_in_lockstep_and_one_leaves() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(retail) = Retail::open() else {
         eprintln!("skipped: the game is not installed");
         return;
@@ -399,6 +405,7 @@ fn step_pair(ps: &mut [&mut Program], n: usize) {
 
 #[test]
 fn a_peer_that_goes_silent_brings_up_the_disconnect_screen_and_the_game_goes_on() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(retail) = Retail::open() else {
         eprintln!("skipped: the game is not installed");
         return;
