@@ -902,6 +902,11 @@ fn selected(var: &str) -> Option<(String, String, Vec<Recorded>)> {
         eprintln!("skipped: set {var}=1 to use the generated games");
         return None;
     };
+    selected_from(var, &wanted)
+}
+
+/// [`selected`] of a list given here: `1` for all, else names joined by commas.
+fn selected_from(var: &str, wanted: &str) -> Option<(String, String, Vec<Recorded>)> {
     let Some((game_dir, user_dir)) = retail_dirs() else {
         zh_common::retail_skip!("the game is not installed");
         return None;
@@ -998,4 +1003,52 @@ fn generated_games_save_and_continue() {
             None => eprintln!("skipped: {game} could not be started"),
         }
     });
+}
+
+/// The games the merge gate saves and plays on: short games of every faction, each
+/// saved at its three checkpoints, all of which play on matching.
+const GATE_SAVE_GAMES: &str = "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028";
+
+/// [`generated_games_save_and_continue`] over [`GATE_SAVE_GAMES`], failing on any
+/// save that differs after a load or plays on differently. `ZH_GEN_SAVES_GATE=1`
+/// runs it (`ZH_LONG_CRC_JOBS` games at a time).
+#[test]
+fn generated_games_save_gate() {
+    if std::env::var_os("ZH_GEN_SAVES_GATE").is_none() {
+        eprintln!("skipped: set ZH_GEN_SAVES_GATE=1 to save and play on the gate's games");
+        return;
+    }
+    let Some((game_dir, user_dir, games)) = selected_from("ZH_GEN_SAVES_GATE", GATE_SAVE_GAMES) else {
+        return;
+    };
+    let _turn = machine_lock();
+    let dirs = (game_dir.as_str(), user_dir.as_str());
+    let failed = std::sync::Mutex::new(Vec::new());
+    for_each_game(&games, |(game, options, rows)| {
+        let line = match save_and_continue(game, options, dirs, rows) {
+            Some(trial) => {
+                let line = save_line(game, &trial);
+                let good = trial.base.stopped.is_none()
+                    && trial.base.first.iter().all(Option::is_none)
+                    && trial.saves.len() == 3
+                    && trial.saves.iter().all(|(_, differs, found)| {
+                        differs.is_none()
+                            && found.as_ref().is_some_and(|f| {
+                                f.stopped.is_none() && f.first.iter().all(Option::is_none)
+                            })
+                    });
+                if !good {
+                    failed.lock().expect("lock").push(line.clone());
+                }
+                line
+            }
+            None => {
+                failed.lock().expect("lock").push(format!("{game} could not be started"));
+                format!("skipped: {game} could not be started")
+            }
+        };
+        eprintln!("{line}");
+    });
+    let failed = failed.into_inner().expect("lock");
+    assert!(failed.is_empty(), "saves that do not play on:\n{}", failed.join("\n"));
 }
