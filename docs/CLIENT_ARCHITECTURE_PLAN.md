@@ -298,9 +298,28 @@ built per frame when the whole map is in view.
 - Client frame rate mid-game: now over 30 fps by the measurements above, but only measured offscreen; the window path has not been timed.
 - The human lost the long skirmish idle, as expected; no test plays a full human win to the end
   of a 4-player game through the victory conditions.
-- The campaign runs end by a forced win (the scripts' `VICTORY` side effects and its end game timer,
-  not the mission's own scripts deciding); `retail_campaign_smoke` plays every mission of every
+- The campaign runs end by a forced win (the real `VICTORY` or `DEFEAT` script action run through the
+  script engine, `GameStart::execute_script_action`, not the mission's own scripts deciding); `retail_campaign_smoke` plays every mission of every
   campaign 3,000 frames and ends it this way (see the campaign smoke status).
 - A general's power is covered by `retail_control_bar.rs` (buy a science, click the shortcut
   button) but is not part of the long scripted game.
 - Window runs were limited to a 12-second start of the main menu with the intro, muted.
+
+**Placeholder boxes and end windows (status):** an object whose template names no model to draw
+(the map's `Amb_*` ambient sound markers, `W3DDefaultDraw`, which draws nothing in the reference)
+is no longer drawn as a grey box, and has no shadow blob either; the box and the blob stay only
+for a run with no models loaded at all. `FrameLayers::unmodelled` lists the objects whose named
+model fails to load, and `retail_unmodelled.rs` asserts the list is empty for a 4-player skirmish
+on `tournament desert` and `tournament island` and for the opening of the first mission of every
+campaign. Deliberate exceptions: a model that loads as a collision box or a legacy W3D emitter
+(`CINEExplBox`, the `WaterSpray` hydrant's `EXHydrant`) has no mesh to draw; the emitter's spray
+is not drawn (the W3D emitter render object is not ported). The scripts' `VICTORY`, `DEFEAT` and
+`LOCALDEFEAT` put up `Victorious.wnd`, `Defeat.wnd`, `LocalDefeat.wnd` or, for an observer or a
+player already shown the local defeat window, `ObserverQuit.wnd` (`end_window_ui`), lock the input,
+and `closeWindows` and the close window timer take them away; the end game timer ends the mission
+117 frames later and the score screen follows (`retail_end_windows.rs`). A Generals Challenge
+mission ends on the win and loss page of the score screen: the defeated (after a win) or victorious
+(after a loss) general's portrait, header and remarks (`retail_challenge_end.rs`); the win and
+loss sound is not played. Not done: the skirmish's own win and loss page (the multiplayer victory
+conditions give no window in the reference besides the scripts'), the chat and academy hiding of
+the score screen in a campaign.
