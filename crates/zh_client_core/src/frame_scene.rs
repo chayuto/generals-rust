@@ -265,7 +265,8 @@ pub const NOISE_WORLD_SIZE: f32 = 63.0 * 10.0 / 2.0;
 pub fn cloud_offset(seconds: f32) -> [f32; 2] {
     let x = -0.02f32 * seconds;
     let y = 1.5 * -0.02f32 * seconds;
-    [x - x.trunc(), y - y.trunc()]
+    // `m_xOffset -= (Int)m_xOffset`.
+    [x - (x as i32) as f32, y - (y as i32) as f32]
 }
 
 impl TerrainNoise {
@@ -563,4 +564,34 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         });
     }
     out
+}
+
+#[cfg(test)]
+mod noise_tests {
+    use super::*;
+    use zh_logic::gamelogic::global_data::{GlobalData, TimeOfDay};
+
+    #[test]
+    fn the_clouds_move_as_update_cloud_moves_them() {
+        // Five seconds: the offset the offscreen reference drew frame 150 with.
+        let [x, y] = cloud_offset(5.0);
+        assert!((x + 0.1).abs() < 1e-6 && (y + 0.15).abs() < 1e-6, "{x} {y}");
+        // The whole part is dropped towards zero.
+        let [x, _] = cloud_offset(60.0);
+        assert!((x + 0.2).abs() < 1e-5, "{x}");
+    }
+
+    #[test]
+    fn the_options_gate_the_noise_and_night_has_no_clouds() {
+        let mut g = GlobalData::default();
+        g.use_light_map = 1;
+        g.use_cloud_map = 1;
+        let n = TerrainNoise::from_global(&g, 0.0);
+        assert_eq!(n.light_map.as_deref(), Some(LIGHT_MAP_TEXTURE));
+        assert_eq!(n.cloud.as_deref(), Some(CLOUD_MAP_TEXTURE));
+        g.time_of_day = TimeOfDay::Night;
+        assert_eq!(TerrainNoise::from_global(&g, 0.0).cloud, None);
+        g.use_light_map = 0;
+        assert_eq!(TerrainNoise::from_global(&g, 0.0).light_map, None);
+    }
 }

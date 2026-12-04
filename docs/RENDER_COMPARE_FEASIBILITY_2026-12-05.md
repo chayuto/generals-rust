@@ -390,9 +390,58 @@ models, gives 40.2 / 60.3 %.
    a white light cone in the port where the reference shows a small red light. Shadows of the
    poles and crates fall the same way on both.
 
+### After the fixes (2026-12-05, second run)
+
+Same replay, frame and camera. Three reference shots: the High preset; `StaticGameLOD = Custom`
+with `UseCloudMap = no` and `UseLightMap = yes` ("light map"); and with both `no` ("plain").
+The earlier "Custom, no cloud shadows" row above had the light map on (`GlobalData` default). The
+interior is now the fixed box x 400-1023, y 160-613 (terrain on both sides in every shot); the
+whole view is 1024 x 614. Error / share of pixels over 24.
+
+| Port state | High: whole | High: interior | Light map: interior | Plain: whole | Plain: interior |
+|---|---|---|---|---|---|
+| Before (no shroud for an observer, no noise) | 55.7 / 72.6 % | 26.0 / 48.7 % | 15.0 / 17.6 % (brightness 0.925) | 47.0 / 52.1 % | 12.4 / 13.1 % (1.007) |
+| 1. Observer shroud: black border | 15.0 / 27.1 % | 26.0 / 48.7 % | 15.0 / 17.6 % | 6.8 / 6.6 % | 12.4 / 13.1 % |
+| 2. Light map and cloud map | 5.4 / 3.8 % | 9.8 / 7.7 % | 11.7 / 11.5 % (1.009) | 6.8 / 6.6 % | 12.4 / 13.1 % |
+| 3. Direct3D 9 pixel centres | 0.8 / 0.2 % | 1.3 / 0.4 % | 2.9 / 0.5 % | 0.8 / 0.2 % | 1.5 / 0.5 % |
+| 4. Atlas in five bits a channel | 0.3 / 0.2 % | 0.5 / 0.4 % | - | 0.2 / 0.2 % | 0.3 / 0.5 % (1.002) |
+
+The default camera with objects (High): 40.2 / 60.3 % in the first run, 5.2 / 9.9 % after 1-4,
+5.1 / 9.8 % after 5.
+
+What each fix was:
+
+1. **Map border.** `W3DShroud` exists whenever the terrain does and its border pixel holds the
+   shroud level, so an observer also sees black beyond the playable area, with the one-cell
+   bilinear edge. `build_frame_layers` now builds an all-clear shroud texture when there is no
+   local player, so `zh_app` and `render_replay` both draw it.
+2. **Cloud shadows and the light map.** `terrainnoise2.nvp` is base x vertex light x cloud x
+   light map; both maps are addressed by world x and y over 315 units (`STRETCH_FACTOR`), the
+   cloud moved by `TerrainShader2Stage::updateCloud` (-0.02 and -0.03 a second, whole part
+   dropped). The reference's offset at frame 150 was (-0.1, -0.15), five seconds, which is what
+   the port computes from the logic frame; the harness now prints it (`ZHCLOUD`). Gated by
+   `m_useLightMap` and `useCloud()` (`m_useCloudMap`, not at night); the extra blend tiles get
+   them too (`ST_ROAD_BASE_NOISE12`). **Item 3 was the light map:** without it the port's
+   brightness matches (ratio 1.007, then 1.002 after fix 4); the terrain lighting, time of day and
+   sRGB handling needed no change.
+3. **Texture detail was the half-pixel offset.** Direct3D 9 puts pixel centres on integer
+   coordinates; moving the port's view-projection half a pixel right and down took the
+   high-frequency error away (shifts of +0.5 in one axis only, or -0.5, were worse). Texture
+   filtering needed no change: the reference's 256-pixel cells are the retail 64-pixel tiles
+   replicated 4 x 4 (`readTiles`), and its third and last mip level is the port's quarter-size
+   atlas, which this view samples.
+4. **Five bits a channel.** `TerrainTextureClass` is `A1R5G5B5` (`pBGR[2]>>3`).
+5. **The tower light.** The supply dock model is `ZBSupplyDk_NS`; its beams (`Lightbeam.dds`,
+   alpha blended, `CULL_MODE_ENABLE`) were drawn with both faces, twice as bright and wider. Blended
+   groups that cull now drop clockwise triangles. At one sample the beam adds about +20 a channel
+   in the reference, +45 before and +15 after.
+
 ### Not yet
 
-- Option flags for the light map and the time of day, to split item 3.
-- A port-side border shroud to remove item 1, then a whole-frame number that means something.
-- Water, roads and shadows views (other maps or frames), and the default-camera comparison
-  with the reference's own camera per frame.
+- The supply dock shows more crates than the reference, and its red lights (`PMredlight.tga`,
+  additive) do not show where the reference has one glow; the poles' shadows fall differently.
+- The cloud and light maps on roads and bridges (`roadnoise2.nvp`); the `StaticGameLOD` preset is
+  not applied, so the gates read `GameData.ini` (both on, as High).
+- Mip levels for views closer than this one (the reference's first two levels are the replicated
+  texels).
+- Water, roads and battle views (other maps or frames).
