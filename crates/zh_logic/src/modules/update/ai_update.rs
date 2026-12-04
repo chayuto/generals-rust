@@ -2857,8 +2857,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 6;
-        xfer.xfer_version(&mut version, 6)?;
+        let mut version: XferVersion = 7;
+        xfer.xfer_version(&mut version, 7)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2958,6 +2958,21 @@ impl AiUpdate {
                 xfer.xfer_int(&mut brain.idle.idle_player_number)?;
                 xfer.xfer_bool(&mut brain.idle.is_marked_as_idle)?;
             }
+        }
+        if version >= 7 {
+            // `AIAttackMoveToState::m_commandSrc`, the source it gives back after an
+            // auto-acquired attack; its `xfer` leaves it out.
+            let state = &mut self.machine.moves.attack_move;
+            let mut source = state.command_source as Int;
+            xfer.xfer_int(&mut source)?;
+            state.command_source = match source {
+                0 => CommandSourceType::FromPlayer,
+                1 => CommandSourceType::FromScript,
+                2 => CommandSourceType::FromAi,
+                3 => CommandSourceType::FromDozer,
+                4 => CommandSourceType::DefaultSwitchWeapon,
+                _ => return Err(XferError::InvalidData),
+            };
         }
         Ok(())
     }

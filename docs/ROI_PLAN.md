@@ -257,12 +257,14 @@ units retaliated. All 24 games now match.
   (the counting conditions' cache key), each team prototype's copy of its production
   condition, and version 11 each object's cached heights above the ground (valid ones outlive
   a building lowering the ground). The hidden AI state (version 6) adds `m_guardMode` and a
-  dozer's idle state; the guard and retaliate machines (version 2) their exit conditions. A
+  dozer's idle state, and version 7 the attack-move state's command source (it gives that
+  source back after an auto-acquired attack; a load left it from the player, so a loaded AI
+  unit stopped obeying its group); the guard and retaliate machines (version 2) their exit
+  conditions. A
   load copies each AI's last command source to the object, which other modules read.
   `ZH_GEN_SAVES_PROBE=a,b` saves both games at those frames and prints the first differing
-  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. Open: g1_002
-  saved at 5500 differs at 6500: in frame 6299 the unsaved game gives object 208 (a humvee in
-  AI group 3406) a command from the AI that the loaded game does not.
+  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. g1_002 saved at
+  5500 now plays on to its end matching.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 
