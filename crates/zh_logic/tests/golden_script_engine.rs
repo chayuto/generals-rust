@@ -1313,6 +1313,10 @@ fn script_engine_matches_the_reference() {
         // Client only (a movie): `client_and_object_actions_of_the_first_frames`.
         at::MOVIE_PLAY_FULLSCREEN,
         at::MOVIE_PLAY_RADAR,
+        // Radar events of the saved list: `radar_events_sim.rs`.
+        at::RADAR_CREATE_EVENT,
+        at::OBJECT_CREATE_RADAR_EVENT,
+        at::TEAM_CREATE_RADAR_EVENT,
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
         at::TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT,
