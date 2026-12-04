@@ -528,7 +528,7 @@ pub fn map_extent(sim: &(impl SimView + ?Sized), maximum_pathfind: bool) -> Regi
 /// (`sneaky_targeting_offset` after the jet's own answer; the base
 /// `getSneakyTargetingOffset` is FALSE, and `is_aircraft_that_adjusts_destination`,
 /// whose real check and adjustment `SimApi::adjust_aircraft_target` makes). Every
-/// other method counted in a real game is a gap: its constant stands in for code.
+/// other method counted in a real game is a gap: its constant replaces engine code.
 pub fn is_tap(method: &str) -> bool {
     matches!(
         method,

@@ -171,7 +171,7 @@ fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) {
     let (taps, gaps): (Vec<_>, Vec<_>) = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams)
         .into_iter()
         .partition(|(method, _)| zh_logic::ai::seams::is_tap(method));
-    eprintln!("zh-sim: AI seam calls answered by a constant stand-in: {}", gaps.len());
+    eprintln!("zh-sim: AI seam calls answered by a constant (gaps): {}", gaps.len());
     for (method, count) in gaps {
         eprintln!("  seam {method}: {count}");
     }
