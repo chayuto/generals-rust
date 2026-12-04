@@ -150,7 +150,9 @@ def order_hit(frame, location, internal_dict):
         # Which filters see the object `ZH_ALLOW_ID` (the last one to is the one that rejects it).
         other = allow_frame.EvaluateExpression("(int)objOther->m_id").GetValueAsSigned()
         if str(other) == os.environ["ZH_ALLOW_ID"] and (not ORDER or ORDER[-1] != allow_frame.GetFunctionName().split("(")[0]):
-            ORDER.append(allow_frame.GetFunctionName().split("(")[0])
+            extra = [allow_frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+                "(int)objOther->m_privateStatus", "(int)objOther->isEffectivelyDead()", "(int)objOther->isOffMap()", "(int)objOther->m_team->m_id")]
+            ORDER.append(allow_frame.GetFunctionName().split("(")[0] + " privateStatus %d effectivelyDead %d offMap %d team %d" % tuple(extra))
         return False
     if name.startswith("AttackPriorityInfo::getPriority"):
         # The template asked about (x1) and the set's name, in the order the candidates come.
