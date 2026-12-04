@@ -51,6 +51,7 @@ pub mod model_scene;
 pub mod camera;
 pub mod model_state;
 pub mod terrain_mesh;
+pub mod tint_envelope;
 pub mod place_xlat;
 pub mod particle_draw;
 pub mod particle_sys;

@@ -56,6 +56,8 @@ pub fn kind_mask(template: &zh_logic::object::thing_template::ThingTemplate) -> 
 pub struct UiState {
     /// The selected drawables, in the order they were selected.
     pub selected: Vec<ObjectId>,
+    /// Drawables selected since the client last looked: `Drawable::onSelected` flashes each.
+    pub newly_selected: Vec<ObjectId>,
     /// `isScrolling`.
     pub scrolling: bool,
     /// `isSelecting`: a drag selection is under way.
@@ -340,6 +342,7 @@ impl SelectionHost for AppHost<'_> {
         let o = ObjectId(id.0);
         if !self.ui.selected.contains(&o) {
             self.ui.selected.push(o);
+            self.ui.newly_selected.push(o);
         }
     }
     fn ui_deselect_drawable(&mut self, id: DrawableId) {

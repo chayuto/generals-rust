@@ -19,15 +19,31 @@ use zh_logic::rules::model_state::ModelConditionFlags;
 
 use crate::model_draw::{DrawInputs, ModelDraw, RenderEnv};
 use crate::model_state::StateChange;
+use crate::tint_envelope::{flash_as_selected, TintEnvelope};
 
 /// A `Drawable`: the modules of the template, in draw module order.
 #[derive(Debug, Clone)]
 pub struct Drawable {
     pub object: ObjectId,
     pub modules: Vec<ModelDraw>,
+    /// `m_selectionFlashEnvelope`, made the first time the drawable flashes.
+    pub selection_flash: Option<TintEnvelope>,
 }
 
 impl Drawable {
+    /// `Drawable::flashAsSelected` with `peak` made by [`selection_flash_peak`].
+    pub fn flash_as_selected(&mut self, peak: [f32; 3]) {
+        flash_as_selected(&mut self.selection_flash, peak);
+    }
+
+    /// `Drawable::getSelectionColor`: what the flash adds to the lights, if it has any effect.
+    pub fn selection_color(&self) -> Option<[f32; 3]> {
+        self.selection_flash
+            .as_ref()
+            .filter(|e| e.is_effective())
+            .map(TintEnvelope::color)
+    }
+
     pub fn state(&self, module: usize) -> Option<StateId> {
         self.modules.get(module)?.state.cur()
     }
@@ -65,6 +81,7 @@ impl DrawableArena {
         let drawable = Drawable {
             object,
             modules: vec![ModelDraw::new(); modules],
+            selection_flash: None,
         };
         self.drawables.insert(object, drawable);
         self.drawables.get_mut(&object).expect("just inserted")
@@ -77,6 +94,15 @@ impl DrawableArena {
 
     pub fn get(&self, object: ObjectId) -> Option<&Drawable> {
         self.drawables.get(&object)
+    }
+
+    /// `TintEnvelope::update` of each drawable's selection flash.
+    pub fn update_tints(&mut self, time_scale: f32) {
+        for d in self.drawables.values_mut() {
+            if let Some(e) = d.selection_flash.as_mut() {
+                e.update(time_scale);
+            }
+        }
     }
 
     pub fn get_mut(&mut self, object: ObjectId) -> Option<&mut Drawable> {

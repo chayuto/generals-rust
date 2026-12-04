@@ -111,6 +111,18 @@ impl LiveClient {
         }
     }
 
+    /// `Drawable::flashAsSelected` of the drawable of `id`, with the peak
+    /// [`crate::tint_envelope::selection_flash_peak`] gives. `false` without a drawable.
+    pub fn flash_as_selected(&mut self, id: ObjectId, peak: [f32; 3]) -> bool {
+        self.drawables.get_mut(id).map(|d| d.flash_as_selected(peak)).is_some()
+    }
+
+    /// `TintEnvelope::update` of every flash, once per client frame; `time_scale` is the logic
+    /// frames that passed since the last one (`getActualLogicTimeScaleOverFpsRatio`).
+    pub fn update_tints(&mut self, time_scale: f32) {
+        self.drawables.update_tints(time_scale);
+    }
+
     /// One client frame after logic frame `frame`.
     pub fn update(&mut self, sim: &SimContext, env: &mut dyn RenderEnv, frame: UnsignedInt) {
         self.trail.observe(sim, frame);
@@ -254,7 +266,11 @@ impl LiveClient {
                 &controls,
             );
             if let Some(pose) = pose {
-                let d = draw_posed(assets, &pose, scale, house_color);
+                let mut d = draw_posed(assets, &pose, scale, house_color);
+                // `getSelectionColor`: the flash is added to the lights of the drawable.
+                if let Some(tint) = drawable.selection_color() {
+                    crate::tint_envelope::tint_object_draw(&mut d, tint);
+                }
                 if !d.meshes.is_empty() {
                     out.push(d);
                 }

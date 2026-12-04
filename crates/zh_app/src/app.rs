@@ -766,8 +766,40 @@ impl<L: Logic> App<L> {
             let _t = zh_client_core::prof::scope("sound");
             self.sound_step(dt, report.logic_stepped);
         }
+        self.flash_new_selection();
+        // `Drawable::updateDrawable`: every flash goes on by the logic frames this client frame is.
+        self.client.update_tints(self.pacer.logic_over_fps_ratio());
         self.client_frames += 1;
         Ok(report)
+    }
+
+    /// `Drawable::onSelected` (`flashAsSelected`) of each drawable selected since the last frame:
+    /// white, or the object's indicator colour (a custom one included) when
+    /// `SelectionFlashHouseColor` is on, saturated by `SelectionFlashSaturationFactor`.
+    fn flash_new_selection(&mut self) {
+        let ids = std::mem::take(&mut self.ui.newly_selected);
+        let Some(sim) = self.logic.sim() else {
+            return;
+        };
+        let global = &sim.rules.global_data;
+        for id in ids {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(id)
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let player_color = sim.player_of_team(rec.team_id).map_or(0, |p| p.color);
+            let color = zh_client_core::house_color::indicator_color(rec.indicator_color, player_color);
+            let peak = zh_client_core::tint_envelope::selection_flash_peak(
+                color,
+                global.selection_flash_house_color != zh_common::types::FALSE,
+                global.selection_flash_saturation_factor,
+            );
+            self.client.flash_as_selected(id, peak);
+        }
     }
 
     /// The sound's frame: what the effects asked for, the selection and orders, the radar's
