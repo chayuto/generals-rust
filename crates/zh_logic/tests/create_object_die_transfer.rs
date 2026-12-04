@@ -138,3 +138,35 @@ fn attackers_of_the_dying_object_switch_to_the_one_it_creates() {
     assert_eq!(state.current_victim_id, real_id);
     assert_eq!(state.machine.goal_object_id, real_id);
 }
+
+/// The health handed over carries `oldBody->getLastDamageInfo()->in.m_sourceID`. A blow
+/// with no source in the frame after an attacker's (a sneak attack's lifetime running
+/// out) does not replace that attacker (`ActiveBody::attemptDamage`), so the new object
+/// remembers who attacked the old one, and its tunnel guards go out to answer them
+/// (generated game g1_199).
+#[test]
+fn the_created_object_remembers_the_attacker_of_the_dying_one() {
+    let mut sim = world();
+    let start = spawn(&mut sim, "T_Start", 100.0);
+    let shooter = spawn(&mut sim, "T_Shooter", 300.0);
+    let shooter_id = id(&sim, shooter);
+    sim.world.frame = 50;
+    let mut shot = DamageInfo::default();
+    shot.input.amount = 100.0;
+    shot.input.source_id = shooter_id;
+    sim.attempt_damage(start, &mut shot);
+
+    sim.world.frame = 51;
+    let mut lifetime = DamageInfo::default();
+    lifetime.input.amount = 5000.0;
+    sim.attempt_damage(start, &mut lifetime);
+
+    let real_template = sim.rules.thing_factory.find_template_id("T_Real");
+    let real = sim
+        .world_object_slots()
+        .into_iter()
+        .find(|&slot| sim.object_template_id(slot) == real_template)
+        .expect("created object");
+    assert_eq!(sim.object_health(real), 900.0);
+    assert_eq!(sim.object_last_damage(real), Some((shooter_id, 51)));
+}

@@ -835,6 +835,7 @@ impl BehaviorModule for TestBodyModule {
             current_subdual_damage: 0.0,
             subdued: FALSE,
             last_damage_ts: u32::MAX,
+            last_damage_source: zh_common::types::ObjectId(0),
             last_healing_ts: u32::MAX,
             armor_set_bits: 0,
         }

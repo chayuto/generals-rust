@@ -219,3 +219,31 @@ fn a_garrisoned_soldier_may_shoot_at_the_very_edge_of_its_range() {
         CanAttackResult::Possible
     );
 }
+
+/// `DAMAGE_KILL_GARRISONED` (`ActiveBody::attemptDamage`, vendor/GeneralsX
+/// `GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp:447`) kills up
+/// to `floor(amount)` of a garrison's living occupants and leaves the building's health
+/// alone (generated game g1_047).
+#[test]
+fn a_kill_garrisoned_blow_kills_that_many_occupants() {
+    use zh_logic::combat::damage::DamageInfo;
+    use zh_logic::rules::combat_types::DamageType;
+    let mut sim = world();
+    let house = spawn(&mut sim, "House", DEFENDERS, 200.0, 200.0);
+    let soldiers: Vec<_> = (0..3)
+        .map(|i| spawn(&mut sim, "Soldier", DEFENDERS, 100.0 + i as f32 * 10.0, 200.0))
+        .collect();
+    for &s in &soldiers {
+        sim.contain_add(house, s);
+    }
+    let mut blow = DamageInfo::default();
+    blow.input.damage_type = DamageType::KillGarrisoned;
+    blow.input.amount = 2.5;
+    sim.attempt_damage(house, &mut blow);
+    let dead = soldiers
+        .iter()
+        .filter(|&&s| sim.object(s).is_some_and(|o| o.is_effectively_dead() == TRUE))
+        .count();
+    assert_eq!(dead, 2, "floor(2.5) occupants are killed");
+    assert_eq!(sim.object_health(house), 1000.0, "the building is not hurt");
+}
