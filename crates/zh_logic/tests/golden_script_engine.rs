@@ -1315,6 +1315,7 @@ fn script_engine_matches_the_reference() {
         at::MOVIE_PLAY_RADAR,
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
+        at::TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT,
     ];
     // The client's camera, input lock and visuals go out as `ScriptUiCommand::Action`
     // (`client_actions_go_to_the_client`); the five that set a field are `PlayerStateChange`s.
@@ -1525,7 +1526,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 278);
+    assert_eq!(PORTED_ACTIONS.len(), 279);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.

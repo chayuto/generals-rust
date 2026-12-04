@@ -36,6 +36,7 @@ use crate::terrain::bridge_load::{
     bridge_ends, bridge_geometry, bridge_point_pairs, BridgeModels, MAX_BRIDGES,
 };
 use crate::gamelogic::game_engine::{GameDataLoader, StartupStores};
+use crate::gamelogic::global_data::{TimeOfDay, Weather};
 use crate::modules::module::{AttitudeType, MaxHealthChangeType, ModuleType};
 use crate::object::model_bones::ModelBoneCatalog;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
@@ -1806,6 +1807,24 @@ pub fn start_new_game_observed(
             FALSE,
         )
         .map_err(StartError::Terrain)?;
+    // `TerrainLogic::loadMap` ends with `TheTerrainVisual->load`, whose `WorldHeightMap`
+    // writes the map's time of day (`ParseLightingDataChunk`) and weather
+    // (`ParseWorldDictDataChunk`) into `GlobalData`, where drawables take their night and
+    // snow model conditions from.
+    if let Some(tod) = terrain.lighting_time_of_day() {
+        sim.rules.global_data.time_of_day = TimeOfDay::from_i32(tod).unwrap_or(TimeOfDay::Invalid);
+    }
+    let weather_key = sim.rules.name_keys.name_to_key("weather");
+    let mut weather_exists = FALSE;
+    let weather = terrain
+        .world_dict()
+        .get_int(weather_key, Some(&mut weather_exists));
+    if weather_exists != FALSE {
+        // `(Weather)theWeather`: a value the enum does not name is kept out.
+        if let Some(w) = Weather::from_i32(weather) {
+            sim.rules.global_data.weather = w;
+        }
+    }
     let map_objects: Vec<MapObject> = terrain.map_objects().to_vec();
     report.map_objects = map_objects.len() as u32;
     // `getFirstWaypoint` walks newest first, so the last added wins a name.

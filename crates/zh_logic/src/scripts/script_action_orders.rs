@@ -314,6 +314,11 @@ impl ScriptEngine {
                     world.move_order(MoveOrder::TeamGarrisonNearest(team));
                 }
             }
+            at::TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    world.move_order(MoveOrder::TeamCaptureNearestUnowned(team));
+                }
+            }
             at::TEAM_EXIT_ALL_BUILDINGS => {
                 if let Some(team) = self.team_named(world, &first) {
                     world.move_order(MoveOrder::TeamExitBuildings(team));
