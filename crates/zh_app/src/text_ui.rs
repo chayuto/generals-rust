@@ -637,6 +637,23 @@ impl Scaled for FontSpec {
     }
 }
 
+/// The colour a superweapon countdown is drawn in: its player's, except for a ready power
+/// while the flash is on (`m_superweaponFlashDuration` not zero and `m_superweaponUsedFlashColor`
+/// false), which shows `m_superweaponFlashColor` (`InGameUI::postDraw`).
+pub fn countdown_color(
+    igu: &zh_client_core::in_game_ui::InGameUi,
+    info: &zh_client_core::in_game_ui::SuperweaponInfo,
+) -> u32 {
+    if info.ready
+        && igu.config.superweapon_flash_duration != 0.0
+        && !igu.superweapon_used_flash_color
+    {
+        igu.config.superweapon_flash_color
+    } else {
+        info.player_color
+    }
+}
+
 /// `InGameUI::postDraw`: the message list (oldest last, from the top left, in the message font
 /// with a black shadow of the message's alpha) and the military caption typed so far.
 pub fn draw_in_game_ui_text(
@@ -660,8 +677,8 @@ pub fn draw_in_game_ui_text(
         y += ui.size_of(&font, "A", 0).1;
     }
     // `InGameUI::postDraw`: the superweapon countdowns, from (0.7, 0.7) of the display down to
-    // 0.82 of its height, in the colour of the player who owns the power (the flashing colour of
-    // a ready power is not drawn).
+    // 0.82 of its height, in the colour of the player who owns the power, or the flash colour
+    // on the half of each flash period that a ready power shows it.
     {
         let (dw, dh) = ui.display;
         let font = desc_font(&ui.language.superweapon_countdown_normal_font.clone(), ui, 10);
@@ -677,7 +694,7 @@ pub fn draw_in_game_ui_text(
                         break 'players;
                     }
                     let name = ui.text.fetch(info.name.trim_end_matches(": ")) + ": ";
-                    let color = argb(info.player_color as i32);
+                    let color = argb(countdown_color(igu, info) as i32);
                     let drop = Some([0.0, 0.0, 0.0, 1.0]);
                     let style = TextStyle::new(sx, sy, color, drop);
                     ui.draw(&font, &name, TextFormat::default(), &style, out);
@@ -708,6 +725,44 @@ pub fn draw_in_game_ui_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ready_superweapon_flashes_between_its_players_colour_and_the_flash_colour() {
+        use zh_client_core::in_game_ui::{make_color, InGameUi, InGameUiConfig, SuperweaponInfo};
+        let config = InGameUiConfig {
+            superweapon_flash_duration: 15.0,
+            superweapon_flash_color: make_color(255, 255, 255, 255),
+            ..InGameUiConfig::default()
+        };
+        let mut igu = InGameUi::new(config);
+        let mut info = SuperweaponInfo {
+            id: zh_common::types::ObjectId(1),
+            timestamp: -1,
+            hidden_by_script: false,
+            hidden_by_science: false,
+            ready: false,
+            eva_ready_played: false,
+            force_update_text: false,
+            player_color: 0xff12_3456,
+            shared_n_sync: false,
+            name: String::new(),
+            time: String::new(),
+        };
+        let flash = igu.config.superweapon_flash_color;
+        // `m_superweaponUsedFlashColor` starts true: the player's colour first.
+        assert!(igu.superweapon_used_flash_color);
+        assert_eq!(countdown_color(&igu, &info), 0xff12_3456);
+        info.ready = true;
+        assert_eq!(countdown_color(&igu, &info), 0xff12_3456);
+        igu.superweapon_used_flash_color = false;
+        assert_eq!(countdown_color(&igu, &info), flash);
+        // Not ready, or no flashing: the player's colour always.
+        info.ready = false;
+        assert_eq!(countdown_color(&igu, &info), 0xff12_3456);
+        info.ready = true;
+        igu.config.superweapon_flash_duration = 0.0;
+        assert_eq!(countdown_color(&igu, &info), 0xff12_3456);
+    }
 
     #[test]
     fn a_missing_label_reads_as_the_reference_says() {
