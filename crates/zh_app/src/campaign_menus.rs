@@ -15,7 +15,9 @@
 //!
 //! Not done: the intro movie of a mission (a still or nothing shows where it plays), the
 //! typed-out objective lines and bio, the portraits and medallions, the sounds, the challenge
-//! load screen and the challenge win and loss pages, the unlocking of generals after a win.
+//! load screen, the unlocking of generals after a win. The score screen shows the challenge win
+//! and loss page (`ScoreScreen.cpp` `displayChallengeWinLoss`): the general's portrait, header and
+//! remarks, without the sound.
 
 use zh_assets::client_ini::game::GeneralPersona;
 use zh_client_core::gadget::{Handled, Msg, GBM_SELECTED, GWM_INPUT_FOCUS};
@@ -50,6 +52,10 @@ pub struct ScoreCampaign {
     pub victorious: bool,
     /// The campaign has no mission after this one.
     pub finished: bool,
+    /// A challenge mission: the general it was played against, by index into
+    /// `ShellData::generals` (`TheChallengeGenerals->getGeneralByGeneralName` of the mission's
+    /// `GeneralName`), for the win and loss page.
+    pub general: Option<usize>,
 }
 
 /// The statics of `ChallengeMenu.cpp`.

@@ -906,6 +906,19 @@ impl<'a> Program<'a> {
                 .player(sim.world.players.local_player())
                 .map_or(0, |p| p.skill_points)
         });
+        // The general of a challenge mission, before the campaign moves on to the next one.
+        let general = {
+            let data = &self.shell.data;
+            data.campaign
+                .is_challenge()
+                .then(|| data.campaign.current_mission().map(|m| m.general_name.clone()))
+                .flatten()
+                .and_then(|name| {
+                    data.generals
+                        .iter()
+                        .position(|g| g.persona.str_bio_name.eq_ignore_ascii_case(&name))
+                })
+        };
         let campaign = &mut self.shell.data.campaign;
         campaign.victorious = victorious;
         campaign.rank_points = skill;
@@ -920,6 +933,7 @@ impl<'a> Program<'a> {
         self.shell.data.score_campaign = Some(crate::campaign_menus::ScoreCampaign {
             victorious,
             finished,
+            general,
         });
         // `ScoreScreen`: the campaign's last victory shows its `FinalVictoryMovie`.
         if finished {
