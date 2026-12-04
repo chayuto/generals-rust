@@ -4713,11 +4713,22 @@ impl SimContext {
             self.update_upgrade_modules(owner);
         }
         if let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
+            let ran = self.dispatch_module(bs, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.on_veterancy_level_changed(sim, ctx, old_level, new_level, provide_feedback);
                 }
             });
+            if ran.is_err() {
+                // The body is executing (a pilot snipe, from its own `attemptDamage`).
+                let _ = self.world.modules.push_deferred_op(
+                    bs,
+                    DeferredSelfOp::VeterancyChanged {
+                        old_level: old_level.as_i32(),
+                        new_level: new_level.as_i32(),
+                        provide_feedback,
+                    },
+                );
+            }
         }
         let sets = [
             (VeterancyLevel::Veteran, WeaponSetType::Veteran, WeaponBonusConditionType::Veteran),

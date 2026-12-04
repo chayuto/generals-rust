@@ -635,6 +635,19 @@ impl BehaviorModule for ActiveBody {
             DeferredSelfOp::SetIndestructible(v) => {
                 self.set_indestructible(sim, ctx, v);
             }
+            DeferredSelfOp::VeterancyChanged {
+                old_level,
+                new_level,
+                provide_feedback,
+            } => {
+                self.on_veterancy_level_changed(
+                    sim,
+                    ctx,
+                    VeterancyLevel::from_i32(old_level),
+                    VeterancyLevel::from_i32(new_level),
+                    provide_feedback,
+                );
+            }
             DeferredSelfOp::ApplyDamageScalar(scalar) => {
                 self.apply_damage_scalar(scalar);
             }
