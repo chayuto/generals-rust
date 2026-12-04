@@ -13485,17 +13485,27 @@ impl SimApi for SimContext {
             return;
         }
         let frame = self.world.frame;
-        let mut current: Option<Box<Locomotor>> = None;
+        let (layer, pos) = (obj.layer, *obj.thing.get_position());
+        let mut locomotors: Vec<Locomotor> = Vec::new();
         for name in &names {
             let Some(tmpl) = self.rules.locomotor_store.find_by_name(name) else {
                 continue;
             };
-            let loco = Locomotor::new(tmpl, &mut self.world.rng, frame);
-            // `chooseBestLocomotorForPosition` is unported: the first entry stays current.
-            if current.is_none() {
-                current = Some(Box::new(loco));
-            }
+            locomotors.push(Locomotor::new(tmpl, &mut self.world.rng, frame));
         }
+        // `chooseBestLocomotorForPosition`: the first that can move on the surfaces
+        // at the object's spot; without a pathfind map, the first entry.
+        let best = match self.pathfinder() {
+            Some(p) => {
+                let mask = p.locomotor_surfaces_at(layer, &pos);
+                locomotors
+                    .iter()
+                    .position(|l| l.get_legal_surfaces() & mask != 0)
+            }
+            None => (!locomotors.is_empty()).then_some(0),
+        };
+        let current: Option<Box<Locomotor>> =
+            best.map(|i| Box::new(locomotors.swap_remove(i)));
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.ai_has_locomotor = Bool::from(current.is_some());
             obj.ai_locomotor = current;

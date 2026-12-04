@@ -713,7 +713,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - not-needed: comment: A player whose default team is the one that moved gets a stand-in for the call.
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
 - client: comment: The level gain animation is left out.
-- state: comment: `chooseBestLocomotorForPosition` is unported: the first entry stays current.
 - not-needed: comment: `false`, and nothing done, for an object with a stand-in record in place of an AI module.
 - not-needed: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
 
