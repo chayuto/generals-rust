@@ -417,6 +417,26 @@ fn particle_slot(b: ParticleBlend) -> usize {
     }
 }
 
+/// Whether a world-space triangle winds clockwise on screen (`D3DCULL_CW`, the back face of a
+/// W3D mesh). A triangle with a corner behind the eye is kept.
+fn back_facing(view_proj: &[[f32; 4]; 4], tri: [[f32; 3]; 3]) -> bool {
+    let mut ndc = [[0.0f32; 2]; 3];
+    for (k, p) in tri.iter().enumerate() {
+        let c = |r: usize| {
+            view_proj[r][0] * p[0] + view_proj[r][1] * p[1] + view_proj[r][2] * p[2] + view_proj[r][3]
+        };
+        let w = c(3);
+        if w <= 0.0 {
+            return false;
+        }
+        ndc[k] = [c(0) / w, c(1) / w];
+    }
+    // Counter-clockwise with y up is positive; clockwise on screen is negative.
+    let cross = (ndc[1][0] - ndc[0][0]) * (ndc[2][1] - ndc[0][1])
+        - (ndc[2][0] - ndc[0][0]) * (ndc[1][1] - ndc[0][1]);
+    cross < 0.0
+}
+
 fn f32s(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
@@ -1276,11 +1296,32 @@ impl Renderer {
                         Blend::of_shader(g.shader),
                         g.texture.as_ref().map(|n| texture_key(n, obj.house_color)),
                     );
+                    // A blended group whose shader culls back faces (`CULL_MODE_ENABLE`,
+                    // `D3DCULL_CW`) loses the triangles that wind clockwise on screen: drawn,
+                    // they would blend a second layer, as a light cone's far side did. Depth
+                    // hides them for opaque groups.
+                    let cull = shader::culls_backfaces(g.shader)
+                        && !matches!(key.0, Blend::Opaque | Blend::AlphaTest);
+                    let kept: Vec<u32>;
+                    let indices: &[u32] = if cull {
+                        kept = g
+                            .indices
+                            .chunks_exact(3)
+                            .filter(|t| {
+                                !back_facing(&scene.view_proj, [0, 1, 2].map(|k| mesh.vertices[t[k] as usize].pos))
+                            })
+                            .flatten()
+                            .copied()
+                            .collect();
+                        &kept
+                    } else {
+                        &g.indices
+                    };
                     let (verts, idx) = batches.entry(key).or_default();
                     if remap.len() < mesh.vertices.len() {
                         remap.resize(mesh.vertices.len(), u32::MAX);
                     }
-                    for &i in &g.indices {
+                    for &i in indices {
                         let slot = &mut remap[i as usize];
                         if *slot == u32::MAX {
                             *slot = (verts.len() / 15) as u32;
