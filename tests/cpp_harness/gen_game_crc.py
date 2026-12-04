@@ -54,7 +54,7 @@ given: `Locomotor::locoUpdate_moveTowardsPosition` (the mover's goal and distanc
 object and the team it is given; `Team::getTeamAsAIGroup` the team, the group and the team's first member;
 `ScriptActions::doTeamGuardArea` the script's team and area names and the team that runs it.
 `Weapon::positionProjectileForLaunch` the projectile, launcher, slot, barrel and the launcher's first turret angle and pitch;
-`AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
+`AIUpdateInterface::requestPath` the destination asked for and whether it is final; with `ZH_ORDER_PATH=1`, `AIUpdateInterface::update` also logs the object's optimized path nodes, its cached point on the path and `s_useFixedPathfinding`; `AIAttackState::update` (with `ZH_ORDER_OBJECT`) the owner and the goal it is called with; `Thing::setTransformMatrix` (with `ZH_ORDER_OBJECT`) the object's new matrix; `W3DModelDraw::getProjectileLaunchOffset` the set bits of the
 model condition it is asked about.
 `Pathfinder::processPathfindQueue` the queue's head, tail and ids; `AI::findClosestEnemy` (with `ZH_ORDER_OBJECT`) the seeker, range and
 qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the attacker and, in an indented line, what the call answers.
@@ -167,6 +167,7 @@ def order_hit(frame, location, internal_dict):
             cached = frame.EvaluateExpression("this->m_path->m_cpopOut.posOnPath")
             cin = frame.EvaluateExpression("this->m_path->m_cpopIn")
             ORDER.append("path optimized nodes " + " ".join(points)
+                         + " fixedPathfinding %d" % frame.EvaluateExpression("(int)s_useFixedPathfinding").GetValueAsSigned()
                          + " cpopOut (%s %s) cpopIn (%s %s) valid %d countdown %d" % (
                              cached.GetChildMemberWithName("x").GetValue(), cached.GetChildMemberWithName("y").GetValue(),
                              cin.GetChildMemberWithName("x").GetValue(), cin.GetChildMemberWithName("y").GetValue(),
@@ -355,7 +356,12 @@ def order_hit(frame, location, internal_dict):
         owner = frame.EvaluateExpression("(int)this->getObject()->getID()")
         text += " object %d" % owner.GetValueAsSigned()
     else:
-        if "queueForPath" in name or "requestAttackPath" in name:
+        if name.startswith("AIUpdateInterface::requestPath"):
+            # The destination the state asks for (the second argument, x1, points at it).
+            text += " destination %s %s %s final %d" % (
+                *(frame.EvaluateExpression("((float*)$x1)[%d]" % i).GetValue() for i in range(3)),
+                frame.FindRegister("x2").GetValueAsUnsigned() & 0xff)
+        elif "queueForPath" in name or "requestAttackPath" in name:
             text += " id %d" % (frame.FindRegister("x1").GetValueAsUnsigned() & 0xffffffff)
         elif name.startswith(("Object::getRelationship", "AIUpdateInterface::isAttacking", "AIUpdateInterface::isBusy", "AIUpdateInterface::isMoving")):
             # `this` (and the other object, for a relationship) by id.
