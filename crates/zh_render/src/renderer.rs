@@ -1114,7 +1114,11 @@ impl Renderer {
             Some(s) => (s.rgba, s.width, s.height, [s.offset, s.scale]),
             None => (&[255u8; 4][..], 1, 1, [[0.0; 2]; 2]),
         };
-        let mut uniform_bytes = matrix_bytes(&scene.view_proj);
+        let mut uniform_bytes = matrix_bytes(&crate::view::d3d9_pixel_centers(
+            &scene.view_proj,
+            scene.width,
+            scene.height,
+        ));
         uniform_bytes.extend(f32s(&[
             shroud_uv[0][0],
             shroud_uv[0][1],

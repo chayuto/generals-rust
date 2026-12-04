@@ -524,6 +524,19 @@ fn main() -> Result<(), String> {
         objects.clear();
         boxes.clear();
     }
+    // `ZH_PIXEL_SHIFT=x,y`: move the image by a fraction of a pixel (right, down), on top of the
+    // renderer's own half pixel (`d3d9_pixel_centers`), to measure an alignment.
+    let mut view_proj = view_projection(&camera, near);
+    if let Ok(v) = std::env::var("ZH_PIXEL_SHIFT") {
+        let v: Vec<f32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        if v.len() == 2 {
+            let (dx, dy) = (2.0 * v[0] / width as f32, -2.0 * v[1] / height as f32);
+            for c in 0..4 {
+                view_proj[0][c] += dx * view_proj[3][c];
+                view_proj[1][c] += dy * view_proj[3][c];
+            }
+        }
+    }
     let t1 = Instant::now();
     let renderer = Renderer::new().ok_or("no GPU adapter")?;
     let scene = Scene {
@@ -532,7 +545,7 @@ fn main() -> Result<(), String> {
         boxes: &boxes,
         objects: &objects,
         textures: &textures,
-        view_proj: view_projection(&camera, near),
+        view_proj,
         width,
         height,
         clear,
