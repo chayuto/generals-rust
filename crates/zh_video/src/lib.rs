@@ -26,11 +26,3 @@ pub use container::BinkFile;
 pub use player::MoviePlayer;
 pub use tables::Tables;
 
-/// The installed game directory for tests that read retail files: `CNC_GENERALS_ZH_PATH`, or
-/// `~/Games/generalszh`. `None` when it is not there (the retail tests then skip).
-pub fn retail_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("CNC_GENERALS_ZH_PATH")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Games/generalszh")))?;
-    dir.join("Data").is_dir().then_some(dir)
-}

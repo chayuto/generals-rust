@@ -47,11 +47,13 @@ fn main() -> ExitCode {
 
 /// `(game directory, user data directory)`.
 fn install_dirs() -> Result<(String, String), String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    if !Path::new(&game).join("INIZH.big").is_file() {
+    let game = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
+    let user = zh_common::install_dirs::user_dir()
+        .to_string_lossy()
+        .into_owned();
+    if !zh_common::install_dirs::is_game_dir(Path::new(&game)) {
         return Err(format!("the game is not installed at {game} (set ZH_DIR)"));
     }
     if !Path::new(&user).is_dir() {

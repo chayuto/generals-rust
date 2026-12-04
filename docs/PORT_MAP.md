@@ -495,6 +495,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/window_script.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/xlat.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/golden_json.rs` | `implemented` |
+| `zh_common` | `crates/zh_common/src/install_dirs.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/compression.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/io/game_text.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/math/gamemath.rs` | `implemented` |

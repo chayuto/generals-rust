@@ -137,7 +137,7 @@ pub fn register_contain_modules(reg: &mut ModuleRegistry, nk: &mut NameKeyGenera
         nk,
         "TunnelContain",
         ModuleType::Behavior,
-        FacetMask(0x057 | FacetMask::EXIT_INTERFACE.0),
+        FacetMask(0x05f | FacetMask::TUNNEL_CONTAIN.0 | FacetMask::EXIT_INTERFACE.0),
         SleepyUpdatePhase::Normal,
         false,
         tunnel_contain::parse_tunnel_contain_data,

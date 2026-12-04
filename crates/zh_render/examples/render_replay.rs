@@ -139,10 +139,12 @@ fn main() -> Result<(), String> {
     let width: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1280);
     let height: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(720);
 
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game_dir = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user_dir = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
+    let game_dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
+    let user_dir = zh_common::install_dirs::user_dir()
+        .to_string_lossy()
+        .into_owned();
     let path = if Path::new(&replay).is_file() {
         PathBuf::from(&replay)
     } else {

@@ -13,7 +13,7 @@ const DT: f32 = 1.0 / 30.0;
 
 fn retail() -> Option<Retail> {
     let mut retail = Retail::open().ok()?;
-    zh_video::retail_dir()?;
+    zh_common::install_dirs::retail_data_dir()?;
     retail.audio = AudioConfig {
         enabled: true,
         null_output: true,
