@@ -22,7 +22,7 @@ fn distinct_colours(rgba: &[u8]) -> usize {
 #[test]
 fn a_replay_frame_draws_and_the_camera_input_changes_it() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = Renderer::new() else {
@@ -30,7 +30,7 @@ fn a_replay_frame_draws_and_the_camera_input_changes_it() {
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let (mut app, _) = retail
@@ -65,7 +65,7 @@ fn a_replay_frame_draws_and_the_camera_input_changes_it() {
 #[test]
 fn the_control_bar_draws_over_the_frame() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = Renderer::new() else {
@@ -73,7 +73,7 @@ fn the_control_bar_draws_over_the_frame() {
         return;
     };
     let Ok(bytes) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let (mut app, _) = retail

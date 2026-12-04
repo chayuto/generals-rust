@@ -79,7 +79,7 @@ fn reference_line(frame: u32) -> String {
 #[test]
 fn a_replay_prints_checkpoints_and_never_passes_off_unported_code() {
     if !installed() {
-        eprintln!("skipped: the game or {REPLAY} is not installed");
+        zh_common::retail_skip!("the game or {REPLAY} is not installed");
         return;
     }
     let words = [

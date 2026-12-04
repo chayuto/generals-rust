@@ -241,7 +241,7 @@ fn retail_games_save_late() {
                     {
                         match save_late(game, options.as_deref(), &frames, dirs) {
                             Some(found) => failures.extend(found),
-                            None => eprintln!("{game}: skipped, no replay"),
+                            None => zh_common::retail_skip!("{game}: no replay"),
                         }
                     }
                     failures

@@ -21,10 +21,15 @@ pub fn game_dir() -> Option<String> {
             std::env::var("HOME").unwrap_or_default()
         )
     });
-    std::path::Path::new(&dir)
+    let found = std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
-        .then_some(dir)
+        .then_some(dir);
+    if found.is_none() {
+        // Fails instead of skipping when ZH_REQUIRE_RETAIL=1.
+        zh_common::retail_skip!("the game is not installed");
+    }
+    found
 }
 
 pub fn fnv(mut h: u64, bytes: &[u8]) -> u64 {

@@ -38,7 +38,7 @@ fn game_dir() -> Option<String> {
 #[test]
 fn every_retail_default_model_has_the_reference_mesh_data() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = Rc::new(mount_game_archives(&OsDiskFileHost, &dir));

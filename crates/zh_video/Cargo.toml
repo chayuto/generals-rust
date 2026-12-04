@@ -4,4 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Bink 1 video: the container, the video and audio decoders and the movie player (stage 5 of docs/CLIENT_ARCHITECTURE_PLAN.md). No dependencies."
+description = "Bink 1 video: the container, the video and audio decoders and the movie player (stage 5 of docs/CLIENT_ARCHITECTURE_PLAN.md). No dependencies (zh_common only for the retail tests)."
+
+[dev-dependencies]
+zh_common = { path = "../zh_common" }

@@ -28,7 +28,7 @@ const PARSED: &[&str] = zh_assets::client_ini::ClientIni::HANDLED;
 #[test]
 fn retail_client_blocks_all_parse() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

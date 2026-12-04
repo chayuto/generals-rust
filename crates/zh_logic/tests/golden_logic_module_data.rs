@@ -263,7 +263,7 @@ fn game_dir() -> Option<String> {
 #[test]
 fn retail_module_data_matches_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

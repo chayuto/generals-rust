@@ -235,6 +235,11 @@ pub(crate) fn read_layout(
 }
 
 impl ControlBarUi {
+    /// The logic's event logs were drained: the floating money texts start again from 0.
+    pub fn events_drained(&mut self) {
+        self.gen.floating_seen = 0;
+    }
+
     /// `ControlBar::init`'s `winCreateLayout("GeneralsExpPoints.wnd")`.
     pub(crate) fn create_exp_layout(&mut self, mgr: &mut zh_client_core::window::WindowManager) {
         read_layout(self, mgr, EXP_WND, "GeneralsExpPoints.wnd");

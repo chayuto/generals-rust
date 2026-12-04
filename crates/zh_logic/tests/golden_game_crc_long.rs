@@ -491,7 +491,7 @@ fn retail_whole_replays_match_the_ratchet() {
         return;
     };
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let chosen: Vec<(String, Option<String>)> = games()
@@ -534,7 +534,7 @@ fn retail_whole_replays_match_the_ratchet() {
     for (at, found) in results {
         let game = &chosen[at].0;
         let Some(found) = found else {
-            eprintln!("skipped: {game} is not installed");
+            zh_common::retail_skip!("{game} is not installed");
             continue;
         };
         let rows = &reference[game];
@@ -592,7 +592,7 @@ fn generated_games_are_reported() {
         return;
     };
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let names: Vec<String> = if wanted == "1" {

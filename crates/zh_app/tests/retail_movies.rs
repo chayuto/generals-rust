@@ -42,7 +42,7 @@ fn draws_a_movie(p: &mut Program) -> bool {
 #[test]
 fn the_intro_plays_with_sound_before_the_menu_and_can_be_skipped() {
     let Some(retail) = retail() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();
@@ -78,7 +78,7 @@ fn the_intro_plays_with_sound_before_the_menu_and_can_be_skipped() {
 #[test]
 fn a_campaign_mission_plays_its_movie_before_the_briefing() {
     let Some(retail) = retail() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let user = std::env::temp_dir().join(format!("zh_movie_menu_{}", std::process::id()));

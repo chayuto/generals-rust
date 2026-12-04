@@ -49,7 +49,7 @@ fn rv(v: &GameClientRandomVariable) -> String {
 #[test]
 fn client_blocks_match_the_reference_parsers() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

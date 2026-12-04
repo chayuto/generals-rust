@@ -70,6 +70,15 @@ pub trait Logic {
     fn step(&mut self, commands: Vec<ReplayCommand>) -> Result<(), String>;
     /// The simulation, for the client to read; `None` for a stand-in.
     fn sim(&self) -> Option<&SimContext>;
+    /// Empties the logic's client-facing event logs (`SimWorld::drain_client_events`). The app
+    /// calls it once the client has read a logic frame, so they never grow with the game; a
+    /// logic without a simulation has none.
+    fn drain_client_events(&mut self) {}
+    /// The bytes of the map the game runs, for the client to build its terrain again after a
+    /// saved game is loaded; `None` for a logic without a simulation.
+    fn map_bytes(&self) -> Option<&[u8]> {
+        None
+    }
     /// `TheGameLogic->isInReplayGame()`.
     fn is_replay(&self) -> bool;
     /// Whether the game runs over the network: the logic then runs when the network says every
@@ -183,6 +192,12 @@ impl Logic for SessionLogic<'_> {
             .map_err(|e| format!("frame {frame}: {e:?}"))?;
         self.checkpoints.extend(checkpoint);
         Ok(())
+    }
+    fn drain_client_events(&mut self) {
+        self.session.state.sim.world.drain_client_events();
+    }
+    fn map_bytes(&self) -> Option<&[u8]> {
+        self.map.as_ref().map(|(_, bytes)| bytes.as_slice())
     }
     fn sim(&self) -> Option<&SimContext> {
         Some(&self.session.state.sim)
@@ -760,6 +775,16 @@ impl<L: Logic> App<L> {
             let _t = zh_client_core::prof::scope("bar_update");
             bar.frame_ratio = self.pacer.base_over_update_fps_ratio();
             bar.update(sim, &mut self.ui, self.client_frames);
+        }
+        // The client has read this logic frame: its event logs start empty for the next one.
+        if report.logic_stepped {
+            self.logic.drain_client_events();
+            if let Some(e) = self.effects.as_mut() {
+                e.events_drained();
+            }
+            if let Some(bar) = self.control_bar.as_mut() {
+                bar.events_drained();
+            }
         }
         self.take_observer_view();
         {

@@ -60,6 +60,11 @@ class TestDeterminismLinter(unittest.TestCase):
             "let e = val.ceil();",
             "let f = y.atan2(x);",
             "let g = base.powf(2.5);",
+            "let h = x.exp_m1();",
+            "let i = x.ln_1p();",
+            "let j = x.recip();",
+            "let k = deg.to_radians();",
+            "let l = rad.to_degrees();",
         ]
         for line in samples:
             violations = linter.lint_source_text(line, self.dummy_path)
@@ -69,6 +74,29 @@ class TestDeterminismLinter(unittest.TestCase):
                 msg=f"Expected DET003 violation on `{line}`, got {violations}",
             )
             self.assertEqual(violations[0].code, "DET003")
+
+    def test_det012_rejects_float_min_max(self) -> None:
+        samples = [
+            "let a = f32::max(x, y);",
+            "let b = f64::min(x, y);",
+            "let c = (dx * 2.2).max(8.0);",
+            "let d = v.min(f32::MAX);",
+            "let e = 900.0_f32.max(reach);",
+            "let f = x.max(-1.5);",
+        ]
+        for line in samples:
+            violations = linter.lint_source_text(line, self.dummy_path)
+            self.assertEqual([v.code for v in violations], ["DET012"], msg=line)
+
+    def test_det012_leaves_integer_min_max_and_exempt_crates(self) -> None:
+        for line in ["let a = n.max(1);", "let b = idx.min(len - 1);", "let c = x.max(1) as Real;", "let d = a.min(b);"]:
+            self.assertEqual(linter.lint_source_text(line, self.dummy_path), [], msg=line)
+        self.assertEqual(
+            linter.lint_source_text("let c = (dx * 2.2).max(8.0);", pathlib.Path("crates/zh_render/src/a.rs")), []
+        )
+        self.assertEqual(
+            linter.lint_source_text("let c = (dx * 2.2).max(8.0); // determinism-ok: drawing", self.dummy_path), []
+        )
 
     def test_zh_render_is_exempt_from_float_rules_only(self) -> None:
         render = pathlib.Path("crates/zh_render/src/view.rs")

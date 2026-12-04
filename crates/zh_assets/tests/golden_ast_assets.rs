@@ -458,7 +458,7 @@ fn every_retail_file_parses_as_the_reference_reads_it() {
             std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Games/generalszh"))
         });
     let Some(root) = root.filter(|r| r.join("W3DZH.big").is_file()) else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
 
