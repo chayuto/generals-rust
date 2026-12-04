@@ -54,8 +54,8 @@ pub struct AdjustUnit {
     pub human: bool,
 }
 
-/// `Pathfinder::checkPathCost`, a search of its own that is not ported (S5):
-/// the cost of a path from a group's destination to a candidate cell.
+/// `Pathfinder::checkPathCost`, a search of its own (`SearchPathCost` in
+/// `search.rs`): the cost of a path from a group's destination to a candidate cell.
 pub trait PathCost {
     fn check_path_cost(
         &mut self,

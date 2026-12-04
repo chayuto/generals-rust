@@ -61,7 +61,7 @@ impl Player {
     }
 
     /// `removeUpgrade`: nothing happens to the masks without a list entry.
-    /// `onUpgradeRemoved` is not ported.
+    /// `onUpgradeRemoved` is empty in the reference (`Player.h`).
     pub fn remove_upgrade(&mut self, name: &str) {
         let Some(at) = self.upgrades.iter().position(|u| u.name == name) else {
             return;

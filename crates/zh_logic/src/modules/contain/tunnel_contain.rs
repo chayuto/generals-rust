@@ -11,8 +11,8 @@
 //! reference builds it (`PRESERVE_TUNNEL_HEAL_STACKING`), so `updateFullHealTime` is compiled
 //! out and not ported. `TunnelContain::scatterToNearbyPosition` has no caller.
 //!
-//! Not modelled: `Object::setSafeOcclusionFrame` (client occlusion) and the academy count of
-//! units that entered a tunnel network.
+//! Not modelled: `Object::setSafeOcclusionFrame` (client occlusion). The academy count of
+//! units that entered a tunnel network is kept (`tests/academy_records_sim.rs`).
 
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::combat::damage::DamageInfo;
@@ -473,6 +473,7 @@ impl ContainBehavior for TunnelContain {
     /// `OpenContain::onContaining` only plays a sound.
     fn contained(&mut self, sim: &mut dyn SimApi, _ctx: ModuleContext, rider: ObjectSlot) {
         sim.set_disabled(rider, DisabledType::Held);
+        sim.record_unit_entered_tunnel_network(rider);
         sim.handle_partition_cell_maintenance(rider);
     }
 

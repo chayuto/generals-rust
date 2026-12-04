@@ -7,18 +7,213 @@
 //! as its object dies or is deleted; here such entries are dropped before the lists
 //! are next read, which leaves the same lists.
 //!
-//! Not ported: the re-adds of a car bomb conversion, a disguise and a map boundary
-//! change, a script's own indicator color, and the events the simulation raises.
+//! A car bomb conversion and a disguise change link the object again
+//! ([`SimApi::radar_readd_object`], `tests/academy_records_sim.rs`).
+//!
+//! The events the simulation raises ([`RadarEventCall`], `SimApi::radar_event`) go
+//! into the same `Radar`, whose event list the save holds in `CHUNK_Radar`;
+//! `tests/radar_events_sim.rs` holds them. The radar's messages, sounds and EVA
+//! lines (`tryUnderAttackEvent`) are the client's.
+//!
+//! Not ported: the re-adds of a map boundary change and a script's own indicator
+//! color.
 
-use zh_common::types::{ObjectId, FALSE};
+use zh_common::math::Coord3D;
+use zh_common::types::{Bool, ObjectId, TeamId, FALSE, TRUE};
 
 use crate::arena::ObjectSlot;
-use crate::player::radar::{Radar, RadarObject, RadarPriorityType};
+use crate::combat::damage::DamageInfo;
+use crate::rules::combat_types::DamageType;
+use crate::player::radar::{Radar, RadarEventType, RadarObject, RadarPriorityType};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::{SimApi, SimContext, SimView};
 
+/// What a caller asks of `TheRadar` to raise an event.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RadarEventCall {
+    /// `createEvent(pos, kind)`, which lives four seconds.
+    Create { pos: Coord3D, kind: RadarEventType },
+    /// `createPlayerEvent(player, pos, kind)`: the colors of the team's controlling player.
+    CreatePlayer {
+        team: TeamId,
+        pos: Coord3D,
+        kind: RadarEventType,
+    },
+    /// `tryEvent(kind, pos)`: not when a recent one is close.
+    Try { pos: Coord3D, kind: RadarEventType },
+    /// `tryUnderAttackEvent(object)`.
+    UnderAttack(ObjectSlot),
+    /// `tryInfiltrationEvent(object)`: only for an object of the local player.
+    Infiltration(ObjectSlot),
+}
+
+/// `Object::isLocallyControlled` and `isLocallyViewed`, which are one test here: the
+/// object's controlling player is the local player.
+pub fn is_locally_controlled(sim: &dyn SimView, object: ObjectSlot) -> bool {
+    sim.object(object)
+        .is_some_and(|o| sim.player_index(o.team_id) == sim.local_player_index())
+}
+
+/// `TheRadar->createEvent(object->getPosition(), kind)`.
+pub fn create_event_at(sim: &mut dyn SimApi, object: ObjectSlot, kind: RadarEventType) {
+    if let Some(pos) = sim.object(object).map(|o| *o.thing.get_position()) {
+        sim.radar_event(RadarEventCall::Create { pos, kind });
+    }
+}
+
 impl SimContext {
+    /// `Radar::update`, which `GameEngine::update` runs before the frame's logic: the
+    /// events past their die frame go inactive.
+    pub fn radar_update(&mut self) {
+        self.world.radar.set_frame(self.world.frame);
+        self.world.radar.update();
+    }
+
+    /// The radar calls that raise an event. `true` when one was made.
+    pub fn radar_raise(&mut self, call: RadarEventCall) -> Bool {
+        self.world.radar.set_frame(self.world.frame);
+        match call {
+            RadarEventCall::Create { pos, kind } => {
+                self.world.radar.create_event(&pos, kind, 4.0);
+                TRUE
+            }
+            RadarEventCall::CreatePlayer { team, pos, kind } => {
+                let color = self
+                    .controlling_player(team)
+                    .and_then(|p| usize::try_from(p).ok())
+                    .and_then(|p| self.world.players.player(p as _))
+                    .map(|p| p.color);
+                // `createPlayerEvent` does nothing without a player.
+                let Some(color) = color else {
+                    return FALSE;
+                };
+                self.world.radar.create_player_event(color, &pos, kind, 4.0);
+                TRUE
+            }
+            RadarEventCall::Try { pos, kind } => self.world.radar.try_event(kind, &pos),
+            RadarEventCall::UnderAttack(object) => {
+                let Some(pos) = self
+                    .world
+                    .objects
+                    .get(object)
+                    .map(|o| *o.thing.get_position())
+                else {
+                    return FALSE;
+                };
+                self.world.radar.try_event(RadarEventType::UnderAttack, &pos)
+            }
+            RadarEventCall::Infiltration(object) => {
+                let Some((pos, team)) = self
+                    .world
+                    .objects
+                    .get(object)
+                    .map(|o| (*o.thing.get_position(), o.team_id))
+                else {
+                    return FALSE;
+                };
+                if self.controlling_player(team) != Some(self.world.local_player_index) {
+                    return FALSE;
+                }
+                self.world
+                    .radar
+                    .create_event(&pos, RadarEventType::Infiltration, 4.0);
+                TRUE
+            }
+        }
+    }
+
+    /// The end of `Object::attemptDamage`: damage the local player's radar object
+    /// took, from a source that is not its own player, asks `tryUnderAttackEvent`.
+    pub fn radar_object_damaged(&mut self, target: ObjectSlot, dmg: &DamageInfo) {
+        if !(dmg.output.actual_damage_dealt > 0.0)
+            || dmg.input.damage_type == DamageType::Penalty
+            || dmg.input.damage_type == DamageType::Healing
+        {
+            return;
+        }
+        let Some(team) = self.world.objects.get(target).map(|o| o.team_id) else {
+            return;
+        };
+        let Some(player) = self.controlling_player(team) else {
+            return;
+        };
+        let on_radar = self.radar_has_object(target);
+        if dmg.input.source_player_mask & self.player_mask(team) != 0
+            || !on_radar
+            || player != self.world.local_player_index
+            || self.object_is_kind_of(target, KindOfType::NoAttackWarning) != FALSE
+        {
+            return;
+        }
+        self.radar_raise(RadarEventCall::UnderAttack(target));
+    }
+
+    /// Whether the object has radar data (`m_radarData`): it is in one of the lists.
+    fn radar_has_object(&self, object: ObjectSlot) -> bool {
+        let Some(id) = self.world.objects.get(object).map(|o| o.id) else {
+            return false;
+        };
+        self.world
+            .radar
+            .local_object_list()
+            .iter()
+            .chain(self.world.radar.object_list())
+            .any(|r| r.object_id() == id.0)
+    }
+
+    /// The end of `Object::onDie`: the local player's unit or vehicle that something
+    /// else killed leaves a "fake" event, which the jump to the last event goes to.
+    pub fn radar_object_died(&mut self, object: ObjectSlot, dmg: &DamageInfo) {
+        let Some((id, pos)) = self
+            .world
+            .objects
+            .get(object)
+            .map(|o| (o.id, *o.thing.get_position()))
+        else {
+            return;
+        };
+        if dmg.input.source_id == id || !is_locally_controlled(self, object) {
+            return;
+        }
+        let structure = self.object_is_kind_of(object, KindOfType::Structure) != FALSE
+            && self.object_is_kind_of(object, KindOfType::MpCountForVictory) != FALSE;
+        if !structure
+            && (self.object_is_kind_of(object, KindOfType::Infantry) != FALSE
+                || self.object_is_kind_of(object, KindOfType::Vehicle) != FALSE)
+        {
+            self.radar_raise(RadarEventCall::Try {
+                pos,
+                kind: RadarEventType::Fake,
+            });
+        }
+    }
+
+    /// `Object::defect`: an object on the radar that goes over between two playable
+    /// sides is an infiltration, raised before the team changes.
+    pub fn radar_object_defecting(&mut self, object: ObjectSlot, old_team: TeamId, new_team: TeamId) {
+        if self.radar_has_object(object)
+            && self.player_is_playable_side(new_team) != FALSE
+            && self.player_is_playable_side(old_team) != FALSE
+        {
+            self.radar_raise(RadarEventCall::Infiltration(object));
+        }
+    }
+
+    /// `Object::setTeam(nullptr)` of the members a destroyed team still held, which its
+    /// destructor gives each in turn: the object leaves the team and has none, and no
+    /// `onCapture` runs between a team and none.
+    pub fn detach_destroyed_team_members(&mut self) {
+        for (id, team) in std::mem::take(&mut self.world.detached_team_members) {
+            let Some(slot) = self.world.objects.slot_by_id(id) else {
+                continue;
+            };
+            if self.world.objects.get(slot).is_some_and(|o| o.team_id == team) {
+                SimApi::capture_object(self, slot, TeamId::INVALID);
+            }
+        }
+    }
+
     /// `Object::getRadarPriority`.
     pub fn radar_priority(&self, owner: ObjectSlot) -> RadarPriorityType {
         let Some(object) = self.world.objects.get(owner) else {

@@ -11,7 +11,7 @@ use crate::modules::module::{BehaviorModule, ModuleData};
 use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
-use crate::sim::{SimApi, SimView};
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use zh_common::ini::{IniError, IniReader};
 use zh_common::types::{Bool, NameKeyType, UnsignedInt, FALSE, TRUE};
 
@@ -121,6 +121,7 @@ impl CrateCollideImpl for SabotageMilitaryFactoryCrateCollide {
         if sabotage_goal_matches(sim, ctx.owner_slot, other) == FALSE {
             return FALSE;
         }
+        sim.radar_event(RadarEventCall::Infiltration(other));
         self.base
             .do_sabotage_feedback_fx(sim, ctx, other, SabotageVictimType::MilitaryFactory);
         let until_frame = sim.frame().saturating_add(self.sabotage_frames);

@@ -5,7 +5,7 @@
 //! Golden test: `crates/zh_logic/tests/golden_pkt374_373_stealth.rs`.
 //!
 //! Left out because they are client only and reach neither saved state nor the logic
-//! PRNG: the radar events, messages, EVA and sounds on a discovery, the drawable hint,
+//! PRNG: the messages, EVA and sounds on a discovery (its radar events are raised), the drawable hint,
 //! and the whole infrared ping block (particle systems, bone lookup, ping sounds).
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
@@ -15,7 +15,9 @@ use crate::modules::module_factory::ModuleParseContext;
 use crate::rules::disabled_types::{DisabledMaskType, DisabledType};
 use crate::rules::kind_of::{KindOfMaskType, KINDOF_NAMES};
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{SimApi, SimView, PRIVATE_STATUS_OFF_MAP};
+use crate::player::radar::RadarEventType;
+use crate::rules::kind_of::KindOfType;
+use crate::sim::{RadarEventCall, SimApi, SimView, PRIVATE_STATUS_OFF_MAP};
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 use zh_common::types::{
@@ -200,6 +202,7 @@ impl UpdateFacet for StealthDetectorUpdate {
                 continue;
             }
             if sim.stealth_params(them).is_some() {
+                reveal_feedback(sim, owner, them);
                 sim.mark_stealth_detected(them, rate.wrapping_add(1));
             } else if sim.contain_is_garrisonable(them) != FALSE
                 && sim.contain_stealth_units_contained(them) != 0
@@ -272,6 +275,44 @@ impl BehaviorModule for StealthDetectorUpdate {
 
     fn as_stealth_detector_mut(&mut self) -> Option<&mut dyn StealthDetectorFacet> {
         Some(self)
+    }
+}
+
+/// The radar events of a unit that was not yet detected: to the detector's player
+/// "discovered" (one in range and time of another), to the revealed unit's player
+/// "neutralized" (every time, but a mine only when no other is close). The
+/// messages, sounds and EVA lines are the client's.
+fn reveal_feedback(sim: &mut dyn SimApi, owner: ObjectSlot, them: ObjectSlot) {
+    let Some((pos, team, detected)) = sim.object(them).map(|o| {
+        (
+            *o.thing.get_position(),
+            o.team_id,
+            o.status.test(ObjectStatusType::Detected.as_i32()) != FALSE,
+        )
+    }) else {
+        return;
+    };
+    if detected || sim.player_relationship(owner, them) == Relationship::Allies {
+        return;
+    }
+    let local = sim.local_player_index();
+    let mine = sim.object_is_kind_of(them, KindOfType::Mine) != FALSE
+        || sim.object_is_kind_of(them, KindOfType::BoobyTrap) != FALSE
+        || sim.object_is_kind_of(them, KindOfType::Demotrap) != FALSE;
+    let ours = sim.object(owner).map(|o| sim.player_index(o.team_id));
+    if ours == Some(local) {
+        sim.radar_event(RadarEventCall::Try {
+            pos,
+            kind: RadarEventType::StealthDiscovered,
+        });
+    }
+    if sim.player_index(team) == local {
+        let kind = RadarEventType::StealthNeutralized;
+        if mine {
+            sim.radar_event(RadarEventCall::Try { pos, kind });
+        } else {
+            sim.radar_event(RadarEventCall::Create { pos, kind });
+        }
     }
 }
 

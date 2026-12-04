@@ -100,6 +100,12 @@ pub enum PlayerStateChange {
 pub enum ScriptStateChange<'a> {
     /// `Object::setStatus( OBJECT_STATUS_REPULSOR, on )` (`doNamedSetRepulsor`).
     Repulsor(ObjectId, bool),
+    /// `doRadarCreateEvent`: a radar event of the `RadarEventType` value at the place.
+    RadarEventAt(Coord3D, Int),
+    /// `doObjectRadarCreateEvent`, at the unit's position.
+    RadarEventAtUnit(ObjectId, Int),
+    /// `doTeamRadarCreateEvent`, at the first member's position; none for an empty team.
+    RadarEventAtTeam(ScriptTeamId, Int),
     /// `doNamedSetUnmanned`: disabled as unmanned, deselected, and turned neutral.
     Unmanned(ObjectId),
     /// `doNamedSetGarrisonEvacDisposition`, by the `EvacDisposition` value.

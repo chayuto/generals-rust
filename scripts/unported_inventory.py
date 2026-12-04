@@ -33,6 +33,12 @@ DOC = "docs/UNPORTED_INVENTORY.md"
 BEGIN = "<!-- index:begin -->"
 END = "<!-- index:end -->"
 CLASSES = ("state", "client", "not-needed")
+# How far a `state` marker is from a generated game: `state/skirmish` (a computer or
+# human player can reach it), `state/campaign` (only a campaign map's scripts or
+# objects reach it) or `state/out-of-reach` (compiled out, unused by the retail data,
+# or a path no game takes). A bare `state` is rejected.
+REACHES = ("skirmish", "campaign", "out-of-reach")
+REACH_HEADING = "## Reach of the game-state markers"
 KEY_LIMIT = 150
 
 PHRASE = re.compile(
@@ -49,7 +55,7 @@ SEAM_TRAIT = re.compile(r"\btrait\s+(\w*(?:Seams|Callbacks))\b")
 STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"")
 COMMENT = re.compile(r"^\s*//[/!]?\s?(.*)$")
 INDEX_FILE = re.compile(r"^### `(.+)`$")
-INDEX_ROW = re.compile(r"^- ([a-z-]+): (.*)$")
+INDEX_ROW = re.compile(r"^- ([a-z/-]+): (.*)$")
 RANKED_HEADING = "## Game-state gaps, ranked"
 TICKED = re.compile(r"`([A-Za-z_][\w:]*)`")
 # A module registered with a create function: `"Name", ..., create_name`.
@@ -217,6 +223,46 @@ def render_index(counts: "collections.Counter[Key]", old: Dict[Key, List[str]]) 
     return "\n".join(lines)
 
 
+def class_ok(cls: str) -> bool:
+    if cls.startswith("state/"):
+        return cls[len("state/"):] in REACHES
+    return cls in CLASSES and cls != "state"
+
+
+def reach_rows(doc: str) -> List[Tuple[str, str, str]]:
+    """The (file, marker start, reach) cells of the reach table."""
+    if REACH_HEADING not in doc:
+        return []
+    section = doc.split(REACH_HEADING, 1)[1].split("\n## ", 1)[0]
+    rows = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 4 and cells[0].startswith("`") and cells[2] in REACHES:
+            rows.append((cells[0].strip("`"), cells[1].strip("`"), cells[2]))
+    return rows
+
+
+def reach_problems(doc: str, index: Dict[Key, List[str]]) -> List[str]:
+    """Every `state` marker needs one row of the reach table, with the same reach."""
+    rows = reach_rows(doc)
+    out: List[str] = []
+    used = set()
+    for (name, marker), classes in sorted(index.items()):
+        for n, cls in enumerate(c for c in classes if c.startswith("state/")):
+            hits = [i for i, r in enumerate(rows) if name.endswith(r[0]) and marker.startswith(r[1])]
+            if not hits:
+                out.append(f"no row in the reach table: {name}: {marker}")
+                continue
+            i = hits[min(n, len(hits) - 1)]
+            used.add(i)
+            if rows[i][2] != cls[len("state/"):]:
+                out.append(f"reach table says {rows[i][2]}, index says {cls}: {name}: {marker}")
+    for i, row in enumerate(rows):
+        if i not in used:
+            out.append(f"reach table row matches no state marker: {row[0]}: {row[1]}")
+    return out
+
+
 def problems(counts: "collections.Counter[Key]", index: Dict[Key, List[str]]) -> List[str]:
     out: List[str] = []
     for key in sorted(set(counts) | set(index)):
@@ -227,8 +273,9 @@ def problems(counts: "collections.Counter[Key]", index: Dict[Key, List[str]]) ->
         elif listed > have:
             out.append(f"listed but gone from the sources: {where}")
         for cls in index.get(key, []):
-            if cls not in CLASSES:
-                out.append(f"class `{cls}` is not one of {', '.join(CLASSES)}: {where}")
+            if not class_ok(cls):
+                allowed = [c for c in CLASSES if c != "state"] + [f"state/{r}" for r in REACHES]
+                out.append(f"class `{cls}` is not one of {', '.join(allowed)}: {where}")
     return out
 
 
@@ -257,13 +304,14 @@ def main(argv: List[str] | None = None) -> int:
         print(f"wrote {DOC}: {sum(counts.values())} markers")
         return 0
 
-    found = stale_rows(doc, args.repo_root) + problems(counts, index)
+    found = stale_rows(doc, args.repo_root) + problems(counts, index) + reach_problems(doc, index)
     if found:
         print("\n".join(found[:40]))
         print(f"FAIL: {len(found)} problems; run --write, classify and fix the rows in {DOC}")
         return 1
     totals = collections.Counter(c for classes in index.values() for c in classes)
-    summary = ", ".join(f"{c} {totals[c]}" for c in CLASSES)
+    names = [f"state/{r}" for r in REACHES] + [c for c in CLASSES if c != "state"]
+    summary = ", ".join(f"{c} {totals[c]}" for c in names)
     print(f"PASS: {sum(counts.values())} markers accounted for ({summary})")
     return 0
 

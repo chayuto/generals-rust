@@ -404,10 +404,10 @@ fn data(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> &mut InternalM
         return &mut pick_up_crate::state(sim, ctx, host).base;
     }
     if ai_guard::is_move_key(id) {
-        return ai(sim, ctx).machine.guard.return_move();
+        return ai(sim, ctx).machine.guard.internal_move(id);
     }
     if ai_guard_retaliate::is_move_key(id) {
-        return ai(sim, ctx).machine.guard_retaliate.return_move();
+        return ai(sim, ctx).machine.guard_retaliate.internal_move(id);
     }
     if ai_tn_guard::is_move_key(id) {
         return ai(sim, ctx).machine.tn_guard.return_move();
