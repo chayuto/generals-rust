@@ -18,6 +18,8 @@ use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::sim::{SimContext, SimView};
 use zh_render::OverlayQuad;
 
+use zh_client_core::placement_ghost::Ghost;
+
 use crate::host::UiState;
 use crate::view::TacticalView;
 
@@ -167,19 +169,18 @@ pub fn selection_overlay(sim: &SimContext, ui: &UiState, view: &TacticalView) ->
     quads
 }
 
-/// The footprint of the building a pending placement would put down at the cursor, filled on
-/// the ground: green where `isLocationLegalToBuild` says it may stand, red where it may not. A
-/// stand-in for the reference's translucent model under the cursor (`m_placeIcon`, tinted with
-/// `IllegalBuildColor`), which needs a model drawn with an opacity and a tint of its own.
-pub fn placement_overlay(
+/// The place icons of a pending placement (`InGameUI::handleBuildPlacements`): the building at
+/// the cursor, or at the anchor while the angle is dragged, turned to the placement angle and
+/// red where `isLocationLegalToBuild` refuses it; for a line build one at each tile of the line
+/// from the anchor to the drag's end (`buildTiledLocations`).
+pub fn placement_ghosts(
     sim: &SimContext,
     ui: &UiState,
     view: &TacticalView,
     mouse: zh_common::math::ICoord2D,
-) -> Vec<OverlayQuad> {
-    use zh_client_core::place_xlat::{PendingBuild, PlaceHost};
+) -> Vec<Ghost> {
+    use zh_client_core::place_xlat::PlaceHost;
     use zh_client_core::select_xlat::SelectionHost;
-    use zh_logic::player::build_assistant::LegalBuildCode;
     let Some(pending) = ui.pending_build else {
         return Vec::new();
     };
@@ -193,11 +194,9 @@ pub fn placement_overlay(
         base_over_update_fps_ratio: 1.0,
         in_replay: false,
     };
-    let Some(at) = host.view_screen_to_terrain(mouse) else {
+    let Some(build) = host.place_pending_build() else {
         return Vec::new();
     };
-    let build = PendingBuild { template_id: pending.template_id, is_line_build: false };
-    let legal = host.place_is_location_legal(pending.source, build, at, 0.0) == LegalBuildCode::Ok;
     let Some(template) = sim
         .rules
         .thing_factory
@@ -205,44 +204,58 @@ pub fn placement_overlay(
     else {
         return Vec::new();
     };
-    let g = template.get_template_geometry_info();
-    let (a, b) = (g.get_major_radius(), g.get_minor_radius());
-    let corners: Vec<(f32, f32)> = [(-a, -b), (a, -b), (a, b), (-a, b)]
-        .iter()
-        .filter_map(|&(dx, dy)| {
-            view.world_to_screen(Coord3D::new(at.x + dx, at.y + dy, at.z))
-                .map(|(x, y)| (x as f32, y as f32))
-        })
-        .collect();
-    if corners.len() != 4 {
+    let angle = host.place_angle();
+    let anchor = ui.place_start;
+    let Some(at) = host.view_screen_to_terrain(anchor.unwrap_or(mouse)) else {
         return Vec::new();
-    }
-    let color = if legal { [0.2, 1.0, 0.2, 0.35] } else { [1.0, 0.1, 0.1, 0.45] };
-    let top = corners.iter().map(|c| c.1).fold(f32::MAX, f32::min).floor() as i32;
-    let bottom = corners.iter().map(|c| c.1).fold(f32::MIN, f32::max).ceil() as i32;
-    let mut quads = Vec::new();
-    for y in top..bottom {
-        let yc = y as f32 + 0.5;
-        let mut xs: Vec<f32> = Vec::new();
-        for i in 0..4 {
-            let (p, q) = (corners[i], corners[(i + 1) % 4]);
-            if (p.1 <= yc && q.1 > yc) || (q.1 <= yc && p.1 > yc) {
-                xs.push(p.0 + (yc - p.1) / (q.1 - p.1) * (q.0 - p.0));
-            }
+    };
+    let legal = host.place_is_location_legal(pending.source, build, at, angle)
+        == zh_logic::player::build_assistant::LegalBuildCode::Ok;
+    let house_color = sim
+        .world
+        .objects
+        .slot_by_id(pending.source)
+        .and_then(|s| sim.world.objects.get(s))
+        .and_then(|o| sim.player_of_team(o.team_id))
+        .map_or(0, |p| p.color);
+    let ghost = |position: Coord3D, illegal: bool| Ghost {
+        template_id: pending.template_id as zh_common::types::UnsignedShort,
+        position,
+        angle,
+        illegal,
+        house_color,
+    };
+    let mut out = vec![ghost(at, !legal)];
+    if let (true, Some(start)) = (build.is_line_build, anchor) {
+        let end = ui.place_end;
+        if let (Some(a), Some(b)) = (
+            host.view_screen_to_terrain(start),
+            host.view_screen_to_terrain(end),
+        ) {
+            let extent = sim
+                .terrain
+                .terrain_logic()
+                .map_or_else(Default::default, |t| t.maximum_pathfind_extent());
+            let size = template.get_template_geometry_info().get_major_radius() * 2.0;
+            let tiles = zh_logic::player::build_assistant::build_tiled_locations(
+                sim,
+                zh_logic::arena::ThingTemplateId(pending.template_id as u32),
+                angle,
+                &a,
+                &b,
+                size,
+                sim.rules.global_data.max_line_build_objects,
+                sim.world.objects.slot_by_id(pending.source),
+                &extent,
+            );
+            out = tiles
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| ghost(p, i == 0 && !legal))
+                .collect();
         }
-        if xs.len() >= 2 {
-            let lo = xs.iter().cloned().fold(f32::MAX, f32::min);
-            let hi = xs.iter().cloned().fold(f32::MIN, f32::max);
-            quads.push(OverlayQuad {
-                rect: [lo, y as f32, hi, y as f32 + 1.0],
-                uv: [0.0; 4],
-                color,
-                texture: None,
-                rotated: false,
-            });
-        }
     }
-    quads
+    out
 }
 
 #[cfg(test)]

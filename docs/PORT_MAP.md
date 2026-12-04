@@ -474,6 +474,7 @@
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/particle_sys_tests.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/place_xlat.rs` | `implemented` |
+| `zh_client_core` | `crates/zh_client_core/src/placement_ghost.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/pose_trail.rs` | `implemented` |
 | `zh_client_core` | `crates/zh_client_core/src/prof.rs` | `implemented` |

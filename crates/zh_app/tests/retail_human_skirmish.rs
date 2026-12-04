@@ -21,9 +21,11 @@ use zh_app::input_chain::InputEvent;
 use zh_app::keys::code_of;
 use zh_app::program::Program;
 use zh_app::retail::Retail;
+use zh_app::selection_ui::placement_ghosts;
+use zh_client_core::placement_ghost::Ghost;
 use zh_app::shell_menus::Overlay;
 use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
-use zh_client_core::input::{KEY_ESC, KEY_LCTRL, KEY_LEFT, KEY_RIGHT};
+use zh_client_core::input::{KEY_ESC, KEY_LALT, KEY_LCTRL, KEY_LEFT, KEY_RIGHT};
 use zh_client_core::place_xlat::{PendingBuild, PlaceHost};
 use zh_common::math::{Coord3D, ICoord2D};
 use zh_common::types::ObjectId;
@@ -32,7 +34,7 @@ use zh_logic::player::build_assistant::LegalBuildCode;
 use zh_logic::rules::command_button::GuiCommandType;
 use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::SimContext;
+use zh_logic::sim::{SimApi, SimContext, SimView};
 use zh_render::Renderer;
 
 /// `ZH_HUMAN_OUT=DIR` keeps a PNG of the frame at a few steps (for a person to look at); without
@@ -185,6 +187,98 @@ fn empty_ground(app: &Game) -> Option<(i32, i32)> {
     None
 }
 
+/// The place icons the frame would draw now (`InGameUI::m_placeIcon`).
+fn ghosts(p: &mut Program) -> Vec<Ghost> {
+    let app = game(p);
+    let sim = &app.logic.session.state.sim;
+    placement_ghosts(sim, &app.ui, &app.view, app.input.mouse.position())
+}
+
+/// What `ProductionExitInterface::getRallyPoint` holds for `id`.
+fn rally_of(sim: &SimContext, id: ObjectId) -> Option<Coord3D> {
+    let w = &sim.world;
+    let rec = w.objects.slot_by_id(id).and_then(|s| w.objects.get(s))?;
+    let module = rec.exit_slot.or(rec.contain_slot)?;
+    w.modules
+        .payload(module)?
+        .as_exit()?
+        .get_rally_point()
+        .copied()
+}
+
+fn health_of(sim: &SimContext, id: ObjectId) -> f32 {
+    let slot = sim.world.objects.slot_by_id(id).unwrap();
+    sim.object_health(slot)
+}
+
+fn money_of(sim: &SimContext, player: i32) -> u32 {
+    sim.world.players.player(player).unwrap().money.count_money()
+}
+
+/// The `ScienceType` a purchase button names first.
+fn button_science(app: &Game, button: usize) -> Option<i32> {
+    let bar = app.control_bar.as_ref()?;
+    let sim = &app.logic.session.state.sim;
+    let name = &sim.rules.command_store.button(button)?.name;
+    let first = bar.art().sciences(name).first()?;
+    sim.rules.name_keys.lookup_key(first).map(|k| k.0 as i32)
+}
+
+/// The sciences the shortcut command set of the player's template needs for its powers.
+fn shortcut_sciences(app: &Game) -> Vec<i32> {
+    let sim = &app.logic.session.state.sim;
+    let p = sim.world.players.player(app.local_player).unwrap();
+    let name = sim.rules.name_keys.key_to_name(p.template_name_key.unwrap());
+    let t = app
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .art()
+        .template(name)
+        .unwrap()
+        .clone();
+    let mut out = Vec::new();
+    if let Some(set) = sim.rules.command_store.find_command_set(&t.shortcut_set) {
+        for &b in set.buttons.iter().flatten() {
+            let Some(b) = sim.rules.command_store.button(b) else {
+                continue;
+            };
+            if let Some(tmpl) = b.special_power_id.and_then(|id| {
+                sim.rules
+                    .special_power_store
+                    .find_special_power_template_by_id(id)
+            }) {
+                out.push(tmpl.required_science());
+            }
+        }
+    }
+    out
+}
+
+/// A pixel of the view whose ground a man on foot can walk to from `from` (a rally point is
+/// refused on a cliff, in water or behind a wall of them).
+fn walkable_ground(app: &Game, from: Coord3D) -> Option<(i32, i32)> {
+    let sim = &app.logic.session.state.sim;
+    let finder = sim.world.pathfinder.as_ref()?;
+    let surfaces = sim
+        .rules
+        .locomotor_store
+        .find_by_name("BasicHumanLocomotor")?
+        .surfaces;
+    for y in (150..420).step_by(20) {
+        for x in (200..1100).step_by(20) {
+            let at = app.view.screen_to_ground(x, y, app.view.pos.z)?;
+            let to = Coord3D::new(at.x, at.y, at.z);
+            if flat_distance(from, to) > 60.0
+                && finder.quick_path_exists(sim.terrain.as_ref(), surfaces, &from, &to)
+            {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
 fn flat_distance(a: Coord3D, b: Coord3D) -> f32 {
     ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
 }
@@ -283,7 +377,10 @@ fn spot(app: &Game, builder: ObjectId, sub: &str, legal: bool) -> Option<(i32, i
                 continue;
             };
             let code = host.place_is_location_legal(builder, build, pos, 0.0);
-            if (code == LegalBuildCode::Ok) == legal && (legal || code != LegalBuildCode::Ok) {
+            // A legal spot stays legal when the angle is dragged (a turn of about 40 degrees).
+            let turned = host.place_is_location_legal(builder, build, pos, 0.7);
+            let ok = code == LegalBuildCode::Ok && turned == LegalBuildCode::Ok;
+            if ok == legal && (legal || code != LegalBuildCode::Ok) {
                 return Some((x, y));
             }
         }
@@ -293,7 +390,7 @@ fn spot(app: &Game, builder: ObjectId, sub: &str, legal: bool) -> Option<(i32, i
 
 /// Selects the player's dozer, opens its build menu, takes the `sub` button and places it where
 /// the ghost is legal. Waits for the structure to stand finished. Returns it.
-fn build(p: &mut Program, shots: &Shots, sub: &str) -> Result<ObjectId, String> {
+fn build(p: &mut Program, shots: &Shots, sub: &str, rotate: bool) -> Result<ObjectId, String> {
     let player = game(p).local_player;
     let builder = mine(&game(p).logic.session.state.sim, player)
         .into_iter()
@@ -318,6 +415,11 @@ fn build(p: &mut Program, shots: &Shots, sub: &str) -> Result<ObjectId, String> 
     let bad = spot(game(p), builder, sub, false).ok_or("no illegal spot in view")?;
     p.input(InputEvent::MouseMove { x: bad.0, y: bad.1 });
     tick(p, 2);
+    // The ghost is the building itself at the cursor, red where it may not stand.
+    let at = ghosts(p);
+    if at.len() != 1 || !at[0].illegal {
+        return Err(format!("the ghost at an illegal spot is not red: {at:?}"));
+    }
     shots.take(p, &format!("illegal_{sub}"));
     click(p, bad.0, bad.1);
     if sent(p, GameMessageType::MsgDozerConstruct) != ordered {
@@ -333,13 +435,65 @@ fn build(p: &mut Program, shots: &Shots, sub: &str) -> Result<ObjectId, String> 
         y: good.1,
     });
     tick(p, 2);
+    let at = ghosts(p);
+    if at.len() != 1 || at[0].illegal {
+        return Err(format!("the ghost at a legal spot is red: {at:?}"));
+    }
+    let first_angle = at[0].angle;
     shots.take(p, &format!("ghost_{sub}"));
-    click(p, good.0, good.1);
+    // The angle is dragged: the button goes down at the spot and the mouse moves away from it.
+    // The ghost stays at the anchor and turns toward the mouse.
+    let turned = if rotate {
+        p.input(InputEvent::LeftDown {
+            x: good.0,
+            y: good.1,
+        });
+        tick(p, 1);
+        for step in 1..=4 {
+            p.input(InputEvent::MouseMove {
+                x: good.0 + 12 * step,
+                y: good.1 - 4 * step,
+            });
+            tick(p, 1);
+        }
+        let g = ghosts(p);
+        if g.len() != 1 || (g[0].angle - first_angle).abs() < 0.1 {
+            return Err(format!("the drag did not turn the ghost: {g:?}"));
+        }
+        if flat_distance(g[0].position, at[0].position) > 0.5 {
+            return Err("the ghost left the anchor".into());
+        }
+        if g[0].illegal {
+            return Err(format!("the turned ghost is not legal: {g:?}"));
+        }
+        shots.take(p, &format!("turned_{sub}"));
+        p.input(InputEvent::LeftUp {
+            x: good.0 + 48,
+            y: good.1 - 16,
+        });
+        tick(p, 3);
+        Some(g[0].angle)
+    } else {
+        click(p, good.0, good.1);
+        None
+    };
     if game(p).ui.pending_build.is_some() {
         return Err("the placement did not end".into());
     }
     if sent(p, GameMessageType::MsgDozerConstruct) != ordered + 1 {
         return Err("the click sent no construct order".into());
+    }
+    if let Some(angle) = turned {
+        let app = game(p);
+        let (_, c) = app
+            .sent
+            .iter()
+            .rev()
+            .find(|(_, c)| c.msg_type == GameMessageType::MsgDozerConstruct as i32)
+            .unwrap();
+        if (c.args[2].as_real() - angle).abs() > 0.01 {
+            return Err(format!("the order's angle is not the drag's: {angle}"));
+        }
     }
 
     // The structure is put down under construction, and the dozer goes to work on it.
@@ -438,12 +592,12 @@ fn a_person_plays_a_skirmish_with_the_mouse_and_the_keyboard() {
     assert!(!p.paused);
 
     // ---- the power plant, then the barracks, placed by the mouse ----
-    let plant = build(&mut p, &shots, "PowerPlant").unwrap_or_else(|e| panic!("power plant: {e}"));
+    let plant = build(&mut p, &shots, "PowerPlant", true).unwrap_or_else(|e| panic!("power plant: {e}"));
     eprintln!(
         "power plant {plant:?} finished at frame {}",
         game(&mut p).logic.frame()
     );
-    let barracks = build(&mut p, &shots, "Barracks").unwrap_or_else(|e| panic!("barracks: {e}"));
+    let barracks = build(&mut p, &shots, "Barracks", false).unwrap_or_else(|e| panic!("barracks: {e}"));
     eprintln!(
         "barracks {barracks:?} finished at frame {}",
         game(&mut p).logic.frame()
@@ -695,6 +849,370 @@ fn a_person_plays_a_skirmish_with_the_mouse_and_the_keyboard() {
         "a right click on an enemy attacked it"
     );
     game(&mut p).ui.alternate_mouse = false;
+
+    // ---- a rally point: the button, then a click on the ground ----
+    assert!(select(&mut p, barracks), "the barracks is picked again");
+    tick(&mut p, 3);
+    assert_eq!(rally_of(&game(&mut p).logic.session.state.sim, barracks), None);
+    let rally = slot_with(game(&mut p), GuiCommandType::SetRallyPoint, "")
+        .expect("the barracks has a rally point button");
+    click_slot(&mut p, rally);
+    assert!(
+        game(&mut p).ui.gui_command.is_some(),
+        "the rally button waits for a point"
+    );
+    let sets = sent(&p, GameMessageType::MsgSetRallyPoint);
+    let (gx, gy) = {
+        let from = position(&game(&mut p).logic.session.state.sim, barracks);
+        walkable_ground(game(&mut p), from).expect("ground a man can walk to")
+    };
+    click(&mut p, gx, gy);
+    assert_eq!(
+        sent(&p, GameMessageType::MsgSetRallyPoint),
+        sets + 1,
+        "the click set the rally point"
+    );
+    tick(&mut p, 3);
+    let rally_at = rally_of(&game(&mut p).logic.session.state.sim, barracks)
+        .expect("the barracks' exit holds the rally point");
+    let ordered = {
+        let (_, c) = game(&mut p)
+            .sent
+            .iter()
+            .rev()
+            .find(|(_, c)| c.msg_type == GameMessageType::MsgSetRallyPoint as i32)
+            .unwrap();
+        let l = c.args[1].as_location();
+        Coord3D::new(l[0], l[1], l[2])
+    };
+    assert!(
+        flat_distance(rally_at, ordered) < 1.0,
+        "{rally_at:?} {ordered:?}"
+    );
+    assert!(game(&mut p).ui.gui_command.is_none(), "the mode ended");
+    // A unit made now walks to the rally point.
+    let made_before = mine(&game(&mut p).logic.session.state.sim, player).len();
+    let train = slot_with(game(&mut p), GuiCommandType::UnitBuild, "").expect("a train button");
+    click_slot(&mut p, train);
+    let mut walker = None;
+    for _ in 0..40 {
+        tick(&mut p, 30);
+        let sim = &game(&mut p).logic.session.state.sim;
+        let all = mine(sim, player);
+        if all.len() > made_before {
+            walker = all.last().map(|o| o.id);
+            break;
+        }
+    }
+    let walker = walker.expect("the barracks made another unit");
+    let born = position(&game(&mut p).logic.session.state.sim, walker);
+    tick(&mut p, 600);
+    let now = position(&game(&mut p).logic.session.state.sim, walker);
+    assert!(
+        flat_distance(now, rally_at) < 120.0,
+        "the new unit went to the rally point: born {born:?}, now {now:?}, rally {rally_at:?}"
+    );
+
+    // ---- researching an upgrade at the barracks ----
+    assert!(select(&mut p, barracks));
+    tick(&mut p, 3);
+    let upgrade = slot_with(game(&mut p), GuiCommandType::PlayerUpgrade, "")
+        .or_else(|| slot_with(game(&mut p), GuiCommandType::ObjectUpgrade, ""))
+        .expect("the barracks offers an upgrade");
+    let queued = sent(&p, GameMessageType::MsgQueueUpgrade);
+    let money = money_of(&game(&mut p).logic.session.state.sim, player);
+    let done_before = game(&mut p)
+        .logic
+        .session
+        .state
+        .sim
+        .world
+        .players
+        .player(player)
+        .unwrap()
+        .upgrades_completed
+        .clone();
+    click_slot(&mut p, upgrade);
+    tick(&mut p, 3);
+    assert_eq!(sent(&p, GameMessageType::MsgQueueUpgrade), queued + 1);
+    {
+        let sim = &game(&mut p).logic.session.state.sim;
+        assert!(money_of(sim, player) < money, "the upgrade was paid for");
+        let bslot = sim.world.objects.slot_by_id(barracks).unwrap();
+        assert!(
+            sim.production_module(bslot).unwrap().production_count() >= 1,
+            "the upgrade is in the production queue"
+        );
+    }
+    let completed = |p: &mut Program| {
+        game(p)
+            .logic
+            .session
+            .state
+            .sim
+            .world
+            .players
+            .player(player)
+            .unwrap()
+            .upgrades_completed
+            .clone()
+    };
+    for _ in 0..60 {
+        tick(&mut p, 30);
+        if completed(&mut p) != done_before {
+            break;
+        }
+    }
+    assert_ne!(
+        completed(&mut p),
+        done_before,
+        "the upgrade finished for the player"
+    );
+
+    // ---- repairing a structure with a dozer: a click on the damaged power plant ----
+    {
+        let app = game(&mut p);
+        let sim = &mut app.logic.session.state.sim;
+        let slot = sim.world.objects.slot_by_id(plant).unwrap();
+        let mut dmg = zh_logic::combat::damage::DamageInfo::default();
+        dmg.input.damage_type = zh_logic::rules::combat_types::DamageType::Unresistable;
+        dmg.input.death_type = zh_logic::rules::combat_types::DeathType::Normal;
+        dmg.input.amount = sim.object_health(slot) * 0.4;
+        sim.attempt_damage(slot, &mut dmg);
+    }
+    let hurt = health_of(&game(&mut p).logic.session.state.sim, plant);
+    assert!(select(&mut p, dozer), "the dozer is picked");
+    tick(&mut p, 3);
+    {
+        let at = position(&game(&mut p).logic.session.state.sim, plant);
+        game(&mut p).view.look_at(at);
+        tick(&mut p, 2);
+    }
+    let repairs = sent(&p, GameMessageType::MsgDoRepair);
+    let (rx, ry) = pick_pixel(game(&mut p), plant).expect("the power plant is in view");
+    click(&mut p, rx, ry);
+    assert_eq!(
+        sent(&p, GameMessageType::MsgDoRepair),
+        repairs + 1,
+        "a click on the hurt structure ordered a repair"
+    );
+    tick(&mut p, 600);
+    let mended = health_of(&game(&mut p).logic.session.state.sim, plant);
+    assert!(mended > hurt + 1.0, "the dozer mended it: {hurt} -> {mended}");
+
+    // ---- selling a structure: the power plant ----
+    assert!(select(&mut p, plant), "the power plant is picked");
+    tick(&mut p, 3);
+    let sell = slot_with(game(&mut p), GuiCommandType::Sell, "").expect("a sell button");
+    let sells = sent(&p, GameMessageType::MsgSell);
+    let money = money_of(&game(&mut p).logic.session.state.sim, player);
+    click_slot(&mut p, sell);
+    assert_eq!(sent(&p, GameMessageType::MsgSell), sells + 1);
+    tick(&mut p, 5);
+    {
+        let sim = &game(&mut p).logic.session.state.sim;
+        let rec = sim
+            .world
+            .objects
+            .slot_by_id(plant)
+            .and_then(|s| sim.world.objects.get(s));
+        assert!(
+            rec.is_none_or(|r| r.status.test(ObjectStatusType::Sold.as_i32()) != 0),
+            "the structure is being sold"
+        );
+    }
+    for _ in 0..40 {
+        tick(&mut p, 30);
+        let sim = &game(&mut p).logic.session.state.sim;
+        if !mine(sim, player).iter().any(|o| o.id == plant) {
+            break;
+        }
+    }
+    {
+        let sim = &game(&mut p).logic.session.state.sim;
+        assert!(
+            !mine(sim, player).iter().any(|o| o.id == plant),
+            "the sold structure is gone"
+        );
+        assert!(money_of(sim, player) > money, "the refund was paid");
+    }
+
+    // ---- waypoint mode: Alt held, two clicks queue two moves, the group walks both ----
+    press(&mut p, one);
+    let team = game(&mut p).ui.selected.clone();
+    assert!(!team.is_empty(), "1 recalled the group");
+    {
+        let at = position(&game(&mut p).logic.session.state.sim, team[0]);
+        game(&mut p).view.look_at(at);
+        tick(&mut p, 2);
+    }
+    let (lx, ly) = pick_pixel(game(&mut p), team[0]).expect("the leader is in view");
+    // A plain move first: the waypoints are added to the path the group is on (the group was
+    // last ordered to attack, which a waypoint does not interrupt).
+    click(&mut p, lx - 60, ly);
+    tick(&mut p, 20);
+    let start_at = position(&game(&mut p).logic.session.state.sim, team[0]);
+    let waypoints = sent(&p, GameMessageType::MsgAddWaypoint);
+    p.input(InputEvent::KeyDown(KEY_LALT));
+    tick(&mut p, 2);
+    assert!(game(&mut p).ui.waypoint_mode, "Alt began waypoint mode");
+    click(&mut p, lx + 150, ly + 10);
+    click(&mut p, lx + 150, ly - 90);
+    p.input(InputEvent::KeyUp(KEY_LALT));
+    tick(&mut p, 2);
+    assert!(!game(&mut p).ui.waypoint_mode, "releasing Alt ended it");
+    assert_eq!(
+        sent(&p, GameMessageType::MsgAddWaypoint),
+        waypoints + 2,
+        "two clicks queued two waypoints"
+    );
+    let last = {
+        let (_, c) = game(&mut p)
+            .sent
+            .iter()
+            .rev()
+            .find(|(_, c)| c.msg_type == GameMessageType::MsgAddWaypoint as i32)
+            .unwrap();
+        let l = c.args[0].as_location();
+        Coord3D::new(l[0], l[1], l[2])
+    };
+    tick(&mut p, 700);
+    {
+        let sim = &game(&mut p).logic.session.state.sim;
+        let end = position(sim, team[0]);
+        assert!(flat_distance(end, start_at) > 40.0, "the leader walked");
+        assert!(
+            flat_distance(end, last) < 120.0,
+            "the group walked both waypoints and stands at the second: {end:?} {last:?}"
+        );
+    }
+
+    // ---- the promotion panel buys a science, and its power is used from the shortcut bar ----
+    {
+        // The test hook the control bar's test uses: skill points the logic turns into ranks.
+        let sim = &mut game(&mut p).logic.session.state.sim;
+        sim.add_player_skill_points(player, 100_000);
+    }
+    tick(&mut p, 3);
+    let (gx, gy, gw, gh) = game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .general_button_rect()
+        .expect("the general's button");
+    assert!(game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .general_button_flashing());
+    click(&mut p, gx + gw / 2, gy + gh / 2);
+    tick(&mut p, 2);
+    assert!(
+        game(&mut p)
+            .control_bar
+            .as_ref()
+            .unwrap()
+            .purchase_science_shown(),
+        "the general's button opened the promotion panel"
+    );
+    let wanted = shortcut_sciences(game(&mut p));
+    let entries = game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_entries()
+        .to_vec();
+    let pick = entries
+        .iter()
+        .find(|e| {
+            !e.hidden
+                && e.enabled
+                && e.button
+                    .and_then(|b| button_science(game(&mut p), b))
+                    .is_some_and(|s| wanted.contains(&s))
+        })
+        .cloned()
+        .expect("a science with a shortcut power can be bought");
+    let science = button_science(game(&mut p), pick.button.unwrap()).unwrap();
+    let points = game(&mut p)
+        .logic
+        .session
+        .state
+        .sim
+        .world
+        .players
+        .player(player)
+        .unwrap()
+        .science_purchase_points;
+    let (sx, sy, sw, sh) = game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_window_rect(pick.rank, pick.index)
+        .unwrap();
+    click(&mut p, sx + sw / 2, sy + sh / 2);
+    tick(&mut p, 40);
+    {
+        let pl = game(&mut p)
+            .logic
+            .session
+            .state
+            .sim
+            .world
+            .players
+            .player(player)
+            .unwrap();
+        assert!(pl.has_science(science), "the logic records the science");
+        assert!(pl.science_purchase_points < points, "the points were spent");
+    }
+    // The panel is closed by its button again, and the power is on the shortcut bar.
+    click(&mut p, gx + gw / 2, gy + gh / 2);
+    tick(&mut p, 2);
+    assert!(!game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .purchase_science_shown());
+    let buttons = game(&mut p).control_bar.as_ref().unwrap().shortcut_buttons();
+    let (slot_i, button, _, enabled) = *buttons
+        .iter()
+        .find(|b| b.2)
+        .expect("the power is on the shortcut bar");
+    assert!(enabled, "a fresh power is ready");
+    let power_name = game(&mut p)
+        .logic
+        .session
+        .state
+        .sim
+        .rules
+        .command_store
+        .button(button)
+        .unwrap()
+        .name
+        .clone();
+    let (bx, by, bw, bh) = game(&mut p)
+        .control_bar
+        .as_ref()
+        .unwrap()
+        .shortcut_button_rect(slot_i)
+        .unwrap();
+    let powers = |p: &Program| {
+        sent(p, GameMessageType::MsgDoSpecialPower)
+            + sent(p, GameMessageType::MsgDoSpecialPowerAtLocation)
+            + sent(p, GameMessageType::MsgDoSpecialPowerAtObject)
+    };
+    let before_powers = powers(&p);
+    click(&mut p, bx + bw / 2, by + bh / 2);
+    if game(&mut p).ui.gui_command.is_some() {
+        // The power needs a target: a click on the ground gives it.
+        let (gx, gy) = empty_ground(game(&mut p)).expect("ground for the power");
+        click(&mut p, gx, gy);
+    }
+    assert_eq!(
+        powers(&p),
+        before_powers + 1,
+        "the shortcut {power_name} ordered its power"
+    );
 
     // ---- the camera: arrow keys, then the screen edge ----
     let start = game(&mut p).view.pos;

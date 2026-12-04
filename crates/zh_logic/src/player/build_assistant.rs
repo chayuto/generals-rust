@@ -6,6 +6,9 @@
 //!
 //! Also selling (`sellObject`, `update` and `Player::sellEverythingUnderTheSun`).
 //!
+//! Also `buildTiledLocations`, where a line of walls is laid out (the preview of the interface
+//! and the reference's own line build).
+//!
 //! Not ported: building along a line, a constructor that is not a dozer.
 //! A recorded human dozer order is not checked for legality: it passed on the
 //! machine that issued it.
@@ -1186,4 +1189,55 @@ fn refund_sold_object(sim: &mut SimContext, slot: ObjectSlot) {
         (cost as Real * sim.rules.global_data.sell_percentage) as UnsignedInt
     };
     sim.deposit_player_money(team, value, FALSE);
+}
+
+/// `BuildAssistant::buildTiledLocations`: where the objects of a line build stand, from `start`
+/// toward `end`, `tiling_size` apart. The first is at `start`; the chain stops at the first
+/// place that is not legal, and has at most `max_tiles` places (at least the first one).
+pub fn build_tiled_locations(
+    sim: &SimContext,
+    what: ThingTemplateId,
+    angle: Real,
+    start: &Coord3D,
+    end: &Coord3D,
+    tiling_size: Real,
+    max_tiles: Int,
+    builder: Option<ObjectSlot>,
+    pathfind_extent: &Region3D,
+) -> Vec<Coord3D> {
+    use legal_options::*;
+    let mut placement = Coord3D::new(end.x - start.x, end.y - start.y, 0.0);
+    let length = placement.length();
+    let mut tiles_needed = (length / tiling_size) as Int + 1;
+    if tiles_needed > max_tiles {
+        tiles_needed = max_tiles;
+    }
+    let mut positions = vec![*start];
+    placement.normalize();
+    for i in 1..tiles_needed {
+        let mut pos = Coord3D::new(
+            placement.x * (tiling_size * i as Real) + start.x,
+            placement.y * (tiling_size * i as Real) + start.y,
+            0.0,
+        );
+        pos.z = sim.terrain.get_ground_height(pos.x, pos.y, None);
+        let query = PlacementQuery {
+            pos: &pos,
+            what,
+            angle,
+            options: USE_QUICK_PATHFIND
+                | TERRAIN_RESTRICTIONS
+                | CLEAR_PATH
+                | NO_OBJECT_OVERLAP
+                | SHROUD_REVEALED,
+            builder,
+            skirmish_ai: false,
+            pathfind_extent,
+        };
+        if is_location_legal_to_build(sim, &query) != LegalBuildCode::Ok {
+            break;
+        }
+        positions.push(pos);
+    }
+    positions
 }

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use zh_assets::map;
 use zh_client_core::frame_scene::{build_frame_layers, FrameSource, MapLayers, WaterRules};
 use zh_client_core::house_color::{is_colored, is_house_color_texture, recolor_texture};
+use zh_client_core::placement_ghost::ghost_draws;
 use zh_client_core::terrain_mesh::{build_terrain_mesh, MeshOptions, TerrainMesh};
 use zh_logic::sim::RulesRegistry;
 use zh_render::texture::{dds_image, tga_image};
@@ -22,7 +23,7 @@ use zh_render::{
 };
 
 use crate::app::{App, Logic};
-use crate::selection_ui::{placement_overlay, selection_overlay};
+use crate::selection_ui::{placement_ghosts, selection_overlay};
 
 /// Reads a file of the installed game by its archive path (`Art\Textures\x.tga`).
 pub type FileReader = Arc<dyn Fn(&str) -> Option<Vec<u8>>>;
@@ -287,7 +288,7 @@ pub fn with_frame_over<L: Logic, R>(
     let scene = scene.as_mut().ok_or("this game has no map to draw")?;
     view.resize(width as i32, height as i32);
     let camera = view.camera();
-    let layers = build_frame_layers(
+    let mut layers = build_frame_layers(
         &FrameSource {
             sim,
             frame: logic.frame(),
@@ -302,6 +303,15 @@ pub fn with_frame_over<L: Logic, R>(
         },
         models.as_mut().map(|m| &mut m.assets),
     );
+    // The building being placed, at the cursor (`InGameUI::m_placeIcon`).
+    if let Some(m) = models.as_mut() {
+        let opacity = sim.rules.global_data.object_placement_opacity;
+        for ghost in placement_ghosts(sim, ui, view, input.mouse.position()) {
+            layers
+                .objects
+                .extend(ghost_draws(sim, &mut m.assets, &ghost, opacity));
+        }
+    }
     let t_tex = zh_client_core::prof::scope("textures_ensure");
     for obj in &layers.objects {
         for g in obj.meshes.iter().flat_map(|m| &m.groups) {
@@ -317,7 +327,6 @@ pub fn with_frame_over<L: Logic, R>(
     let boxes = box_instances(&layers);
     let t_ui = zh_client_core::prof::scope("overlay_ui");
     let mut overlay = selection_overlay(sim, ui, view);
-    overlay.extend(placement_overlay(sim, ui, view, input.mouse.position()));
     // The control bar under the selection feedback's rectangles, over the frame.
     let bar_textures;
     let mut radar_window = None;

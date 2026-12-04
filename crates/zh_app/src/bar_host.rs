@@ -661,6 +661,14 @@ impl CommandUiHost for BarHost<'_> {
     }
     fn ui_place_build_available(&mut self, thing: Option<ThingId>, source: Option<DrawableId>) {
         self.ui.place_start = None;
+        self.ui.place_angle = thing
+            .and_then(|t| {
+                self.sim
+                    .rules
+                    .thing_factory
+                    .find_by_template_id_final(t as zh_common::types::UnsignedShort)
+            })
+            .map_or(0.0, |t| t.get_placement_view_angle());
         self.ui.pending_build = match (thing, source) {
             (Some(t), Some(s)) => Some(PendingPlace {
                 template_id: t as Int,

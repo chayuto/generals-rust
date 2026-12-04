@@ -272,6 +272,13 @@ impl CommandTranslator {
         Self::default()
     }
 
+    /// A translator that has seen a selection group made (or not): what a query on a selection
+    /// that is already there needs.
+    pub fn with_team_exists(mut self, exists: bool) -> Self {
+        self.team_exists = exists;
+        self
+    }
+
     /// `m_teamExists`: a selection group was created and not destroyed since.
     pub fn team_exists(&self) -> bool {
         self.team_exists

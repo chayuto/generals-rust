@@ -92,6 +92,9 @@ pub struct UiState {
     /// (screen pixels); `None` before the anchoring click.
     pub place_start: Option<ICoord2D>,
     pub place_end: ICoord2D,
+    /// The orientation of `m_placeIcon[0]` before the angle is dragged: the template's
+    /// `PlacementViewAngle` (`placeBuildAvailable`).
+    pub place_angle: Real,
     /// `InGameUI::setGUICommand`: the button waiting for a target (an index into the command
     /// store).
     pub gui_command: Option<usize>,
@@ -108,6 +111,22 @@ pub struct UiState {
     pub observer_toggle: bool,
     /// `MSG_META_VIEW_LAST_RADAR_EVENT` came through: the app looks at the last radar event.
     pub view_last_radar_event: bool,
+}
+
+/// The angle `handleBuildPlacements` gives the place icon for a drag from `start` to `end` on the
+/// ground (`Coord2D::toAngle` of the vector), snapped to 45 degrees in force attack mode.
+pub fn placement_drag_angle(start: Coord3D, end: Coord3D, force_attack: bool) -> Real {
+    let v = Coord2D {
+        x: end.x - start.x,
+        y: end.y - start.y,
+    };
+    let angle = v.to_angle();
+    if force_attack {
+        let snap = 45.0 * std::f32::consts::PI / 180.0;
+        // `WWMath::Roundf`: floor of the value and a half.
+        return zh_common::math::gm_floorf(angle / snap + 0.5) * snap;
+    }
+    angle
 }
 
 /// A structure being placed.
@@ -330,6 +349,25 @@ impl AppHost<'_> {
 }
 
 impl SelectionHost for AppHost<'_> {
+    /// `TheGameClient->evaluateContextCommand(draw, pos, EVALUATE_ONLY)`: what the selected would
+    /// do for a click on the drawable, asked of the command translator on the selection as it is.
+    fn evaluate_context_command_only(&mut self, id: DrawableId) -> GameMessageType {
+        use zh_client_core::command_xlat::CommandTranslator;
+        use zh_client_core::input::{Keyboard, Mouse};
+        let Some(at) = self.drawable(id).map(|d| d.position) else {
+            return GameMessageType::MsgInvalid;
+        };
+        let mut translator = CommandTranslator::new().with_team_exists(!self.ui.selected.is_empty());
+        let mut list = zh_logic::gamelogic::message_stream::GameMessageList::new();
+        let (keyboard, mouse) = (Keyboard::new(), Mouse::new());
+        let mut ctx = zh_client_core::xlat::XlatCtx {
+            list: &mut list,
+            keyboard: &keyboard,
+            mouse: &mouse,
+            host: self,
+        };
+        translator.evaluate_context_command(&mut ctx, Some(id), at, CommandEvaluateType::EvaluateOnly)
+    }
     fn ui_set_selecting(&mut self, selecting: bool) {
         self.ui.selecting = selecting;
     }
@@ -483,6 +521,56 @@ impl SelectionHost for AppHost<'_> {
     }
 }
 
+impl AppHost<'_> {
+    /// The `TheActionManager` checks of `canSelectedObjectsDoAction` that read the simulation
+    /// only: repairing a structure with a dozer, repairing and healing at a pad. The other actions
+    /// (resuming a construction, docking, entering, capturing, hijacking, sabotage and hacking)
+    /// are not asked yet and answer no.
+    fn selected_can_act_on(
+        &self,
+        action: ActionType,
+        target: Option<ObjectId>,
+        rule: SelectionRule,
+    ) -> bool {
+        use zh_logic::modules::module::CommandSourceType;
+        use zh_logic::player::action_manager as am;
+        let Some(sim) = self.sim else {
+            return false;
+        };
+        let world = &sim.world;
+        let Some(target_slot) = target.and_then(|t| world.objects.slot_by_id(t)) else {
+            return false;
+        };
+        let from = CommandSourceType::FromPlayer;
+        let can = |id: &ObjectId| {
+            let Some(slot) = world.objects.slot_by_id(*id) else {
+                return false;
+            };
+            match action {
+                ActionType::RepairObject => {
+                    // Unless someone else is already healing it (`getSoleHealingBenefactor`).
+                    let benefactor = world.objects.get(target_slot).map_or(ObjectId::INVALID, |t| {
+                        if world.frame > t.sole_healing_benefactor_expiration_frame {
+                            ObjectId::INVALID
+                        } else {
+                            t.sole_healing_benefactor_id
+                        }
+                    });
+                    am::can_repair_object(sim, slot, Some(target_slot), from) != 0
+                        && (benefactor == ObjectId::INVALID || benefactor == *id)
+                }
+                ActionType::GetRepairedAt => am::can_get_repaired_at(sim, slot, target_slot, from),
+                ActionType::GetHealedAt => am::can_get_healed_at(sim, slot, target_slot, from),
+                _ => false,
+            }
+        };
+        match rule {
+            SelectionRule::Any => self.ui.selected.iter().any(can),
+            SelectionRule::All => self.ui.selected.iter().all(can),
+        }
+    }
+}
+
 impl PlaceHost for AppHost<'_> {
     fn place_pending_build(&self) -> Option<PendingBuild> {
         let p = self.ui.pending_build?;
@@ -508,6 +596,21 @@ impl PlaceHost for AppHost<'_> {
     }
     fn place_set_end(&mut self, end: ICoord2D) {
         self.ui.place_end = end;
+    }
+    fn place_angle(&self) -> Real {
+        // `handleBuildPlacements` turns the icon along the drag, from the anchor to the end, once
+        // the mouse has moved; in force attack mode to the nearest 45 degrees.
+        let (start, end) = (self.ui.place_start, self.ui.place_end);
+        let Some(start) = start.filter(|s| *s != end) else {
+            return self.ui.place_angle;
+        };
+        let (Some(a), Some(b)) = (
+            self.view_screen_to_terrain(start),
+            self.view_screen_to_terrain(end),
+        ) else {
+            return self.ui.place_angle;
+        };
+        placement_drag_angle(a, b, self.ui.force_attack)
     }
     fn place_points(&self) -> (ICoord2D, ICoord2D) {
         (self.ui.place_start.unwrap_or_default(), self.ui.place_end)
@@ -605,13 +708,16 @@ impl CommandHost for AppHost<'_> {
         rule: SelectionRule,
         _special: bool,
     ) -> bool {
-        // Only the rally point is answered: `InGameUI::canSelectedObjectsDoAction` with
-        // `ACTIONTYPE_SET_RALLY_POINT` wants no object under the cursor and a locally controlled
-        // `KINDOF_AUTO_RALLYPOINT` object.
-        if action != ActionType::SetRallyPoint || target.is_some() || self.ui.selected.is_empty()
+        // `InGameUI::canSelectedObjectsDoAction`: no object under the cursor for a rally point,
+        // one for every other action.
+        if (action == ActionType::SetRallyPoint) != target.is_none() || self.ui.selected.is_empty()
         {
             return false;
         }
+        if action != ActionType::SetRallyPoint {
+            return self.selected_can_act_on(action, target, rule);
+        }
+        // `ACTIONTYPE_SET_RALLY_POINT` wants a locally controlled `KINDOF_AUTO_RALLYPOINT` object.
         let can = |id: &ObjectId| {
             self.view_of(*id).is_some_and(|d| {
                 d.is_kind_of(KindOfType::AutoRallyPoint)
@@ -795,4 +901,44 @@ pub fn alive_selection(sim: &SimContext, ui: &UiState) -> BTreeSet<ObjectId> {
                 .is_some_and(|r| r.is_effectively_dead() == 0)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hot_key_presses_the_slot_of_an_enabled_button_and_nothing_else() {
+        let (mut ui, mut view) = (UiState::default(), TacticalView::new(crate::view::ViewSettings::default(), 800, 600, Coord3D::new(0.0, 0.0, 0.0)));
+        ui.hot_keys.insert("a".into(), (3, true));
+        ui.hot_keys.insert("b".into(), (4, false));
+        let mut host = AppHost {
+            sim: None,
+            ui: &mut ui,
+            view: &mut view,
+            time_ms: 0,
+            edge_scroll: false,
+            base_over_update_fps_ratio: 1.0,
+            in_replay: false,
+        };
+        // `HotKeyManager::executeHotKey`: the key is found without regard to case.
+        assert!(host.execute_hot_key("A"));
+        // A hidden or disabled button, and a key no button took, do nothing.
+        assert!(!host.execute_hot_key("b"));
+        assert!(!host.execute_hot_key("c"));
+        assert_eq!(ui.hot_key_presses, vec![3]);
+    }
+
+    #[test]
+    fn the_placement_angle_follows_the_drag_and_snaps_in_force_attack_mode() {
+        let origin = Coord3D::new(0.0, 0.0, 0.0);
+        let along_y = Coord3D::new(0.0, 100.0, 0.0);
+        let half_pi = std::f32::consts::FRAC_PI_2;
+        assert!((placement_drag_angle(origin, along_y, false) - half_pi).abs() < 1e-5);
+        // 30 degrees snaps to 45 in force attack mode, 20 to none.
+        let thirty = Coord3D::new(100.0, 57.735, 0.0);
+        assert!((placement_drag_angle(origin, thirty, true) - 0.785_398).abs() < 1e-4);
+        let twenty = Coord3D::new(100.0, 36.397, 0.0);
+        assert!(placement_drag_angle(origin, twenty, true).abs() < 1e-4);
+    }
 }

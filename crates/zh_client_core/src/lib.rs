@@ -39,6 +39,7 @@ pub mod in_game_ui;
 mod in_game_ui_tests;
 pub mod input;
 pub mod live_client;
+pub mod placement_ghost;
 pub mod live_effects;
 pub mod look_at;
 #[cfg(test)]

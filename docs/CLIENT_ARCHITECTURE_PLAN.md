@@ -269,6 +269,32 @@ window, no sound). The checks are `crates/zh_app/tests/retail_playthrough.rs` pl
   by the test: line builds and the rotation drag, a research or science purchase, rally points,
   sell and repair, waypoint mode, the shortcut column, and the hot keys of the other buttons than
   attack-move (the table is filled for all of them).
+  **Update, the interface paths a player uses.** The same test now also drives, through
+  `Program::input` only: a rally point (the bar's button, then a click on ground a man can walk to;
+  the barracks' exit holds the point and the next unit walks to it), researching an upgrade at the
+  barracks (queued, paid, finished for the player), repairing a hurt structure with the dozer (a click
+  orders `MSG_DO_REPAIR` and the health rises), selling a structure (`MSG_SELL`, the sale runs, the
+  structure goes and the refund is paid), waypoint mode (Alt, which is how `CommandMap.ini` binds
+  `BEGIN_WAYPOINTS`, then two clicks: two `MSG_ADD_WAYPOINT` and the group stands at the second), the
+  promotion panel (the general's button opens it, a science with a shortcut power is bought, the points
+  are spent) and that power used from the shortcut column with a target click. The placement ghost is
+  now the building's own model (`zh_client_core::placement_ghost`: the template's default state, the
+  global data's `ObjectPlacementOpacity`, alpha blended without depth writes, added red
+  `IllegalBuildColor` where `isLocationLegalToBuild` refuses; one per tile of a line build from
+  `build_tiled_locations`, the port of `buildTiledLocations`), at the cursor or at the anchor while
+  the angle is dragged, turned to the template's `PlacementViewAngle` and then to the drag
+  (`AppHost::place_angle`: it was always 0 before, so a dragged angle never reached the order; the test
+  checks the order's angle is the drag's). What it found and fixed: a left click on a friendly
+  object always selected it (the selection translator's `evaluateContextCommand(EVALUATE_ONLY)` answered
+  invalid), so a dozer could not be sent to repair, and `can_selected_do_action` answered only the rally
+  point (it now asks `canRepairObject`, `canGetRepairedAt` and `canGetHealedAt` of the action manager);
+  a rally point on a cliff is refused as in the reference (the test picks walkable ground). Not done: no
+  skirmish faction's dozer has a wall button (`Command_ConstructAmericaWall` and `ChinaConcreteWall`
+  are in no skirmish command set), so a line build is covered only by its ghost tiles in the
+  code; the logic does not carry out `MSG_DOZER_CONSTRUCT_LINE` (`buildObjectLineNow`, and
+  `buildObjectNow` for a line template, are unported). `canSelectedObjectsDoAction` still answers no for
+  resuming a construction, docking, entering, capture, hijack, sabotage and hacking, which need the
+  action manager's `&mut` queries.
 - The first campaign mission of the USA, China and GLA campaigns from the menus: briefing (and its
   movie, skipped with Escape), 30,000 logic frames of the mission's scripts, a forced win, the
   score screen, Continue, and the next briefing and mission.
