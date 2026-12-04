@@ -2686,6 +2686,13 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     let owner = ctx.owner_slot;
     // What the file held: a game the port saved gets these back after the map is filled.
     let (saved_goal, saved_cur) = (ai(sim, ctx).pathfind_goal_cell, ai(sim, ctx).pathfind_cur_cell);
+    // The reference puts the goal back on the object's layer, which becomes its
+    // destination layer; a game the port saved keeps the destination layer it held (a
+    // unit standing on a bridge can have its goal on the ground).
+    let goal_layer = |sim: &mut dyn SimApi| match sim.object(owner) {
+        Some(object) if exact => object.destination_layer,
+        _ => layer_of(sim, owner),
+    };
     // The states transferred inside the module are post processed before it.
     // The reference enters a guard state again; a game the port saved holds that
     // state whole, and entering it would move its goal and look for targets.
@@ -2696,7 +2703,7 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
     crate::ai::ai_guard_retaliate::load_post_process(sim, ctx);
     if ai(sim, ctx).is_moving() == FALSE {
         ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
-        let (pos, layer) = (position_of(sim, owner), layer_of(sim, owner));
+        let (pos, layer) = (position_of(sim, owner), goal_layer(sim));
         update_goal(sim, ctx, &pos, layer);
         ai(sim, ctx).pathfind_cur_cell = ICoord2D { x: -1, y: -1 };
         // `AIUpdate.cpp` loadPostProcess: the map is not saved, so a unit that
@@ -2726,7 +2733,7 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
                 }
             }
             ai(sim, ctx).pathfind_goal_cell = ICoord2D { x: -1, y: -1 };
-            let layer = layer_of(sim, owner);
+            let layer = goal_layer(sim);
             update_goal(sim, ctx, &goal, layer);
         }
     }
@@ -2857,8 +2864,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 6;
-        xfer.xfer_version(&mut version, 6)?;
+        let mut version: XferVersion = 7;
+        xfer.xfer_version(&mut version, 7)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2958,6 +2965,21 @@ impl AiUpdate {
                 xfer.xfer_int(&mut brain.idle.idle_player_number)?;
                 xfer.xfer_bool(&mut brain.idle.is_marked_as_idle)?;
             }
+        }
+        if version >= 7 {
+            // `AIAttackMoveToState::m_commandSrc`, the source it gives back after an
+            // auto-acquired attack; its `xfer` leaves it out.
+            let state = &mut self.machine.moves.attack_move;
+            let mut source = state.command_source as Int;
+            xfer.xfer_int(&mut source)?;
+            state.command_source = match source {
+                0 => CommandSourceType::FromPlayer,
+                1 => CommandSourceType::FromScript,
+                2 => CommandSourceType::FromAi,
+                3 => CommandSourceType::FromDozer,
+                4 => CommandSourceType::DefaultSwitchWeapon,
+                _ => return Err(XferError::InvalidData),
+            };
         }
         Ok(())
     }

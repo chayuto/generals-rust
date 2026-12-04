@@ -257,12 +257,24 @@ units retaliated. All 24 games now match.
   (the counting conditions' cache key), each team prototype's copy of its production
   condition, and version 11 each object's cached heights above the ground (valid ones outlive
   a building lowering the ground). The hidden AI state (version 6) adds `m_guardMode` and a
-  dozer's idle state; the guard and retaliate machines (version 2) their exit conditions. A
+  dozer's idle state, and version 7 the attack-move state's command source (it gives that
+  source back after an auto-acquired attack; a load left it from the player, so a loaded AI
+  unit stopped obeying its group); the guard and retaliate machines (version 2) their exit
+  conditions. A
   load copies each AI's last command source to the object, which other modules read.
   `ZH_GEN_SAVES_PROBE=a,b` saves both games at those frames and prints the first differing
-  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. Open: g1_002
-  saved at 5500 differs at 6500: in frame 6299 the unsaved game gives object 208 (a humvee in
-  AI group 3406) a command from the AI that the loaded game does not.
+  block; with `ZH_GEN_SAVES_DUMP` it writes the saves and each object's record. A load gives each
+  weapon the template its saved name finds (`Weapon::xfer`; a weapon the new object was made
+  with kept its plain template, so an upgraded Dragon Tank fired plain flames after a load),
+  and an exact load keeps each propaganda tower's list in the file's order. The six saves of
+  g1_001 (4500, 9000, 13500) and g1_002 (2700, 5500, 8200) now play on to their ends matching. A load gives the object's
+  copy of its layer to the height cache (a unit on a bridge measured its height from the
+  ground), and an exact load puts each unit's pathfinder goal back on its saved destination
+  layer. g1_004 saves at 2700 and 5500 play on matching. Open: g1_004 saved at 8200 differs
+  from 8201: in frame 8200 the nine members of team 49 (Demo GLA, attack-follow waypoint
+  path as a team) go idle in the loaded game only, so the sequential script
+  "GLA Attack Enemy Base Center0" advances and orders a hunt; find why the team waypoint
+  state ends there (`ai_states/waypoint.rs`).
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 
