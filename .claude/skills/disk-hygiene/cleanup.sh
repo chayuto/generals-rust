@@ -57,6 +57,10 @@ done
 for TS in "$REPO/target-shared" "$REPO/target-gate"; do
   [ -d "$TS" ] || continue
   in_use "$TS" && continue
+  # Nothing has a library open between two test binaries, so the open-file test alone let
+  # a trim delete a merge gate's old rlibs mid-run (2026-12-05). Never trim while any cargo
+  # or gate process runs.
+  pgrep -q -f "gate_push.sh|cargo (test|build|check|run)" && continue
   gb=$(du -sg "$TS" 2>/dev/null | awk '{print $1}')
   if [ "${gb:-0}" -gt "$CAP" ]; then
     rm -rf "$TS/debug/incremental" "$TS/release/incremental"
