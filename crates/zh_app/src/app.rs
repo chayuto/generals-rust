@@ -837,6 +837,7 @@ impl<L: Logic> App<L> {
     /// `SelectionFlashHouseColor` is on, saturated by `SelectionFlashSaturationFactor`.
     fn flash_new_selection(&mut self) {
         let ids = std::mem::take(&mut self.ui.newly_selected);
+        let selected = ids.len();
         let asked = std::mem::take(&mut self.pending_flashes);
         let Some(sim) = self.logic.sim() else {
             return;
@@ -848,6 +849,13 @@ impl<L: Logic> App<L> {
             .chain(asked)
             .collect();
         let global = &sim.rules.global_data;
+        // `Drawable::onSelected`: a selected Overlord or Helix flashes its portable structure too
+        // (`clientVisibleContainedFlashAsSelected`); a flash somebody asked for does not.
+        let mut ids = ids;
+        for i in 0..selected.min(ids.len()) {
+            let extra = contained_flash_targets(sim, ids[i].0);
+            ids.extend(extra.into_iter().map(|id| (id, None)));
+        }
         for (id, given) in ids {
             let Some(rec) = sim
                 .world
@@ -1030,6 +1038,37 @@ impl<L: Logic> App<L> {
             for (id, color) in std::mem::take(&mut effects.flashes) {
                 self.pending_flashes.push((id, color));
             }
+            // `SpecialAbilityUpdate` of a capture: the building flashes "in MY house color, not
+            // his" (the user's indicator colour, saturated) and ticks.
+            for (user, target) in std::mem::take(&mut effects.capture_flashes) {
+                let Some(rec) = sim
+                    .world
+                    .objects
+                    .slot_by_id(user)
+                    .and_then(|s| sim.world.objects.get(s))
+                else {
+                    continue;
+                };
+                let player_color = sim.player_of_team(rec.team_id).map_or(0, |p| p.color);
+                let color = zh_client_core::house_color::indicator_color(rec.indicator_color, player_color);
+                let peak = zh_client_core::tint_envelope::saturate_rgb(
+                    zh_client_core::tint_envelope::rgb_from_int(color),
+                    sim.rules.global_data.selection_flash_saturation_factor,
+                );
+                self.pending_flashes.push((target, Some(peak)));
+                if let Some(sound) = self.sound.as_ref() {
+                    let name = sound.manager.misc.defector_timer_tick_sound.clone();
+                    if !name.is_empty() {
+                        self.pending_sounds.push(zh_client_core::live_effects::SoundRequest {
+                            name,
+                            position: None,
+                            object: Some(target),
+                            player_index: None,
+                            loop_frames: 0,
+                        });
+                    }
+                }
+            }
             if std::mem::take(&mut effects.radar_refresh) {
                 if let Some(radar) = self.radar.as_mut() {
                     radar.refresh_terrain(sim, self.scene.as_ref());
@@ -1067,4 +1106,52 @@ impl<L: Logic> App<L> {
         }
         Ok(ticks)
     }
+}
+
+/// `OverlordContain::clientVisibleContainedFlashAsSelected` and
+/// `HelixContain::clientVisibleContainedFlashAsSelected`: the passengers that are portable
+/// structures (the Overlord's bunker, the Helix's gun), which flash when their container is
+/// selected. Any other container flashes nothing (`OpenContain`'s is empty).
+pub fn contained_flash_targets(sim: &SimContext, id: zh_common::types::ObjectId) -> Vec<zh_common::types::ObjectId> {
+    use zh_logic::modules::contain::helix_contain::HelixContain;
+    use zh_logic::modules::contain::overlord_contain::OverlordContain;
+    use zh_logic::rules::kind_of::KindOfType;
+    let world = &sim.world;
+    let Some(rec) = world
+        .objects
+        .slot_by_id(id)
+        .and_then(|s| world.objects.get(s))
+    else {
+        return Vec::new();
+    };
+    let Some(any) = rec
+        .contain_slot
+        .and_then(|slot| world.modules.payload(slot))
+        .and_then(|m| m.as_any())
+    else {
+        return Vec::new();
+    };
+    let candidates: Vec<zh_common::types::ObjectId> =
+        if let Some(overlord) = any.downcast_ref::<OverlordContain>() {
+            overlord.state.core.contain_list.clone()
+        } else if let Some(helix) = any.downcast_ref::<HelixContain>() {
+            vec![helix.0.portable_structure_id]
+        } else {
+            Vec::new()
+        };
+    candidates
+        .into_iter()
+        .filter(|&c| {
+            world
+                .objects
+                .slot_by_id(c)
+                .and_then(|s| world.objects.get(s))
+                .is_some_and(|r| {
+                    r.thing
+                        .get_template(&sim.rules.thing_factory)
+                        .is_kind_of(KindOfType::PortableStructure)
+                        != 0
+                })
+        })
+        .collect()
 }

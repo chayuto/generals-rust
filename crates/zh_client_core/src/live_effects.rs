@@ -78,6 +78,9 @@ pub enum ClientEvent {
         id: ObjectId,
         color: Option<[Real; 3]>,
     },
+    /// `on_special_ability_feedback` with `AbilityFeedback::CaptureFlash`: `SpecialAbilityUpdate`
+    /// of `source` flashes the building it captures in the user's colour and ticks.
+    CaptureFlash { source: ObjectId, target: ObjectId },
 }
 
 /// A [`zh_logic::sim::WaveGuideEvent`] kept past the call.
@@ -122,6 +125,21 @@ struct EventSink(EventQueue);
 impl ClientSink for EventSink {
     fn on_drawable_flash(&mut self, id: ObjectId, color: Option<[Real; 3]>) {
         self.push(ClientEvent::Flash { id, color });
+    }
+
+    fn on_special_ability_feedback(
+        &mut self,
+        source: ObjectId,
+        feedback: &zh_logic::modules::update::special_ability_update::AbilityFeedback<'_>,
+    ) {
+        use zh_logic::modules::update::special_ability_update::AbilityFeedback as A;
+        // The rest of the ability's feedback (sounds, EVA, texts) is not the client's yet.
+        if let A::CaptureFlash(target) = feedback {
+            self.push(ClientEvent::CaptureFlash {
+                source,
+                target: *target,
+            });
+        }
     }
 
     fn on_wave_guide(&mut self, guide: ObjectId, event: &zh_logic::sim::WaveGuideEvent<'_>) {
@@ -284,6 +302,9 @@ pub struct LiveEffects {
     /// The drawables the logic asked to flash (`Drawable::flashAsSelected`), until the app takes
     /// them with `std::mem::take`.
     pub flashes: Vec<(ObjectId, Option<[Real; 3]>)>,
+    /// `(user, target)` of the captures that flashed their building (`SpecialAbilityUpdate`), until
+    /// the app takes them with `std::mem::take`.
+    pub capture_flashes: Vec<(ObjectId, ObjectId)>,
 }
 
 /// The ground and the shroud as the particle systems ask for them.
@@ -426,6 +447,7 @@ impl LiveEffects {
             wave_sprays: BTreeMap::new(),
             radar_refresh: false,
             flashes: Vec::new(),
+            capture_flashes: Vec::new(),
         }
     }
 
@@ -568,6 +590,9 @@ impl LiveEffects {
                         self.wave_event(sim, frame, guide, event)
                     }
                     ClientEvent::Flash { id, color } => self.flashes.push((id, color)),
+                    ClientEvent::CaptureFlash { source, target } => {
+                        self.capture_flashes.push((source, target))
+                    }
                     ClientEvent::WeaponFire { .. } => {}
                 }
                 continue;
@@ -869,6 +894,22 @@ impl LiveEffects {
 mod tests {
     use super::*;
     use zh_common::ini::{IniLoadType, IniReader};
+
+    #[test]
+    fn a_capture_flash_of_an_ability_reaches_the_queue_with_its_user_and_target() {
+        use zh_logic::modules::update::special_ability_update::AbilityFeedback;
+        let queue = EventQueue::new();
+        let mut sink = queue.sink();
+        sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::CaptureFlash(ObjectId(9)));
+        sink.on_special_ability_feedback(ObjectId(3), &AbilityFeedback::EvaCashStolen);
+        assert_eq!(
+            queue.drain(),
+            vec![ClientEvent::CaptureFlash {
+                source: ObjectId(3),
+                target: ObjectId(9)
+            }]
+        );
+    }
 
     #[test]
     fn a_drawable_flash_the_logic_asks_for_reaches_the_queue_with_its_colour() {

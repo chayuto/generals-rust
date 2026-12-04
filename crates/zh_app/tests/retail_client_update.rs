@@ -494,6 +494,69 @@ fn the_animated_bone_update_moves_the_bone_particle_systems() {
     assert!(moved > 0, "bone systems follow their animated bones");
 }
 
+/// `Drawable::onSelected`: selecting an Overlord flashes its portable structure too.
+#[test]
+fn selecting_an_overlord_flashes_its_portable_structure() {
+    use zh_logic::rules::kind_of::KindOfType;
+    let Some(mut app) = start() else { return };
+    tick(&mut app, 5);
+    let (overlord, portable) = {
+        let sim = &app.logic.session.state.sim;
+        let f = &sim.rules.thing_factory;
+        let overlord = f
+            .templates_in_first_order()
+            .find(|t| {
+                t.get_behavior_module_info()
+                    .nuggets()
+                    .iter()
+                    .any(|n| n.name == "OverlordContain")
+                    && t.get_draw_module_info().get_count() > 0
+            })
+            .map(|t| t.get_name().to_owned());
+        let portable = f
+            .templates_in_first_order()
+            .find(|t| {
+                t.is_kind_of(KindOfType::PortableStructure) != 0
+                    && t.get_draw_module_info().get_count() > 0
+            })
+            .map(|t| t.get_name().to_owned());
+        (overlord, portable)
+    };
+    let (Some(overlord), Some(portable)) = (overlord, portable) else {
+        eprintln!("no overlord or portable structure template");
+        return;
+    };
+    let f = &app.logic.session.state.sim.rules.thing_factory;
+    let (o, p) = (
+        f.find_template_id(&overlord).unwrap(),
+        f.find_template_id(&portable).unwrap(),
+    );
+    let o = spawn_near_human(&mut app, o, 50.0, 0.0);
+    let p = spawn_near_human(&mut app, p, 80.0, 0.0);
+    tick(&mut app, 2);
+    {
+        let sim = &mut app.logic.session.state.sim;
+        let slot = |id| sim.world.objects.slot_by_id(id).unwrap();
+        let (os, ps) = (slot(o), slot(p));
+        sim.contain_add(os, ps);
+    }
+    let sim = app.logic.sim().unwrap();
+    assert_eq!(zh_app::app::contained_flash_targets(sim, o), vec![p]);
+    // A container that is not one of those flashes nothing.
+    assert!(zh_app::app::contained_flash_targets(sim, p).is_empty());
+    app.ui.newly_selected.push(o);
+    app.tick(DT).unwrap();
+    let flashing = |app: &TestApp, id| {
+        app.client
+            .drawables()
+            .get(id)
+            .and_then(|d| d.selection_color())
+            .is_some()
+    };
+    assert!(flashing(&app, o), "the selected overlord flashes");
+    assert!(flashing(&app, p), "and so does its portable structure");
+}
+
 fn write_frame(rgba: &[u8]) {
     let Ok(path) = std::env::var("ZH_CLIENT_UPDATE_FRAME") else {
         return;
