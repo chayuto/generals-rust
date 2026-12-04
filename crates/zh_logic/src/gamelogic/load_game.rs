@@ -20,7 +20,8 @@ use zh_common::xfer::game_state_map::GameStateMapLoad;
 use zh_common::xfer::{Snapshot, Xfer, XferError, XferLoad};
 
 use crate::gamelogic::load_logic::{
-    load_logic, post_process_ai_as, verify_objects, LoadedLogic, ModuleFailure,
+    keep_saved_contained_frames, load_logic, post_process_ai_as, verify_objects, LoadedLogic,
+    ModuleFailure,
 };
 use crate::gamelogic::save_extra::{load_extra, EXTRA_BLOCK};
 use crate::gamelogic::save_game::{with_player_world, xfer_sides, SaveParts};
@@ -383,6 +384,9 @@ pub fn load_blocks(
     if let (Some(marks), true, Some(_)) = (saved_players, logic.is_some(), extra) {
         marks.restore(sim);
     }
+    parts
+        .teams
+        .restore_saved_instance_order(logic.is_some() && extra.is_some());
     let map = loaded_map.ok_or_else(|| LoadError::Block {
         block: "CHUNK_GameStateMap".to_owned(),
         error: XferError::InvalidData,
@@ -492,6 +496,9 @@ fn finish_objects(
         drawable_ids: &drawable_ids,
         difficulty_bonus: Bool::from(parts.scripts.engine.objects_receive_difficulty_bonus),
     };
+    if exact {
+        keep_saved_contained_frames(sim, logic);
+    }
     verify_objects(sim, &env, logic);
     post_process_ai_as(sim, exact);
     Ok(())

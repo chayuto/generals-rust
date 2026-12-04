@@ -677,6 +677,23 @@ fn reverse_tower_lists(sim: &mut SimContext, list: &[(String, String, Option<Mod
     }
 }
 
+/// Gives each rider the `m_containedByFrame` the file has. `OpenContain::loadPostProcess`
+/// records each rider again with `friend_setContainedBy`, which takes the frame of the
+/// load; the port's own file, loaded to play on as it was saved, keeps the saved frame.
+pub fn keep_saved_contained_frames(sim: &mut SimContext, loaded: &LoadedLogic) {
+    let frame = sim.world.frame;
+    for expected in &loaded.file {
+        let Some(slot) = sim.world.objects.slot_by_id(expected.id) else {
+            continue;
+        };
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            if object.contained_by.is_some() && object.contained_by_frame == frame {
+                object.contained_by_frame = expected.contained_by_frame;
+            }
+        }
+    }
+}
+
 /// Saves every loaded object again and lists what differs from the file. Call once
 /// all blocks are loaded.
 pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mut LoadedLogic) {
