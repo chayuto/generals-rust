@@ -330,6 +330,12 @@ impl SimView for EngineSim<'_> {
     fn object_max_health(&self, owner: ObjectSlot) -> Real {
         self.engine_object_max_health(owner)
     }
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real {
+        not_wired("object_previous_health")
+    }
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+        not_wired("object_current_subdual_damage")
+    }
     fn object_health(&self, owner: ObjectSlot) -> Real {
         not_wired("object_health")
     }

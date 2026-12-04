@@ -1327,6 +1327,10 @@ pub trait SimView {
     fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel;
     fn object_health_ratio(&self, owner: ObjectSlot) -> Real;
     fn object_max_health(&self, owner: ObjectSlot) -> Real;
+    /// `BodyModuleInterface::getPreviousHealth`.
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real;
+    /// `BodyModuleInterface::getCurrentSubdualDamageAmount`.
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real;
     /// `BodyModuleInterface::getHealth`.
     fn object_health(&self, owner: ObjectSlot) -> Real;
     /// `BodyModuleInterface::getDamageState`.
@@ -4714,11 +4718,22 @@ impl SimContext {
             self.update_upgrade_modules(owner);
         }
         if let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
+            let ran = self.dispatch_module(bs, |m, sim, ctx| {
                 if let Some(b) = m.as_body_mut() {
                     b.on_veterancy_level_changed(sim, ctx, old_level, new_level, provide_feedback);
                 }
             });
+            if ran.is_err() {
+                // The body is executing (a pilot snipe, from its own `attemptDamage`).
+                let _ = self.world.modules.push_deferred_op(
+                    bs,
+                    DeferredSelfOp::VeterancyChanged {
+                        old_level: old_level.as_i32(),
+                        new_level: new_level.as_i32(),
+                        provide_feedback,
+                    },
+                );
+            }
         }
         let sets = [
             (VeterancyLevel::Veteran, WeaponSetType::Veteran, WeaponBonusConditionType::Veteran),
@@ -6463,6 +6478,33 @@ impl SimView for SimContext {
 
     fn player_is_playable_side(&self, team_id: TeamId) -> Bool {
         Bool::from(self.player_of_team(team_id).is_some_and(|p| p.playable_side))
+    }
+
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real {
+        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
+            return 0.0;
+        };
+        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
+            return b.get_previous_health();
+        }
+        // The body is out of its slot while it dispatches its own death.
+        match self.world.modules.sidecar(bs) {
+            ModuleSidecar::Body { prev_health, .. } => prev_health,
+            _ => 0.0,
+        }
+    }
+
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
+            return 0.0;
+        };
+        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
+            return b.get_current_subdual_damage();
+        }
+        match self.world.modules.sidecar(bs) {
+            ModuleSidecar::Body { current_subdual_damage, .. } => current_subdual_damage,
+            _ => 0.0,
+        }
     }
 
     fn object_max_health(&self, owner: ObjectSlot) -> Real {
@@ -13915,6 +13957,14 @@ impl SimView for MockSimApi {
 
     fn object_max_health(&self, owner: ObjectSlot) -> Real {
         self.ctx.object_max_health(owner)
+    }
+
+    fn object_previous_health(&self, owner: ObjectSlot) -> Real {
+        self.ctx.object_previous_health(owner)
+    }
+
+    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+        self.ctx.object_current_subdual_damage(owner)
     }
 
     fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {

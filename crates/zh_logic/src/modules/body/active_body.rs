@@ -542,6 +542,8 @@ impl ActiveBody {
                 sim.notify_object_killed(ctx.owner_slot, dmg.input.source_id, dmg);
             }
             let owner = ctx.owner_slot;
+            // The die modules read the body's health through the sidecar.
+            self.sync_sidecar_to_sim(sim, ctx);
             self.run_bridge_callbacks(sim, ctx, |s| s.dispatch_on_die(owner, dmg));
         }
     }
@@ -634,6 +636,19 @@ impl BehaviorModule for ActiveBody {
             }
             DeferredSelfOp::SetIndestructible(v) => {
                 self.set_indestructible(sim, ctx, v);
+            }
+            DeferredSelfOp::VeterancyChanged {
+                old_level,
+                new_level,
+                provide_feedback,
+            } => {
+                self.on_veterancy_level_changed(
+                    sim,
+                    ctx,
+                    VeterancyLevel::from_i32(old_level),
+                    VeterancyLevel::from_i32(new_level),
+                    provide_feedback,
+                );
             }
             DeferredSelfOp::ApplyDamageScalar(scalar) => {
                 self.apply_damage_scalar(scalar);
@@ -814,6 +829,12 @@ impl BodyFacet for ActiveBody {
                     self.sync_sidecar_to_sim(sim, ctx);
                     // Unmanned, so units can easily check the ability to take control.
                     sim.set_disabled(ctx.owner_slot, DisabledType::Unmanned);
+                    // `setDisabled` clears the veterancy, which reaches this body (it is
+                    // executing) as a queued op; the reference applies it on the spot, before
+                    // the fear-sound check below reads the previous health.
+                    for op in sim.take_deferred_ops(ctx.mod_slot) {
+                        self.apply_deferred_op(op, sim, ctx);
+                    }
                     sim.deselect_object(
                         ctx.owner_slot,
                         crate::combat::damage::PLAYERMASK_ALL,
