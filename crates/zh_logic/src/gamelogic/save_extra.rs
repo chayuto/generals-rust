@@ -35,8 +35,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// Version 10 added the player and computer player members no `xfer` writes and the
 /// frame an object was last made or destroyed, and the copies of the production conditions;
 /// version 11 each object's cached heights; version 12 the queued sequential scripts;
-/// version 13 each horde member's refresh frame and true membership.
-const VERSION: XferVersion = 13;
+/// version 13 each horde member's refresh frame and true membership; version 14 the
+/// integers of the script conditions' parameters.
+const VERSION: XferVersion = 14;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -440,7 +441,17 @@ pub fn save_extra(
     scripts.engine.xfer_sequential_tails(&mut chains, x)?;
 
     // Version 13: what `HordeUpdate::xfer` leaves out.
-    xfer_horde_state(sim, x)
+    xfer_horde_state(sim, x)?;
+
+    // Version 14: the integer of each script condition's parameter, where conditions
+    // keep the next frame worth asking (a loaded AI fired its superweapon late).
+    let ints = scripts.engine.condition_parameter_ints();
+    let mut count = ints.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for mut v in ints {
+        x.xfer_int(&mut v)?;
+    }
+    Ok(())
 }
 
 /// `HordeUpdate::m_lastHordeRefreshFrame` and `m_trueHordeMember`, which its `xfer`
@@ -830,6 +841,17 @@ pub fn load_extra(
     }
     if version >= 13 {
         xfer_horde_state(sim, x)?;
+    }
+    if version >= 14 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        let mut ints = vec![0; count as usize];
+        for v in &mut ints {
+            x.xfer_int(v)?;
+        }
+        if !scripts.engine.restore_condition_parameter_ints(&ints) {
+            return Err(XferError::InvalidData);
+        }
     }
     Ok(())
 }

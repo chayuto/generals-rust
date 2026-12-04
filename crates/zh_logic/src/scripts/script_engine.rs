@@ -1196,6 +1196,48 @@ impl ScriptEngine {
         true
     }
 
+    /// The integer of every condition parameter, script by script: conditions such as
+    /// `evaluateSkirmishSpecialPowerIsReady` keep the next frame worth asking there
+    /// (`Parameter::friend_setInt`), which no `xfer` writes.
+    pub fn condition_parameter_ints(&self) -> Vec<Int> {
+        let mut out = Vec::new();
+        for list in self.sides.iter().flatten() {
+            for script in list
+                .scripts
+                .iter()
+                .chain(list.groups.iter().flat_map(|g| g.scripts.iter()))
+            {
+                for c in script.or_conditions.iter().flat_map(|o| o.conditions.iter()) {
+                    out.extend(c.parms.iter().map(|p| p.int_val));
+                }
+            }
+        }
+        out
+    }
+
+    /// Puts back what [`Self::condition_parameter_ints`] gave; false, with nothing
+    /// changed, when the count is not the scripts'.
+    pub fn restore_condition_parameter_ints(&mut self, ints: &[Int]) -> bool {
+        if self.condition_parameter_ints().len() != ints.len() {
+            return false;
+        }
+        let mut values = ints.iter();
+        for list in self.sides.iter_mut().flatten() {
+            let ScriptList { scripts, groups } = list;
+            for script in scripts
+                .iter_mut()
+                .chain(groups.iter_mut().flat_map(|g| g.scripts.iter_mut()))
+            {
+                for c in script.or_conditions.iter_mut().flat_map(|o| o.conditions.iter_mut()) {
+                    for p in &mut c.parms {
+                        p.int_val = values.next().copied().unwrap_or(p.int_val);
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub fn script(&self, r: ScriptRef) -> Option<&Script> {
         let list = self.sides.get(r.side)?.as_ref()?;
         match r.group {
