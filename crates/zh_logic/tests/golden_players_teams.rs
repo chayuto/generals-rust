@@ -1612,12 +1612,9 @@ impl Game {
 
 #[test]
 fn retail_maps_match() {
-    let root = std::env::var("CNC_GENERALS_ZH_PATH").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let root = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     let mut keys = NameKeyGenerator::new();
     let (Ok(maps), Some(rules)) = (
         std::fs::read(format!("{root}/MapsZH.big")),

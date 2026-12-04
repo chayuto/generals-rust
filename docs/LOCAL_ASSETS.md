@@ -7,6 +7,8 @@ repo on the host Mac and is read in place.
 |---|---|
 | Retail Zero Hour install (Steam app `2732960`, Windows depots) | `~/Games/generalszh` |
 | Env var / CLI flag | `CNC_GENERALS_ZH_PATH`, `-assetPath ~/Games/generalszh` |
+| Game directory lookup | `ZH_DIR`, else `CNC_GENERALS_ZH_PATH`, else `~/Games/generalszh` (`zh_common::install_dirs`, used by `zh-sim`, the client and the retail tests) |
+| User data directory (replays, saves) | `ZH_USER_DIR`, else `~/Library/Application Support/GeneralsX/GeneralsZH` on macOS. The Windows (`Documents\Command and Conquer Generals Zero Hour Data`) and Linux (`$XDG_DATA_HOME/GeneralsX/GeneralsZH`) defaults follow the reference engine but are untested. |
 | C++ reference clone (pinned `84a7a20`) | `vendor/GeneralsX` (gitignored) |
 | Reference build tree | `vendor/GeneralsX/build/macos-vulkan` |
 
