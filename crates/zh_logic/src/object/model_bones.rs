@@ -411,8 +411,10 @@ pub fn object_bones<'a>(rules: &'a RulesRegistry, object: &ObjectRecord) -> Opti
     DrawableBones::new(rules, template, drawable_conditions(rules, object))
 }
 
-/// The condition flags of an object's drawable.
-fn drawable_conditions(rules: &RulesRegistry, object: &ObjectRecord) -> ModelConditionFlags {
+/// The condition flags of an object's drawable: the object's own, plus the night and
+/// snow states `Object::onDrawableBoundToObject` gives every drawable when the global
+/// data forces models to follow the time of day and the weather.
+pub fn drawable_conditions(rules: &RulesRegistry, object: &ObjectRecord) -> ModelConditionFlags {
     let global = &rules.global_data;
     let mut conditions = object.model_condition.clone();
     if global.force_models_to_follow_time_of_day != 0 && global.time_of_day == TimeOfDay::Night {

@@ -1358,8 +1358,16 @@ pub fn update_open_contain<C: ContainBehavior + ?Sized>(
 ) -> UpdateSleepTime {
     c.open_core_mut().player_entered_mask = 0;
 
-    // `monitorConditionChanges`.
-    if let Some(current) = sim.object(ctx.owner_slot).map(|o| o.model_condition.clone()) {
+    // `monitorConditionChanges`: the drawable's flags, which carry the night and snow
+    // states of the map as well (a parachute dropped on a snowy map redeploys its rider
+    // to its own position on its first update; generated game g1_014).
+    let current = (sim.object_has_drawable(ctx.owner_slot) != FALSE)
+        .then(|| {
+            sim.object(ctx.owner_slot)
+                .map(|o| crate::object::model_bones::drawable_conditions(sim.rules(), o))
+        })
+        .flatten();
+    if let Some(current) = current {
         if current != c.open_core().condition_state {
             c.redeploy(sim, ctx);
             c.open_core_mut().condition_state = current;
