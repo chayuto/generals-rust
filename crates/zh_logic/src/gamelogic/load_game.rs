@@ -405,12 +405,24 @@ pub fn load_blocks(
 /// The saved player state that making the objects changes. `GameLogic::xfer` makes each
 /// object with `newObject` on the neutral player's default team before reading it, so
 /// its create modules run: `SupplyWarehouseCreate::onCreate` adds the new id to every
-/// player's warehouse list, and a radar the object grants goes to the neutral player,
+/// player's warehouse list, and a radar or upgrade the object grants goes to the
+/// neutral player (or to the head of its player's upgrade list),
 /// which `setOrRestoreTeam` (restoring, without `onCapture`) does not take back. The
 /// reference's load keeps both; the port's own file, loaded to play on as it was saved,
 /// gets the values its `CHUNK_Players` block read. (A player's power is not in the file:
 /// the objects bring it back as they join their teams.)
-struct PlayerMarks(Vec<(Int, Int, bool, Vec<ObjectId>, Vec<ObjectId>)>);
+struct PlayerMarks(Vec<PlayerMark>);
+
+type PlayerMark = (
+    Int,
+    Int,
+    bool,
+    Vec<ObjectId>,
+    Vec<ObjectId>,
+    Vec<crate::player::player_snapshots::PlayerUpgrade>,
+    crate::rules::upgrade::UpgradeMaskType,
+    crate::rules::upgrade::UpgradeMaskType,
+);
 
 impl PlayerMarks {
     fn of(sim: &SimContext) -> Self {
@@ -425,6 +437,9 @@ impl PlayerMarks {
                         p.radar_disabled,
                         p.supply_warehouses.clone(),
                         p.supply_centers.clone(),
+                        p.upgrades.clone(),
+                        p.upgrades_in_progress.clone(),
+                        p.upgrades_completed.clone(),
                     )
                 })
                 .collect(),
@@ -440,6 +455,9 @@ impl PlayerMarks {
                     p.radar_disabled,
                     p.supply_warehouses,
                     p.supply_centers,
+                    p.upgrades,
+                    p.upgrades_in_progress,
+                    p.upgrades_completed,
                 ) = mark;
             }
         }
