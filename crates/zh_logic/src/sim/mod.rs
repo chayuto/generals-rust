@@ -14,6 +14,7 @@ mod pathfind_map;
 mod player_commands;
 mod player_update;
 mod production;
+mod combat;
 mod ai_orders;
 mod containers;
 mod partition_queries;
@@ -37,7 +38,7 @@ use crate::arena::{
     DeferredSelfOp, FacetMask, ModuleArena, ModuleContext, ModuleDataId, ModuleMeta,
     ModuleSidecar, ModuleSlot, ObjectArena, ObjectSlot, TakeError, ThingTemplateId,
 };
-use crate::combat::armor::{Armor, ArmorStore};
+use crate::combat::armor::{ArmorStore};
 use crate::combat::damage::{DamageInfo, PlayerMaskType, };
 use crate::combat::damage_fx::DamageFXStore;
 use crate::combat::locomotor::{Locomotor, LocomotorStore};
@@ -60,7 +61,7 @@ use crate::modules::{
 use crate::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
 use crate::ai::seams::{NoPathServices, PathServices, SharedAiSeams};
-use crate::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
+use crate::modules::update::ai_update::{AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use crate::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
 use crate::modules::update::special_ability_update::{AbilityFeedback, SpecialAbilityUpdateModuleData};
 use crate::rules::command_button::{CommandButtonId, CommandStore, ControlBarOverrideKey};
@@ -77,7 +78,6 @@ use crate::player::player_snapshots::UPGRADE_STATUS_COMPLETE;
 use crate::player::seams::AiKind;
 use crate::object::weapon_effects::WeaponStoreState;
 use crate::object::weapon_set::{
-    self,
     CanAttackResult, WeaponLockType, WeaponSet, WeaponSetConditionType, WeaponSlotType,
     WEAPONSLOT_COUNT,
 };
@@ -85,7 +85,7 @@ use crate::pathfinder::pathfind_cell::CellType as PathfindCellType;
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::combat_types::{
     WeaponStatus,
-    is_subdual_damage, ArmorSetFlags, ArmorSetType, DamageType, WeaponSetFlags, WeaponSetType,
+    ArmorSetFlags, ArmorSetType, DamageType, WeaponSetFlags, WeaponSetType,
     ARMORSET_COUNT,
 };
 use crate::rules::disabled_types::{DisabledMaskType, DisabledType, DISABLED_COUNT};
@@ -100,7 +100,6 @@ use crate::scheduler::{
     should_process_disabled_update, ScheduleStore, SleepyUpdateHeap, SleepyUpdatePhase,
 };
 use crate::modules::die::special_power_completion_die::SpecialPowerCompletionDie;
-use crate::modules::update::projectile_stream_update::ProjectileStreamUpdate;
 use crate::spatial::cave_system::{CaveSystem, CaveTunnelTracker};
 use crate::spatial::crate_system::CrateSystem;
 use crate::spatial::partition_collide::{
@@ -117,7 +116,7 @@ use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::ini::{IniError, IniReader};
 use zh_common::math::geometry::{GeometryInfo, GeometryType};
 use zh_common::math::{
-    div_safe_f32, real_to_int_floor, Coord3D, Matrix3D,
+    real_to_int_floor, Coord3D, Matrix3D,
     Region3D,
 };
 use zh_common::random_value::PrngState;
@@ -4045,102 +4044,6 @@ impl SimContext {
         self.world.team_players.remove(&stand_in);
     }
 
-    /// `Object::isAbleToAttack`.
-    fn is_able_to_attack(&self, owner: ObjectSlot) -> bool {
-        let Some(me) = self.world.objects.get(owner) else {
-            return false;
-        };
-        let status = |s: ObjectStatusType| me.status.test(s.as_i32()) != FALSE;
-        let kind = |k: KindOfType| self.object_is_kind_of(owner, k) != FALSE;
-        let disabled = |d: DisabledType| me.is_disabled_by_type(d) != FALSE;
-        if status(ObjectStatusType::NoAttack) {
-            return false;
-        }
-        if let Some(container) = me.contained_by {
-            if self.object_has_contain(container) != FALSE
-                && self.contain_is_passenger_allowed_to_fire(container, me.id) == FALSE
-            {
-                return false;
-            }
-        }
-        if status(ObjectStatusType::UnderConstruction)
-            || status(ObjectStatusType::Sold)
-            || disabled(DisabledType::Subdued)
-        {
-            return false;
-        }
-
-        if kind(KindOfType::PortableStructure) || kind(KindOfType::SpawnsAreTheWeapons) {
-            if disabled(DisabledType::Hacked) || disabled(DisabledType::Emp) {
-                return false;
-            }
-            // A stinger soldier is subdued with its site.
-            if kind(KindOfType::Infantry) {
-                let slaver = me
-                    .slaved_slot
-                    .and_then(|ms| self.world.modules.payload(ms)?.as_slaved_update())
-                    .map(|slaved| slaved.get_slaver_id())
-                    .and_then(|id| self.world.objects.slot_by_id(id))
-                    .and_then(|slot| self.world.objects.get(slot));
-                if slaver.is_some_and(|o| o.is_disabled_by_type(DisabledType::Subdued) != FALSE) {
-                    return false;
-                }
-            }
-        }
-
-        let ai = me
-            .ai_slot
-            .and_then(|ms| self.world.modules.payload(ms)?.as_ai());
-        // Every weapon on a disabled turret means no attack.
-        if let Some(ai) = ai {
-            if !kind(KindOfType::CanAttack) {
-                let mut any_weapon = false;
-                let mut any_enabled = false;
-                for slot in [
-                    WeaponSlotType::Primary,
-                    WeaponSlotType::Secondary,
-                    WeaponSlotType::Tertiary,
-                ] {
-                    if me.weapon_set.get_weapon_in_weapon_slot(slot).is_none() {
-                        continue;
-                    }
-                    any_weapon = true;
-                    if ai.is_weapon_slot_enabled(slot) != FALSE {
-                        any_enabled = true;
-                        break;
-                    }
-                }
-                if any_weapon && !any_enabled {
-                    return false;
-                }
-            }
-        }
-
-        if kind(KindOfType::CanAttack) || status(ObjectStatusType::CanAttack) {
-            return true;
-        }
-        if self.object_has_contain(owner) != FALSE
-            && self.contain_is_passenger_allowed_to_fire(owner, me.id) != FALSE
-            && self.contain_count(owner) > 0
-        {
-            return true;
-        }
-        if me.ai_slot.is_some() && me.weapon_set.has_any_weapon() != FALSE {
-            return true;
-        }
-        let slaves_attack = me
-            .spawn_slot
-            .and_then(|ms| self.world.modules.payload(ms)?.as_spawn_behavior())
-            .is_some_and(|spawn| spawn.can_any_slaves_attack(self) != FALSE);
-        if slaves_attack {
-            return true;
-        }
-        me.thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .is_some_and(|t| t.is_enter_guard() != FALSE)
-    }
-
     /// The bit change of `Object::setStatus`. A change of `UnderConstruction`
     /// clears the mines under the object and re-files it (it changes what the
     /// object can see).
@@ -4172,61 +4075,6 @@ impl SimContext {
         if status == ObjectStatusType::UnderConstruction && changed {
             self.clear_mines_under(owner);
             self.world.partition.make_dirty(id);
-        }
-    }
-
-    /// The end of `Object::defect`: whatever is parked here defects too, and every
-    /// mine this object produced changes team, in world list order.
-    fn defect_parked_and_mines(
-        &mut self,
-        owner: ObjectSlot,
-        new_team: TeamId,
-        detection_frames: UnsignedInt,
-    ) {
-        if let Some(ps) = self.world.objects.get(owner).and_then(|o| o.parking_slot) {
-            let _ = self.dispatch_parking(ps, |pp, sim, ctx| {
-                pp.defect_all_parked_units(sim, ctx, new_team, detection_frames);
-            });
-        }
-        let Some(id) = self.world.objects.id_of(owner) else {
-            return;
-        };
-        let objects: Vec<ObjectSlot> = self.world.objects.world_iter().collect();
-        for mine in objects {
-            if self.object_is_kind_of(mine, KindOfType::Mine) != FALSE
-                && self.world.objects.get(mine).is_some_and(|o| o.producer_id == id)
-            {
-                self.set_object_team(mine, new_team);
-            }
-        }
-    }
-
-    /// The mine scan of `Object::setStatus`: enemy mines in the way detonate, all
-    /// others are removed.
-    fn clear_mines_under(&mut self, owner: ObjectSlot) {
-        let Some((pos, geometry, angle)) = self.world.objects.get(owner).map(|o| {
-            (
-                *o.thing.get_position(),
-                o.geometry.clone(),
-                o.thing.get_orientation(),
-            )
-        }) else {
-            return;
-        };
-        for them in self.find_potential_collisions(&pos, &geometry, angle, FALSE) {
-            if self.object_is_kind_of(them, KindOfType::Mine) == FALSE {
-                continue;
-            }
-            if self.player_relationship(owner, them) == Relationship::Enemies {
-                crate::modules::contain::open_contain::kill_object(
-                    self,
-                    them,
-                    DamageType::Unresistable,
-                    crate::rules::DeathType::Normal,
-                );
-            } else {
-                self.destroy_object(them);
-            }
         }
     }
 
@@ -4844,239 +4692,6 @@ impl SimContext {
         }
     }
 
-    /// Routes damage through `target`'s `BodyFacet`, handling same-slot re-entrancy via
-    /// armor/scalar/subdual adjustment, [`ModuleSidecar::Body`] immediate sync, and typed
-    /// [`DeferredSelfOp`] queueing.
-    pub fn attempt_damage_on(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {
-        self.attempt_body_damage(target, dmg);
-        self.apply_shock_wave(target, dmg);
-        self.radar_object_damaged(target, dmg);
-    }
-
-    /// The shock wave half of `Object::attemptDamage`: units on the ground are thrown.
-    fn apply_shock_wave(&mut self, target: ObjectSlot, dmg: &DamageInfo) {
-        let input = &dmg.input;
-        if !(input.shock_wave_amount > 0.0 && input.shock_wave_radius > 0.0) {
-            return;
-        }
-        let airborne = self.world.objects.get(target).is_none_or(|o| {
-            o.status.test(ObjectStatusType::AirborneTarget.as_i32()) != FALSE
-        });
-        if airborne
-            || self.has_physics(target) == FALSE
-            || self.object_is_kind_of(target, KindOfType::Projectile) != FALSE
-        {
-            return;
-        }
-        let ratio = input.shock_wave_vector.length() / input.shock_wave_radius;
-        // `min(1.0f, ratio)`.
-        let from_center = if 1.0 < ratio { 1.0 } else { ratio };
-        let taper = from_center * (1.0 - input.shock_wave_taper_off);
-        let mut force = input.shock_wave_vector;
-        force.normalize();
-        force.scale(input.shock_wave_amount * (1.0 - taper));
-        force.z = force.length();
-        physics_update::apply_shock(self, target, &force);
-        physics_update::apply_random_rotation(self, target);
-        physics_update::set_stunned(self, target);
-        self.set_model_condition_state(target, ModelConditionFlagType::StunnedFlailing);
-    }
-
-    fn attempt_body_damage(&mut self, target: ObjectSlot, dmg: &mut DamageInfo) {
-        let Some(body_slot) = self.world.objects.get(target).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(body_slot) {
-            let effectively_dead = self
-                .world
-                .objects
-                .get(target)
-                .is_none_or(|o| o.is_effectively_dead() != FALSE);
-            if effectively_dead {
-                return;
-            }
-            if let ModuleSidecar::Body {
-                mut health,
-                max_health,
-                prev_health: _,
-                initial_health,
-                damage_scalar,
-                mut damage_state,
-                front_crushed,
-                back_crushed,
-                indestructible,
-                mut current_subdual_damage,
-                subdued,
-                last_damage_ts,
-                last_damage_source,
-                last_healing_ts,
-                armor_set_bits,
-            } = self.world.modules.sidecar(body_slot)
-            {
-                if indestructible != FALSE {
-                    return;
-                }
-                if dmg.input.damage_type == DamageType::Healing {
-                    return;
-                }
-                let armor_flags = armor_set_flags_from_u8(armor_set_bits);
-                let mut amount = self.adjust_damage_by_armor(
-                    target,
-                    &armor_flags,
-                    dmg.input.damage_type,
-                    dmg.input.amount,
-                );
-                if is_subdual_damage(dmg.input.damage_type.as_i32()) {
-                    current_subdual_damage += amount;
-                    #[cfg(not(feature = "retail-crc"))]
-                    if current_subdual_damage < 0.0 {
-                        current_subdual_damage = 0.0;
-                    }
-                    self.world.modules.set_sidecar(
-                        body_slot,
-                        ModuleSidecar::Body {
-                            health,
-                            max_health,
-                            prev_health: health,
-                            initial_health,
-                            damage_scalar,
-                            damage_state,
-                            front_crushed,
-                            back_crushed,
-                            indestructible,
-                            current_subdual_damage,
-                            subdued,
-                            last_damage_ts,
-                            last_damage_source,
-                            last_healing_ts,
-                            armor_set_bits,
-                        },
-                    );
-                    let _ = self
-                        .world
-                        .modules
-                        .push_deferred_op(body_slot, DeferredSelfOp::AddSubdualDamage(amount));
-                    return;
-                }
-                if !matches!(
-                    dmg.input.damage_type,
-                    DamageType::Status | DamageType::KillPilot | DamageType::KillGarrisoned
-                ) {
-                    if dmg.input.damage_type != DamageType::Unresistable {
-                        amount *= damage_scalar;
-                    }
-                    if amount > 0.0 || dmg.input.kill != FALSE {
-                        let applied = if dmg.input.kill != FALSE { health } else { amount };
-                        let prev_health = health;
-                        health -= applied;
-                        if health < 0.0 {
-                            health = 0.0;
-                        }
-                        if health > max_health && max_health > 0.0 {
-                            health = max_health;
-                        }
-                        if health <= 0.0 {
-                            damage_state = BodyDamageType::Rubble.as_i32() as u8;
-                        }
-                        self.world.modules.set_sidecar(
-                            body_slot,
-                            ModuleSidecar::Body {
-                                health,
-                                max_health,
-                                prev_health,
-                                initial_health,
-                                damage_scalar,
-                                damage_state,
-                                front_crushed,
-                                back_crushed,
-                                indestructible,
-                                current_subdual_damage,
-                                subdued,
-                                last_damage_ts,
-                                last_damage_source,
-                                last_healing_ts,
-                                armor_set_bits,
-                            },
-                        );
-                        let _ = self.world.modules.push_deferred_op(
-                            body_slot,
-                            DeferredSelfOp::ApplyAdjustedDamage {
-                                amount: applied,
-                                damage_type: dmg.input.damage_type.as_i32() as u8,
-                                death_type: dmg.input.death_type.as_i32() as u8,
-                                damage_fx_override: dmg.input.damage_fx_override.as_i32() as u8,
-                                damage_status_type: dmg.input.damage_status_type.as_i32() as u8,
-                                kill: dmg.input.kill,
-                                source_id: dmg.input.source_id,
-                                source_player_mask: dmg.input.source_player_mask,
-                            },
-                        );
-                    }
-                }
-            }
-            return;
-        }
-
-        if let Some(p) = self.world.modules.payload(body_slot) {
-            let sc = p.sync_sidecar();
-            if sc != ModuleSidecar::None {
-                self.world.modules.set_sidecar(body_slot, sc);
-            }
-        }
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
-            if let Some(body) = m.as_body_mut() {
-                body.attempt_damage(sim, ctx, dmg);
-            }
-        });
-    }
-
-    /// Routes healing through `target`'s `BodyFacet`.
-    pub fn attempt_healing_on(&mut self, target: ObjectSlot, healing: &mut DamageInfo) {
-        let Some(body_slot) = self.world.objects.get(target).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(body_slot) {
-            let amount = healing.input.amount;
-            if amount > 0.0 {
-                let _ = self.world.modules.push_deferred_op(
-                    body_slot,
-                    DeferredSelfOp::ChangeHealth {
-                        delta: amount,
-                        change_type: 0,
-                    },
-                );
-            }
-            return;
-        }
-        if let Some(p) = self.world.modules.payload(body_slot) {
-            let sc = p.sync_sidecar();
-            if sc != ModuleSidecar::None {
-                self.world.modules.set_sidecar(body_slot, sc);
-            }
-        }
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
-            if let Some(body) = m.as_body_mut() {
-                body.attempt_healing(sim, ctx, healing);
-            }
-        });
-    }
-
-    /// `m_weaponSet.updateWeaponSet(this)`.
-    fn update_weapon_set(&mut self, owner: ObjectSlot) {
-        let frame = self.world.frame;
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        let set = obj
-            .thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .and_then(|t| t.find_weapon_template_set(&obj.weapon_set_flags));
-        if let Some(set) = set {
-            obj.weapon_set.update_weapon_set(set, frame);
-        }
-    }
-
     /// Spawns an object from `tmpl` with explicit `initial_status` flags matching
     /// `ThingFactory::newObject(tmpl, team, statusBits)`.
 
@@ -5419,17 +5034,6 @@ impl SimContext {
         }
     }
 
-    /// `WeaponSet::weaponSetOnWeaponBonusChange`.
-    fn weapon_set_on_weapon_bonus_change(&mut self, owner: ObjectSlot) {
-        for wslot in [
-            WeaponSlotType::Primary,
-            WeaponSlotType::Secondary,
-            WeaponSlotType::Tertiary,
-        ] {
-            crate::object::weapon_fire::on_weapon_bonus_change(self, owner, wslot);
-        }
-    }
-
     fn adjust_power_on_disabled_edge(&mut self, owner: ObjectSlot, becoming_disabled: Bool) {
         let Some((team_id, under_const, power)) = self.world.objects.get(owner).and_then(|o| {
             let tmpl = o
@@ -5453,62 +5057,6 @@ impl SimContext {
         if power > 0 {
             self.adjust_player_power(team_id, power, Bool::from(becoming_disabled == FALSE));
         }
-    }
-
-    fn select_and_trigger_slow_death(
-        &mut self,
-        owner: ObjectSlot,
-        caller_slot: Option<ModuleSlot>,
-        caller_applicable: Bool,
-        caller_prob: Int,
-        dmg: &DamageInfo,
-    ) -> Bool {
-        let beh_slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::SLOW_DEATH))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        let mut total: Int = 0;
-        let mut applicable = Vec::new();
-        for &ms in &beh_slots {
-            if caller_slot == Some(ms) {
-                if caller_applicable != FALSE {
-                    total = total.wrapping_add(caller_prob);
-                    applicable.push((ms, caller_prob));
-                }
-            } else if let Ok(Some(w)) = self.dispatch_hook(Some("isDieApplicable"), ms, |m, sim, ctx| {
-                let sd = m.as_slow_death()?;
-                if sd.is_die_applicable(sim, ctx, dmg) != FALSE {
-                    Some(sd.get_probability_modifier(sim, ctx, dmg))
-                } else {
-                    None
-                }
-            }) {
-                total = total.wrapping_add(w);
-                applicable.push((ms, w));
-            }
-        }
-        if total <= 0 {
-            return FALSE;
-        }
-        let mut roll = self.rng_logic_int(1, total);
-        for (ms, w) in applicable {
-            roll = roll.wrapping_sub(w);
-            if roll <= 0 {
-                if caller_slot == Some(ms) {
-                    return TRUE;
-                }
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                    if let Some(sd) = m.as_slow_death_mut() {
-                        sd.begin_slow_death(sim, ctx, dmg);
-                    }
-                });
-                return FALSE;
-            }
-        }
-        FALSE
     }
 }
 
@@ -5760,55 +5308,14 @@ impl SimView for SimContext {
         }
         Some(*self.world.modules.schedule(slot))
     }
-
-    fn get_subdual_damage_heal_rate(&self, owner: ObjectSlot) -> UnsignedInt {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0;
-        };
-        if let Some(body) = self.world.modules.payload(bs).and_then(|m| m.as_body()) {
-            return body.get_subdual_damage_heal_rate();
-        }
-        if !self.world.modules.is_alive(bs) {
-            return 0;
-        }
-        let data_id = self.world.modules.meta(bs).template_data_id;
-        self.rules
-            .module_data_store
-            .get(data_id)
-            .map_or(0, |d| d.subdual_damage_heal_rate())
+        fn get_subdual_damage_heal_rate(&self, owner: ObjectSlot) -> UnsignedInt {
+        SimContext::get_subdual_damage_heal_rate(self, owner)
     }
-
-    fn get_subdual_damage_heal_amount(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(body) = self.world.modules.payload(bs).and_then(|m| m.as_body()) {
-            return body.get_subdual_damage_heal_amount();
-        }
-        if !self.world.modules.is_alive(bs) {
-            return 0.0;
-        }
-        let data_id = self.world.modules.meta(bs).template_data_id;
-        self.rules
-            .module_data_store
-            .get(data_id)
-            .map_or(0.0, |d| d.subdual_damage_heal_amount())
+        fn get_subdual_damage_heal_amount(&self, owner: ObjectSlot) -> Real {
+        SimContext::get_subdual_damage_heal_amount(self, owner)
     }
-
-    fn has_any_subdual_damage(&self, owner: ObjectSlot) -> Bool {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return FALSE;
-        };
-        if let Some(body) = self.world.modules.payload(bs).and_then(|m| m.as_body()) {
-            return body.has_any_subdual_damage();
-        }
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body {
-                current_subdual_damage,
-                ..
-            } => Bool::from(current_subdual_damage > 0.0),
-            _ => FALSE,
-        }
+        fn has_any_subdual_damage(&self, owner: ObjectSlot) -> Bool {
+        SimContext::has_any_subdual_damage(self, owner)
     }
 
     /// `a`'s `Object::getRelationship(b)`; the argument order matters.
@@ -5842,47 +5349,17 @@ impl SimView for SimContext {
                 .is_some_and(|p| p.is_preorder),
         )
     }
-
-    fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return 0;
-        };
-        let mut flags = obj.weapon_bonus_condition;
-        if let Some(container) = obj.contained_by.and_then(|c| self.world.objects.get(c)) {
-            if container.contain_passes_weapon_bonus != FALSE {
-                flags |= container.weapon_bonus_condition;
-            }
-        }
-        flags
+        fn weapon_bonus_condition_flags(&self, owner: ObjectSlot) -> UnsignedInt {
+        SimContext::weapon_bonus_condition_flags(self, owner)
     }
-
-    fn is_reload_time_shared(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(FALSE, |o| o.weapon_set.is_shared_reload_time())
+        fn is_reload_time_shared(&self, owner: ObjectSlot) -> Bool {
+        SimContext::is_reload_time_shared(self, owner)
     }
-
-    fn weapon_barrel_count(&self, owner: ObjectSlot, wslot: WeaponSlotType) -> Int {
-        let Some(object) = self.world.objects.get(owner) else {
-            return 0;
-        };
-        let slot = wslot.as_i32() as usize;
-        match object.weapon_barrel_count[slot] {
-            0 => crate::object::model_bones::object_bones(&self.rules, object)
-                .map_or(0, |b| b.barrel_count(slot)),
-            set => set,
-        }
+        fn weapon_barrel_count(&self, owner: ObjectSlot, wslot: WeaponSlotType) -> Int {
+        SimContext::weapon_barrel_count(self, owner, wslot)
     }
-
-    fn last_shot_fired_frame(&self, owner: ObjectSlot) -> UnsignedInt {
-        self.world.objects.get(owner).map_or(0, |o| {
-            o.weapon_set
-                .weapons
-                .iter()
-                .flatten()
-                .fold(0, |recent, w| recent.max(w.last_fire_frame))
-        })
+        fn last_shot_fired_frame(&self, owner: ObjectSlot) -> UnsignedInt {
+        SimContext::last_shot_fired_frame(self, owner)
     }
 
     fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
@@ -5902,43 +5379,21 @@ impl SimView for SimContext {
             FALSE
         }
     }
-
-    fn adjust_damage_by_armor(
+        fn adjust_damage_by_armor(
         &self,
         target: ObjectSlot,
         armor_set_flags: &ArmorSetFlags,
         damage_type: DamageType,
         amount: Real,
     ) -> Real {
-        let Some(obj) = self.world.objects.get(target) else {
-            return amount;
-        };
-        let Some(tmpl) = obj.thing.template_override().get_final(&self.rules.thing_factory) else {
-            return amount;
-        };
-        let armor_tmpl = tmpl
-            .find_armor_template_set(armor_set_flags)
-            .and_then(|set| set.get_armor_template());
-        Armor::new(armor_tmpl).adjust_damage(damage_type, amount)
+        SimContext::adjust_damage_by_armor(self, target, armor_set_flags, damage_type, amount)
     }
 
     fn ai_enable_repulsors(&self) -> Bool {
         self.rules.ai_data.enable_repulsors
     }
-
-    fn object_would_ignite(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|obj| {
-                obj.behaviors.iter().find_map(|&(ms, _)| {
-                    self.world
-                        .modules
-                        .payload(ms)
-                        .and_then(|m| m.as_flammable())
-                })
-            })
-            .map_or(FALSE, |f| f.would_ignite())
+        fn object_would_ignite(&self, owner: ObjectSlot) -> Bool {
+        SimContext::object_would_ignite(self, owner)
     }
         fn closest_would_ignite_object(&self, owner: ObjectSlot, range: Real) -> Option<ObjectSlot> {
         SimContext::closest_would_ignite_object(self, owner, range)
@@ -6019,43 +5474,12 @@ impl SimView for SimContext {
                 o.experience_tracker.get_veterancy_level()
             })
     }
-
-    fn object_health_ratio(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
-            return div_safe_f32(b.get_health(), b.get_max_health());
-        }
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body {
-                health, max_health, ..
-            } => div_safe_f32(health, max_health),
-            _ => 0.0,
-        }
+        fn object_health_ratio(&self, owner: ObjectSlot) -> Real {
+        SimContext::object_health_ratio(self, owner)
     }
-
-    fn object_health(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
-            return b.get_health();
-        }
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body { health, .. } => health,
-            _ => 0.0,
-        }
-    }
-
-    fn object_body_damage_state(&self, owner: ObjectSlot) -> BodyDamageType {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.body_slot)
-            .and_then(|bs| self.world.modules.payload(bs))
-            .and_then(|p| p.as_body())
-            .map_or(BodyDamageType::Pristine, |b| b.get_damage_state())
+        fn object_health(&self, owner: ObjectSlot) -> Real { SimContext::object_health(self, owner) }
+        fn object_body_damage_state(&self, owner: ObjectSlot) -> BodyDamageType {
+        SimContext::object_body_damage_state(self, owner)
     }
 
     fn dock_is_open(&self, owner: ObjectSlot) -> Bool {
@@ -6079,46 +5503,13 @@ impl SimView for SimContext {
     fn player_is_playable_side(&self, team_id: TeamId) -> Bool {
         Bool::from(self.player_of_team(team_id).is_some_and(|p| p.playable_side))
     }
-
-    fn object_previous_health(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
-            return b.get_previous_health();
-        }
-        // The body is out of its slot while it dispatches its own death.
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body { prev_health, .. } => prev_health,
-            _ => 0.0,
-        }
+        fn object_previous_health(&self, owner: ObjectSlot) -> Real {
+        SimContext::object_previous_health(self, owner)
     }
-
-    fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
-            return b.get_current_subdual_damage();
-        }
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body { current_subdual_damage, .. } => current_subdual_damage,
-            _ => 0.0,
-        }
+        fn object_current_subdual_damage(&self, owner: ObjectSlot) -> Real {
+        SimContext::object_current_subdual_damage(self, owner)
     }
-
-    fn object_max_health(&self, owner: ObjectSlot) -> Real {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        if let Some(b) = self.world.modules.payload(bs).and_then(|p| p.as_body()) {
-            return b.get_max_health();
-        }
-        match self.world.modules.sidecar(bs) {
-            ModuleSidecar::Body { max_health, .. } => max_health,
-            _ => 0.0,
-        }
-    }
+        fn object_max_health(&self, owner: ObjectSlot) -> Real { SimContext::object_max_health(self, owner) }
 
     fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {
         self.world
@@ -6126,25 +5517,8 @@ impl SimView for SimContext {
             .get(owner)
             .map_or(FALSE, |o| o.upgrades_completed.test_for_any(mask))
     }
-
-    fn object_can_crush(&self, crusher: ObjectSlot, victim: ObjectSlot) -> Bool {
-        let Some(oc) = self.world.objects.get(crusher) else {
-            return FALSE;
-        };
-        if self.world.objects.get(victim).is_none() {
-            return FALSE;
-        }
-        // An unmanned vehicle crushes nobody; its riders were just booted out around it.
-        if oc.is_disabled_by_type(DisabledType::Unmanned) != FALSE {
-            return FALSE;
-        }
-        // Order matters: whether the crusher considers the victim an ally.
-        if self.player_relationship(crusher, victim) == Relationship::Allies {
-            return FALSE;
-        }
-        let level = self.object_crusher_level(crusher) as u8;
-        let crushable = self.object_crushable_level(victim) as u8;
-        Bool::from(level != 0 && level > crushable)
+        fn object_can_crush(&self, crusher: ObjectSlot, victim: ObjectSlot) -> Bool {
+        SimContext::object_can_crush(self, crusher, victim)
     }
         fn object_is_above_terrain(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_above_terrain(self, owner)
@@ -6156,31 +5530,14 @@ impl SimView for SimContext {
         fn find_objects_in_range(&self, center: &Coord3D, radius: Real) -> Vec<ObjectSlot> {
         SimContext::find_objects_in_range(self, center, radius)
     }
-
-    fn estimate_object_damage(&self, owner: ObjectSlot, damage: &DamageInfo) -> Real {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return 0.0;
-        };
-        let context = self.world.modules.meta(ms).context(ms);
-        self.world
-            .modules
-            .payload(ms)
-            .and_then(|m| m.as_body())
-            .map_or(0.0, |body| body.estimate_damage(self, context, damage))
+        fn estimate_object_damage(&self, owner: ObjectSlot, damage: &DamageInfo) -> Real {
+        SimContext::estimate_object_damage(self, owner, damage)
     }
         fn spawn_slave_count(&self, owner: ObjectSlot) -> Option<Int> {
         SimContext::spawn_slave_count(self, owner)
     }
-
-    fn consecutive_shots_at_target(&self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Int {
-        let victim = victim.and_then(|v| self.world.objects.id_of(v));
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.firing_tracker_slot)
-            .and_then(|ms| self.world.modules.payload(ms))
-            .and_then(|m| m.as_firing_tracker())
-            .map_or(0, |t| t.get_num_consecutive_shots_at_victim(victim))
+        fn consecutive_shots_at_target(&self, owner: ObjectSlot, victim: Option<ObjectSlot>) -> Int {
+        SimContext::consecutive_shots_at_target(self, owner, victim)
     }
         fn find_potential_collisions(
         &self,
@@ -6248,15 +5605,8 @@ impl SimView for SimContext {
     fn terrain_extent(&self) -> Region3D {
         *self.world.partition.world_extents()
     }
-
-    fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool {
-        // An entry in `attack_abilities` answers where a test sets one; without one the
-        // object is asked.
-        self.world
-            .objects
-            .id_of(owner)
-            .and_then(|id| self.world.attack_abilities.get(&id))
-            .map_or_else(|| Bool::from(self.is_able_to_attack(owner)), |entry| entry.able)
+        fn object_is_able_to_attack(&self, owner: ObjectSlot) -> Bool {
+        SimContext::object_is_able_to_attack(self, owner)
     }
 
     fn object_has_client_update(&self, owner: ObjectSlot, name: &str) -> Bool {
@@ -6354,31 +5704,11 @@ impl SimView for SimContext {
             .get(owner)
             .map_or(FALSE, |o| o.experience_tracker.is_trainable())
     }
-
-    fn object_crusher_level(&self, owner: ObjectSlot) -> Int {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| {
-                o.thing
-                    .template_override()
-                    .get_final(&self.rules.thing_factory)
-                    .map(|t| t.get_crusher_level() as Int)
-            })
-            .unwrap_or(0)
+        fn object_crusher_level(&self, owner: ObjectSlot) -> Int {
+        SimContext::object_crusher_level(self, owner)
     }
-
-    fn object_crushable_level(&self, owner: ObjectSlot) -> Int {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| {
-                o.thing
-                    .template_override()
-                    .get_final(&self.rules.thing_factory)
-                    .map(|t| t.get_crushable_level() as Int)
-            })
-            .unwrap_or(0)
+        fn object_crushable_level(&self, owner: ObjectSlot) -> Int {
+        SimContext::object_crushable_level(self, owner)
     }
         fn contain_count(&self, owner: ObjectSlot) -> UnsignedInt { SimContext::contain_count(self, owner) }
         fn contain_max(&self, owner: ObjectSlot) -> Int { SimContext::contain_max(self, owner) }
@@ -6398,29 +5728,11 @@ impl SimView for SimContext {
     fn max_tunnel_capacity(&self) -> Int {
         self.rules.global_data.max_tunnel_capacity
     }
-
-    fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
-        let bs = self.world.objects.get(owner)?.body_slot?;
-        let Some(body) = self.world.modules.payload(bs).and_then(|p| p.as_body()) else {
-            // The body is out of its slot while it dispatches its own death.
-            return match self.world.modules.sidecar(bs) {
-                ModuleSidecar::Body { last_damage_source, last_damage_ts, .. } => {
-                    Some((last_damage_source, last_damage_ts))
-                }
-                _ => None,
-            };
-        };
-        let source = body.get_last_damage_info()?.input.source_id;
-        Some((source, body.get_last_damage_timestamp()?))
+        fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
+        SimContext::object_last_damage(self, owner)
     }
-
-    fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
-        let info = || {
-            let bs = self.world.objects.get(owner)?.body_slot?;
-            let body = self.world.modules.payload(bs)?.as_body()?;
-            Some(body.get_last_damage_info()?.output.no_effect)
-        };
-        info().unwrap_or(FALSE)
+        fn object_last_damage_had_no_effect(&self, owner: ObjectSlot) -> Bool {
+        SimContext::object_last_damage_had_no_effect(self, owner)
     }
         fn team_stored_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
         SimContext::team_stored_target(self, owner)
@@ -6463,11 +5775,8 @@ impl SimView for SimContext {
         fn damage_candidates(&self, pos: &Coord3D, radius: Real) -> Vec<(ObjectSlot, Real)> {
         SimContext::damage_candidates(self, pos, radius)
     }
-
-    fn projectile_launcher_id(&self, projectile: ObjectSlot) -> Option<ObjectId> {
-        let ms = self.world.objects.get(projectile)?.projectile_slot?;
-        let module = self.world.modules.payload(ms)?;
-        module.as_projectile().map(|p| p.projectile_get_launcher_id())
+        fn projectile_launcher_id(&self, projectile: ObjectSlot) -> Option<ObjectId> {
+        SimContext::projectile_launcher_id(self, projectile)
     }
 
     fn team_common_target(&self, owner: ObjectSlot) -> Option<ObjectId> {
@@ -6677,15 +5986,8 @@ impl SimView for SimContext {
     fn physics_center_of_mass_offset(&self, owner: ObjectSlot) -> Real {
         physics_update::physics(self, owner).map_or(0.0, |p| p.data.center_of_mass_offset)
     }
-
-    fn object_crushed_ends(&self, owner: ObjectSlot) -> (Bool, Bool) {
-        self.world
-            .objects
-            .get(owner)
-            .and_then(|o| o.body_slot)
-            .and_then(|bs| self.world.modules.payload(bs))
-            .and_then(|m| m.as_body())
-            .map_or((FALSE, FALSE), |b| (b.get_front_crushed(), b.get_back_crushed()))
+        fn object_crushed_ends(&self, owner: ObjectSlot) -> (Bool, Bool) {
+        SimContext::object_crushed_ends(self, owner)
     }
         fn contain_items_for_mass(&self, owner: ObjectSlot) -> Vec<ObjectId> {
         SimContext::contain_items_for_mass(self, owner)
@@ -6896,23 +6198,16 @@ impl SimView for SimContext {
         let ms = self.world.objects.get(owner)?.ai_slot?;
         self.world.modules.payload(ms)?.as_ai()?.get_path_destination()
     }
-
-    fn able_to_attack_specific_object(
+        fn able_to_attack_specific_object(
         &self,
         owner: ObjectSlot,
         attack_type: UnsignedInt,
         target: ObjectSlot,
         cmd_source: CommandSourceType,
     ) -> CanAttackResult {
-        match self.scripted_attack_ability(owner) {
-            Some(entry) => entry.specific_object,
-            None => weapon_set::able_to_attack_specific_object(
-                self, owner, attack_type, target, cmd_source,
-            ),
-        }
+        SimContext::able_to_attack_specific_object(self, owner, attack_type, target, cmd_source)
     }
-
-    fn able_to_use_weapon_against_target(
+        fn able_to_use_weapon_against_target(
         &self,
         owner: ObjectSlot,
         attack_type: UnsignedInt,
@@ -6920,12 +6215,7 @@ impl SimView for SimContext {
         pos: &Coord3D,
         cmd_source: CommandSourceType,
     ) -> CanAttackResult {
-        match self.scripted_attack_ability(owner) {
-            Some(entry) => entry.weapon_against_target,
-            None => weapon_set::able_to_use_weapon_against_target(
-                self, owner, attack_type, victim, pos, cmd_source,
-            ),
-        }
+        SimContext::able_to_use_weapon_against_target(self, owner, attack_type, victim, pos, cmd_source)
     }
 
     fn shared_ai_seams(&self) -> SharedAiSeams {
@@ -7044,26 +6334,11 @@ impl SimView for SimContext {
         fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
         SimContext::object_is_logically_visible(self, owner)
     }
-
-    fn object_last_damage_type(&self, owner: ObjectSlot) -> Option<DamageType> {
-        let obj = self.world.objects.get(owner)?;
-        match self.world.modules.payload(obj.body_slot?) {
-            Some(body) => Some(body.as_body()?.get_last_damage_info()?.input.damage_type),
-            // The body is running (a death inside its own damage handling).
-            None => obj.body_last_damage_type,
-        }
+        fn object_last_damage_type(&self, owner: ObjectSlot) -> Option<DamageType> {
+        SimContext::object_last_damage_type(self, owner)
     }
-
-    fn adjust_topple_direction(&self, owner: ObjectSlot, direction: &mut Coord3D) {
-        let scripted = self
-            .world
-            .objects
-            .id_of(owner)
-            .and_then(|id| self.world.script_topple_directions.get(&id));
-        if let Some(&scripted) = scripted {
-            *direction = scripted;
-            direction.normalize();
-        }
+        fn adjust_topple_direction(&self, owner: ObjectSlot, direction: &mut Coord3D) {
+        SimContext::adjust_topple_direction(self, owner, direction)
     }
 }
 
@@ -7140,21 +6415,14 @@ impl CollisionHost for SimContext {
 }
 
 impl SimApi for SimContext {
-    fn projectile_launch_offset(
+        fn projectile_launch_offset(
         &mut self,
         owner: ObjectSlot,
         wslot: WeaponSlotType,
         barrel: Int,
         turret: crate::combat::WhichTurretType,
     ) -> Option<crate::object::model_bones::ProjectileLaunch> {
-        let object = self.world.objects.get(owner)?;
-        let bones = crate::object::model_bones::object_bones(&self.rules, object)?;
-        Some(bones.projectile_launch_offset(
-            wslot.as_i32() as usize,
-            barrel,
-            turret,
-            &mut self.world.attach_bone_offsets,
-        ))
+        SimContext::projectile_launch_offset(self, owner, wslot, barrel, turret)
     }
         fn ai_busy(&mut self, owner: ObjectSlot, cmd_source: CommandSourceType) {
         SimContext::ai_busy(self, owner, cmd_source)
@@ -7210,13 +6478,7 @@ impl SimApi for SimContext {
             academy.record_firestorm_created();
         }
     }
-
-    fn record_vehicle_sniped(&mut self) {
-        let neutral = self.world.neutral_team_id;
-        if let Some(academy) = self.academy(neutral) {
-            academy.record_vehicle_sniped();
-        }
-    }
+        fn record_vehicle_sniped(&mut self) { SimContext::record_vehicle_sniped(self) }
 
     fn record_building_capture(&mut self, team_id: TeamId) {
         if let Some(academy) = self.academy(team_id) {
@@ -7301,14 +6563,8 @@ impl SimApi for SimContext {
         fn set_command_button_hunt(&mut self, owner: ObjectSlot, button_name: &str) {
         SimContext::set_command_button_hunt(self, owner, button_name)
     }
-
-    fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus) {
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            for w in obj.weapon_set.weapons.iter_mut().flatten() {
-                w.set_possible_next_shot_frame(when);
-                w.status = status;
-            }
-        }
+        fn share_weapon_reload(&mut self, owner: ObjectSlot, when: UnsignedInt, status: WeaponStatus) {
+        SimContext::share_weapon_reload(self, owner, when, status)
     }
 
     #[cfg_attr(feature = "call-sites", track_caller)]
@@ -7392,83 +6648,21 @@ impl SimApi for SimContext {
     fn attempt_healing(&mut self, target: ObjectSlot, healing: &mut DamageInfo) {
         self.attempt_healing_on(target, healing);
     }
-
-    fn attempt_healing_from_sole_benefactor(
+        fn attempt_healing_from_sole_benefactor(
         &mut self,
         target: ObjectSlot,
         amount: Real,
         source: ObjectId,
         duration: UnsignedInt,
     ) -> Bool {
-        if source == ObjectId::INVALID {
-            return FALSE;
-        }
-        let now = self.world.frame;
-        let Some(obj) = self.world.objects.get_mut(target) else {
-            return FALSE;
-        };
-        if now > obj.sole_healing_benefactor_expiration_frame
-            || obj.sole_healing_benefactor_id == source
-        {
-            obj.sole_healing_benefactor_id = source;
-            obj.sole_healing_benefactor_expiration_frame = now.saturating_add(duration);
-            let mut healing = DamageInfo::default();
-            healing.input.damage_type = DamageType::Healing;
-            healing.input.death_type = crate::rules::combat_types::DeathType::NoneType;
-            healing.input.source_id = source;
-            healing.input.amount = amount;
-            self.attempt_healing_on(target, &mut healing);
-            TRUE
-        } else {
-            FALSE
-        }
+        SimContext::attempt_healing_from_sole_benefactor(self, target, amount, source, duration)
     }
-
-    fn try_to_ignite(&mut self, owner: ObjectSlot) {
-        let found = self.world.objects.get(owner).and_then(|obj| {
-            obj.behaviors.iter().map(|&(ms, _)| ms).find(|&ms| {
-                self.world
-                    .modules
-                    .payload(ms)
-                    .is_some_and(|m| m.as_flammable().is_some())
-            })
-        });
-        if let Some(ms) = found {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(f) = m.as_flammable_mut() {
-                    f.try_to_ignite(sim, ctx);
-                }
-            });
-        }
+        fn try_to_ignite(&mut self, owner: ObjectSlot) { SimContext::try_to_ignite(self, owner) }
+        fn start_fire_spreading(&mut self, owner: ObjectSlot) {
+        SimContext::start_fire_spreading(self, owner)
     }
-
-    fn start_fire_spreading(&mut self, owner: ObjectSlot) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors.iter().map(|&(ms, _)| ms).collect()
-        });
-        for ms in slots {
-            let mut handled = false;
-            let _ = self.dispatch_hook(Some("startFireSpreading"), ms, |m, sim, ctx| {
-                if let Some(f) = m.as_fire_spread_mut() {
-                    f.start_fire_spreading(sim, ctx);
-                    handled = true;
-                }
-            });
-            if handled {
-                break;
-            }
-        }
-    }
-
-    fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
-        // A body that is executing is skipped: the call changes nothing in the simulation.
-        if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_hook(Some("setAflame"), body, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_aflame(sim, ctx, setting);
-                }
-            });
-        }
+        fn set_body_aflame(&mut self, owner: ObjectSlot, setting: Bool) {
+        SimContext::set_body_aflame(self, owner, setting)
     }
 
     fn lend_module(
@@ -7487,128 +6681,35 @@ impl SimApi for SimContext {
         let taken = self.world.modules.take_payload(slot).ok();
         taken.map(|(module, _, _)| module)
     }
-
-    fn body_internal_change_health(&mut self, owner: ObjectSlot, delta: Real) {
-        let Some(body_slot) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(body_slot, |m, sim, ctx| {
-            if let Some(body) = m.as_body_mut() {
-                body.internal_change_health(sim, ctx, delta);
-            }
-        });
+        fn body_internal_change_health(&mut self, owner: ObjectSlot, delta: Real) {
+        SimContext::body_internal_change_health(self, owner, delta)
     }
-
-    fn set_land_mine_scoot_parms(&mut self, owner: ObjectSlot, start: &Coord3D, end: &Coord3D) {
-        for ms in self.behavior_slots(owner) {
-            let mut handled = false;
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(f) = m.as_land_mine_mut() {
-                    f.set_scoot_parms(sim, ctx, start, end);
-                    handled = true;
-                }
-            });
-            if handled {
-                break;
-            }
-        }
+        fn set_land_mine_scoot_parms(&mut self, owner: ObjectSlot, start: &Coord3D, end: &Coord3D) {
+        SimContext::set_land_mine_scoot_parms(self, owner, start, end)
     }
-
-    fn stop_auto_healing(&mut self, owner: ObjectSlot) {
-        for ms in self.behavior_slots(owner) {
-            let mut handled = false;
-            let _ = self.dispatch_hook(Some("stopHealing"), ms, |m, sim, ctx| {
-                if let Some(f) = m.as_auto_heal_mut() {
-                    f.stop_healing(sim, ctx);
-                    handled = true;
-                }
-            });
-            if handled {
-                break;
-            }
-        }
-    }
-
-    fn attempt_damage_watching(
+        fn stop_auto_healing(&mut self, owner: ObjectSlot) { SimContext::stop_auto_healing(self, owner) }
+        fn attempt_damage_watching(
         &mut self,
         target: ObjectSlot,
         dmg: &mut DamageInfo,
         watch: ModuleSlot,
     ) -> Option<ObjectStatusMaskType> {
-        let outer = self.world.damage_watch.replace((watch, None));
-        self.attempt_damage_on(target, dmg);
-        std::mem::replace(&mut self.world.damage_watch, outer).and_then(|(_, status)| status)
+        SimContext::attempt_damage_watching(self, target, dmg, watch)
     }
-
-    fn dispatch_on_damage(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::DAMAGE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            let status = self.world.objects.get(owner).map(|o| o.status.clone());
-            if let Some((watch, seen)) = self.world.damage_watch.as_mut() {
-                if *watch == ms {
-                    *seen = status;
-                }
-            }
-            let _ = self.dispatch_hook(Some("onDamage"), ms, |m, sim, ctx| {
-                if let Some(d) = m.as_damage_mut() {
-                    d.on_damage(sim, ctx, dmg);
-                }
-            });
-        }
-        if dmg.output.actual_damage_clipped != 0.0 {
-            if let Some(id) = self.world.objects.id_of(owner) {
-                self.client.on_damage(id, dmg.output.actual_damage_clipped);
-            }
-        }
+        fn dispatch_on_damage(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
+        SimContext::dispatch_on_damage(self, owner, dmg)
     }
-
-    fn dispatch_on_healing(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::DAMAGE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            let _ = self.dispatch_hook(Some("onHealing"), ms, |m, sim, ctx| {
-                if let Some(d) = m.as_damage_mut() {
-                    d.on_healing(sim, ctx, dmg);
-                }
-            });
-        }
+        fn dispatch_on_healing(&mut self, owner: ObjectSlot, dmg: &mut DamageInfo) {
+        SimContext::dispatch_on_healing(self, owner, dmg)
     }
-
-    fn dispatch_on_body_damage_state_change(
+        fn dispatch_on_body_damage_state_change(
         &mut self,
         owner: ObjectSlot,
         dmg: &DamageInfo,
         old_state: BodyDamageType,
         new_state: BodyDamageType,
     ) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::DAMAGE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            let _ = self.dispatch_hook(Some("onBodyDamageStateChange"), ms, |m, sim, ctx| {
-                if let Some(d) = m.as_damage_mut() {
-                    d.on_body_damage_state_change(sim, ctx, dmg, old_state, new_state);
-                }
-            });
-        }
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.client.on_body_damage_state_change(id, new_state);
-        }
+        SimContext::dispatch_on_body_damage_state_change(self, owner, dmg, old_state, new_state)
     }
 
     fn dispatch_on_die(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
@@ -7741,49 +6842,11 @@ impl SimApi for SimContext {
             self.score_the_kill(killer_slot, victim);
         }
     }
-
-    fn record_attacked_by(&mut self, victim: ObjectSlot, attacker: ObjectId) {
-        if attacker == ObjectId::INVALID {
-            return;
-        }
-        let Some(victim_team) = self.world.objects.get(victim).map(|o| o.team_id) else {
-            return;
-        };
-        let Some(atk_slot) = self.world.objects.slot_by_id(attacker) else {
-            return;
-        };
-        let Some(atk_team) = self.world.objects.get(atk_slot).map(|o| o.team_id) else {
-            return;
-        };
-        // `Player::setAttackedBy`.
-        let atk_player = self.player_index_for_team(atk_team);
-        let frame = self.world.frame;
-        let Some(victim) = self.player_of_team_mut(victim_team) else {
-            return;
-        };
-        if let Some(by) = usize::try_from(atk_player)
-            .ok()
-            .and_then(|at| victim.attacked_by.get_mut(at))
-        {
-            *by = true;
-        }
-        victim.attacked_frame = frame;
+        fn record_attacked_by(&mut self, victim: ObjectSlot, attacker: ObjectId) {
+        SimContext::record_attacked_by(self, victim, attacker)
     }
-
-    fn notify_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
-        let Some(hs) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.subdual_damage_helper_slot)
-        else {
-            return;
-        };
-        let _ = self.dispatch_hook(Some("notifySubdualDamage"), hs, |m, sim, ctx| {
-            if let Some(h) = m.as_helper_mut() {
-                h.notify_subdual_damage(sim, ctx, amount);
-            }
-        });
+        fn notify_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
+        SimContext::notify_subdual_damage(self, owner, amount)
     }
 
     fn set_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType) {
@@ -7940,17 +7003,13 @@ impl SimApi for SimContext {
                 .push((team_id, upgrade_name.to_owned()));
         }
     }
-
-    fn lock_weapon_slot(
+        fn lock_weapon_slot(
         &mut self,
         owner: ObjectSlot,
         weapon_slot: WeaponSlotType,
         lock_type: WeaponLockType,
     ) -> Bool {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return FALSE;
-        };
-        obj.weapon_set.set_weapon_lock(weapon_slot, lock_type)
+        SimContext::lock_weapon_slot(self, owner, weapon_slot, lock_type)
     }
 
     fn set_veterancy_level(
@@ -8019,35 +7078,13 @@ impl SimApi for SimContext {
             });
         }
     }
-
-    fn notify_bone_fx_damage_state_change(
+        fn notify_bone_fx_damage_state_change(
         &mut self,
         owner: ObjectSlot,
         old_state: BodyDamageType,
         new_state: BodyDamageType,
     ) {
-        let bone_fx_key = self.rules.name_keys.name_to_key("BoneFXUpdate");
-        let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
-            o.behaviors
-                .iter()
-                .filter(|(_, m)| m.contains(FacetMask::UPDATE))
-                .map(|&(s, _)| s)
-                .collect()
-        });
-        for ms in slots {
-            let is_bfx = self
-                .world
-                .modules
-                .payload(ms)
-                .is_some_and(|p| p.module_name_key() == bone_fx_key);
-            if is_bfx {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                    if let Some(upd) = m.as_update_mut() {
-                        upd.change_body_damage_state(sim, ctx, old_state, new_state);
-                    }
-                });
-            }
-        }
+        SimContext::notify_bone_fx_damage_state_change(self, owner, old_state, new_state)
     }
 
     fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType) {
@@ -8110,35 +7147,19 @@ impl SimApi for SimContext {
     fn clear_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
         self.change_status(owner, status, 0);
     }
-
-    fn set_weapon_bonus_condition(
+        fn set_weapon_bonus_condition(
         &mut self,
         owner: ObjectSlot,
         cond: WeaponBonusConditionType,
     ) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        let old = obj.weapon_bonus_condition;
-        obj.set_weapon_bonus_condition(cond);
-        if old != obj.weapon_bonus_condition {
-            self.weapon_set_on_weapon_bonus_change(owner);
-        }
+        SimContext::set_weapon_bonus_condition(self, owner, cond)
     }
-
-    fn clear_weapon_bonus_condition(
+        fn clear_weapon_bonus_condition(
         &mut self,
         owner: ObjectSlot,
         cond: WeaponBonusConditionType,
     ) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        let old = obj.weapon_bonus_condition;
-        obj.clear_weapon_bonus_condition(cond);
-        if old != obj.weapon_bonus_condition {
-            self.weapon_set_on_weapon_bonus_change(owner);
-        }
+        SimContext::clear_weapon_bonus_condition(self, owner, cond)
     }
 
     fn spawn_ocl(
@@ -8287,98 +7308,39 @@ impl SimApi for SimContext {
             }
         });
     }
-
-    fn trigger_status_damage(
+        fn trigger_status_damage(
         &mut self,
         owner: ObjectSlot,
         status: ObjectStatusType,
         duration: Real,
     ) {
-        let Some(hs) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.status_damage_helper_slot)
-        else {
-            return;
-        };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
-            if let Some(h) = m.as_helper_mut() {
-                h.do_status_damage(sim, ctx, status, duration);
-            }
-        });
+        SimContext::trigger_status_damage(self, owner, status, duration)
     }
 
     fn trigger_subdual_damage(&mut self, owner: ObjectSlot, amount: Real) {
         self.notify_subdual_damage(owner, amount);
     }
-
-    fn trigger_defection(
+        fn trigger_defection(
         &mut self,
         owner: ObjectSlot,
         detection_frames: UnsignedInt,
         with_fx: Bool,
     ) {
-        let Some(hs) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.defection_helper_slot)
-        else {
-            return;
-        };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
-            if let Some(h) = m.as_helper_mut() {
-                h.start_defection_timer(sim, ctx, detection_frames, with_fx);
-            }
-        });
+        SimContext::trigger_defection(self, owner, detection_frames, with_fx)
     }
-
-    fn trigger_temp_weapon_bonus(
+        fn trigger_temp_weapon_bonus(
         &mut self,
         owner: ObjectSlot,
         bonus_type: WeaponBonusConditionType,
         duration: UnsignedInt,
     ) {
-        let Some(hs) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.temp_weapon_bonus_helper_slot)
-        else {
-            return;
-        };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
-            if let Some(h) = m.as_helper_mut() {
-                h.do_temp_weapon_bonus(sim, ctx, bonus_type, duration);
-            }
-        });
+        SimContext::trigger_temp_weapon_bonus(self, owner, bonus_type, duration)
     }
-
-    fn trigger_weapon_status(&mut self, owner: ObjectSlot) {
-        let now = self.world.frame;
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.adjust_model_condition_for_weapon_status(now);
-        }
+        fn trigger_weapon_status(&mut self, owner: ObjectSlot) {
+        SimContext::trigger_weapon_status(self, owner)
     }
-
-    fn trigger_repulsor(&mut self, owner: ObjectSlot, until_frame: UnsignedInt) {
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.status.set(ObjectStatusType::Repulsor.as_i32(), 1);
-        }
-        let Some(hs) = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.repulsor_helper_slot)
-        else {
-            return;
-        };
-        let _ = self.dispatch_module(hs, |m, sim, ctx| {
-            if let Some(h) = m.as_helper_mut() {
-                h.sleep_until(sim, ctx, until_frame);
-            }
-        });
+        fn trigger_repulsor(&mut self, owner: ObjectSlot, until_frame: UnsignedInt) {
+        SimContext::trigger_repulsor(self, owner, until_frame)
     }
 
     fn trigger_slow_death(&mut self, owner: ObjectSlot, dmg: &DamageInfo) {
@@ -8466,175 +7428,19 @@ impl SimApi for SimContext {
             }
         }
     }
-
-    fn set_armor_set_flag(&mut self, owner: ObjectSlot, flag: ArmorSetType, set: Bool) {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(bs) {
-            if let ModuleSidecar::Body {
-                health,
-                max_health,
-                prev_health,
-                initial_health,
-                damage_scalar,
-                damage_state,
-                front_crushed,
-                back_crushed,
-                indestructible,
-                current_subdual_damage,
-                subdued,
-                last_damage_ts,
-                last_damage_source,
-                last_healing_ts,
-                mut armor_set_bits,
-            } = self.world.modules.sidecar(bs)
-            {
-                let bit = flag.as_i32();
-                if (0..8).contains(&bit) {
-                    if set != FALSE {
-                        armor_set_bits |= 1u8 << bit;
-                    } else {
-                        armor_set_bits &= !(1u8 << bit);
-                    }
-                }
-                self.world.modules.set_sidecar(
-                    bs,
-                    ModuleSidecar::Body {
-                        health,
-                        max_health,
-                        prev_health,
-                        initial_health,
-                        damage_scalar,
-                        damage_state,
-                        front_crushed,
-                        back_crushed,
-                        indestructible,
-                        current_subdual_damage,
-                        subdued,
-                        last_damage_ts,
-                        last_damage_source,
-                        last_healing_ts,
-                        armor_set_bits,
-                    },
-                );
-            }
-            let _ = self
-                .world
-                .modules
-                .push_deferred_op(bs, DeferredSelfOp::SetArmorSetFlag { flag, set });
-            return;
-        }
-        let _ = self.dispatch_module(bs, |m, _, _| {
-            if let Some(b) = m.as_body_mut() {
-                if set != FALSE {
-                    b.set_armor_set_flag(flag);
-                } else {
-                    b.clear_armor_set_flag(flag);
-                }
-            }
-        });
+        fn set_armor_set_flag(&mut self, owner: ObjectSlot, flag: ArmorSetType, set: Bool) {
+        SimContext::set_armor_set_flag(self, owner, flag, set)
     }
-
-    fn set_weapon_set_flag(&mut self, owner: ObjectSlot, flag: WeaponSetType, set: Bool) {
-        let has_drawable = self.world.objects.is_in_world_list(owner);
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.weapon_set_flags.set(flag.as_i32(), i32::from(set != FALSE));
-            // `Object::setWeaponSetFlag` mirrors the flag onto the drawable.
-            if let Some(condition) = weapon_set_model_condition(flag).filter(|_| has_drawable) {
-                if set != FALSE {
-                    obj.set_model_condition_state(condition);
-                } else {
-                    obj.clear_model_condition_state(condition);
-                }
-            }
-        }
-        self.update_weapon_set(owner);
+        fn set_weapon_set_flag(&mut self, owner: ObjectSlot, flag: WeaponSetType, set: Bool) {
+        SimContext::set_weapon_set_flag(self, owner, flag, set)
     }
-
-    fn set_max_health(
+        fn set_max_health(
         &mut self,
         owner: ObjectSlot,
         new_max: Real,
         change_type: MaxHealthChangeType,
     ) {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(bs) {
-            if let ModuleSidecar::Body {
-                mut health,
-                max_health: prev_max,
-                prev_health: _,
-                initial_health: _,
-                damage_scalar,
-                damage_state,
-                front_crushed,
-                back_crushed,
-                indestructible,
-                current_subdual_damage,
-                subdued,
-                last_damage_ts,
-                last_damage_source,
-                last_healing_ts,
-                armor_set_bits,
-            } = self.world.modules.sidecar(bs)
-            {
-                let prev_health = health;
-                match change_type {
-                    MaxHealthChangeType::PreserveRatio => {
-                        let ratio = div_safe_f32(health, prev_max);
-                        health = new_max * ratio;
-                    }
-                    MaxHealthChangeType::AddCurrentHealthToo => {
-                        health += new_max - prev_max;
-                    }
-                    MaxHealthChangeType::SameCurrentHealth => {}
-                    MaxHealthChangeType::FullyHeal => {
-                        health = new_max;
-                    }
-                }
-                if health > new_max {
-                    health = new_max;
-                }
-                if health < 0.0 {
-                    health = 0.0;
-                }
-                self.world.modules.set_sidecar(
-                    bs,
-                    ModuleSidecar::Body {
-                        health,
-                        max_health: new_max,
-                        prev_health,
-                        initial_health: new_max,
-                        damage_scalar,
-                        damage_state,
-                        front_crushed,
-                        back_crushed,
-                        indestructible,
-                        current_subdual_damage,
-                        subdued,
-                        last_damage_ts,
-                        last_damage_source,
-                        last_healing_ts,
-                        armor_set_bits,
-                    },
-                );
-            }
-            let _ = self.world.modules.push_deferred_op(
-                bs,
-                DeferredSelfOp::SetMaxHealth {
-                    new_max,
-                    change_type: change_type.as_i32() as u8,
-                },
-            );
-            return;
-        }
-        let _ = self.dispatch_module(bs, |m, sim, ctx| {
-            if let Some(b) = m.as_body_mut() {
-                b.set_max_health(sim, ctx, new_max, change_type);
-            }
-        });
+        SimContext::set_max_health(self, owner, new_max, change_type)
     }
 
     fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
@@ -9093,52 +7899,18 @@ impl SimApi for SimContext {
         fn reveal_map_for_player(&mut self, team_id: TeamId) {
         SimContext::reveal_map_for_player(self, team_id)
     }
-
-    fn notify_firing_tracker_shot_fired(
+        fn notify_firing_tracker_shot_fired(
         &mut self,
         owner: ObjectSlot,
         fired: &FiredWeaponInfo,
         victim: ObjectId,
     ) {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.firing_tracker_slot) else {
-            return;
-        };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
-            if let Some(tracker) = m.as_firing_tracker_mut() {
-                tracker.shot_fired_by(sim, ctx, fired, victim);
-            }
-        });
+        SimContext::notify_firing_tracker_shot_fired(self, owner, fired, victim)
     }
-
-    fn disarm_weapon_victim(&mut self, source: ObjectSlot, victim: ObjectSlot) {
-        let mut found = false;
-        let land_mine = self.world.objects.get(victim).and_then(|o| o.land_mine_slot);
-        if let Some(ms) = land_mine {
-            let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                if let Some(mine) = m.as_land_mine_mut() {
-                    mine.disarm(sim, ctx);
-                }
-            });
-            found = true;
-        }
-        let is = |sim: &Self, kind| sim.object_is_kind_of(victim, kind) != FALSE;
-        if (!found && is(self, KindOfType::Mine))
-            || is(self, KindOfType::BoobyTrap)
-            || is(self, KindOfType::Demotrap)
-        {
-            self.destroy_object(victim);
-            found = true;
-        }
-        if let Some(team) = self.world.objects.get(source).map(|o| o.team_id) {
-            if found {
-                if let Some(academy) = self.academy(team) {
-                    academy.record_mine_cleared();
-                }
-            }
-        }
+        fn disarm_weapon_victim(&mut self, source: ObjectSlot, victim: ObjectSlot) {
+        SimContext::disarm_weapon_victim(self, source, victim)
     }
-
-    fn record_weapon_fire(
+        fn record_weapon_fire(
         &mut self,
         owner: ObjectSlot,
         weapon_name: &str,
@@ -9146,25 +7918,7 @@ impl SimApi for SimContext {
         target_pos: &Coord3D,
         detonation: Option<UnsignedInt>,
     ) -> Bool {
-        let owner_id = self.world.objects.id_of(owner).unwrap_or(ObjectId::INVALID);
-        match detonation {
-            Some(flags) => self.world.projectile_detonations.push((
-                owner_id,
-                weapon_name.to_owned(),
-                *target_pos,
-                flags,
-            )),
-            None => {
-                let target_id = target.and_then(|s| self.world.objects.id_of(s));
-                self.world.weapon_fires.push((
-                    owner_id,
-                    weapon_name.to_owned(),
-                    target_id,
-                    *target_pos,
-                ));
-            }
-        }
-        Bool::from(!self.world.weapon_templates_stubbed)
+        SimContext::record_weapon_fire(self, owner, weapon_name, target, target_pos, detonation)
     }
 
     fn weapon_store_state(&mut self) -> &mut WeaponStoreState {
@@ -9192,8 +7946,7 @@ impl SimApi for SimContext {
         });
         TRUE
     }
-
-    fn add_to_projectile_stream(
+        fn add_to_projectile_stream(
         &mut self,
         stream: ObjectSlot,
         source_pos: &Coord3D,
@@ -9202,25 +7955,7 @@ impl SimApi for SimContext {
         victim_id: ObjectId,
         victim_pos: &Coord3D,
     ) {
-        let slots: Vec<ModuleSlot> = self.world.objects.get(stream).map_or_else(Vec::new, |o| {
-            o.behaviors.iter().map(|&(s, _)| s).collect()
-        });
-        for ms in slots {
-            let found = self.dispatch_module(ms, |m, sim, ctx| {
-                let Some(update) = m
-                    .as_any_mut()
-                    .and_then(|a| a.downcast_mut::<ProjectileStreamUpdate>())
-                else {
-                    return false;
-                };
-                update.set_position(sim, ctx, source_pos);
-                update.add_projectile(source_id, projectile_id, victim_id, Some(victim_pos));
-                true
-            });
-            if found == Ok(true) {
-                break;
-            }
-        }
+        SimContext::add_to_projectile_stream(self, stream, source_pos, source_id, projectile_id, victim_id, victim_pos)
     }
 
     fn create_crate_at(
@@ -9294,11 +8029,8 @@ impl SimApi for SimContext {
         self.set_status(target, ObjectStatusType::Hijacked);
         self.world.hijacked_objects.push((target_id, hijacker_id));
     }
-
-    fn apply_cash_bounty_percent(&mut self, team_id: TeamId, percent: Real) {
-        if let Some(p) = self.player_of_team_mut(team_id) {
-            p.cash_bounty_percent = percent;
-        }
+        fn apply_cash_bounty_percent(&mut self, team_id: TeamId, percent: Real) {
+        SimContext::apply_cash_bounty_percent(self, team_id, percent)
     }
 
     fn trigger_dam_break(&mut self, owner: ObjectSlot) {
@@ -9483,73 +8215,8 @@ impl SimApi for SimContext {
         let new_player = self.player_index_for_team(new_team);
         self.sell_captured_building(owner, old_player, new_player);
     }
-
-    fn set_crushed(&mut self, owner: ObjectSlot, front: Option<Bool>, back: Option<Bool>) {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(bs) {
-            if let ModuleSidecar::Body {
-                health,
-                max_health,
-                prev_health,
-                initial_health,
-                damage_scalar,
-                damage_state,
-                mut front_crushed,
-                mut back_crushed,
-                indestructible,
-                current_subdual_damage,
-                subdued,
-                last_damage_ts,
-                last_damage_source,
-                last_healing_ts,
-                armor_set_bits,
-            } = self.world.modules.sidecar(bs)
-            {
-                if let Some(f) = front {
-                    front_crushed = f;
-                }
-                if let Some(bk) = back {
-                    back_crushed = bk;
-                }
-                self.world.modules.set_sidecar(
-                    bs,
-                    ModuleSidecar::Body {
-                        health,
-                        max_health,
-                        prev_health,
-                        initial_health,
-                        damage_scalar,
-                        damage_state,
-                        front_crushed,
-                        back_crushed,
-                        indestructible,
-                        current_subdual_damage,
-                        subdued,
-                        last_damage_ts,
-                        last_damage_source,
-                        last_healing_ts,
-                        armor_set_bits,
-                    },
-                );
-            }
-            let _ = self
-                .world
-                .modules
-                .push_deferred_op(bs, DeferredSelfOp::SetCrushed { front, back });
-            return;
-        }
-        let _ = self.dispatch_module(bs, |m, _, _| {
-            if let Some(b) = m.as_body_mut() {
-                if let Some(f) = front {
-                    b.set_front_crushed(f);
-                }
-                if let Some(bk) = back {
-                    b.set_back_crushed(bk);
-                }
-            }
-        });
+        fn set_crushed(&mut self, owner: ObjectSlot, front: Option<Bool>, back: Option<Bool>) {
+        SimContext::set_crushed(self, owner, front, back)
     }
 
     fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
@@ -9581,11 +8248,8 @@ impl SimApi for SimContext {
             self.world.partition.register(id);
         }
     }
-
-    fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
-        if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.demoralized_events.push((id, frames));
-        }
+        fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
+        SimContext::set_demoralized(self, owner, frames)
     }
 
     fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
@@ -9686,18 +8350,8 @@ impl SimApi for SimContext {
         fn contain_harm_and_force_exit_all(&mut self, container: ObjectSlot, dmg: &DamageInfo) {
         SimContext::contain_harm_and_force_exit_all(self, container, dmg)
     }
-
-    fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_damage_state(sim, ctx, new_state);
-                }
-            });
-        }
+        fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
+        SimContext::set_body_damage_state(self, owner, new_state)
     }
         fn set_contained_by(&mut self, passenger: ObjectSlot, container: Option<ObjectSlot>) {
         SimContext::set_contained_by(self, passenger, container)
@@ -9774,23 +8428,12 @@ impl SimApi for SimContext {
         fn ai_process_collision(&mut self, owner: ObjectSlot, other: ObjectSlot) -> Bool {
         SimContext::ai_process_collision(self, owner, other)
     }
-
-    fn projectile_handle_collision(
+        fn projectile_handle_collision(
         &mut self,
         owner: ObjectSlot,
         other: Option<ObjectSlot>,
     ) -> Bool {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.projectile_slot) else {
-            return FALSE;
-        };
-        if let Some(handled) = self.call_ai_projectile(ms, &ProjectileCall::Collide(other)) {
-            return handled;
-        }
-        self.dispatch_module(ms, |m, sim, ctx| {
-            m.as_projectile_mut()
-                .map_or(FALSE, |p| p.projectile_handle_collision(sim, ctx, other))
-        })
-        .unwrap_or(FALSE)
+        SimContext::projectile_handle_collision(self, owner, other)
     }
 
     fn tunnel_tracker_mut(&mut self, player_index: Int) -> &mut TunnelTrackerState {
@@ -9810,8 +8453,7 @@ impl SimApi for SimContext {
         fn cave_tracker_mut(&mut self, cave_index: Int) -> Option<&mut TunnelTrackerState> {
         SimContext::cave_tracker_mut(self, cave_index)
     }
-
-    fn launch_projectile(
+        fn launch_projectile(
         &mut self,
         proj: ObjectSlot,
         victim: Option<ObjectSlot>,
@@ -9822,49 +8464,9 @@ impl SimApi for SimContext {
         barrel: Int,
         exhaust_name: &str,
     ) {
-        let proj_id = self.world.objects.id_of(proj).unwrap_or(ObjectId::INVALID);
-        let victim_id = victim.and_then(|v| self.world.objects.id_of(v));
-        self.world
-            .projectile_launches
-            .push((proj_id, victim_id, *victim_pos));
-
-        if let Some(ps) = self.world.objects.get(proj).and_then(|o| o.projectile_slot) {
-            let det_name = if weapon_name.is_empty() {
-                None
-            } else {
-                Some(weapon_name)
-            };
-            let call = ProjectileCall::Launch {
-                victim,
-                victim_pos: *victim_pos,
-                launcher: Some(launcher),
-                wslot,
-                barrel,
-                weapon: det_name,
-                exhaust: exhaust_name,
-            };
-            if self.call_ai_projectile(ps, &call).is_some() {
-                return;
-            }
-            let _ = self.dispatch_module(ps, |m, sim, ctx| {
-                if let Some(p) = m.as_projectile_mut() {
-                    p.projectile_launch_at_object_or_position(
-                        sim,
-                        ctx,
-                        victim,
-                        victim_pos,
-                        Some(launcher),
-                        wslot,
-                        barrel,
-                        det_name,
-                        Some(exhaust_name),
-                    );
-                }
-            });
-        }
+        SimContext::launch_projectile(self, proj, victim, victim_pos, launcher, wslot, weapon_name, barrel, exhaust_name)
     }
-
-    fn fire_projectile(
+        fn fire_projectile(
         &mut self,
         proj: ObjectSlot,
         victim: Option<ObjectSlot>,
@@ -9872,153 +8474,29 @@ impl SimApi for SimContext {
         weapon_name: &str,
         exhaust_name: &str,
     ) -> Bool {
-        let Some(ps) = self.world.objects.get(proj).and_then(|o| o.projectile_slot) else {
-            return FALSE;
-        };
-        let det_name = if weapon_name.is_empty() {
-            None
-        } else {
-            Some(weapon_name)
-        };
-        let call = ProjectileCall::Fire {
-            victim,
-            victim_pos: *victim_pos,
-            weapon: det_name,
-            exhaust: exhaust_name,
-        };
-        if self.call_ai_projectile(ps, &call).is_some() {
-            return TRUE;
-        }
-        let _ = self.dispatch_module(ps, |m, sim, ctx| {
-            if let Some(p) = m.as_projectile_mut() {
-                p.projectile_fire_at_object_or_position(
-                    sim,
-                    ctx,
-                    victim,
-                    victim_pos,
-                    det_name,
-                    Some(exhaust_name),
-                );
-            }
-        });
-        TRUE
+        SimContext::fire_projectile(self, proj, victim, victim_pos, weapon_name, exhaust_name)
     }
-
-    fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
-        let target_id = self.world.objects.id_of(target).unwrap_or(ObjectId::INVALID);
-        let missile_id = self
-            .world
-            .objects
-            .id_of(missile)
-            .unwrap_or(ObjectId::INVALID);
-        self.world
-            .countermeasure_reports
-            .push((target_id, missile_id));
-        if let Some(cm_slot) = self
-            .world
-            .objects
-            .get(target)
-            .and_then(|o| o.countermeasures_slot)
-        {
-            if !self.world.modules.is_executing(cm_slot) {
-                let _ = self.dispatch_module(cm_slot, |m, sim, ctx| {
-                    if let Some(cm) = m.as_countermeasures_mut() {
-                        cm.report_missile_for_countermeasures(sim, ctx, missile);
-                    }
-                });
-            }
-        }
+        fn report_missile_to_countermeasures(&mut self, target: ObjectSlot, missile: ObjectSlot) {
+        SimContext::report_missile_to_countermeasures(self, target, missile)
     }
-
-    fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt) {
-        if let Some(ps) = self
-            .world
-            .objects
-            .get(missile)
-            .and_then(|o| o.projectile_slot)
-        {
-            if self
-                .call_ai_projectile(ps, &ProjectileCall::Divert(frames))
-                .is_some()
-            {
-                return;
-            }
-            let _ = self.dispatch_module(ps, |m, _, _| {
-                if let Some(p) = m.as_projectile_mut() {
-                    p.set_frames_till_countermeasure_diversion_occurs(frames);
-                }
-            });
-        }
+        fn divert_projectile_to_target(&mut self, missile: ObjectSlot, frames: UnsignedInt) {
+        SimContext::divert_projectile_to_target(self, missile, frames)
     }
-
-    fn reload_countermeasures(&mut self, owner: ObjectSlot) {
-        let slot = self
-            .world
-            .objects
-            .get(owner)
-            .and_then(|o| o.countermeasures_slot);
-        if let Some(ms) = slot {
-            if !self.world.modules.is_executing(ms) {
-                let _ = self.dispatch_module(ms, |m, sim, ctx| {
-                    if let Some(cm) = m.as_countermeasures_mut() {
-                        cm.reload_countermeasures(sim, ctx);
-                    }
-                });
-            }
-        }
+        fn reload_countermeasures(&mut self, owner: ObjectSlot) {
+        SimContext::reload_countermeasures(self, owner)
     }
-
-    fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
-        let Some(ms) = self
-            .world
-            .objects
-            .get(victim)
-            .and_then(|o| o.countermeasures_slot)
-        else {
-            return ObjectId::INVALID;
-        };
-        if self.world.modules.is_executing(ms) {
-            return ObjectId::INVALID;
-        }
-        self.dispatch_module(ms, |m, sim, ctx| {
-            m.as_countermeasures_mut().map_or(ObjectId::INVALID, |cm| {
-                cm.calculate_countermeasure_to_divert_to(sim, ctx, victim)
-            })
-        })
-        .unwrap_or(ObjectId::INVALID)
+        fn calculate_countermeasure_to_divert_to(&mut self, victim: ObjectSlot) -> ObjectId {
+        SimContext::calculate_countermeasure_to_divert_to(self, victim)
     }
-
-    fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
-        let Some(ms) = self
-            .world
-            .objects
-            .get(projectile)
-            .and_then(|o| o.projectile_slot)
-        else {
-            return;
-        };
-        if self.call_ai_projectile(ms, &ProjectileCall::Jam).is_some() {
-            return;
-        }
-        let _ = self.dispatch_module(ms, |m, _, _| {
-            if let Some(p) = m.as_projectile_mut() {
-                p.projectile_now_jammed();
-            }
-        });
+        fn projectile_now_jammed(&mut self, projectile: ObjectSlot) {
+        SimContext::projectile_now_jammed(self, projectile)
     }
 
     fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool) {
         self.world.bridge_passable.insert(bridge_id, passable);
     }
-
-    fn notify_bridge_tower_damage(&mut self, bridge_slot: ObjectSlot, dmg: &mut DamageInfo) {
-        let Some(bs) = self.world.objects.get(bridge_slot).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(bs) {
-            return;
-        }
-        self.attempt_damage_on(bridge_slot, dmg);
+        fn notify_bridge_tower_damage(&mut self, bridge_slot: ObjectSlot, dmg: &mut DamageInfo) {
+        SimContext::notify_bridge_tower_damage(self, bridge_slot, dmg)
     }
 
     fn update_bridge_damage_states(&mut self) {
@@ -10032,15 +8510,8 @@ impl SimApi for SimContext {
     fn delete_bridge(&mut self, bridge_object: ObjectId) {
         self.delete_bridge_of(bridge_object);
     }
-
-    fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
-        if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(body, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_indestructible(sim, ctx, indestructible);
-                }
-            });
-        }
+        fn set_body_indestructible(&mut self, owner: ObjectSlot, indestructible: Bool) {
+        SimContext::set_body_indestructible(self, owner, indestructible)
     }
 
     fn with_bridge_scaffold(
@@ -10150,8 +8621,7 @@ impl SimApi for SimContext {
             crate::gamelogic::command_target::deselect_object(self, id, player_mask);
         }
     }
-
-    fn trigger_slow_death_with_caller(
+        fn trigger_slow_death_with_caller(
         &mut self,
         owner: ObjectSlot,
         caller_slot: ModuleSlot,
@@ -10159,13 +8629,7 @@ impl SimApi for SimContext {
         caller_prob: Int,
         dmg: &DamageInfo,
     ) -> Bool {
-        self.select_and_trigger_slow_death(
-            owner,
-            Some(caller_slot),
-            caller_applicable,
-            caller_prob,
-            dmg,
-        )
+        SimContext::trigger_slow_death_with_caller(self, owner, caller_slot, caller_applicable, caller_prob, dmg)
     }
         fn apply_fling_physics(&mut self, owner: ObjectSlot, force: &Coord3D, orientation: Real) {
         SimContext::apply_fling_physics(self, owner, force, orientation)
@@ -10288,18 +8752,8 @@ impl SimApi for SimContext {
         fn slaved_on_slaver_damage(&mut self, slave: ObjectSlot, dmg: &DamageInfo) {
         SimContext::slaved_on_slaver_damage(self, slave, dmg)
     }
-
-    fn set_initial_health(&mut self, owner: ObjectSlot, initial_percent: Int) {
-        let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_module(bs, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_initial_health(sim, ctx, initial_percent);
-                }
-            });
-        }
+        fn set_initial_health(&mut self, owner: ObjectSlot, initial_percent: Int) {
+        SimContext::set_initial_health(self, owner, initial_percent)
     }
         fn ai_force_attack_object(
         &mut self,
@@ -10617,23 +9071,8 @@ impl SimApi for SimContext {
         fn ai_recenter_turret(&mut self, owner: ObjectSlot, turret: WhichTurretType) {
         SimContext::ai_recenter_turret(self, owner, turret)
     }
-
-    fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
-        let Some(ms) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
-            return;
-        };
-        if self.world.modules.is_executing(ms) {
-            let _ = self
-                .world
-                .modules
-                .push_deferred_op(ms, DeferredSelfOp::ApplyDamageScalar(scalar));
-            return;
-        }
-        let _ = self.dispatch_module(ms, |m, _, _| {
-            if let Some(body) = m.as_body_mut() {
-                body.apply_damage_scalar(scalar);
-            }
-        });
+        fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
+        SimContext::apply_damage_scalar(self, owner, scalar)
     }
 
     fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans {
@@ -10880,15 +9319,8 @@ impl SimApi for SimContext {
     fn rng_client_int(&mut self, lo: Int, hi: Int) -> Int {
         self.world.rng.get_game_client_random_value(lo, hi)
     }
-
-    fn body_evaluate_visual_condition(&mut self, owner: ObjectSlot) {
-        if let Some(body) = self.world.objects.get(owner).and_then(|o| o.body_slot) {
-            let _ = self.dispatch_module(body, |m, sim, ctx| {
-                if let Some(body) = m.as_body_mut() {
-                    body.evaluate_visual_condition(sim, ctx);
-                }
-            });
-        }
+        fn body_evaluate_visual_condition(&mut self, owner: ObjectSlot) {
+        SimContext::body_evaluate_visual_condition(self, owner)
     }
 
     fn player_on_structure_construction_complete(
@@ -10928,25 +9360,14 @@ impl SimApi for SimContext {
             obj.construction_percent = percent;
         }
     }
-
-    fn topple_object(
+        fn topple_object(
         &mut self,
         owner: ObjectSlot,
         direction: &Coord3D,
         speed: Real,
         options: UnsignedInt,
     ) {
-        // `findModule("ToppleUpdate")`. A running module is not entered again.
-        let Some(ms) = self.module_by_name(owner, "ToppleUpdate") else {
-            return;
-        };
-        let _ = self.dispatch_module(ms, |m, sim, ctx| {
-            if let Some(t) = m.as_topple_mut() {
-                if t.is_able_to_be_toppled() != FALSE {
-                    t.apply_toppling_force(sim, ctx, direction, speed, options);
-                }
-            }
-        });
+        SimContext::topple_object(self, owner, direction, speed, options)
     }
         fn pathfinder_remove_object(&mut self, owner: ObjectSlot) {
         SimContext::pathfinder_remove_object(self, owner)
