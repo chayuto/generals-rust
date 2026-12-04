@@ -1747,3 +1747,89 @@ fn a_person_hacks_with_a_black_lotus_with_the_mouse() {
         "the Lotus captured the building"
     );
 }
+
+#[test]
+fn a_person_hacks_with_a_hacker_with_the_mouse() {
+    use zh_logic::rules::disabled_types::DisabledType;
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Desert", 4, 3);
+    let player = game(&mut p).local_player;
+    let enemy = enemy_of(&mut p, player);
+    let first = mine(&game(&mut p).logic.session.state.sim, player)[0].id;
+
+    // ---- disable an enemy building ----
+    let center = spawn_for(&mut p, "AmericaSupplyCenter", enemy, first, 150.0);
+    let hacker = spawn_for(&mut p, "ChinaInfantryHacker", player, center, 60.0);
+    // The power charges for half a second from the hacker's creation.
+    tick(&mut p, 30);
+    let hint = order_on(&mut p, hacker, center);
+    assert_eq!(hint, Some(GameMessageType::MsgHackHint), "the hack hint over an enemy building");
+    assert!(
+        sent(&p, GameMessageType::MsgDoSpecialPowerAtObject) >= 1,
+        "the hack is a special power order"
+    );
+    assert!(
+        frames_until(&mut p, 1500, |sim| {
+            let slot = sim.world.objects.slot_by_id(center).unwrap();
+            sim.world.objects.get(slot).unwrap().is_disabled_by_type(DisabledType::Hacked) != 0
+        }),
+        "the building is hacked"
+    );
+
+    // ---- the hacker works the internet for cash, from the bar ----
+    let hacker = spawn_for(&mut p, "ChinaInfantryHacker", player, first, 90.0);
+    tick(&mut p, 5);
+    show(&mut p, hacker);
+    assert!(select(&mut p, hacker));
+    tick(&mut p, 3);
+    let internet = {
+        let app = game(&mut p);
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        (0..18).find(|&i| {
+            ui.command_button_state(i).is_some_and(|(shown, enabled)| shown && enabled)
+                && ui.bar.slots[i]
+                    .command
+                    .and_then(|b| sim.rules.command_store.button(b))
+                    .is_some_and(|b| b.name.contains("InternetHack"))
+        })
+    }
+    .unwrap_or_else(|| {
+        let app = game(&mut p);
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        let shown: Vec<String> = (0..18)
+            .filter_map(|i| {
+                let (s, e) = ui.command_button_state(i)?;
+                let b = sim.rules.command_store.button(ui.bar.slots[i].command?)?;
+                Some(format!("{i}:{}:{s}:{e}", b.name))
+            })
+            .collect();
+        panic!("a hack internet button among {shown:?}")
+    });
+    let before = money_of(&game(&mut p).logic.session.state.sim, player);
+    click_slot(&mut p, internet);
+    assert!(
+        frames_until(&mut p, 1500, |sim| money_of(sim, player) > before),
+        "the hacker earned cash from the internet"
+    );
+
+    // ---- and from inside an internet center ----
+    let hall = spawn_for(&mut p, "ChinaInternetCenter", player, first, 200.0);
+    let inside = spawn_for(&mut p, "ChinaInfantryHacker", player, hall, 70.0);
+    tick(&mut p, 5);
+    let hint = order_on(&mut p, inside, hall);
+    assert_eq!(hint, Some(GameMessageType::MsgEnterHint), "the enter hint over an internet center");
+    assert!(
+        frames_until(&mut p, 900, |sim| contained_by(sim, inside) == Some(hall)),
+        "the hacker went into the internet center"
+    );
+    let before = money_of(&game(&mut p).logic.session.state.sim, player);
+    assert!(
+        frames_until(&mut p, 1500, |sim| money_of(sim, player) > before),
+        "the hacker inside earned cash"
+    );
+}
