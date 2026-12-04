@@ -53,7 +53,7 @@ use crate::modules::{
 };
 use crate::modules::module::{CollideFacet, DockFacet, SupplyTruckAiFacet};
 use crate::modules::module::{BridgeScaffoldFacet, ScaffoldTargetMotion};
-use crate::ai::seams::{NoPathServices, PathServices, NoAiSeams, SharedAiSeams};
+use crate::ai::seams::{NoPathServices, PathServices, SharedAiSeams};
 use crate::modules::module::AiUpdateFacet;
 use crate::modules::update::ai_update::{ProjectileCall, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use crate::rules::special_power::{SpecialPowerObjectAccess, SpecialPowerTemplate};
@@ -3102,6 +3102,15 @@ pub struct SimWorld {
     /// `(script_name, calling_team)` deferred script actions from `create_inactive_team`
     /// or `build_specific_ai_team` when invoked from inside `ScriptEngine`.
     pub pending_team_actions: Vec<(String, Option<TeamId>)>,
+    /// Diagnostics only, outside the CRC and the save: how often
+    /// [`SimContext::dispatch_module`] refused a call because the module was already
+    /// executing, by the calling site `(file, line)` and the refused module's name.
+    /// The reference re-enters the object there, so every count is a place where the
+    /// port may differ.
+    pub refused_dispatches: BTreeMap<(&'static str, u32, String), u64>,
+    /// Diagnostics only: the modules `dispatch_module` has taken out, innermost last,
+    /// with their names, so that a refusal can name the module it refused.
+    pub dispatch_stack: Vec<(ModuleSlot, NameKeyType)>,
 }
 
 impl Default for SimWorld {
@@ -3231,6 +3240,8 @@ impl SimWorld {
             teams_entered_exited: Vec::new(),
             pending_structures_produced: Vec::new(),
             pending_team_actions: Vec::new(),
+            refused_dispatches: BTreeMap::new(),
+            dispatch_stack: Vec::new(),
         }
     }
 
@@ -3395,7 +3406,7 @@ impl SimContext {
             terrain: Box::new(FlatTerrain),
             client: Box::new(NoopClientSink),
             paths: Box::new(NoPathServices),
-            ai_seams: crate::ai::seams::shared(NoAiSeams),
+            ai_seams: crate::ai::seams::shared(crate::ai::seams::CountedNoAiSeams::default()),
         }
     }
 
@@ -3717,6 +3728,7 @@ impl SimContext {
     }
 
     /// Sends an order to the owner's AI module, which is where the AI port reacts to it.
+    #[track_caller]
     fn order_ai(
         &mut self,
         owner: ObjectSlot,
@@ -3742,6 +3754,7 @@ impl SimContext {
     }
 
     /// Runs `f` on the spawn behavior of an object whose spawns are its weapons.
+    #[track_caller]
     fn with_weapon_slaves(
         &mut self,
         owner: ObjectSlot,
@@ -4713,12 +4726,35 @@ impl SimContext {
 
     /// Dispatches `f` on `mod_slot` via Take-and-Restore, draining any re-entrant [`DeferredSelfOp`]s
     /// and refreshing [`ModuleSidecar`] before restoring ownership to `world.modules`.
+    #[track_caller]
     pub fn dispatch_module<R>(
         &mut self,
         mod_slot: ModuleSlot,
         f: impl FnOnce(&mut dyn BehaviorModule, &mut dyn SimApi, ModuleContext) -> R,
     ) -> Result<R, TakeError> {
-        let (mut payload, ctx, gen_id) = self.world.modules.take_payload(mod_slot)?;
+        let (mut payload, ctx, gen_id) = match self.world.modules.take_payload(mod_slot) {
+            Ok(taken) => taken,
+            Err(err) => {
+                if err == TakeError::Reentered {
+                    let site = std::panic::Location::caller();
+                    let name = self
+                        .world
+                        .dispatch_stack
+                        .iter()
+                        .rev()
+                        .find(|(slot, _)| *slot == mod_slot)
+                        .map_or("?", |&(_, key)| self.rules.name_keys.key_to_name(key))
+                        .to_owned();
+                    *self
+                        .world
+                        .refused_dispatches
+                        .entry((site.file(), site.line(), name))
+                        .or_insert(0) += 1;
+                }
+                return Err(err);
+            }
+        };
+        self.world.dispatch_stack.push((mod_slot, payload.module_name_key()));
         let out = f(&mut *payload, self, ctx);
 
         loop {
@@ -4749,6 +4785,7 @@ impl SimContext {
             }
         }
         self.world.modules.restore_payload(mod_slot, gen_id, payload);
+        self.world.dispatch_stack.pop();
         Ok(out)
     }
 
@@ -4762,6 +4799,7 @@ impl SimContext {
     }
 
     /// Calls the parking place in `mod_slot`; `None` when it cannot be asked.
+    #[track_caller]
     fn dispatch_parking<R>(
         &mut self,
         mod_slot: ModuleSlot,

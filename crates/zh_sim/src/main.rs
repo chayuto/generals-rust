@@ -152,6 +152,21 @@ fn step_traced(
 }
 
 /// Plays the replay. `Ok(true)` when it reached unported code.
+/// Diagnostics outside the game state: the re-entrant module calls the port refused
+/// (the reference runs them) and the AI seam methods answered by a constant.
+fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) {
+    let refused = &sim.world.refused_dispatches;
+    eprintln!("zh-sim: refused re-entrant dispatches: {}", refused.len());
+    for ((file, line, module), count) in refused {
+        eprintln!("  dispatch {file}:{line} {module}: {count}");
+    }
+    let seams = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams);
+    eprintln!("zh-sim: AI seam calls answered by a stand-in: {}", seams.len());
+    for (method, count) in seams {
+        eprintln!("  seam {method}: {count}");
+    }
+}
+
 fn play(args: &Args) -> Result<bool, String> {
     let (game_dir, user_dir) = install_dirs()?;
     let path = replay_path(&args.replay, &user_dir);
@@ -233,6 +248,7 @@ fn play(args: &Args) -> Result<bool, String> {
     }
 
     println!("played {} of {frames} frames", session.frame());
+    print_hidden_gaps(&session.state.sim);
     if reached {
         let mut totals = session.unported();
         totals.extend(load_failures);
