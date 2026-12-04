@@ -122,6 +122,10 @@ impl CrateCollideImpl for SabotageMilitaryFactoryCrateCollide {
             return FALSE;
         }
         sim.radar_event(RadarEventCall::Infiltration(other));
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "BUILDINGSABOTAGED",
+        });
         self.base
             .do_sabotage_feedback_fx(sim, ctx, other, SabotageVictimType::MilitaryFactory);
         let until_frame = sim.frame().saturating_add(self.sabotage_frames);

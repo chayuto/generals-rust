@@ -114,6 +114,10 @@ impl CrateCollideImpl for SabotagePowerPlantCrateCollide {
             return FALSE;
         }
         sim.radar_event(RadarEventCall::Infiltration(other));
+        sim.radar_event(RadarEventCall::Eva {
+            object: other,
+            message: "BUILDINGSABOTAGED",
+        });
         self.base
             .do_sabotage_feedback_fx(sim, ctx, other, SabotageVictimType::PowerPlant);
         if let Some(other_team) = sim.object(other).map(|o| o.team_id) {

@@ -36,6 +36,7 @@ struct Host {
     double_click_attack_move: bool,
     voice: Vec<T>,
     picked: Option<i32>,
+    radar_jumps: u32,
 }
 
 impl crate::look_at::ViewHost for Host {
@@ -100,6 +101,9 @@ impl SelectionHost for Host {
     }
 }
 impl CommandHost for Host {
+    fn view_last_radar_event(&mut self) {
+        self.radar_jumps += 1;
+    }
     fn ui_is_waypoint_mode(&self) -> bool {
         self.waypoint
     }
@@ -472,4 +476,18 @@ fn the_modes_and_the_team_state_follow_their_messages() {
         types(&out),
         vec![T::MsgCreateSelectedGroupNoSound, T::MsgDestroySelectedGroup]
     );
+}
+
+#[test]
+fn the_space_bars_meta_message_asks_the_host_to_look_at_the_last_radar_event_and_is_eaten() {
+    let mut h = host();
+    let out = run(
+        &mut h,
+        vec![
+            GameMessage::new(T::MsgMetaViewLastRadarEvent, 0),
+            GameMessage::new(T::MsgMetaViewLastRadarEvent, 0),
+        ],
+    );
+    assert_eq!(h.radar_jumps, 2);
+    assert!(types(&out).is_empty(), "the message is destroyed");
 }

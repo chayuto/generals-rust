@@ -638,6 +638,13 @@ impl SimContext {
                 owner,
                 crate::player::radar::RadarEventType::Upgrade,
             );
+            // The message, the research sound or `EVA_UpgradeComplete`, the unit specific sound.
+            self.world
+                .radar_feedback
+                .push(super::RadarFeedback::UpgradeComplete {
+                    upgrade,
+                    object: source,
+                });
         }
         if template.upgrade_type() == UpgradeType::Player {
             self.grant_player_upgrade(team, &name);

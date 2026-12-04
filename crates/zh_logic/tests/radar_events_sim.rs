@@ -328,3 +328,56 @@ fn an_object_given_no_team_leaves_its_team() {
     assert_eq!(g.sim.object(unit).expect("object").team_id, TeamId::INVALID);
     assert!(!g.sim.team_members_of(TEAM).contains(&unit));
 }
+
+#[test]
+fn the_feedback_log_holds_what_the_radar_tells_the_player_beside_an_event() {
+    use zh_logic::sim::{RadarFeedback, UnderAttackKind};
+    let mut g = Game::new();
+    let unit = g.spawn("Unit", 640.0, 320.0);
+    g.sim.world.frame = 100;
+    // An attack that makes an event: the unit's message and sound.
+    g.hit(unit, 0, DamageType::SmallArms);
+    assert_eq!(
+        g.sim.world.radar_feedback,
+        vec![RadarFeedback::UnderAttack {
+            pos: Coord3D::new(640.0, 320.0, 0.0),
+            kind: UnderAttackKind::Unit { harvester: false },
+        }]
+    );
+    // One the rate limit refuses leaves nothing: `tryUnderAttackEvent` stops at `tryEvent`.
+    g.sim.world.frame = 200;
+    g.hit(unit, 0, DamageType::SmallArms);
+    assert_eq!(g.sim.world.radar_feedback.len(), 1);
+    // An infiltration and the announcer's line for a unit the local player views.
+    assert_eq!(g.sim.radar_event(RadarEventCall::Infiltration(unit)), TRUE);
+    assert_eq!(
+        g.sim.radar_event(RadarEventCall::Eva {
+            object: unit,
+            message: "BUILDINGSABOTAGED",
+        }),
+        TRUE
+    );
+    assert_eq!(
+        &g.sim.world.radar_feedback[1..],
+        &[
+            RadarFeedback::Infiltration {
+                pos: Coord3D::new(640.0, 320.0, 0.0)
+            },
+            RadarFeedback::Eva {
+                message: "BUILDINGSABOTAGED"
+            },
+        ]
+    );
+    // Not for another player's object, and the client's drain empties the log.
+    g.sim.world.local_player_index = 2;
+    assert_eq!(
+        g.sim.radar_event(RadarEventCall::Eva {
+            object: unit,
+            message: "BUILDINGSABOTAGED",
+        }),
+        FALSE
+    );
+    assert_eq!(g.sim.world.radar_feedback.len(), 3);
+    g.sim.world.drain_client_events();
+    assert!(g.sim.world.radar_feedback.is_empty());
+}

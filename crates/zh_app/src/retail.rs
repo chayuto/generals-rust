@@ -63,6 +63,9 @@ struct ClientData {
     language: zh_assets::client_ini::game::GlobalLanguage,
     headers: std::collections::BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
     in_game_ui: zh_assets::client_ini::InGameUi,
+    /// `CommandMap.ini`: the key bindings, and the order their blocks first appeared in.
+    command_map: std::collections::BTreeMap<String, zh_assets::client_ini::command_map::MetaMapRec>,
+    command_map_order: Vec<String>,
     /// What the control bar reads of each player template.
     templates_info: Vec<(String, crate::bar_host::TemplateInfo)>,
     audio: crate::sound::AudioData,
@@ -97,6 +100,8 @@ impl ClientData {
             language: loader.stores.client.language.clone(),
             headers: loader.stores.client.ui.header_templates.clone(),
             in_game_ui: loader.stores.client.in_game_ui.clone(),
+            command_map: loader.stores.client.command_map.clone(),
+            command_map_order: loader.stores.client.command_map_order.clone(),
             templates_info: (0..loader.stores.player_templates.player_template_count())
                 .filter_map(|i| loader.stores.player_templates.get_nth_player_template(i))
                 .map(|t| {
@@ -217,6 +222,9 @@ impl Retail {
                 data.videos.clone(),
             ));
         }
+        // The keys: `CommandMap.ini`'s bindings (the space bar looks at the last radar event).
+        app.input
+            .set_command_map(&data.command_map, &data.command_map_order);
         // The control bar's windows over the frame (the layout is optional: a game without
         // it still draws).
         let mut art = crate::bar_host::ButtonArt::default();

@@ -19,7 +19,7 @@
 //! color.
 
 use zh_common::math::Coord3D;
-use zh_common::types::{Bool, ObjectId, TeamId, FALSE, TRUE};
+use zh_common::types::{Bool, NameKeyType, ObjectId, Relationship, TeamId, FALSE, TRUE};
 
 use crate::arena::ObjectSlot;
 use crate::combat::damage::DamageInfo;
@@ -46,6 +46,57 @@ pub enum RadarEventCall {
     UnderAttack(ObjectSlot),
     /// `tryInfiltrationEvent(object)`: only for an object of the local player.
     Infiltration(ObjectSlot),
+    /// `TheEva->setShouldPlay(message)` for an object the local player views
+    /// (`isLocallyViewed`): the announcer's line next to a radar event.
+    Eva {
+        object: ObjectSlot,
+        message: &'static str,
+    },
+    /// What `StealthDetectorUpdate` tells the player once its radar event was made: the
+    /// sound, the message and the unit's detection EVA line (`discovered` for the
+    /// detector's player, otherwise the revealed unit's player).
+    StealthFeedback {
+        discovered: Bool,
+        eva: Option<&'static str>,
+    },
+}
+
+/// What `Radar::tryUnderAttackEvent` tells the player for the object that was attacked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnderAttackKind {
+    /// An infantry or vehicle: `RADAR:HarvesterUnderAttack` or `RADAR:UnitUnderAttack`.
+    Unit { harvester: bool },
+    /// A structure that counts for victory: `RADAR:StructureUnderAttack`, and `EVA_BaseUnderAttack`
+    /// when it is the local player's (`eva_base`) or `EVA_AllyUnderAttack` when it is an ally's
+    /// (`eva_ally`).
+    Structure { eva_base: bool, eva_ally: bool },
+    /// Anything else: `RADAR:UnderAttack`.
+    Other,
+}
+
+/// What the radar's callers tell the player beside the event: the in game message, the sound and
+/// the announcer's line. A log for the client, in no CRC and no save (`SimWorld::radar_feedback`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RadarFeedback {
+    /// `tryUnderAttackEvent` made an event: its message and sound, `EVA` for a base.
+    UnderAttack { pos: Coord3D, kind: UnderAttackKind },
+    /// `tryInfiltrationEvent` made an event: `RADAR:Infiltration` and the infiltration sound.
+    Infiltration { pos: Coord3D },
+    /// `TheEva->setShouldPlay(message)` of a caller of the radar (`BUILDINGLOST`, `UNITLOST`,
+    /// `BUILDINGSABOTAGED`, `VEHICLESTOLEN`), the `Eva.ini` event name.
+    Eva { message: &'static str },
+    /// `ProductionUpdate` completed an upgrade of the local player's object: the message
+    /// `UPGRADE:UpgradeComplete` with the upgrade's display name, the upgrade's research
+    /// complete sound or else `EVA_UpgradeComplete`, and its unit specific sound at the object.
+    UpgradeComplete { upgrade: NameKeyType, object: ObjectId },
+    /// A stealth detector revealed an enemy unit to the local player and the radar event
+    /// was made (`StealthDetectorUpdate.cpp:225`): the stealth discovered sound, the
+    /// `MESSAGE:StealthDiscovered` line and the unit's `EnemyDetectionEvaEvent`.
+    StealthDiscovered { eva: Option<&'static str> },
+    /// The local player's stealth unit was revealed by an enemy detector
+    /// (`StealthDetectorUpdate.cpp:271`): the stealth neutralized sound, the
+    /// `MESSAGE:StealthNeutralized` line and the unit's `OwnDetectionEvaEvent`.
+    StealthNeutralized { eva: Option<&'static str> },
 }
 
 /// `Object::isLocallyControlled` and `isLocallyViewed`, which are one test here: the
@@ -101,7 +152,14 @@ impl SimContext {
                 else {
                     return FALSE;
                 };
-                self.world.radar.try_event(RadarEventType::UnderAttack, &pos)
+                if self.world.radar.try_event(RadarEventType::UnderAttack, &pos) == FALSE {
+                    return FALSE;
+                }
+                let kind = self.under_attack_kind(object);
+                self.world
+                    .radar_feedback
+                    .push(RadarFeedback::UnderAttack { pos, kind });
+                TRUE
             }
             RadarEventCall::Infiltration(object) => {
                 let Some((pos, team)) = self
@@ -118,9 +176,55 @@ impl SimContext {
                 self.world
                     .radar
                     .create_event(&pos, RadarEventType::Infiltration, 4.0);
+                self.world
+                    .radar_feedback
+                    .push(RadarFeedback::Infiltration { pos });
+                TRUE
+            }
+            RadarEventCall::StealthFeedback { discovered, eva } => {
+                self.world.radar_feedback.push(if discovered != FALSE {
+                    RadarFeedback::StealthDiscovered { eva }
+                } else {
+                    RadarFeedback::StealthNeutralized { eva }
+                });
+                TRUE
+            }
+            RadarEventCall::Eva { object, message } => {
+                if !is_locally_controlled(self, object) {
+                    return FALSE;
+                }
+                self.world.radar_feedback.push(RadarFeedback::Eva { message });
                 TRUE
             }
         }
+    }
+
+    /// What `tryUnderAttackEvent` branches on for the attacked object.
+    fn under_attack_kind(&self, object: ObjectSlot) -> UnderAttackKind {
+        let is = |k| self.object_is_kind_of(object, k) != FALSE;
+        if is(KindOfType::Infantry) || is(KindOfType::Vehicle) {
+            UnderAttackKind::Unit {
+                harvester: is(KindOfType::Harvester),
+            }
+        } else if is(KindOfType::Structure) && is(KindOfType::MpCountForVictory) {
+            let local = is_locally_controlled(self, object);
+            let ally = !local && self.is_ally_of_local(object);
+            UnderAttackKind::Structure {
+                eva_base: local,
+                eva_ally: ally,
+            }
+        } else {
+            UnderAttackKind::Other
+        }
+    }
+
+    /// `player->getRelationship(obj->getTeam()) == ALLIES` for the local player.
+    fn is_ally_of_local(&self, object: ObjectSlot) -> bool {
+        let Some(team) = self.world.objects.get(object).map(|o| o.team_id) else {
+            return false;
+        };
+        let local = self.world.local_player_index;
+        self.team_relationship_to_player(team, local) == Relationship::Allies
     }
 
     /// The end of `Object::attemptDamage`: damage the local player's radar object
@@ -162,6 +266,25 @@ impl SimContext {
             .any(|r| r.object_id() == id.0)
     }
 
+    /// `Object::isHero` (`Object.cpp:2127`): a contain with a hero inside, or `KINDOF_HERO`.
+    pub fn object_is_hero(&self, object: ObjectSlot) -> bool {
+        let contained = self
+            .world
+            .objects
+            .get(object)
+            .and_then(|o| o.contain_slot)
+            .and_then(|cs| {
+                let ctx = self.world.modules.meta(cs).context(cs);
+                self.world
+                    .modules
+                    .payload(cs)?
+                    .as_contain()
+                    .map(|c| c.get_hero_units_contained(self, ctx))
+            })
+            .unwrap_or(0);
+        contained > 0 || self.object_is_kind_of(object, KindOfType::Hero) != FALSE
+    }
+
     /// The end of `Object::onDie`: the local player's unit or vehicle that something
     /// else killed leaves a "fake" event, which the jump to the last event goes to.
     pub fn radar_object_died(&mut self, object: ObjectSlot, dmg: &DamageInfo) {
@@ -178,10 +301,16 @@ impl SimContext {
         }
         let structure = self.object_is_kind_of(object, KindOfType::Structure) != FALSE
             && self.object_is_kind_of(object, KindOfType::MpCountForVictory) != FALSE;
-        if !structure
-            && (self.object_is_kind_of(object, KindOfType::Infantry) != FALSE
-                || self.object_is_kind_of(object, KindOfType::Vehicle) != FALSE)
+        if structure {
+            self.world.radar_feedback.push(RadarFeedback::Eva {
+                message: "BUILDINGLOST",
+            });
+        } else if self.object_is_kind_of(object, KindOfType::Infantry) != FALSE
+            || self.object_is_kind_of(object, KindOfType::Vehicle) != FALSE
         {
+            self.world.radar_feedback.push(RadarFeedback::Eva {
+                message: "UNITLOST",
+            });
             self.radar_raise(RadarEventCall::Try {
                 pos,
                 kind: RadarEventType::Fake,

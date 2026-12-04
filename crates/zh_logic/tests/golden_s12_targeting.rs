@@ -490,6 +490,8 @@ fn build(sim: &mut SimContext, crowd: &J, names: &[&str]) -> Vec<ObjectSlot> {
             disguised_player_index: s[2] as Int,
             granted_by_special_power: flag(s[3]),
             temporary_grant: FALSE,
+            enemy_detection_eva: None,
+            own_detection_eva: None,
         });
         attach(
             sim,

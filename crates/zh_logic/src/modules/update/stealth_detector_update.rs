@@ -281,7 +281,7 @@ impl BehaviorModule for StealthDetectorUpdate {
 /// The radar events of a unit that was not yet detected: to the detector's player
 /// "discovered" (one in range and time of another), to the revealed unit's player
 /// "neutralized" (every time, but a mine only when no other is close). The
-/// messages, sounds and EVA lines are the client's.
+/// sounds, messages and EVA lines go to the client as `RadarFeedback`.
 fn reveal_feedback(sim: &mut dyn SimApi, owner: ObjectSlot, them: ObjectSlot) {
     let Some((pos, team, detected)) = sim.object(them).map(|o| {
         (
@@ -300,18 +300,33 @@ fn reveal_feedback(sim: &mut dyn SimApi, owner: ObjectSlot, them: ObjectSlot) {
         || sim.object_is_kind_of(them, KindOfType::BoobyTrap) != FALSE
         || sim.object_is_kind_of(them, KindOfType::Demotrap) != FALSE;
     let ours = sim.object(owner).map(|o| sim.player_index(o.team_id));
+    let params = sim.stealth_params(them);
     if ours == Some(local) {
-        sim.radar_event(RadarEventCall::Try {
+        // "tryEvent for everything": the sound, the message and the EVA line only when it was made.
+        let made = sim.radar_event(RadarEventCall::Try {
             pos,
             kind: RadarEventType::StealthDiscovered,
         });
+        if made != FALSE {
+            sim.radar_event(RadarEventCall::StealthFeedback {
+                discovered: TRUE,
+                eva: params.and_then(|p| p.enemy_detection_eva),
+            });
+        }
     }
     if sim.player_index(team) == local {
         let kind = RadarEventType::StealthNeutralized;
-        if mine {
-            sim.radar_event(RadarEventCall::Try { pos, kind });
+        let made = if mine {
+            sim.radar_event(RadarEventCall::Try { pos, kind })
         } else {
             sim.radar_event(RadarEventCall::Create { pos, kind });
+            TRUE
+        };
+        if made != FALSE {
+            sim.radar_event(RadarEventCall::StealthFeedback {
+                discovered: FALSE,
+                eva: params.and_then(|p| p.own_detection_eva),
+            });
         }
     }
 }

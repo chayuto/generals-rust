@@ -2399,6 +2399,10 @@ pub struct StealthParams {
     pub granted_by_special_power: Bool,
     /// `isTemporaryGrant`.
     pub temporary_grant: Bool,
+    /// `getEnemyDetectionEvaEvent`: the `Eva.ini` event the detector's player hears.
+    pub enemy_detection_eva: Option<&'static str>,
+    /// `getOwnDetectionEvaEvent`: the `Eva.ini` event the revealed unit's player hears.
+    pub own_detection_eva: Option<&'static str>,
 }
 
 /// Stealth & disguise facet (`StealthUpdate`).
