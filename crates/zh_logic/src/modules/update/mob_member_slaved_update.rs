@@ -394,7 +394,7 @@ mod tests {
     use super::*;
     use crate::arena::{ModuleDataId, ModuleSlot};
     use crate::modules::module_data::DataOnly;
-    use crate::sim::MockSimApi;
+    use crate::sim::SimContext;
     use zh_common::xfer::{XferLoad, XferSave};
 
     fn data() -> MobMemberSlavedUpdateModuleData {
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn xfer_round_trips_every_field() {
-        let sim = MockSimApi::new();
+        let sim = SimContext::new();
         let mut m = MobMemberSlavedUpdate::new(data());
         m.slaver = ObjectId(12);
         m.frames_to_wait = 9;
@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn the_squirrelliness_is_clamped_when_the_object_is_created() {
-        let mut sim = MockSimApi::new();
+        let mut sim = SimContext::new();
         for (set, kept) in [(-3.0, 0.0), (0.4, 0.4), (7.0, 1.0)] {
             let mut d = data();
             d.squirrelliness_ratio = set;
@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn the_constructor_draws_the_wait_and_three_colours_from_the_logic_stream() {
-        let mut sim = MockSimApi::new();
+        let mut sim = SimContext::new();
         let mut m = MobMemberSlavedUpdate::new(data());
         m.on_construct(&mut sim, context());
         assert!((0..=20).contains(&m.frames_to_wait));
