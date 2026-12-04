@@ -219,6 +219,8 @@ pub struct ControlBarUi {
     pub(crate) observer_windows: crate::observer_ui::ObserverWindows,
     /// The popup message window of a script that is up.
     pub(crate) popup: Option<crate::popup_ui::PopupWindows>,
+    /// The victory, defeat or game over window of the scripts that is up, with its parent window.
+    pub(crate) end_window: Option<(WinId, crate::end_window_ui::EndWindow)>,
 }
 
 /// A command button's tooltip (`ControlBar::populateBuildTooltipLayout`): the labels of the
@@ -364,6 +366,7 @@ impl ControlBarUi {
             observer_windows: Default::default(),
             pending_look_at: None,
             popup: None,
+            end_window: None,
         };
         ui.rebuild(width, height)?;
         Ok(ui)
@@ -531,7 +534,12 @@ impl ControlBarUi {
         self.text.set_display((width, height));
         self.mgr = mgr;
         self.popup = None;
+        // The layouts are made again for the new size, so is the end window that was up.
+        let end = self.end_window.take().map(|(_, which)| which);
         self.size = (width, height);
+        if let Some(which) = end {
+            self.show_end_window(which);
+        }
         self.money_text.clear();
         self.find_windows();
         Ok(())

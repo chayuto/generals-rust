@@ -946,24 +946,25 @@ impl<'a> Program<'a> {
         }
     }
 
-    /// Test hook: what the scripts' `VICTORY` or `DEFEAT` action does, short of the mission
-    /// actually being decided: the windows close, the input locks, the message is asked for and
-    /// the end game timer starts, so the mission exits when the timer runs out
-    /// (`ScriptActions::doVictory`, `ScriptEngine::update`).
+    /// Test hook: runs the scripts' `VICTORY` or `DEFEAT` action through the script engine, as
+    /// the mission's own scripts would when their conditions hold (`ScriptActions::doVictory`
+    /// and `doDefeat`): the windows close, the input locks, the victory or defeat window is asked
+    /// for and the end game timer starts, so the mission exits when the timer runs out
+    /// (`ScriptEngine::update`).
     pub fn force_script_victory(&mut self, victorious: bool) {
-        use zh_logic::scripts::script_engine::ScriptUiCommand as C;
+        use zh_logic::scripts::script_types::action_type as at;
         if let Some(game) = self.game.as_mut() {
             // A message box that holds the game (the tutorial's) is answered first, as a player
             // would: the logic, and so the end game timer, stands still while it is up.
             if let Some(bar) = game.control_bar.as_mut() {
                 bar.close_popup();
             }
-            let scripts = &mut game.logic.session.state.scripts;
-            scripts.ui.push(C::CloseWindows);
-            scripts.ui.push(C::DisableInput);
-            scripts.ui.push(if victorious { C::ShowVictory } else { C::ShowDefeat });
-            scripts.ui.push(C::SetVictorious(victorious));
-            scripts.engine.start_end_game_timer();
+            let mut action = zh_logic::scripts::ScriptAction {
+                action_type: if victorious { at::VICTORY } else { at::DEFEAT },
+                parms: Vec::new(),
+                has_warnings: 0,
+            };
+            game.logic.session.state.execute_script_action(&mut action);
         }
     }
 

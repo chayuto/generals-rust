@@ -83,6 +83,8 @@ pub struct ScriptClient {
     pub popups: Vec<Popup>,
     /// The named timer actions not yet taken.
     timer_commands: Vec<TimerCommand>,
+    /// What the scripts asked of the victory and defeat windows, not yet taken.
+    end_commands: Vec<crate::end_window_ui::EndCommand>,
     /// The actions that moved the view or locked the input, by type, for a test to look at.
     pub applied: Vec<i32>,
 }
@@ -127,13 +129,28 @@ impl ScriptClient {
         let from = self.seen.min(ui.len());
         self.seen = ui.len();
         for command in &ui[from..] {
-            if let ScriptUiCommand::Action(kind, parms) = command {
-                self.apply(*kind, parms, view, waypoint, object);
+            use crate::end_window_ui::EndCommand as E;
+            match command {
+                ScriptUiCommand::Action(kind, parms) => {
+                    self.apply(*kind, parms, view, waypoint, object)
+                }
+                // `doVictory` and its kin: `doDisableInput`, and the windows.
+                ScriptUiCommand::DisableInput => self.input_locked = true,
+                ScriptUiCommand::CloseWindows => self.end_commands.push(E::Close),
+                ScriptUiCommand::ShowVictory => self.end_commands.push(E::ShowVictory),
+                ScriptUiCommand::ShowDefeat => self.end_commands.push(E::ShowDefeat),
+                ScriptUiCommand::ShowLocalDefeat => self.end_commands.push(E::ShowLocalDefeat),
+                _ => {}
             }
         }
         if let Some(pos) = self.tether.as_deref().and_then(object) {
             view.look_at(pos);
         }
+    }
+
+    /// The window commands made since the last call.
+    pub fn take_end_commands(&mut self) -> Vec<crate::end_window_ui::EndCommand> {
+        std::mem::take(&mut self.end_commands)
     }
 
     /// The named timer actions made since the last call.

@@ -22,6 +22,7 @@ pub mod campaign_menus;
 pub mod bar_host;
 pub mod control_bar_ui;
 pub mod general_ui;
+pub mod end_window_ui;
 pub mod popup_ui;
 pub mod host;
 pub mod input_chain;

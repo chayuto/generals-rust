@@ -1084,11 +1084,58 @@ impl<L: Logic> App<L> {
             bar.run_named_timers(timers, frame, &counter);
         }
         self.show_beacon_events();
+        self.run_end_window_commands();
         // `InGameUI::popupMessage` for each message the scripts asked for since.
         if let Some(bar) = self.control_bar.as_mut() {
             while let Some(p) = self.script_client.popups.get(self.popups_shown) {
                 bar.show_popup(&p.message, p.x, p.y, p.width, p.pause);
                 self.popups_shown += 1;
+            }
+        }
+    }
+
+    /// The victory, defeat and game over windows of the scripts (`ScriptActions::doVictory`,
+    /// `doDefeat`, `doLocalDefeat`, `closeWindows`). An observer, or a player who has been shown
+    /// the local defeat window, gets the game over window in place of victory and defeat; an
+    /// observer gets none for a local defeat.
+    fn run_end_window_commands(&mut self) {
+        use crate::end_window_ui::{EndCommand as E, EndWindow as W};
+        let commands = self.script_client.take_end_commands();
+        if commands.is_empty() {
+            return;
+        }
+        let observer = self.logic.sim().is_some_and(|sim| {
+            let players = &sim.world.players;
+            players
+                .player(players.local_player())
+                .is_some_and(|p| p.observer)
+        });
+        let defeat_shown = self
+            .logic
+            .script_ui()
+            .is_some_and(|sv| sv.engine.shown_mp_local_defeat_window);
+        let Some(bar) = self.control_bar.as_mut() else {
+            return;
+        };
+        for command in commands {
+            match command {
+                E::Close => bar.close_end_window(),
+                E::ShowVictory | E::ShowDefeat => {
+                    bar.close_end_window();
+                    bar.show_end_window(if observer || defeat_shown {
+                        W::Observer
+                    } else if command == E::ShowVictory {
+                        W::Victory
+                    } else {
+                        W::Defeat
+                    });
+                }
+                E::ShowLocalDefeat => {
+                    bar.close_end_window();
+                    if !observer {
+                        bar.show_end_window(W::LocalDefeat);
+                    }
+                }
             }
         }
     }
