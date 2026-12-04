@@ -323,6 +323,11 @@ pub fn with_frame_over<L: Logic, R>(
     for b in &layers.batches {
         scene.ensure_texture(&b.texture.to_ascii_lowercase(), 0);
     }
+    // The light map and the cloud map over the terrain (`Extras::light_map`, `cloud_map`).
+    let noise = &layers.terrain_noise;
+    for name in noise.light_map.iter().chain(noise.cloud.iter()) {
+        scene.ensure_texture(&name.to_ascii_lowercase(), 0);
+    }
     drop(t_tex);
     let boxes = box_instances(&layers);
     let t_ui = zh_client_core::prof::scope("overlay_ui");

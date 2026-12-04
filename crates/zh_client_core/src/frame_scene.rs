@@ -32,7 +32,9 @@ use crate::pose_trail::move_draw;
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use crate::scorch::scorch_draw;
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
-use crate::shadow_volume::{light_position, object_volume, SHADOW_EXTRUSION_BUFFER};
+use crate::shadow_volume::{
+    draw_bounds, extrusion_floor, light_position, object_volume, SHADOW_EXTRUSION_BUFFER,
+};
 use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use crate::terrain_mesh::{MeshOptions, TerrainMesh};
 use crate::tracer::tracer_draw;
@@ -235,6 +237,53 @@ pub struct FrameLayers {
     /// Where the objects of the player the camera looks over stand (the local player's, else the
     /// first coloured player's).
     pub focus: Vec<[f32; 3]>,
+    /// The light map and the cloud shadows over the terrain.
+    pub terrain_noise: TerrainNoise,
+}
+
+/// The two noise textures `HeightMapRenderObjClass::Render` multiplies over the terrain and the
+/// extra blend tiles (`terrainnoise2.nvp`: base, times the vertex light, times the cloud, times
+/// the light map), each mapped by world x and y over 31.5 tiles (`STRETCH_FACTOR`) and repeated.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainNoise {
+    /// `m_stageThreeTexture`, `LightMapTerrainTextureClass`: `TSNoiseUrb.tga` (the macro texture
+    /// name is empty unless a script sets it), when `m_useLightMap`.
+    pub light_map: Option<String>,
+    /// `m_stageTwoTexture`, `CloudMapTerrainTextureClass`: `TSCloudMed.tga`, when `useCloud()`.
+    pub cloud: Option<String>,
+    /// `TerrainShader2Stage::m_xOffset`, `m_yOffset`: the cloud's uv offset.
+    pub cloud_offset: [f32; 2],
+}
+
+/// `LightMapTerrainTextureClass`'s default texture.
+pub const LIGHT_MAP_TEXTURE: &str = "TSNoiseUrb.tga";
+/// `CloudMapTerrainTextureClass`'s texture.
+pub const CLOUD_MAP_TEXTURE: &str = "TSCloudMed.tga";
+/// The world size one repeat of either noise texture covers: `1 / STRETCH_FACTOR`, 63 / 2 tiles.
+pub const NOISE_WORLD_SIZE: f32 = 63.0 * 10.0 / 2.0;
+
+/// `TerrainShader2Stage::updateCloud` after `seconds` of drawing: the offset moves by -0.02 and
+/// -0.03 a second, and its whole part is dropped (towards zero).
+pub fn cloud_offset(seconds: f32) -> [f32; 2] {
+    let x = -0.02f32 * seconds;
+    let y = 1.5 * -0.02f32 * seconds;
+    // `m_xOffset -= (Int)m_xOffset`.
+    [x - (x as i32) as f32, y - (y as i32) as f32]
+}
+
+impl TerrainNoise {
+    /// What the reference draws with: the light map when `m_useLightMap`, the clouds when
+    /// `BaseHeightMapRenderObjClass::useCloud` (`m_useCloudMap`, and not at night), moved for
+    /// `seconds` of play.
+    pub fn from_global(g: &zh_logic::gamelogic::global_data::GlobalData, seconds: f32) -> Self {
+        use zh_logic::gamelogic::global_data::TimeOfDay;
+        let cloud = g.use_cloud_map != 0 && g.time_of_day != TimeOfDay::Night;
+        Self {
+            light_map: (g.use_light_map != 0).then(|| LIGHT_MAP_TEXTURE.to_owned()),
+            cloud: cloud.then(|| CLOUD_MAP_TEXTURE.to_owned()),
+            cloud_offset: cloud_offset(seconds),
+        }
+    }
 }
 
 /// What a frame reads.
@@ -395,9 +444,16 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                 }
             } else if src.map.sun_position[2] > 0.0 {
                 // `W3DVolumetricShadow`: the volume of each model of the drawable, down to the
-                // lowest ground of the map.
-                let floor = src.map.min_height - SHADOW_EXTRUSION_BUFFER;
+                // floor `updateOptimalExtrusionPadding` finds under its reach.
                 for d in &drawn {
+                    let floor = draw_bounds(d).map_or(
+                        src.map.min_height - SHADOW_EXTRUSION_BUFFER,
+                        |b| {
+                            extrusion_floor(b, p.z, src.map.sun_position, |x, y| {
+                                src.sim.terrain.get_ground_height(x, y, None)
+                            })
+                        },
+                    );
                     out.shadow_volumes
                         .extend(object_volume(d, src.map.sun_position, floor));
                 }
@@ -492,11 +548,21 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             out.batches.push(b);
         }
     }
+    // The noise over the terrain; the clouds move with the time drawn, a logic frame's worth a
+    // frame at the normal speed.
+    out.terrain_noise = TerrainNoise::from_global(&sim.rules.global_data, src.frame as f32 / 30.0);
     // The shroud of the local player.
     let settings = ShroudSettings::from_global(&sim.rules.global_data);
     out.fog_light = settings.fogged_light_fraction();
-    if let Some(n) = src.local_player {
-        let t = ShroudTexture::from_sim(sim, n, settings);
+    // With no local player every cell is clear, but the texture is still drawn: `W3DShroud` exists
+    // whenever the terrain does, and its border pixel (`m_boderShroudLevel`, the shroud level) is
+    // what blacks out the terrain beyond the map's playable area, with a bilinear edge one cell
+    // wide.
+    {
+        let t = match src.local_player {
+            Some(n) => ShroudTexture::from_sim(sim, n, settings),
+            None => ShroudTexture::all_clear(sim, settings),
+        };
         let (offset, scale) = t.uv_transform();
         out.shroud = Some(ShroudFrame {
             width: t.texture_width,
@@ -507,4 +573,34 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         });
     }
     out
+}
+
+#[cfg(test)]
+mod noise_tests {
+    use super::*;
+    use zh_logic::gamelogic::global_data::{GlobalData, TimeOfDay};
+
+    #[test]
+    fn the_clouds_move_as_update_cloud_moves_them() {
+        // Five seconds: the offset the offscreen reference drew frame 150 with.
+        let [x, y] = cloud_offset(5.0);
+        assert!((x + 0.1).abs() < 1e-6 && (y + 0.15).abs() < 1e-6, "{x} {y}");
+        // The whole part is dropped towards zero.
+        let [x, _] = cloud_offset(60.0);
+        assert!((x + 0.2).abs() < 1e-5, "{x}");
+    }
+
+    #[test]
+    fn the_options_gate_the_noise_and_night_has_no_clouds() {
+        let mut g = GlobalData::default();
+        g.use_light_map = 1;
+        g.use_cloud_map = 1;
+        let n = TerrainNoise::from_global(&g, 0.0);
+        assert_eq!(n.light_map.as_deref(), Some(LIGHT_MAP_TEXTURE));
+        assert_eq!(n.cloud.as_deref(), Some(CLOUD_MAP_TEXTURE));
+        g.time_of_day = TimeOfDay::Night;
+        assert_eq!(TerrainNoise::from_global(&g, 0.0).cloud, None);
+        g.use_light_map = 0;
+        assert_eq!(TerrainNoise::from_global(&g, 0.0).light_map, None);
+    }
 }

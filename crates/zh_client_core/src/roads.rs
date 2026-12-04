@@ -1055,6 +1055,7 @@ pub fn road_draw(layer: &RoadLayer) -> ObjectDraw {
         .collect();
     ObjectDraw {
         meshes: vec![MeshDraw {
+            casts_shadow: false,
             vertices,
             groups: vec![DrawGroup {
                 texture: Some(layer.texture.to_ascii_lowercase()),

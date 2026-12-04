@@ -362,6 +362,7 @@ mod tests {
             color: [0.5, 0.5, 0.5, 1.0],
         };
         let mesh = MeshDraw {
+            casts_shadow: false,
             vertices: vec![vertex],
             groups: Vec::new(),
         };

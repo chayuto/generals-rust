@@ -2,6 +2,40 @@
 
 use zh_client_core::camera::{Camera, Vec3};
 
+/// `view_proj` moved half a pixel right and down: Direct3D 9, which the reference draws with,
+/// puts a pixel's centre on the integer coordinate, where wgpu puts it half a pixel further on,
+/// so the same transform lands half a pixel up and left of the reference's image. The renderer
+/// applies it to the 3D scene; against the offscreen reference it takes the interior error from
+/// 9.8 to 1.3 (`docs/RENDER_COMPARE_FEASIBILITY_2026-12-05.md` section 9).
+pub fn d3d9_pixel_centers(view_proj: &[[f32; 4]; 4], width: u32, height: u32) -> [[f32; 4]; 4] {
+    let mut m = *view_proj;
+    let (dx, dy) = (1.0 / width.max(1) as f32, -1.0 / height.max(1) as f32);
+    for c in 0..4 {
+        m[0][c] += dx * view_proj[3][c];
+        m[1][c] += dy * view_proj[3][c];
+    }
+    m
+}
+
+#[cfg(test)]
+mod pixel_center_tests {
+    use super::*;
+
+    #[test]
+    fn a_point_moves_half_a_pixel_right_and_down() {
+        let id = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 2.0],
+        ];
+        let m = d3d9_pixel_centers(&id, 100, 50);
+        // (0, 0, 0, 1) -> clip (dx * 2, dy * 2, 0, 2): ndc (+1/100, -1/50), half a pixel each.
+        assert_eq!(m[0][3], 2.0 / 100.0);
+        assert_eq!(m[1][3], -2.0 / 50.0);
+    }
+}
+
 /// The matrix taking world points to clip space (wgpu depth range 0..1), row-major `m[row][col]`.
 ///
 /// The camera's transform rows are a `Matrix3D`: its columns are the camera's right, up and back

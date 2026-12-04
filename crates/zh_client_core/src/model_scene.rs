@@ -44,6 +44,25 @@ pub struct DrawGroup {
 pub struct MeshDraw {
     pub vertices: Vec<DrawVertex>,
     pub groups: Vec<DrawGroup>,
+    /// Whether a volume shadow is built from these triangles: the first pass of a mesh that
+    /// is neither alpha nor translucent, or is flagged `CAST_SHADOW` ([`casts_volume_shadow`]).
+    pub casts_shadow: bool,
+}
+
+/// `W3DShadowGeometryManager::Load_Geom` (via `MeshClass::Is_Alpha`/`Is_Translucent` as
+/// `MeshClass::Init` sets them from pass 0): a mesh casts unless one of its polygons is
+/// alpha tested (translucent) or blended (`DSTBLEND != ZERO` or `SRCBLEND != ONE` without the
+/// alpha test), and a mesh flagged `CAST_SHADOW` casts regardless.
+pub fn casts_volume_shadow(mesh: &PreparedMesh) -> bool {
+    if mesh.cast_shadow {
+        return true;
+    }
+    let Some(pass) = mesh.passes.first() else {
+        return true;
+    };
+    !pass.shaders.iter().any(|&bits| {
+        shader::alpha_test(bits) || shader::dst_blend(bits) != 0 || shader::src_blend(bits) != 1
+    })
 }
 
 /// One drawable's triangles and the colour it was made with.
@@ -101,6 +120,7 @@ pub fn draw_mesh(
     house_color: i32,
 ) -> Vec<MeshDraw> {
     let recolor = is_colored(house_color) && is_house_color_mesh(&mesh.name);
+    let casts = casts_volume_shadow(mesh);
     let mut out = Vec::new();
     for (pass_index, pass) in mesh.passes.iter().enumerate() {
         let uv = pass.stages[0].uv.as_ref();
@@ -166,7 +186,11 @@ pub fn draw_mesh(
                 });
             groups[at].indices.extend_from_slice(tri);
         }
-        out.push(MeshDraw { vertices, groups });
+        out.push(MeshDraw {
+            vertices,
+            groups,
+            casts_shadow: casts && pass_index == 0,
+        });
     }
     out
 }
@@ -293,6 +317,27 @@ pub fn draw_posed(
     scale: f32,
     house_color: i32,
 ) -> ObjectDraw {
+    draw_posed_hiding(assets, pose, scale, house_color, &[])
+}
+
+/// `RenderObjClass::Get_Sub_Object_By_Name`: the full name, or the part after the first `.`,
+/// case-blind.
+pub fn sub_object_name_matches(sub_name: &str, name: &str) -> bool {
+    sub_name.eq_ignore_ascii_case(name)
+        || sub_name
+            .split_once('.')
+            .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(name))
+}
+
+/// [`draw_posed`] without the sub-objects named in `hidden` (`Set_Hidden` by
+/// `W3DModelDraw::doHideShowSubObjs`).
+pub fn draw_posed_hiding(
+    assets: &mut ModelAssets,
+    pose: &ModelPose,
+    scale: f32,
+    house_color: i32,
+    hidden: &[String],
+) -> ObjectDraw {
     let mut draw = ObjectDraw {
         house_color,
         ..ObjectDraw::default()
@@ -320,6 +365,9 @@ pub fn draw_posed(
     {
         let bone = sub.bone_index as usize;
         if bones.get(bone).is_some_and(|b| !b.visible) {
+            continue;
+        }
+        if hidden.iter().any(|h| sub_object_name_matches(&sub.name, h)) {
             continue;
         }
         match assets.sub_object(&sub.name.to_ascii_lowercase()) {
@@ -358,6 +406,14 @@ pub fn draw_model(
 mod tests {
     use super::*;
     use crate::mesh_prep::{Material, Pass, Stage};
+
+    #[test]
+    fn a_sub_object_is_found_by_its_full_name_or_the_part_after_the_dot() {
+        assert!(sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "SUP30"));
+        assert!(sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "zbsupplydk_b.sup30"));
+        assert!(!sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "SUP3"));
+        assert!(sub_object_name_matches("Barrel", "barrel"));
+    }
 
     fn bone(tx: f32, tz: f32) -> Pose {
         Pose {

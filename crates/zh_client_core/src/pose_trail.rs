@@ -170,6 +170,7 @@ mod tests {
     fn a_drawable_moves_and_turns_with_its_object() {
         let mut d = ObjectDraw {
             meshes: vec![MeshDraw {
+                casts_shadow: false,
                 vertices: vec![DrawVertex {
                     pos: [11.0, 5.0, 1.0],
                     normal: [1.0, 0.0, 0.0],
