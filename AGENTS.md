@@ -43,6 +43,7 @@ This verifies that:
 2. **No Proprietary Game Assets in Git:**
    - Never stage or commit `.big`, `.bik`, `.map`, `.wak`, `.tga`, `.dds`, `.w3d`, `.csf`, `.str`, `.mp3`, `.wav`, `.exe`, `.dll`, `.crc`, or retail archives.
    - Read retail game data in place from `~/Games/generalszh` via `-assetPath ~/Games/generalszh` (`CNC_GENERALS_ZH_PATH`). Download and layout: [docs/LOCAL_ASSETS.md](docs/LOCAL_ASSETS.md).
+   - Screenshots and GIFs that this repository's own code renders from the retail data may be committed under `docs/images/` to show the port (owner decision, 2026-12-04). Never commit the game's files themselves, extracted textures or models, or frames that show personal details such as a machine or player name.
 3. **Complete Independence from Other User Repositories:**
    - Do not read, modify, import crates from, or link against any other repository on this machine (`cnc-gen-rig`, `cnc-gen-engine`, `rust-ra2-arena`, `ra2-arena-engine`, `civrig`, `rignarok`).
 4. **No Upstream Contact:**
