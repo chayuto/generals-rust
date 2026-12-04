@@ -205,9 +205,8 @@ fn xfer_head(
     object
         .disabled_mask
         .xfer_named(xfer, &DISABLED_TYPE_NAMES)?;
-    // `m_singleUseCommandUsed`: single use command buttons have no port.
-    let mut single_use: Bool = 0;
-    xfer.xfer_bool(&mut single_use)?;
+    // `m_singleUseCommandUsed`.
+    xfer.xfer_bool(&mut object.single_use_command_used)?;
     for frame in &mut object.disabled_till_frame {
         xfer.xfer_unsigned_int(frame)?;
     }
@@ -221,16 +220,17 @@ fn xfer_head(
     xfer.xfer_unsigned_int(&mut object.contained_by_frame)?;
     xfer.xfer_real(&mut object.construction_percent)?;
     crate::player::player::xfer_upgrade_mask(xfer, &upgrades, &mut object.upgrades_completed)?;
-    // `m_originalTeamName`: temporary teams have no port.
-    let mut team_name = env
-        .teams
-        .prototype_of(object.team_id)
-        .map(|p| p.name.clone())
-        .unwrap_or_default();
+    // `m_originalTeamName`: the name of the team the object is on, unless a save said
+    // otherwise (`setTemporaryTeam` has no port).
+    let mut team_name = object.original_team_name.clone().unwrap_or_else(|| {
+        env.teams
+            .prototype_of(object.team_id)
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
+    });
     xfer.xfer_ascii_string(&mut team_name)?;
-    // `m_indicatorColor`: custom indicator colours have no port.
-    let mut color = 0;
-    xfer.xfer_color(&mut color)?;
+    // `m_indicatorColor`.
+    xfer.xfer_color(&mut object.indicator_color)?;
     xfer.xfer_coord3d(&mut object.health_box_offset)?;
     let triggers = sim
         .terrain

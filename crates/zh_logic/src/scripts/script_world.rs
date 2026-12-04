@@ -752,6 +752,11 @@ impl LiveWorld<'_> {
                     self.sim.clear_status(slot, ObjectStatusType::Repulsor);
                 }
             }
+            C::IndicatorColor(id, color) => {
+                if let Some(slot) = self.slot(id) {
+                    self.sim.set_custom_indicator_color(slot, color);
+                }
+            }
             C::BoobyTrap(template, id) => {
                 let (Some(slot), Some(template)) = (
                     self.slot(id),
@@ -1842,8 +1847,10 @@ impl ScriptWorld for LiveWorld<'_> {
         }
     }
 
-    fn copy_indicator_color(&mut self, _from: ObjectId, _to: ObjectId) {
-        self.missing("Object::setCustomIndicatorColor");
+    fn copy_indicator_color(&mut self, from: ObjectId, to: ObjectId) {
+        if let (Some(from), Some(to)) = (self.slot(from), self.slot(to)) {
+            self.sim.copy_custom_indicator_color(from, to);
+        }
     }
 
     fn destroy_object(&mut self, id: ObjectId) {

@@ -86,7 +86,6 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::NAMED_FLASH_WHITE,
     at::TEAM_FLASH,
     at::OBJECT_CREATE_RADAR_EVENT,
-    at::NAMED_CUSTOM_COLOR,
     at::INGAME_POPUP_MESSAGE,
     at::NAMED_FLASH,
     at::SOUND_PLAY_NAMED,
@@ -945,6 +944,12 @@ impl ScriptEngine {
             }
             at::RADAR_FORCE_ENABLE => {
                 return world.set_player_state(PlayerStateChange::RadarForceOnLocal);
+            }
+            at::NAMED_CUSTOM_COLOR => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::IndicatorColor(unit, second.int_val));
+                }
             }
             at::NAMED_SET_REPULSOR => {
                 if let Some(unit) = self.unit_named(&first) {

@@ -169,10 +169,7 @@ fn load_head(
     x.xfer_real(&mut object.shroud_range)?;
     object.disabled_mask = Default::default();
     object.disabled_mask.xfer_named(x, &DISABLED_TYPE_NAMES)?;
-    // Single use command buttons have no port.
-    let mut single_use: Bool = 0;
-    x.xfer_bool(&mut single_use)?;
-    require(single_use == 0)?;
+    x.xfer_bool(&mut object.single_use_command_used)?;
     for frame in &mut object.disabled_till_frame {
         x.xfer_unsigned_int(frame)?;
     }
@@ -187,12 +184,11 @@ fn load_head(
     crate::player::player::xfer_upgrade_mask(x, &upgrades, &mut object.upgrades_completed)?;
     let mut team_name = String::new();
     x.xfer_ascii_string(&mut team_name)?;
-    let expected = teams.prototype_of(team).map(|p| p.name.clone());
-    require(team_name == expected.unwrap_or_default())?;
-    // Custom indicator colours have no port.
-    let mut color = 0;
-    x.xfer_color(&mut color)?;
-    require(color == 0)?;
+    // A name other than the team's own is kept: `setTemporaryTeam` has no port to make one,
+    // but a save can hold it.
+    let expected = teams.prototype_of(team).map(|p| p.name.clone()).unwrap_or_default();
+    object.original_team_name = (team_name != expected).then_some(team_name);
+    x.xfer_color(&mut object.indicator_color)?;
     x.xfer_coord3d(&mut object.health_box_offset)?;
     let triggers = sim
         .terrain
@@ -756,4 +752,103 @@ pub fn verify_objects(sim: &mut SimContext, env: &ObjectSaveEnv<'_>, loaded: &mu
         }
     }
     loaded.file = file;
+}
+
+#[cfg(test)]
+mod object_field_tests {
+    //! The three fields `Object::xfer` writes that nothing in a skirmish sets: the custom
+    //! indicator colour (`m_indicatorColor`), `m_singleUseCommandUsed` and
+    //! `m_originalTeamName`. A save writes them from the object and a load puts them back.
+
+    use super::*;
+    use zh_common::ini::IniLoadType;
+    use zh_common::math::Region3D;
+    use zh_common::xfer::XferSave;
+
+    use crate::gamelogic::game_engine::GameDataLoader;
+
+    const INI: &str = "Object F_Unit\n  KindOf = INFANTRY\n  Body = ActiveBody B\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n";
+    const YES: Bool = 1;
+
+    fn unit() -> (SimContext, ObjectSlot) {
+        let mut loader = GameDataLoader::new();
+        loader.load_bytes("f.ini", INI.as_bytes(), IniLoadType::Overwrite);
+        assert!(loader.report.failures.is_empty());
+        let mut sim = SimContext::new();
+        sim.rules = loader.rules;
+        sim.init_partition(
+            20.0,
+            Region3D {
+                lo: Coord3D::new(0.0, 0.0, 0.0),
+                hi: Coord3D::new(1000.0, 1000.0, 100.0),
+            },
+        );
+        let template = sim
+            .rules
+            .thing_factory
+            .find_template_id("F_Unit")
+            .expect("template");
+        let slot = sim.spawn_object(template, TeamId(1), Coord3D::new(100.0, 100.0, 0.0), 0.0);
+        (sim, slot)
+    }
+
+    fn head_of(sim: &mut SimContext, slot: ObjectSlot, teams: &TeamFactory) -> Vec<u8> {
+        let drawables = BTreeMap::new();
+        let env = ObjectSaveEnv {
+            teams,
+            named_objects: &[],
+            drawable_ids: &drawables,
+            difficulty_bonus: FALSE,
+        };
+        let saved = save_object(sim, &env, slot).expect("save");
+        let mut out = XferSave::new();
+        out.xfer_user(&mut saved.head.clone()).expect("head");
+        out.into_bytes()
+    }
+
+    #[test]
+    fn indicator_colour_single_use_and_original_team_name_round_trip() {
+        let teams = TeamFactory::new();
+        let (mut sim, slot) = unit();
+        let plain = head_of(&mut sim, slot, &teams);
+        {
+            let o = sim.world.objects.get_mut(slot).expect("object");
+            o.indicator_color = 0x1122_3344;
+            o.single_use_command_used = YES;
+            o.original_team_name = Some("Brainwashed".to_owned());
+        }
+        let saved = head_of(&mut sim, slot, &teams);
+        assert_ne!(plain, saved);
+        // The colour is a little-endian int in the bytes, and the name is a string.
+        assert!(saved.windows(4).any(|w| w == 0x1122_3344_i32.to_le_bytes()));
+        assert!(saved.windows(11).any(|w| w == b"Brainwashed"));
+
+        // Load them into the same object after clearing them: version and id come first.
+        {
+            let o = sim.world.objects.get_mut(slot).expect("object");
+            o.indicator_color = 0;
+            o.single_use_command_used = FALSE;
+            o.original_team_name = None;
+        }
+        let mut x = XferLoad::new(&saved[5..]);
+        load_head(&mut sim, slot, &teams, &mut x).expect("load");
+        let o = sim.world.objects.get(slot).expect("object");
+        assert_eq!(o.indicator_color, 0x1122_3344);
+        assert_eq!(o.single_use_command_used, YES);
+        assert_eq!(o.original_team_name.as_deref(), Some("Brainwashed"));
+        // And they are written back as they were read.
+        assert_eq!(head_of(&mut sim, slot, &teams), saved);
+    }
+
+    #[test]
+    fn a_name_equal_to_the_teams_own_is_not_kept() {
+        let teams = TeamFactory::new();
+        let (mut sim, slot) = unit();
+        let saved = head_of(&mut sim, slot, &teams);
+        load_head(&mut sim, slot, &teams, &mut XferLoad::new(&saved[5..])).expect("load");
+        let o = sim.world.objects.get(slot).expect("object");
+        assert_eq!(o.original_team_name, None);
+        assert_eq!(o.indicator_color, 0);
+        assert_eq!(o.single_use_command_used, FALSE);
+    }
 }

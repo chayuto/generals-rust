@@ -265,10 +265,7 @@ fn kills_and_removals_match_the_reference() {
     // Creating copies an indicator colour, which has no port; the actions under test
     // tally nothing.
     assert!(
-        g.scripts
-            .unported
-            .keys()
-            .all(|&call| call == "Object::setCustomIndicatorColor"),
+        g.scripts.unported.is_empty(),
         "unported: {:?}",
         g.scripts.unported
     );
