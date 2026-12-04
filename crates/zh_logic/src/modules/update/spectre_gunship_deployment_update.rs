@@ -213,6 +213,18 @@ impl SpectreGunshipDeploymentUpdate {
 }
 
 impl SpecialPowerUpdateFacet for SpectreGunshipDeploymentUpdate {
+    /// `SpecialPowerUpdateModule::doesSpecialPowerUpdatePassScienceTest` with this
+    /// module's `getExtraRequiredScience` (`RequiredScience`): the command center has
+    /// one deployment module per gunship level, all on the same special power, and only
+    /// those whose science the owner holds may launch.
+    fn does_pass_science_test(&self, sim: &dyn SimView, ctx: ModuleContext) -> Bool {
+        crate::modules::update::special_power_update_module::does_special_power_update_pass_science_test(
+            sim,
+            ctx.owner_slot,
+            self.data.extra_required_science,
+        )
+    }
+
     fn initiate_intent_to_do_special_power(
         &mut self,
         sim: &mut dyn SimApi,

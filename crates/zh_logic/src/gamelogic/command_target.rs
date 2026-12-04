@@ -29,7 +29,7 @@ use zh_common::io::recorder::{
 };
 use zh_common::math::Coord3D;
 use zh_common::runtime::game_logic_dispatch::{self as dispatcher, CommandTarget};
-use zh_common::types::{Int, NameKeyType, ObjectId, UnsignedShort};
+use zh_common::types::{Bool, Int, NameKeyType, ObjectId, UnsignedShort, FALSE};
 
 pub const MSG_DO_WEAPON: Int = 1037;
 pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
@@ -109,6 +109,43 @@ pub fn select_at_start(squads: &mut BTreeMap<Int, PlayerSquads>, selections: &[(
     for &(player, object) in selections {
         let selection = &mut squads.entry(player).or_default().selection;
         selection.ids.push(object.0 as u32);
+    }
+}
+
+/// The part of `GameLogic::selectObject` the simulation sees. An object that is not
+/// mass-selectable joins no selection; otherwise, for every player the mask names, in
+/// list order, a new group is made holding the object (which leaves the group it was
+/// in), and it becomes that player's selection (`setCurrentlySelectedAIGroup`) or is
+/// added to it (`addAIGroupToCurrentSelection`); then the group is emptied, and so
+/// destroyed. Each player takes a group id.
+pub fn select_object(
+    sim: &mut SimContext,
+    object: ObjectId,
+    create_new: Bool,
+    player_mask: UnsignedShort,
+) {
+    let Some(slot) = sim.find_object(object) else {
+        return;
+    };
+    let mass_selectable = squad::is_selectable(sim, object)
+        && sim.object_is_kind_of(slot, KindOfType::Structure) == 0;
+    if !mass_selectable && create_new == FALSE {
+        return;
+    }
+    for player in 0..MAX_PLAYER_COUNT as Int {
+        if player_mask & (1 << player) == 0 {
+            continue;
+        }
+        let group = ai_group::create_group(sim);
+        ai_group::add(sim, group, object);
+        let members = ai_group::member_ids(sim, group);
+        let selection = &mut sim.world.player_squads.entry(player).or_default().selection;
+        if create_new != FALSE {
+            selection.ids = members.iter().map(|id| id.0 as u32).collect();
+        } else {
+            selection.ids.extend(members.iter().map(|id| id.0 as u32));
+        }
+        ai_group::destroy_group(sim, group);
     }
 }
 

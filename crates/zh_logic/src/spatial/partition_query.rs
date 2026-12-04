@@ -41,7 +41,6 @@
 //! all three components of the vector. The retail build leaves it uninitialized;
 //! under `retail-crc` it is zero here.
 
-use std::collections::BTreeSet;
 
 use zh_common::math::{gm_sqrtf, Coord3D};
 use zh_common::types::{Int, ObjectId, Real};
@@ -251,8 +250,9 @@ impl PartitionGrid {
         }
 
         let mut found_any = false;
-        // The done flags of the C++: each object is considered once.
-        let mut done = BTreeSet::new();
+        // The done flags: each object is considered once, unless a search inside a
+        // filter moves the shared counter on (see `PartitionGrid::iter_flag`).
+        self.iter_flag.set(self.iter_flag.get().wrapping_add(1));
         let mut radius = 0;
         while radius <= max_radius {
             for &(dx, dy) in self.radius_offsets(radius) {
@@ -262,13 +262,19 @@ impl PartitionGrid {
                     continue;
                 };
                 for id in self.cell_objects(cell) {
-                    if Some(id) == center_id || done.contains(&id) {
+                    if Some(id) == center_id {
+                        continue;
+                    }
+                    let Some(entry) = self.entry(id) else {
+                        continue;
+                    };
+                    if entry.done_flag.get() == self.iter_flag.get() {
                         continue;
                     }
                     let Some(other) = lookup(id) else {
                         continue;
                     };
-                    done.insert(id);
+                    entry.done_flag.set(self.iter_flag.get());
                     let (dist_sqr, vec) = measure(rule, &center_pos, center_object, &other);
                     // Strict, and false for NaN.
                     let in_range = dist_sqr < limit_sqr;
