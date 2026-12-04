@@ -133,7 +133,7 @@ fn starting_units_ordered_to_move_get_there() {
     for &(slot, ..) in &orders {
         eprintln!("after one frame: {}", describe(sim, slot));
     }
-    for _ in 0..(900.0_f32.max(reach * 3.0) as u32) {
+    for _ in 0..(900.0_f32.max(reach * 3.0) as u32) { // determinism-ok: test stand-in; a literal bound, no NaN
         run_frame(sim, &mut NoFrameSeams);
     }
 

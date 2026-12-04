@@ -372,8 +372,8 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                     position: [p.x, p.y],
                     yaw,
                     size: [
-                        (g.get_major_radius() * 2.2).max(8.0),
-                        (g.get_minor_radius() * 2.2).max(8.0),
+                        (g.get_major_radius() * 2.2).max(8.0), // determinism-ok: client drawing, not logic; a literal bound
+                        (g.get_minor_radius() * 2.2).max(8.0), // determinism-ok: client drawing, not logic; a literal bound
                     ],
                     texture: "shadow.tga".into(),
                     kind: DecalKind::Multiplicative,
@@ -394,13 +394,13 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
         }
         if drawn.is_empty() {
             let g = &rec.geometry;
-            let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0));
+            let (major, minor) = (g.get_major_radius().max(3.0), g.get_minor_radius().max(3.0)); // determinism-ok: client drawing, not logic; a literal bound
             out.boxes.push(FrameBox {
                 center: [p.x, p.y, p.z],
                 size: [
                     major * 2.0,
                     minor * 2.0,
-                    g.get_max_height_above_position().max(6.0),
+                    g.get_max_height_above_position().max(6.0), // determinism-ok: client drawing, not logic; a literal bound
                 ],
                 yaw,
                 color: [0.6, 0.6, 0.6],
