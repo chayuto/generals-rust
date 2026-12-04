@@ -69,6 +69,8 @@ pub struct MapScene {
     pub cell_tiles: Vec<i16>,
     pub cell_dims: (i32, i32, i32),
     read: FileReader,
+    /// The client INI's water tables the scene was built with, for [`MapScene::rebuilt`].
+    water: WaterRules,
     textures: BTreeMap<TextureKey, Image>,
     /// Textures that could not be read, so they are not asked for again.
     missing: BTreeSet<TextureKey>,
@@ -167,9 +169,16 @@ impl MapScene {
             atlas,
             layers,
             read,
+            water: water.clone(),
             textures: BTreeMap::new(),
             missing: BTreeSet::new(),
         })
+    }
+
+    /// The scene of another map (or of the same map again) with this scene's file reader and
+    /// water tables: a loaded game's terrain.
+    pub fn rebuilt(&self, map_bytes: &[u8], rules: &RulesRegistry) -> Result<Self, String> {
+        Self::build(map_bytes, Arc::clone(&self.read), rules, &self.water)
     }
 
     /// Loads the texture a model names (`Art\Textures` as a TGA or a DDS), recoloured by the house

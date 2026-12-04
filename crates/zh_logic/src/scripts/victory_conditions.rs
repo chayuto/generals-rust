@@ -20,7 +20,7 @@ use crate::arena::ObjectSlot;
 use crate::economy::MAX_PLAYER_COUNT;
 use crate::modules::contain::open_contain::kill_object;
 use crate::player::seams::PlayerIndex;
-use crate::player::team::TeamFactory;
+use crate::player::team::{flush_pending_team_member_moves, TeamFactory};
 use crate::rules::combat_types::{DamageType, DeathType};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::player_template::PlayerTemplateStore;
@@ -217,6 +217,81 @@ pub fn kill_player(
     }
 }
 
+/// `ScriptActions::doSetObjectTeam` through `Object::setTeam`: a dead player's team is
+/// redirected to the neutral default team.
+fn set_object_team(sim: &mut SimContext, teams: &mut TeamFactory, id: ObjectId, team: TeamId) {
+    let Some(slot) = sim.find_object(id) else {
+        return;
+    };
+    let mut team = team;
+    if SimView::player_is_active(sim, team) == FALSE {
+        let neutral = SimView::neutral_team_id(sim);
+        team = SimView::player_default_team(sim, neutral);
+    }
+    sim.set_object_team_same_player(slot, team);
+    sim.update_upgrade_modules(slot);
+    flush_pending_team_member_moves(sim, teams);
+}
+
+/// `Player::transferAssetsFromThat`: everything of `from` but its beacons goes to the
+/// default team of `to`, with the money.
+pub fn transfer_player_assets(
+    sim: &mut SimContext,
+    teams: &mut TeamFactory,
+    templates: &PlayerTemplateStore,
+    to: PlayerIndex,
+    from: PlayerIndex,
+) {
+    let Some(default_team) = sim.world.players.player(to).and_then(|p| p.default_team) else {
+        return;
+    };
+    let beacon = beacon_template_name(sim, templates, from);
+    let mut moving = Vec::new();
+    {
+        let factory = &sim.rules.thing_factory;
+        let beacon = beacon
+            .as_deref()
+            .and_then(|name| factory.find_template_final(name));
+        // Beacons stay, the rest is moved after the walk over the teams.
+        for team in player_teams(sim, teams, from) {
+            for &slot in members(sim, team) {
+                let Some(o) = sim.world.objects.get(slot) else {
+                    continue;
+                };
+                let is_beacon = o
+                    .thing
+                    .template_override()
+                    .get_final(factory)
+                    .zip(beacon)
+                    .is_some_and(|(own, b)| own.is_equivalent_to(b) != FALSE);
+                if !is_beacon {
+                    moving.push(o.id);
+                }
+            }
+        }
+    }
+    for id in moving {
+        set_object_team(sim, teams, id, default_team);
+    }
+    let money = sim.money_of(from);
+    sim.withdraw_from_player(from, money);
+    sim.deposit_to_player(to, money, FALSE);
+}
+
+/// `Player::getPlayerTemplate()->getBeaconTemplate()`.
+pub fn beacon_template_name(
+    sim: &SimContext,
+    templates: &PlayerTemplateStore,
+    player: PlayerIndex,
+) -> Option<String> {
+    sim.world
+        .players
+        .player(player)
+        .and_then(|p| p.template_name_key)
+        .and_then(|key| templates.find_player_template(key, &sim.rules.name_keys))
+        .map(|t| t.beacon_template().to_owned())
+}
+
 /// `VictoryConditions`.
 #[derive(Debug, Clone)]
 pub struct VictoryConditions {
@@ -274,7 +349,7 @@ impl VictoryConditions {
 }
 
 /// `areAllies`: allied both ways, and not the same player.
-fn are_allies(sim: &SimContext, a: PlayerIndex, b: PlayerIndex) -> bool {
+pub(crate) fn are_allies(sim: &SimContext, a: PlayerIndex, b: PlayerIndex) -> bool {
     let players = &sim.world.players;
     let allied = |from: PlayerIndex, to: PlayerIndex| {
         players.player(from).is_some_and(|p| {

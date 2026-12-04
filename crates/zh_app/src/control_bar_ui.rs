@@ -205,6 +205,8 @@ pub struct ControlBarUi {
     pub multiplayer: bool,
     /// The beacon's text entry is shown and has the keyboard.
     pub(crate) beacon_editing: bool,
+    /// The beacon whose caption the entry was filled with.
+    pub(crate) beacon_drawable: Option<zh_common::types::DrawableId>,
     /// Where a click made the view look (the idle worker button).
     pub pending_look_at: Option<zh_common::math::Coord3D>,
     /// The observer bar's state (`ControlBarObserver.cpp`).
@@ -355,6 +357,7 @@ impl ControlBarUi {
             gen: Default::default(),
             multiplayer: false,
             beacon_editing: false,
+            beacon_drawable: None,
             observer: Default::default(),
             frame_ratio: 1.0,
             win_tips: BTreeMap::new(),
@@ -375,6 +378,67 @@ impl ControlBarUi {
         self.text.language = language;
         self.text.header_templates = headers;
         let _ = self.rebuild(self.size.0, self.size.1);
+        self
+    }
+
+    /// `InGameUI::message` of a label of the string table, with the one name it takes (the
+    /// player of `GUI:BeaconPlaced`) filled in.
+    pub fn in_game_message(&mut self, label: &str, name: Option<&str>, frame: u32) {
+        let text = match name {
+            Some(n) => self.text.text.format_one(label, "%ls", n),
+            None => self.text.text.fetch(label),
+        };
+        self.in_game_ui.message(&text, frame);
+    }
+
+    /// The named timer part of the in game UI for one frame: the scripts' timer actions since the
+    /// last call (`addNamedTimer` with `TheGameText->fetch` of the label, `removeNamedTimer`,
+    /// `showNamedTimerDisplay`), then each line from its counter (`counter` is
+    /// `ScriptEngine::getCounter(name)->value`, 0 for a counter that does not exist).
+    pub fn run_named_timers(
+        &mut self,
+        commands: Vec<crate::script_ui::TimerCommand>,
+        logic_frame: u32,
+        counter: &dyn Fn(&str) -> i32,
+    ) {
+        use crate::script_ui::TimerCommand;
+        for command in commands {
+            match command {
+                TimerCommand::Add {
+                    name,
+                    label,
+                    countdown,
+                } => {
+                    let text = self.text.text.fetch(&label);
+                    self.in_game_ui.add_named_timer(&name, &text, countdown);
+                }
+                TimerCommand::Remove(name) => self.in_game_ui.remove_named_timer(&name),
+                TimerCommand::Show(show) => self.in_game_ui.show_named_timer_display(show),
+            }
+        }
+        self.in_game_ui.update_named_timers(logic_frame, counter);
+    }
+
+    /// The `InGameUI` INI block's named timer values (position, flash, fonts), when the block was
+    /// read.
+    pub fn with_in_game_ui_ini(mut self, ini: &zh_assets::client_ini::InGameUi) -> Self {
+        let c = &mut self.in_game_ui.config;
+        if !ini.named_timer_normal_font.is_empty() {
+            c.named_timer_position = (ini.named_timer_position.x, ini.named_timer_position.y);
+            c.named_timer_flash_duration = ini.named_timer_flash_duration;
+            c.named_timer_flash_color = ini.named_timer_flash_color;
+            c.named_timer_normal_color = ini.named_timer_normal_color;
+            c.named_timer_normal_font = (
+                ini.named_timer_normal_font.clone(),
+                ini.named_timer_normal_point_size,
+                ini.named_timer_normal_bold,
+            );
+            c.named_timer_ready_font = (
+                ini.named_timer_ready_font.clone(),
+                ini.named_timer_ready_point_size,
+                ini.named_timer_ready_bold,
+            );
+        }
         self
     }
 
@@ -700,10 +764,14 @@ impl ControlBarUi {
         for win in [w.beacon_edit, w.beacon_label, w.beacon_clear] {
             self.show(win, editing);
         }
-        if editing != self.beacon_editing {
+        // `populateBeacon` runs for each beacon selected: the entry starts with its caption.
+        let beacon = self.bar.current_drawable.filter(|_| editing);
+        if editing != self.beacon_editing || beacon != self.beacon_drawable {
             self.beacon_editing = editing;
+            self.beacon_drawable = beacon;
             if let Some(entry) = w.beacon_edit.filter(|_| editing) {
-                self.mgr.text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, "");
+                let text = self.bar.beacon.text.clone();
+                self.mgr.text_entry_set_text(&mut zh_client_core::gadget::NoHost, entry, &text);
                 self.mgr.win_set_focus(Some(entry), &mut |_, _, _| true);
             }
         }

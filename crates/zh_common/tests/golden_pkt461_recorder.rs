@@ -376,8 +376,7 @@ fn fnv(s: &str) -> u64 {
 }
 
 fn replay_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    let dir = PathBuf::from(home).join("Library/Application Support/GeneralsX/GeneralsZH/Replays");
+    let dir = zh_common::install_dirs::user_dir().join("Replays");
     dir.is_dir().then_some(dir)
 }
 
@@ -388,7 +387,7 @@ fn local_replays_match_the_reference() {
     assert_eq!(rows.len(), 6);
     let baseline = include_str!("../../../docs/baselines/replay_crc.json");
     let Some(dir) = replay_dir() else {
-        eprintln!("skipped: no local replays");
+        zh_common::retail_skip!("no local replays");
         return;
     };
     let mut totals: BTreeMap<i32, usize> = BTreeMap::new();
@@ -396,7 +395,7 @@ fn local_replays_match_the_reference() {
     for row in rows {
         let name = get_str(row, "file").unwrap();
         let Ok(data) = std::fs::read(dir.join(name)) else {
-            eprintln!("skipped: {name} is missing");
+            zh_common::retail_skip!("{name} is missing");
             continue;
         };
         let mut reader = ReplayReader::open(&data, &rules).expect(name);

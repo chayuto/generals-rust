@@ -7,13 +7,11 @@ use zh_common::io::{BigFileSystem, FileInfo};
 
 /// The installed game, or `None` (the tests then skip).
 pub fn retail_root() -> Option<PathBuf> {
-    let root = std::env::var_os("CNC_GENERALS_ZH_PATH")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join("Games/generalszh")))?;
+    let root = zh_common::install_dirs::game_dir();
     if root.join("W3DZH.big").is_file() {
         Some(root)
     } else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         None
     }
 }

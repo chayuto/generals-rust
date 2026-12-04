@@ -53,7 +53,7 @@ fn picture(p: &mut Program, what: &str) {
 #[test]
 fn the_menus_lead_to_a_skirmish_with_the_chosen_slots_and_back() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();
@@ -202,7 +202,7 @@ fn the_menus_lead_to_a_skirmish_with_the_chosen_slots_and_back() {
 #[test]
 fn the_options_menu_edits_and_saves_the_options_file() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     // The options go to a scratch user directory, not the player's.
@@ -231,7 +231,7 @@ fn the_options_menu_edits_and_saves_the_options_file() {
 #[test]
 fn a_shell_window_shows_its_tooltip_after_the_mouse_rests_on_it() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();

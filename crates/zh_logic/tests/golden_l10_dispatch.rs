@@ -128,7 +128,7 @@ impl Run {
                 .world
                 .players
                 .player(player)
-                .is_some_and(|p| p.logical_retaliation_mode);
+                .is_some_and(|p| p.logical_retaliation_mode == TRUE);
             let money = self.sim.player_money(TEAMS[player as usize]);
             s += &format!(" p={},{money}", u8::from(mode));
         }
@@ -184,7 +184,7 @@ impl Run {
                 } else {
                     PlayerType::Computer
                 };
-                player.logical_retaliation_mode = n(2) != 0;
+                player.logical_retaliation_mode = u8::from(n(2) != 0);
                 continue;
             }
             let template = sim

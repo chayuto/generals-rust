@@ -549,6 +549,8 @@ impl StealthUpdate {
             sim.clear_status(owner, ObjectStatusType::Disguised);
             sim.clear_model_condition_state(owner, ModelConditionFlagType::Disguised);
         }
+        // The radar takes the color the object now shows.
+        sim.radar_readd_object(owner);
         self.xfer_restore_disguise = FALSE;
     }
 

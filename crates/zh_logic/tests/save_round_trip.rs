@@ -281,7 +281,7 @@ fn round_trip(fs: &BigFileSystem, case: &Case, frames: &[u32], dirs: (&str, &str
         game.session.step().expect("step");
     });
     if ran.is_none() {
-        eprintln!("{}: skipped, no replay", case.name);
+        zh_common::retail_skip!("{}: no replay", case.name);
         return failures;
     }
     // The game that is saved on the way: saving must not change it.

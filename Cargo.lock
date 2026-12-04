@@ -2506,3 +2506,6 @@ dependencies = [
 [[package]]
 name = "zh_video"
 version = "0.1.0"
+dependencies = [
+ "zh_common",
+]

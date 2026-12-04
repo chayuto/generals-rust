@@ -268,6 +268,8 @@ pub struct CbObject {
     pub veterancy: Int,
     /// The player's beacon template is this object's template.
     pub is_beacon: bool,
+    /// `getDrawable()->getCaptionText()`: a beacon's text.
+    pub caption: String,
     /// `getObjectExitInterface()->getRallyPoint()`.
     pub has_exit_interface: bool,
     pub rally_point: Option<Coord3D>,
@@ -535,9 +537,11 @@ pub struct Parents {
 }
 
 /// What the beacon context shows (`populateBeacon`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BeaconPanel {
     pub shown: bool,
+    /// The caption the text entry is filled with (`GadgetTextEntrySetText`).
+    pub text: String,
 }
 
 /// `ControlBar`: the state of the command bar.
@@ -763,6 +767,7 @@ impl ControlBar {
                 if let Some(obj) = obj_id.and_then(|o| host.object(o)) {
                     self.portrait = Some(obj.id);
                     self.beacon.shown = obj.locally_controlled;
+                    self.beacon.text = obj.caption.clone();
                 }
                 self.context = context;
                 return;

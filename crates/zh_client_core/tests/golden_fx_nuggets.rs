@@ -21,12 +21,9 @@ use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/FxNuggets.json");
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
@@ -114,7 +111,7 @@ fn digest_frame(f: &mut Fnv, mgr: &ParticleSystemManager, system_state: bool) ->
 #[test]
 fn fx_list_particle_and_scorch_nuggets_match_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

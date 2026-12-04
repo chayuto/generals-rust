@@ -189,11 +189,11 @@ fn start() -> Option<TestApp> {
 
 fn start_sized(width: i32, height: i32, draw: bool) -> Option<TestApp> {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return None;
     };
     let Some(setup) = setup_from_replay(&retail) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return None;
     };
     let mut app = retail.start_skirmish(&setup, width, height, draw).unwrap();

@@ -11,7 +11,7 @@ use zh_logic::modules::module::ModuleType;
 #[test]
 fn the_retail_templates_list_these_modules_without_a_port() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let loader = retail.loader();

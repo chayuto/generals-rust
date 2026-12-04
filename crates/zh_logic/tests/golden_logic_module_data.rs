@@ -248,12 +248,9 @@ fn nugget_name_key(loader: &mut GameDataLoader, name: &str) -> zh_common::types:
 }
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
@@ -263,7 +260,7 @@ fn game_dir() -> Option<String> {
 #[test]
 fn retail_module_data_matches_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

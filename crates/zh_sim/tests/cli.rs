@@ -49,12 +49,11 @@ fn an_absent_game_is_a_failure_to_run() {
 }
 
 fn installed() -> bool {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    Path::new(&game).join("INIZH.big").is_file()
-        && Path::new(&user).join("Replays").join(REPLAY).is_file()
+    zh_common::install_dirs::is_game_dir(&zh_common::install_dirs::game_dir())
+        && zh_common::install_dirs::user_dir()
+            .join("Replays")
+            .join(REPLAY)
+            .is_file()
 }
 
 /// The `crc` line the reference's totals at `frame` give (`GameCrc.json`: game,
@@ -79,7 +78,7 @@ fn reference_line(frame: u32) -> String {
 #[test]
 fn a_replay_prints_checkpoints_and_never_passes_off_unported_code() {
     if !installed() {
-        eprintln!("skipped: the game or {REPLAY} is not installed");
+        zh_common::retail_skip!("the game or {REPLAY} is not installed");
         return;
     }
     let words = [

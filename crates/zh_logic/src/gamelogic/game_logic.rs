@@ -2005,6 +2005,8 @@ pub fn start_new_game_observed(
     // `ThePartitionManager->init` and `TheTerrainLogic->newMap`.
     let extent = terrain.extent();
     let cell = sim.rules.global_data.partition_cell_size;
+    // `Radar::newMap`'s sample size, which the events' radar places use.
+    sim.world.radar.configure_extent(&extent);
     terrain.new_map();
     waypoints = waypoint_list(&terrain);
     let pathfind_extent = terrain.maximum_pathfind_extent();

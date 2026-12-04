@@ -5,9 +5,10 @@ a replay or a map first hits it.
 
 `python3 scripts/unported_inventory.py --check` fails when a marker under `crates/*/src`
 is missing from the index at the end, or is listed and gone. After adding, rewording or
-removing a marker run `--write` and give each `unclassified` line a class: `state` (the
-logic CRC or a save holds the effect), `client` or `not-needed` (compiled out, a test
-stand-in, a stale or descriptive remark). `--check` rejects any other class.
+removing a marker run `--write` and give each `unclassified` line a class: `state/<reach>`
+(the logic CRC or a save holds the effect; the reach is described under "Reach of the
+game-state markers"), `client` or `not-needed` (compiled out, a test stand-in, a stale or
+descriptive remark). `--check` rejects any other class.
 
 `--check` also reads the ranked table. A row that does not start with "Ported" or "Partly ported"
 says something is not ported, and the check fails when a module that row names in backticks is
@@ -26,7 +27,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 |---|---|---|---|
 | 1 | Ported (`sell_list.rs`, the replays, and `golden_script_team_transfer.rs` for the sale a skirmish computer player makes of a faction building it captures): selling a structure, the sell list and its save bytes, `PLAYER_SELL_EVERYTHING`. Not exercised: production refunds, containers, parked units, mines, a saved game with a sale under way | `BuildAssistant::sellObject`, `Object::onCapture` | captures by computer players |
 | 2 | Ported: the behaviours that had module data only | `AssaultTransportAIUpdate` is ported (`assault_transport_ai_update.rs`; `assault_transport_sim.rs` holds the assault, a wounded member called back in and the module's save; not exercised: an attack move, a `retail-crc` build, a vector from the reference, the Troop Crawler's retail data). `MobMemberSlavedUpdate` is ported (unit tests in the module; the Angry Mob games of `gen_games.py`; its `DEBUG_ASSERTCRASH` and colour tint are left out). `DeployStyleAIUpdate` is ported (`golden_s18_deploy_style.rs`); its saved module loads (no saved file with a deployer has checked it); not exercised by its vectors: the sounds, the drawable frame of manual animations, a `retail-crc` build, a deployer under construction, the Nuke Cannon's own retail data | Troop Crawler, Angry Mob |
-| 3 | Ported (`chinook_ai_update.rs`, `chinook_drop_sim.rs`): the Chinook combat drop. The ropes hang from the `RopeStart` and `RopeEnd` bones of the pristine state, the rappellers go down them one by one and the state saves the ropes with their drawable ids (the client's, `ClientSink::on_rope_create`; 0 headless, which a load reads as no drawable). Without the bones the drop fails on entering, as the reference does headless. Not exercised: a vector from the reference, retail art, a bridge under the ropes, a `retail-crc` build (the door is reserved there). A Chinook heals at an airfield and takes off when whole (`getPP`, `setAirfieldForHealing`, `chinook_airfield_heal_sim.rs`; not exercised: the rally point, a sold airfield) | `ChinookCombatDropState`. The rappel state it orders is ported (`rappel.rs`, `golden_s11_container_states.rs`); the score and experience for the enemies killed inside (`scoreTheKill`) are ported (`rappel_kill_scoring_sim.rs`; the vectors' sides are not playable, so nothing held it); not exercised: bridges, stealthed enemies inside, garrison and tunnel targets, loading a save. Get-repaired needs no state: no machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`, and the order docks (`privateGetRepaired`; jets and Chinooks have their own). Guard-retaliate is ported (`S18_RetaliateStates.json`); its enter and hijack paths still reach the seams. Killing loaded holders is held by the rappel and wreck scenes (a rider thrown out of a dead transport now ignores it as an obstacle) | Chinook drops |
+| 3 | Ported (`chinook_ai_update.rs`, `chinook_drop_sim.rs`): the Chinook combat drop. The ropes hang from the `RopeStart` and `RopeEnd` bones of the pristine state, the rappellers go down them one by one and the state saves the ropes with their drawable ids (the client's, `ClientSink::on_rope_create`; 0 headless, which a load reads as no drawable). Without the bones the drop fails on entering, as the reference does headless. Not exercised: a vector from the reference, retail art, a bridge under the ropes, a `retail-crc` build (the door is reserved there). A Chinook heals at an airfield and takes off when whole (`getPP`, `setAirfieldForHealing`, `chinook_airfield_heal_sim.rs`; not exercised: the rally point, a sold airfield) | `ChinookCombatDropState`. The rappel state it orders is ported (`rappel.rs`, `golden_s11_container_states.rs`); the score and experience for the enemies killed inside (`scoreTheKill`) are ported (`rappel_kill_scoring_sim.rs`; the vectors' sides are not playable, so nothing held it); not exercised: bridges, stealthed enemies inside, garrison and tunnel targets, loading a save. Get-repaired needs no state: no machine defines `AI_GET_REPAIRED` or `AI_COMBATDROP`, and the order docks (`privateGetRepaired`; jets and Chinooks have their own). Guard-retaliate is ported (`S18_RetaliateStates.json`); its enter and hijack paths, and the guard's, run the ported enter state (`hijack_guard_sim.rs`). Killing loaded holders is held by the rappel and wreck scenes (a rider thrown out of a dead transport now ignores it as an obstacle) | Chinook drops |
 | 4 | Ported (`golden_script_reinforce.rs`): reinforcements by script. Not exercised by its vectors: sloped ground, team create actions, a rider the parachute refuses, anything after the frame of the action (the flight, the drop, the unloading) | `ScriptActions::doCreateReinforcements` | `CREATE_REINFORCEMENT_TEAM` 842 |
 | 5 | Ported: attack priority set on a team | `AIUpdateInterface::setAttackInfo` reaches every AI, the `AssaultTransport` and `Wander` classes included, which are ported (`assault_transport_sim.rs` gives both a set and reads it back through their targeting; the script action's own path is `golden_script_world.rs`). `RailedTransport` and `DeployStyle` take it too (`golden_s18_deploy_style.rs` holds the saved name and the targets that follow). The missing call left in `script_world.rs` is for an AI slot whose module is not an `AIUpdateInterface`, which no module is | `TEAM_APPLY_ATTACK_PRIORITY_SET` 744 |
 | 6 | Ported (`golden_script_kill.rs`): removing and killing by script. Not exercised by its vectors: a default team emptying its containers, beacons | `Team::deleteTeam`, `Team::killTeam`, `Object::kill` | `TEAM_DELETE` 697, `NAMED_KILL` 335, `TEAM_KILL` 26 |
@@ -34,7 +35,7 @@ Ranked by likely effect on a skirmish or campaign game. Uses are retail script u
 | 8 | Ported (`golden_script_team_transfer.rs`): giving a team to another player. Not exercised by its vectors: shroud, containers that kick riders out on capture, a team transferred in a game built with `retail-crc` | `doTransferTeamToPlayer`, `Object::onCapture` | `TEAM_TRANSFER_TO_PLAYER` 201 |
 | 9 | Partly ported (`golden_script_relations.rs`): the seven override relation actions, and `Object`, `Team` and `Player::getRelationship` reading the overrides. The science actions `PLAYER_SCIENCE_AVAILABILITY` and `PLAYER_PURCHASE_SCIENCE` are ported too (`golden_script_science.rs`); a science name no code has used is skipped here, where the reference keeps a key for it. Which `getRelationship` is asked by the stealth filter (targeting and the command button hunt, disguise included) and the booby trap is held by `golden_relation_filters.rs`. `canGarrison` and `canPlayerGarrison` ask the player about the target's own team (`golden_garrison_relations.rs`; no game code calls them yet). `TransportContain::onCapture` reads the old player's entry for the new player's default team and then its player entries, as the reference does (read, no vector). The other calls found in the packets ask at the same level here. Left: the other places that read `m_playerRelations` directly (`SimWorld::player_relation`), which do not see `Player::setTeamRelationship`, and the calls in reference files that have no packet (not checked). Not exercised by its vectors: an undetected defector, a saved game with overrides | `Player::setTeamRelationship`, `Team::setOverride*` | 179, 116, 66, 65 |
 | 10 | Ported (`golden_script_shroud.rs`): the eight script reveal and shroud actions. Not done: in a `retail-crc` build a reveal or shroud of a waypoint for the human players is counted as missing, because the reference ANDs an uninitialised player mask. Not exercised by its vectors: objects looking on the same cells, a saved game; the per-object shroud status is not invalidated when a cell changes (see `partition_shroud.rs`) | `ScriptActions::doRevealMap*`, `doShroudMap*`, `ScriptEngine::doNamedMapReveal` | `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` 159, `MAP_REVEAL_ALL_PERM` 100 |
-| 11 | Ported (`golden_player_update.rs`, `golden_player_holdings.rs`): `Player::update` (the end of a power sabotage, the academy statistics poll, the local player's retaliation mode message, the income bucket) and `onPowerBrownOutChange` (radar and `POWERED` objects). Left: the academy records of a unit entering a tunnel network, a garrisoned building, a guard order, salvage, a sniped vehicle, a mine laid and the selection and control group messages (found by searching the port for their callers), and the dozer command set's supply center cost; the statistics are neither saved nor in a CRC, only the advice after a game reads them. Not exercised by its vectors: an academy record of a mine or a sniped vehicle, a game without a replay | `AcademyStats::record*`, `findDozerCommandSet` | the advice screen only |
+| 11 | Ported (`golden_player_update.rs`, `golden_player_holdings.rs`): `Player::update` (the end of a power sabotage, the academy statistics poll, the local player's retaliation mode message, the income bucket) and `onPowerBrownOutChange` (radar and `POWERED` objects). The academy records of a unit entering a tunnel network and of a structure a dozer finishes are ported (`academy_records_sim.rs`). Left: the academy records of a garrisoned building, a guard order, salvage, a sniped vehicle, a mine laid and the selection and control group messages (found by searching the port for their callers), and the dozer command set's supply center cost; the statistics are neither saved nor in a CRC, only the advice after a game reads them. Not exercised by its vectors: an academy record of a mine or a sniped vehicle, a game without a replay | `AcademyStats::record*`, `findDozerCommandSet` | the advice screen only |
 | 12 | Ported: the other module data only behaviours | `WanderAIUpdate` and `AnimationSteeringUpdate` are ported (the generated games; `assault_transport_sim.rs` for the wanderer's attack priority set), as is `WaveGuideUpdate` (`wave_guide_sim.rs`). `RailedTransportAIUpdate` and `RailedTransportDockUpdate` are ported (unit tests in the modules; `canDockAt` takes vehicles and infantry at the dock). Not exercised: a full run on retail art, the unload walk to the `DOCKWAITING07` bone (skipped where the art has none; the reference moves to an uninitialised point), and a saved game with a train | particular maps and models |
 | 13 | Smaller script stubs. Ported: `aiGuardPosition` of a named unit or one that guards for a count of frames (`object_ai_guard_here`), `createCraterInTerrain` and the pathfind map entry of a blast crater a script places (`place_object`), `Player::createAi`, `deleteAi`, `AIPlayer::setAIDifficulty` for a script that makes a player a computer player (the frame runs its `update`), `setReceivingDifficultyBonus` (`doEnableOrDisableObjectDifficultyBonuses`), `setCustomIndicatorColor` (`NAMED_CUSTOM_COLOR` 491, and the colour a transferred name carries; `script_custom_color.rs`), `TEAM_FACE_NAMED`, `UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE`, `RESUME_SUPPLY_TRUCKING`, `DELETE_ALL_UNMANNED`, `SET_CAVE_INDEX` and `TEAM_AFFECT_OBJECT_PANEL_FLAGS` (`golden_script_kill.rs` holds the face and unmanned guards; no vector covers the others: the reference harness never ran them). Left: `WATER_CHANGE_HEIGHT_OVER_TIME` (4; `TerrainLogic::changeWaterHeightOverTime` is ported but the frame loop never runs the terrain's update, so the water would not move), the interface-only `HIDE_COUNTER`, `HIDE_COUNTDOWN_TIMER`, `CAMEO_FLASH`, `TEAM_FLASH_WHITE`, `SET_INFANTRY_LIGHTING_OVERRIDE`, and `SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL` | campaign maps |
 | 14 | Ported (`load_logic.rs` unit test `object_field_tests`): what `Object::xfer` saves of these: `m_indicatorColor`, `m_singleUseCommandUsed` (nothing in the reference sets it) and `m_originalTeamName` (kept as an override only when a save names a team other than the object's own; `setTemporaryTeam`, the brainwash of `PropagandaCenterBehavior`, has no port, so no game makes one). Not exercised: a saved game from the reference with a coloured object or a brainwashed unit; the client does not read the colour yet | saved games |
@@ -84,6 +85,74 @@ ported: the singleton teams of `PlayerList::newGame` queue their script and the 
 runs it before `ScriptEngine::newMap`, as the reference does; teams that the map's
 objects make run theirs after the objects are placed (the reference runs them as each is
 made). Not exercised: what the script of `MD_GLA05` does before the map has objects.
+
+## Reach of the game-state markers
+
+Stage 1 asks that every `state` marker be ported or shown out of reach of every generated
+game, with the campaign-only ones named. Each `state` marker of the index carries its reach:
+`state/skirmish` (a computer or human player can reach it in a skirmish or generated game),
+`state/campaign` (only a campaign map's scripts or objects reach it) or `state/out-of-reach`
+(compiled out, unused by the retail data, or a path no game takes). `--check` rejects a bare
+`state` and holds every such marker to one row below, with the same reach. Evidence: the C++
+callers, the retail INI, the maps of MapsZH.big and the two .scb files of Data/Scripts.
+
+Count (2026-12-05): 7 skirmish, 12 campaign, 23 out of reach. The skirmish rows left are all the
+save and load work. The four rows that were not: bridge repair by a dozer is out of reach in the
+reference itself (`ActionManager::canRepairObject` refuses a `BRIDGE` and a `BRIDGE_TOWER`, "repairing
+bridges is cut", and `privateRepair` and the bored dozer's search are the only ways into a repair
+task; `dozer_build_sim.rs`); the radar events the logic raises are ported (`SimApi::radar_event`,
+`sim/radar_objects.rs`, `radar_events_sim.rs`: under attack, infiltration by 11 callers, construction,
+upgrade, overcharge, stealth discovered and neutralized, battle plan, the unit-lost jump event, and the
+three radar script actions; the messages, sounds and EVA lines of them are the client's; the beacon
+placement that makes an information event is not ported with the beacon); `UNIT_HEALTH` on an object
+with no body module is false, as in the reference (`script_unit_health_sim.rs`); and a destroyed
+team's remaining members are given no team by the frame (`detach_destroyed_team_members`).
+
+| File | Marker | Reach | Why |
+|---|---|---|---|
+| `xfer/game_state.rs` | `comment: A challenge campaign` | campaign | Only a Generals Challenge game (the `GC_*` maps) is a challenge campaign. |
+| `xfer/game_state_map.rs` | `comment: A skirmish game's` | skirmish | A skirmish save. Owned by the save and load work. |
+| `xfer/game_state_map.rs` | `comment: Not ported: what loading then does` | skirmish | Loading a skirmish save. Owned by the save and load work. |
+| `ai/ai_guard_retaliate.rs` | `comment: Not ported: what `loadPostProcess`` | skirmish | Loading a save. Owned by the save and load work. |
+| `ai/ai_tn_guard.rs` | `comment: Not ported: what `loadPostProcess`` | skirmish | Loading a save. Owned by the save and load work. |
+| `ai/ai_player.rs` | `call: ScriptEngine::runObjectScript` | out-of-reach | Only the start-of-game placement of a slot runs without the script engine, and a skirmish build list (`AIData.ini`) names no script; campaign build lists run with it. |
+| `ai/ai_skirmish_player.rs` | `call: aiResumeConstruction without resident AI` | out-of-reach | Every AI module is an `AiUpdate`, the only one with an `ai_slot`; the caller runs in the player update, outside any module dispatch. |
+| `gamelogic/game_logic.rs` | `call: ScriptEngine::runScript` | out-of-reach | The start world only creates teams; team scripts run from the team updates of a frame. |
+| `gamelogic/game_logic.rs` | `call: team generic script` | out-of-reach | Generic scripts run through `GameScripts::update_generic_scripts`, not this host. |
+| `gamelogic/load_game.rs` | `comment: The mission number` | campaign | A campaign save. |
+| `gamelogic/load_logic.rs` | `comment: A name other than` | out-of-reach | `setTemporaryTeam` has one caller, `PropagandaCenterBehavior`, which no retail INI lists. |
+| `gamelogic/load_logic.rs` | `string: no port` | out-of-reach | As above: `setTemporaryTeam`. |
+| `gamelogic/save_logic.rs` | `comment: The reference keeps both override maps` | campaign | Only scripts set the overrides: `TECHTREE_MODIFY_BUILDABILITY_OBJECT` (MD_CHI03) and `COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE` / `COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT` (campaign maps only, none in SkirmishScripts.scb or MultiplayerScripts.scb). |
+| `gamelogic/save_object.rs` | `comment: A module that has no port` | skirmish | Every retail module has a port (`retail_module_usage`); a module that cannot save is reachable in a skirmish save. Owned by the save and load work. |
+| `gamelogic/save_object.rs` | `comment: The class has no port` | out-of-reach | Every retail behavior module has a create function (`retail_module_usage`). |
+| `gamelogic/save_object.rs` | `comment: `m_originalTeamName`` | out-of-reach | As above: `setTemporaryTeam`. |
+| `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches are` | campaign | `AmericaAircraftCarrier` only, placed on MD_USA02 (and its intros) and MD_GLA03 (and its cine and end maps); also the Hovercraft test map, which has no start waypoints. |
+| `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches of` | campaign | As above. |
+| `modules/behavior/neuton_blast_behavior.rs` | `comment: Not modelled` | out-of-reach | No retail INI lists `NeutonBlastBehavior`. |
+| `modules/update/deliver_payload_ai_update.rs` | `comment: Not ported: the delivery decal` | skirmish | The decal, sound and FX are the client's; loading a save is left. Owned by the save and load work. |
+| `modules/update/hack_internet_ai_update.rs` | `comment: Finding the waypoint again` | skirmish | Loading a save. Owned by the save and load work. |
+| `modules/update/particle_uplink_cannon_update.rs` | `comment: Not ported: a launch along a waypoint path` | campaign | `NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` (19 uses: MD_GLA03, MD_GLA03_END, GC_SuperWeaponsGeneral, GC_LaserGeneral). |
+| `player/build_assistant.rs` | `call: Player::onUnitCreated in buildObjectNow` | out-of-reach | All 192 retail `DOZER_CONSTRUCT` buttons build a `STRUCTURE`, and the AI builds structures. |
+| `player/build_assistant.rs` | `call: aiIdle without resident AI` | out-of-reach | As for `aiResumeConstruction`: every AI module is resident outside a dispatch. |
+| `player/build_assistant.rs` | `call: aiMoveToPositionEvenIfSleeping without resident AI` | out-of-reach | As above. |
+| `player/build_assistant.rs` | `call: buildObjectNow by a builder that is not a dozer` | campaign | `Object::doCommandButtonAtPosition` with a construct button on a non-dozer: only the `*_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT` script actions, on campaign maps. |
+| `player/build_assistant.rs` | `comment: Not ported: building along a line` | campaign | Line building: no retail command set lists a `LINEBUILD` template. A non-dozer constructor: as above. |
+| `scripts/script_engine.rs` | `comment: (The reference also cancels` | campaign | `PLAYER_TRANSFER_OWNERSHIP_PLAYER` (12 uses: MD_USA05, MD_USA06_INTRO, MD_GLA01, MD_GLA05 and its intro and end). |
+| `scripts/script_world.rs` | `call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player` | campaign | A campaign map's computer player; skirmish players take the ported path. |
+| `scripts/script_world.rs` | `call: AIPlayer::newMap` | out-of-reach | Nothing calls `Player::new_map`; `AIPlayer::newMap` is ported in `ai_player.rs`. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
+| `scripts/script_world.rs` | `call: AcademyStats::recordIncome` | out-of-reach | Reached from `Player::init` and `initFromDict` only, which run on the start world. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
+| `scripts/script_world.rs` | `call: Player::initFromDict` | out-of-reach | `initFromDict` runs on the start world. `FramePlayers` stands in for the `PlayerWorld` here, and the operations it hosts (the script actions of `with_players`, the AI team queue, a save) never call this. |
+| `scripts/script_world.rs` | `call: Player::onPowerBrownOutChange` | out-of-reach | Only `PlayerList::update` on a `PlayerWorld` calls it, and the frame uses `update_players` with `FrameSeams::power_brown_out_change`. |
+| `scripts/script_world.rs` | `call: ScriptEngine::runScript` | out-of-reach | Team scripts run from the team states, which only the script host updates, with its script list. |
+| `scripts/script_world.rs` | `call: completed waypoint of another AI module` | out-of-reach | Every AI module is an `AiUpdate`. |
+| `scripts/script_world.rs` | `call: team generic script` | out-of-reach | Generic scripts run through `GameScripts::update_generic_scripts`, not this host. |
+| `scripts/script_world.rs` | `call: team generic script` | out-of-reach | As above. |
+| `scripts/script_world.rs` | `call: team generic script` | out-of-reach | As above. |
+| `scripts/script_world.rs` | `comment: Campaigns are not ported` | campaign | Only a campaign is a challenge campaign (`GC_*`). |
+| `sim/mod.rs` | `comment: `Object::setTeam` writes` | out-of-reach | As above: `setTemporaryTeam`. |
+| `sim/radar_objects.rs` | `comment: Not ported: the re-adds of a map boundary change` | campaign | The boundary change (`MAP_SWITCH_BORDER`) and script colors (`NAMED_CUSTOM_COLOR`) are campaign scripts. The events the logic raises are ported (`radar_events_sim.rs`). |
+| `spatial/partition_grid.rs` | `comment: Not ported: threat and value maps` | out-of-reach | The maps are read by `SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE` alone, which no retail map or script file uses; ghost objects are the client's; cached heights hold no state. |
+
 
 ## What the check cannot see
 
@@ -255,12 +324,12 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_common/src/xfer/game_state.rs`
 
-- state: comment: A challenge campaign also stores its `SkirmishGameInfo`, which has no port: that is an error.
+- state/campaign: comment: A challenge campaign also stores its `SkirmishGameInfo`, which has no port: that is an error.
 
 ### `crates/zh_common/src/xfer/game_state_map.rs`
 
-- state: comment: A skirmish game's `SkirmishGameInfo` has no port.
-- state: comment: Not ported: what loading then does with them (unpacking the map into the save folder and starting a game on it), and the `SkirmishGameInfo` that follo
+- state/skirmish: comment: A skirmish game's `SkirmishGameInfo` has no port.
+- state/skirmish: comment: Not ported: what loading then does with them (unpacking the map into the save folder and starting a game on it), and the `SkirmishGameInfo` that follo
 
 ### `crates/zh_ffi/src/default_production_exit.rs`
 
@@ -288,21 +357,17 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - not-needed: comment: Not ported: `groupGoProne` (no such AI command here), `groupSetEmoticon` (client), and the surrender orders (not compiled in the reference).
 - not-needed: comment: The resident AI module; `None` for a module stand-in.
 
-### `crates/zh_logic/src/ai/ai_guard.rs`
-
-- state: comment: Not ported: a guard that enters what it finds (`EnterGuard`, `HijackGuard`) never finds anything, because its filters are the action manager's, and it
-
 ### `crates/zh_logic/src/ai/ai_guard_retaliate.rs`
 
-- state: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
+- state/skirmish: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
 
 ### `crates/zh_logic/src/ai/ai_player.rs`
 
-- state: call: ScriptEngine::runObjectScript
+- state/out-of-reach: call: ScriptEngine::runObjectScript
 
 ### `crates/zh_logic/src/ai/ai_skirmish_player.rs`
 
-- state: call: aiResumeConstruction without resident AI
+- state/out-of-reach: call: aiResumeConstruction without resident AI
 
 ### `crates/zh_logic/src/ai/ai_states/movement.rs`
 
@@ -318,7 +383,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/ai/ai_tn_guard.rs`
 
-- state: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
+- state/skirmish: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
 
 ### `crates/zh_logic/src/ai/command_button_order.rs`
 
@@ -368,10 +433,10 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/gamelogic/game_logic.rs`
 
-- state: call: ScriptEngine::runScript
+- state/out-of-reach: call: ScriptEngine::runScript
 - not-needed: call: bridge model not supplied
 - not-needed: call: mobile starting unit without AI
-- state: call: team generic script
+- state/out-of-reach: call: team generic script
 - not-needed: comment: Calls into code that is not ported, by name.
 - not-needed: comment: Everything the start left out, by reason.
 - not-needed: comment: The terrain, whose waypoints stand in for `TheMapCache` too.
@@ -379,13 +444,13 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/gamelogic/load_game.rs`
 
-- state: comment: The mission number has no port.
+- state/campaign: comment: The mission number has no port.
 - client: string: client state, not ported
 
 ### `crates/zh_logic/src/gamelogic/load_logic.rs`
 
-- state: comment: A name other than the team's own is kept: `setTemporaryTeam` has no port to make one, but a save can hold it.
-- state: string: no port
+- state/out-of-reach: comment: A name other than the team's own is kept: `setTemporaryTeam` has no port to make one, but a save can hold it.
+- state/out-of-reach: string: no port
 
 ### `crates/zh_logic/src/gamelogic/save_game.rs`
 
@@ -393,13 +458,13 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/gamelogic/save_logic.rs`
 
-- state: comment: The reference keeps both override maps in hash maps, whose order for more than one entry is not ported, and the names of control bar overrides are not
+- state/campaign: comment: The reference keeps both override maps in hash maps, whose order for more than one entry is not ported, and the names of control bar overrides are not
 
 ### `crates/zh_logic/src/gamelogic/save_object.rs`
 
-- state: comment: A module that has no port, or cannot save, is listed with its error: an object with one is not written at all.
-- state: comment: The class has no port.
-- state: comment: `m_originalTeamName`: the name of the team the object is on, unless a save said otherwise (`setTemporaryTeam` has no port).
+- state/skirmish: comment: A module that has no port, or cannot save, is listed with its error: an object with one is not written at all.
+- state/out-of-reach: comment: The class has no port.
+- state/out-of-reach: comment: `m_originalTeamName`: the name of the team the object is on, unless a save said otherwise (`setTemporaryTeam` has no port).
 
 ### `crates/zh_logic/src/gamelogic/session.rs`
 
@@ -421,8 +486,8 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/behavior/flight_deck_behavior.rs`
 
-- state: comment: The healing, parking cleanup, replacement and launches are not ported.
-- state: comment: The healing, parking cleanup, replacement and launches of `update` are not ported.
+- state/campaign: comment: The healing, parking cleanup, replacement and launches are not ported.
+- state/campaign: comment: The healing, parking cleanup, replacement and launches of `update` are not ported.
 
 ### `crates/zh_logic/src/modules/behavior/jet_slow_death_behavior.rs`
 
@@ -430,11 +495,11 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/behavior/neuton_blast_behavior.rs`
 
-- state: comment: Not modelled: the off-map scan filter and the client terrain decal.
+- state/out-of-reach: comment: Not modelled: the off-map scan filter and the client terrain decal.
 
 ### `crates/zh_logic/src/modules/behavior/overcharge_behavior.rs`
 
-- client: comment: Not modelled: the "overcharge exhausted" message and radar event shown to the local player.
+- client: comment: Not modelled: the "overcharge exhausted" message shown to the local player (its radar event is raised, see `tests/radar_events_sim.rs`).
 
 ### `crates/zh_logic/src/modules/behavior/poisoned_behavior.rs`
 
@@ -462,7 +527,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/contain/tunnel_contain.rs`
 
-- state: comment: Not modelled: `Object::setSafeOcclusionFrame` (client occlusion) and the academy count of units that entered a tunnel network.
+- client: comment: Not modelled: `Object::setSafeOcclusionFrame` (client occlusion).
 - not-needed: comment: `healObjects` runs once per tunnel per update, as the reference builds it (`PRESERVE_TUNNEL_HEAL_STACKING`), so `updateFullHealTime` is compiled out a
 
 ### `crates/zh_logic/src/modules/module.rs`
@@ -501,7 +566,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/deliver_payload_ai_update.rs`
 
-- state: comment: Not ported: the delivery decal, the dive sound and `StrafeWeaponFX`, and loading a save.
+- state/skirmish: comment: Not ported: the delivery decal, the dive sound and `StrafeWeaponFX`, and loading a save.
 
 ### `crates/zh_logic/src/modules/update/deploy_style_ai_update.rs`
 
@@ -513,7 +578,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/dozer_ai_update.rs`
 
-- state: comment: Not here: the repair of bridges (`canRepairObject` refuses a bridge and its towers), loading a save, building sounds, the idle worker list, messages,
+- client: comment: Not here: loading a save, building sounds, the idle worker list, messages.
 - not-needed: comment: The order to start building (`DozerAIInterface::construct`) is not here: its caller creates the building and hands it to [`new_task`].
 
 ### `crates/zh_logic/src/modules/update/emp_update.rs`
@@ -530,7 +595,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/hack_internet_ai_update.rs`
 
-- state: comment: Finding the waypoint again has no port.
+- state/skirmish: comment: Finding the waypoint again has no port.
 - client: comment: Left out: the sounds, the animation durations and the floating cash text.
 
 ### `crates/zh_logic/src/modules/update/helicopter_slow_death_update.rs`
@@ -569,7 +634,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/particle_uplink_cannon_update.rs`
 
-- state: comment: Not ported: a launch along a waypoint path (the facet passes no waypoint), and so the waypoint advance of the beam; the client bone positions of the c
+- state/campaign: comment: Not ported: a launch along a waypoint path (the facet passes no waypoint), and so the waypoint advance of the beam; the client bone positions of the c
 
 ### `crates/zh_logic/src/modules/update/physics_update.rs`
 
@@ -581,7 +646,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/modules/update/stealth_detector_update.rs`
 
-- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: the radar events, messages, EVA and sounds on a discovery, the
+- client: comment: Left out because they are client only and reach neither saved state nor the logic PRNG: the messages, EVA and sounds on a discovery (its radar events
 
 ### `crates/zh_logic/src/modules/update/stealth_update.rs`
 
@@ -619,7 +684,6 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 - not-needed: comment: The cell a unit with this footprint stands in at `pos`.
 - not-needed: comment: The walk never stops early, so the cells can be listed first; who stands in each is read when its turn comes.
-- state: comment: `Pathfinder::checkPathCost`, a search of its own that is not ported (S5): the cost of a path from a group's destination to a candidate cell.
 - not-needed: comment: `adjustToPossibleDestination`: moves `dest` to a free cell in the zone the unit stands in.
 
 ### `crates/zh_logic/src/pathfinder/ai_pathfind/queries.rs`
@@ -633,22 +697,14 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/player/build_assistant.rs`
 
-- state: call: Player::onUnitCreated in buildObjectNow
-- state: call: aiIdle without resident AI
-- state: call: aiMoveToPositionEvenIfSleeping without resident AI
-- state: call: buildObjectNow by a builder that is not a dozer
+- state/out-of-reach: call: Player::onUnitCreated in buildObjectNow
+- state/out-of-reach: call: aiIdle without resident AI
+- state/out-of-reach: call: aiMoveToPositionEvenIfSleeping without resident AI
+- state/campaign: call: buildObjectNow by a builder that is not a dozer
 - not-needed: comment: A stand-in terrain without a map has no place to judge.
 - not-needed: comment: Calls into code that is not ported, by name.
-- state: comment: Not ported: building along a line, a constructor that is not a dozer.
+- state/campaign: comment: Not ported: building along a line, a constructor that is not a dozer.
 - client: comment: The client's faction bibs are left out.
-
-### `crates/zh_logic/src/player/player.rs`
-
-- state: comment: Pruning of dead ones is `findBestSupplyWarehouse`, which is not ported.
-
-### `crates/zh_logic/src/player/player_snapshots.rs`
-
-- state: comment: `onUpgradeRemoved` is not ported.
 
 ### `crates/zh_logic/src/scripts/script_actions.rs`
 
@@ -666,7 +722,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/scripts/script_engine.rs`
 
-- state: comment: (The reference also cancels the upgrades `from` has in production that `to` has already; that is not ported.)
+- state/campaign: comment: (The reference also cancels the upgrades `from` has in production that `to` has already; that is not ported.)
 - not-needed: comment: A condition or action that is not ported is not answered here: it goes to [`ScriptWorld::unported_condition`] or [`ScriptWorld::unported_action`] and
 - not-needed: comment: Action type to the times it went to the host as unported.
 - not-needed: comment: Condition type to the times it went to the host as unported.
@@ -684,23 +740,21 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/scripts/script_world.rs`
 
-- state: call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player
-- state: call: AIPlayer::newMap
+- state/campaign: call: AIPlayer::buildSpecificAIBuilding of a non-skirmish player
+- state/out-of-reach: call: AIPlayer::newMap
 - not-needed: call: AIUpdateInterface::setAttackInfo
 - not-needed: call: AIUpdateInterface::setAttackInfo
-- state: call: AcademyStats::recordIncome
-- state: call: BodyModule::getInitialHealth
-- state: call: Object::setTeam
-- state: call: Player::initFromDict
-- state: call: Player::onPowerBrownOutChange
-- state: call: ScriptEngine::runScript
-- state: call: completed waypoint of another AI module
+- state/out-of-reach: call: AcademyStats::recordIncome
+- state/out-of-reach: call: Player::initFromDict
+- state/out-of-reach: call: Player::onPowerBrownOutChange
+- state/out-of-reach: call: ScriptEngine::runScript
+- state/out-of-reach: call: completed waypoint of another AI module
 - not-needed: call: getHumanPlayerMask of a retail build
-- state: call: team generic script
-- state: call: team generic script
-- state: call: team generic script
+- state/out-of-reach: call: team generic script
+- state/out-of-reach: call: team generic script
+- state/out-of-reach: call: team generic script
 - not-needed: comment: Anything the adapter cannot do is counted by name in [`GameScripts::unported`].
-- state: comment: Campaigns are not ported; the games here are skirmish and multiplayer.
+- state/campaign: comment: Campaigns are not ported; the games here are skirmish and multiplayer.
 - not-needed: comment: Conditions and actions the engine does not port are counted by the engine (`ScriptEngine::unported_conditions` and `unported_actions`); an unported co
 - not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
 - not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
@@ -710,13 +764,13 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 - not-needed: comment: A player whose default team is the one that moved gets a stand-in for the call.
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
 - client: comment: The level gain animation is left out.
-- state: comment: `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of `PropagandaCenterBehavior`, which has no port) does not, so `Non
+- state/out-of-reach: comment: `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of `PropagandaCenterBehavior`, which has no port) does not, so `Non
 - not-needed: comment: `false`, and nothing done, for an object with a stand-in record in place of an AI module.
 - not-needed: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
 
 ### `crates/zh_logic/src/sim/radar_objects.rs`
 
-- state: comment: Not ported: the re-adds of a car bomb conversion, a disguise and a map boundary change, a script's own indicator color, and the events the simulation
+- state/campaign: comment: Not ported: the re-adds of a map boundary change and a script's own indicator color.
 
 ### `crates/zh_logic/src/sim/script_queries.rs`
 
@@ -725,7 +779,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/spatial/partition_grid.rs`
 
-- state: comment: Not ported: threat and value maps, ghost objects, cached terrain heights.
+- state/out-of-reach: comment: Not ported: threat and value maps, ghost objects, cached terrain heights.
 
 ### `crates/zh_logic/src/spatial/partition_query.rs`
 
@@ -733,7 +787,7 @@ made). Not exercised: what the script of `MD_GLA05` does before the map has obje
 
 ### `crates/zh_logic/src/spatial/partition_shroud.rs`
 
-- state: comment: Not ported: the display and radar updates, and invalidating the per-object shroud status when a cell changes (stage 4c).
+- client: comment: Not ported: the display and radar updates, which are the client's.
 - not-needed: comment: Who is in a mask is the caller's business (`Object::look` and friends, not ported).
 
 ### `crates/zh_net/src/disconnect_manager.rs`

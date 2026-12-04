@@ -80,11 +80,11 @@ fn temp_user_dir(tag: &str) -> std::path::PathBuf {
 #[test]
 fn a_game_is_saved_from_the_quit_menu_and_loaded_from_the_main_menu() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(replay) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let setup = setup_from_replay(&retail, &replay);
@@ -178,7 +178,7 @@ fn a_game_is_saved_from_the_quit_menu_and_loaded_from_the_main_menu() {
 #[test]
 fn the_load_screen_deletes_a_save_after_asking() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let dir = temp_user_dir("delete");
@@ -220,11 +220,11 @@ fn list_saves_count(dir: &std::path::Path) -> usize {
 #[test]
 fn the_replay_screen_lists_the_replays_and_plays_the_chosen_one() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(replay) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let dir = temp_user_dir("replay");
@@ -263,11 +263,11 @@ fn the_replay_screen_lists_the_replays_and_plays_the_chosen_one() {
 #[test]
 fn the_replay_screen_deletes_and_copies_through_the_message_box() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(replay) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let dir = temp_user_dir("replay_box");
@@ -337,7 +337,7 @@ fn menu_pixels(p: &mut Program, renderer: &zh_render::Renderer) -> Vec<u8> {
 #[test]
 fn the_shell_map_runs_and_draws_behind_the_main_menu() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();
@@ -389,7 +389,7 @@ fn the_shell_map_runs_and_draws_behind_the_main_menu() {
 #[test]
 fn the_selected_row_of_the_load_list_is_highlighted() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Some(renderer) = zh_render::Renderer::new() else {
@@ -434,11 +434,11 @@ fn the_selected_row_of_the_load_list_is_highlighted() {
 #[test]
 fn a_replay_of_another_version_asks_before_it_plays() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(mut replay) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     // The header's version number (1.0) followed by this recording's executable and INI CRCs.
@@ -485,11 +485,11 @@ fn a_replay_of_another_version_asks_before_it_plays() {
 #[test]
 fn the_restart_button_of_a_network_game_surrenders_after_asking() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let Ok(replay) = retail.replay_bytes(REPLAY) else {
-        eprintln!("skipped: no replay {REPLAY}");
+        zh_common::retail_skip!("no replay {REPLAY}");
         return;
     };
     let setup = setup_from_replay(&retail, &replay);

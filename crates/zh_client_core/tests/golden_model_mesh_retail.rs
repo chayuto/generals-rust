@@ -23,12 +23,9 @@ use zh_logic::rules::model_state::ModelConditionFlags;
 const JSON: &str = include_str!("../../../docs/golden_vectors/ModelMesh.json");
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
@@ -38,7 +35,7 @@ fn game_dir() -> Option<String> {
 #[test]
 fn every_retail_default_model_has_the_reference_mesh_data() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = Rc::new(mount_game_archives(&OsDiskFileHost, &dir));

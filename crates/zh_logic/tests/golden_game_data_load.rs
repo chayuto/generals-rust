@@ -29,12 +29,9 @@ const VECTORS: &str = include_str!("../../../docs/golden_vectors/GameDataLoad.js
 const MATCHING: &str = include_str!("../../../docs/golden_vectors/GameDataLoad_status.txt");
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
@@ -572,7 +569,7 @@ fn digests(lines: &[String]) -> BTreeMap<(String, String), (u32, u64)> {
 #[test]
 fn retail_rule_data_matches_the_reference() {
     let Some(dir) = game_dir() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);

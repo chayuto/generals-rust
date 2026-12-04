@@ -85,15 +85,15 @@ pub const CLIENT_VISUAL_ACTIONS: &[Int] = &[
     at::MAP_SWITCH_BORDER,
     at::NAMED_FLASH_WHITE,
     at::TEAM_FLASH,
-    at::OBJECT_CREATE_RADAR_EVENT,
     at::INGAME_POPUP_MESSAGE,
     at::NAMED_FLASH,
     at::SOUND_PLAY_NAMED,
-    at::RADAR_CREATE_EVENT,
-    at::TEAM_CREATE_RADAR_EVENT,
     at::RADAR_ENABLE,
     at::DISPLAY_COUNTDOWN_TIMER,
     at::DISPLAY_COUNTER,
+    at::HIDE_COUNTDOWN_TIMER,
+    at::HIDE_COUNTER,
+    at::ENABLE_COUNTDOWN_TIMER_DISPLAY,
     at::COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
 ];
 
@@ -392,6 +392,9 @@ pub const PORTED_ACTIONS: &[Int] = &[
     at::RADAR_ENABLE,
     at::DISPLAY_COUNTDOWN_TIMER,
     at::DISPLAY_COUNTER,
+    at::HIDE_COUNTDOWN_TIMER,
+    at::HIDE_COUNTER,
+    at::ENABLE_COUNTDOWN_TIMER_DISPLAY,
     at::COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
     at::ENABLE_SCORING,
     at::DISABLE_SCORING,
@@ -946,6 +949,25 @@ impl ScriptEngine {
                     return world.set_player_state(PlayerStateChange::SkillPointsModifier(
                         p, modifier,
                     ));
+                }
+            }
+            // `Radar::createEvent`: the event list is saved, so it is the simulation's.
+            at::RADAR_CREATE_EVENT => {
+                return world.change_state(ScriptStateChange::RadarEventAt(
+                    parm(&a.parms, 0).get_coord3d(),
+                    second.int_val,
+                ));
+            }
+            at::OBJECT_CREATE_RADAR_EVENT => {
+                if let Some(unit) = self.unit_named(&first) {
+                    return world
+                        .change_state(ScriptStateChange::RadarEventAtUnit(unit, second.int_val));
+                }
+            }
+            at::TEAM_CREATE_RADAR_EVENT => {
+                if let Some(team) = self.team_named(world, &first) {
+                    return world
+                        .change_state(ScriptStateChange::RadarEventAtTeam(team, second.int_val));
                 }
             }
             at::RADAR_FORCE_ENABLE => {

@@ -187,8 +187,8 @@ fn decode_movie(path: &Path, tables: &Arc<Tables>, dump: Option<&Path>) -> Repor
 
 #[test]
 fn every_retail_movie_decodes_without_error() {
-    let Some(dir) = zh_video::retail_dir() else {
-        eprintln!("no retail data: skipped");
+    let Some(dir) = zh_common::install_dirs::retail_data_dir() else {
+        zh_common::retail_skip!("no retail data");
         return;
     };
     let tables = match Tables::load(&dir) {
@@ -239,7 +239,10 @@ fn every_retail_movie_decodes_without_error() {
 
 #[test]
 fn the_player_seeks_and_plays_in_step_with_its_clock() {
-    let Some(dir) = zh_video::retail_dir() else { return };
+    let Some(dir) = zh_common::install_dirs::retail_data_dir() else {
+        zh_common::retail_skip!("no retail data");
+        return;
+    };
     let tables = Arc::new(Tables::load(&dir).expect("tables"));
     let path = dir.join("Data/Movies/VS_small.bik");
     if !path.is_file() {

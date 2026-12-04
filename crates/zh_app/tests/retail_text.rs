@@ -64,12 +64,12 @@ fn a_menu_screens_labels_are_resolved_measured_and_drawn() {
         return;
     }
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let read = retail.file_reader();
     let Some(bytes) = read(SCREEN) else {
-        eprintln!("skipped: no {SCREEN}");
+        zh_common::retail_skip!("no {SCREEN}");
         return;
     };
     let file = wnd::parse(&bytes).expect("the screen parses");

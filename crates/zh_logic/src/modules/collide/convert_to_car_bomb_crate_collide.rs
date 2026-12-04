@@ -180,6 +180,7 @@ impl CrateCollideImpl for ConvertToCarBombCrateCollide {
         sim.set_shroud_clearing_range(other, crate_shroud);
         let crate_vet = sim.object_veterancy_level(ctx.owner_slot);
         sim.set_veterancy_level(other, crate_vet, FALSE, TRUE);
+        sim.radar_readd_object(other);
         TRUE
     }
 

@@ -6,7 +6,7 @@
 //! Golden test: `crates/zh_logic/tests/golden_pkt341_350_309_support.rs`.
 //!
 //! Client work is not emitted: unpack/pack/idle/announcement sounds, the message label,
-//! the radar event and the drawable's animation loop duration. `createVisionObject` has
+//! and the drawable's animation loop duration (the radar event is raised). `createVisionObject` has
 //! no caller in the reference (its only call is commented out), so it is not ported.
 //! Turret orders go to `AIUpdateInterface` through [`AiUpdateFacet`].
 //!
@@ -26,7 +26,8 @@ use crate::rules::combat_types::WeaponSetType;
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::{KindOfMaskType, KindOfType, KINDOF_NAMES};
 use crate::rules::model_state::ModelConditionFlagType;
-use crate::sim::{SimApi, SimView};
+use crate::player::radar::RadarEventType;
+use crate::sim::{RadarEventCall, SimApi, SimView};
 use std::any::Any;
 use zh_common::ini::{IniError, IniReader};
 use zh_common::math::Coord3D;
@@ -502,6 +503,19 @@ impl BattlePlanUpdate {
                 }
             }
             TransitionStatus::Unpacking | TransitionStatus::Packing => {
+                if new_status == TransitionStatus::Unpacking {
+                    // A radar blip of the plan change in the owner's color.
+                    if let Some((pos, team)) = sim
+                        .object(owner)
+                        .map(|o| (*o.thing.get_position(), o.team_id))
+                    {
+                        sim.radar_event(RadarEventCall::CreatePlayer {
+                            team,
+                            pos,
+                            kind: RadarEventType::BattlePlan,
+                        });
+                    }
+                }
                 if new_status == TransitionStatus::Packing {
                     self.set_battle_plan(sim, owner, BattlePlanStatus::None);
                 }

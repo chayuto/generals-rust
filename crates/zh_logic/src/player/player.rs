@@ -57,6 +57,8 @@ pub struct SpecialPowerReadyTimer {
 pub struct Player {
     pub index: PlayerIndex,
     pub template_name_key: Option<NameKeyType>,
+    /// `getPlayerTemplate()->getBeaconTemplate()`; empty without a template.
+    pub beacon_template: String,
     pub display_name: Vec<u16>,
     pub name: String,
     pub name_key: NameKeyType,
@@ -91,8 +93,8 @@ pub struct Player {
     pub ai: Option<AiKind>,
     /// `m_resourceGatheringManager` and `m_tunnelSystem` exist.
     pub has_economy_trackers: bool,
-    /// `ResourceGatheringManager::m_supplyWarehouses`. Pruning of dead ones is
-    /// `findBestSupplyWarehouse`, which is not ported.
+    /// `ResourceGatheringManager::m_supplyWarehouses`. Dead ones are pruned by
+    /// `findBestSupplyWarehouse` (`resource_gathering_manager.rs`).
     pub supply_warehouses: Vec<ObjectId>,
     /// `ResourceGatheringManager::m_supplyCenters`.
     pub supply_centers: Vec<ObjectId>,
@@ -126,7 +128,9 @@ pub struct Player {
     /// `m_battlePlanBonuses` and the three plan counts.
     pub battle_plans: PlayerBattlePlans,
     pub units_should_hunt: bool,
-    pub logical_retaliation_mode: bool,
+    /// `m_logicalRetaliationModeEnabled`, the byte the message stored: an integer
+    /// argument read as `boolean` can leave a 2 here, which no reader takes as on.
+    pub logical_retaliation_mode: Bool,
 }
 
 /// Money income reaches the academy statistics of the player the money names.
@@ -313,6 +317,7 @@ impl Player {
         Self {
             index,
             template_name_key: None,
+            beacon_template: String::new(),
             display_name: Vec::new(),
             name: String::new(),
             name_key: NameKeyType::default(),
@@ -370,7 +375,7 @@ impl Player {
             squads: PlayerSquads::default(),
             battle_plans: PlayerBattlePlans::default(),
             units_should_hunt: false,
-            logical_retaliation_mode: false,
+            logical_retaliation_mode: FALSE,
         }
     }
 
@@ -453,6 +458,7 @@ impl Player {
         }
         self.score_keeper.reset(self.index);
         self.template_name_key = template.map(PlayerTemplate::name_key);
+        self.beacon_template = template.map_or_else(String::new, |t| t.beacon_template().to_owned());
         self.playable_side = template.is_some_and(|t| t.is_playable_side() != FALSE);
 
         self.reset_rank(template, env);
@@ -475,7 +481,7 @@ impl Player {
             neutral_player_vehicles_sniped: 0,
         });
         env.world.academy_init(self.index);
-        self.logical_retaliation_mode = false;
+        self.logical_retaliation_mode = FALSE;
     }
 
     /// `resetRank` and `resetSciences`.

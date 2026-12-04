@@ -1313,6 +1313,10 @@ fn script_engine_matches_the_reference() {
         // Client only (a movie): `client_and_object_actions_of_the_first_frames`.
         at::MOVIE_PLAY_FULLSCREEN,
         at::MOVIE_PLAY_RADAR,
+        // Radar events of the saved list: `radar_events_sim.rs`.
+        at::RADAR_CREATE_EVENT,
+        at::OBJECT_CREATE_RADAR_EVENT,
+        at::TEAM_CREATE_RADAR_EVENT,
         // Not in the recordings; the generated games of `gen_games.py` run it.
         at::TEAM_WANDER,
         at::TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT,
@@ -1535,7 +1539,7 @@ fn every_type_is_ported_or_reaches_the_host() {
         }
     }
     assert_eq!(PORTED_CONDITIONS.len(), 94);
-    assert_eq!(PORTED_ACTIONS.len(), 285);
+    assert_eq!(PORTED_ACTIONS.len(), 288);
     let distinct: BTreeSet<Int> = PORTED_ACTIONS.iter().copied().collect();
     assert_eq!(distinct.len(), PORTED_ACTIONS.len());
     // None of the ported ones goes to the host.
@@ -2265,4 +2269,36 @@ fn client_actions_go_to_the_client() {
             ScriptUiCommand::Action(at::DISABLE_INPUT, Vec::new()),
         ]
     );
+}
+
+#[test]
+fn named_timer_actions_go_to_the_client_with_their_parameters() {
+    // `doDisplayCountdownTimer`, `doDisplayCounter`, `doHideCountdownTimer`, `doHideCounter` and
+    // the two display switches: the name and the text label go out as given, none is unported.
+    let mut world = small_world();
+    let mut engine = ScriptEngine::new();
+    let named = |name: &str, label: &str| {
+        let mut p = vec![Parameter::new(ParameterType::Script, 0); 2];
+        p[0].string_val = name.to_owned();
+        p[1].string_val = label.to_owned();
+        p
+    };
+    let one = |name: &str| named(name, "")[..1].to_vec();
+    let sent = [
+        (at::DISPLAY_COUNTDOWN_TIMER, named("Wave", "SCRIPT:Wave")),
+        (at::DISPLAY_COUNTER, named("Kills", "SCRIPT:Kills")),
+        (at::HIDE_COUNTDOWN_TIMER, one("Wave")),
+        (at::HIDE_COUNTER, one("Kills")),
+        (at::DISABLE_COUNTDOWN_TIMER_DISPLAY, Vec::new()),
+        (at::ENABLE_COUNTDOWN_TIMER_DISPLAY, Vec::new()),
+    ];
+    for (kind, parms) in &sent {
+        engine.execute_action(&mut world, &mut action(*kind, parms.clone()));
+    }
+    assert_eq!(world.unported, 0);
+    let want: Vec<_> = sent
+        .into_iter()
+        .map(|(k, p)| ScriptUiCommand::Action(k, p))
+        .collect();
+    assert_eq!(world.ui, want);
 }

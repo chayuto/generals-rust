@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -52,8 +53,14 @@ class GenEngineSimTest(unittest.TestCase):
         with self.assertRaises(gen.GenError):
             gen.methods("    fn has_default(&self) -> Int {\n        0\n    }\n")
 
-    def test_committed_file_is_current(self) -> None:
+    def test_live_traits_render_and_wired_methods_exist(self) -> None:
         self.assertEqual(gen.main(["--check"]), 0)
+
+    def test_out_writes_the_rendered_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "engine_sim_generated.rs"
+            self.assertEqual(gen.main(["--out", str(out)]), 0)
+            self.assertIn("impl SimApi for EngineSim", out.read_text())
 
 
 if __name__ == "__main__":

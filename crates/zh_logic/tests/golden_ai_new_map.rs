@@ -514,7 +514,7 @@ fn retail_map_setup_matches_the_reference() {
         let values = words(line);
         if current.as_ref().is_none_or(|c| c.0 != name) {
             let Some(rows) = start(name, options.get(name).map(String::as_str)) else {
-                eprintln!("skipped: the game or {name} is not installed");
+                zh_common::retail_skip!("the game or {name} is not installed");
                 continue;
             };
             current = Some((name, rows));

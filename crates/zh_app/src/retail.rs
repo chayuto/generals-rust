@@ -1,8 +1,8 @@
 //! Starting a game over the installed retail files: from a replay or from a skirmish setup.
 //!
 //! The installed game is read in place (`ZH_DIR`, default `~/Games/generalszh`; `ZH_USER_DIR`,
-//! default `~/Library/Application Support/GeneralsX/GeneralsZH`), as `zh-sim` and the render
-//! example read it. Nothing from it is written anywhere.
+//! default `~/Library/Application Support/GeneralsX/GeneralsZH` on macOS), found by
+//! `zh_common::install_dirs` as `zh-sim` and the render example find it. Nothing from it is written anywhere.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +22,9 @@ use zh_logic::gamelogic::session::GameSession;
 use zh_logic::gamelogic::start_files::{load_model_bones, start_parms};
 use zh_logic::sim::SimContext;
 
+/// What a retail test does when the game is not installed: skip, or fail under `ZH_REQUIRE_RETAIL=1`.
+pub use zh_common::retail_gate::require_or_skip;
+
 use crate::app::{App, Models, SessionLogic};
 use crate::render::{FileReader, MapScene};
 use crate::skirmish::SkirmishSetup;
@@ -40,12 +43,11 @@ pub struct Retail {
 
 /// `(game directory, user data directory)` when the game is installed there.
 pub fn install_dirs() -> Option<(String, String)> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    (Path::new(&game).join("INIZH.big").is_file() && Path::new(&user).is_dir())
-        .then_some((game, user))
+    let (game, user) = zh_common::install_dirs::installed_dirs()?;
+    Some((
+        game.to_string_lossy().into_owned(),
+        user.to_string_lossy().into_owned(),
+    ))
 }
 
 /// What the client reads from the INI files before the game takes the loader.
@@ -60,6 +62,7 @@ struct ClientData {
     schemes: std::collections::BTreeMap<String, zh_assets::client_ini::ui::ControlBarScheme>,
     language: zh_assets::client_ini::game::GlobalLanguage,
     headers: std::collections::BTreeMap<String, zh_assets::client_ini::ui::HeaderTemplate>,
+    in_game_ui: zh_assets::client_ini::InGameUi,
     /// What the control bar reads of each player template.
     templates_info: Vec<(String, crate::bar_host::TemplateInfo)>,
     audio: crate::sound::AudioData,
@@ -93,6 +96,7 @@ impl ClientData {
             schemes: loader.stores.client.ui.control_bar_schemes.clone(),
             language: loader.stores.client.language.clone(),
             headers: loader.stores.client.ui.header_templates.clone(),
+            in_game_ui: loader.stores.client.in_game_ui.clone(),
             templates_info: (0..loader.stores.player_templates.player_template_count())
                 .filter_map(|i| loader.stores.player_templates.get_nth_player_template(i))
                 .map(|t| {
@@ -235,6 +239,7 @@ impl Retail {
         .map(|bar| {
             bar.with_art(art, data.schemes.clone())
                 .with_language(data.language.clone(), data.headers.clone())
+                .with_in_game_ui_ini(&data.in_game_ui)
         });
         // Sound, when it is asked for: the device (or a null output) and the manager.
         if self.audio.enabled {

@@ -14,10 +14,16 @@
 //! The order to start building (`DozerAIInterface::construct`) is not here: its
 //! caller creates the building and hands it to [`new_task`].
 //!
-//! Not here: the repair of bridges (`canRepairObject` refuses a bridge and its
-//! towers), loading a save, building sounds, the idle worker list, messages,
-//! radar events, `AcademyStats::recordProduction`, and the computer player's
-//! `onStructureProduced`.
+//! The computer player's `onStructureProduced` runs after the frame's updates
+//! (`pending_structures_produced`); `AcademyStats::recordProduction` here.
+//!
+//! Not here: loading a save, building sounds, the idle worker list, messages. The
+//! construction radar event is raised (`tests/radar_events_sim.rs`). The repair of bridges (`createBridgeScaffolding`, the tower
+//! choice of `findGoodBuildOrRepairPositionAndTarget`, the scaffold wait of the
+//! repair state) is out of reach: its only entries are `privateRepair` and the
+//! bored dozer's search, which `ActionManager::canRepairObject` ("repairing
+//! bridges is cut", `ActionManager.cpp` of `vendor/GeneralsX`) refuses for a
+//! `BRIDGE` or `BRIDGE_TOWER`; `dozer_build_sim.rs` holds it.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -38,7 +44,10 @@ use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{FindPositionOptions, SimApi, PRIVATE_STATUS_OFF_MAP};
+use crate::player::radar::RadarEventType;
+use crate::sim::{
+    is_locally_controlled, radar_create_event_at, FindPositionOptions, SimApi, PRIVATE_STATUS_OFF_MAP,
+};
 use crate::spatial::partition_query::DistanceCalculationType;
 use zh_common::core::state_machine::{StateReturnType, INVALID_STATE_ID};
 use zh_common::ini::LOGICFRAMES_PER_SECOND;
@@ -1214,9 +1223,15 @@ fn build(sim: &mut dyn SimApi, ctx: ModuleContext, goal: ObjectSlot) -> bool {
     sim.body_evaluate_visual_condition(goal);
     let is_rebuild = brain(sim, ctx).is_rebuild;
     sim.player_on_structure_construction_complete(goal, is_rebuild);
+    sim.record_structure_production(goal);
     sim.dispatch_on_build_complete(goal);
     sim.handle_partition_cell_maintenance(goal);
     sim.update_upgrade_modules(goal);
+    // The building player's own: the message and voice (the client's), and the radar
+    // event at the building.
+    if is_locally_controlled(sim, me) {
+        radar_create_event_at(sim, goal, RadarEventType::Construction);
+    }
 
     let end = brain(sim, ctx).dock_points[task][DOCK_POINT_END];
     let mut pos = if end.valid != FALSE {

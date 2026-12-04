@@ -1081,12 +1081,9 @@ fn retail_digests(terrain: &TerrainLogic) -> String {
 
 #[test]
 fn retail_maps_match() {
-    let root = std::env::var("CNC_GENERALS_ZH_PATH").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let root = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     let Ok(bytes) = std::fs::read(format!("{root}/MapsZH.big")) else {
         eprintln!("retail_maps_match: no MapsZH.big under {root}; nothing checked");
         return;

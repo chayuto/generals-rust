@@ -70,7 +70,7 @@ fn describe(sim: &mut SimContext, slot: ObjectSlot) -> String {
 #[test]
 fn starting_units_ordered_to_move_get_there() {
     let Some((game_dir, user_dir)) = retail_dirs() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let reach = std::env::var("MOVE_ORDER_REACH")
@@ -84,7 +84,7 @@ fn starting_units_ordered_to_move_get_there() {
     loader.load_startup(&fs);
     let replay = PathBuf::from(&user_dir).join("Replays").join(&name);
     let Some(parms) = replay_parms(&fs, &loader, &replay, &game_dir, &user_dir) else {
-        eprintln!("skipped: {name} or its map is not installed");
+        zh_common::retail_skip!("{name} or its map is not installed");
         return;
     };
     let mut game = start_new_game(loader, parms).expect("start");
@@ -133,7 +133,7 @@ fn starting_units_ordered_to_move_get_there() {
     for &(slot, ..) in &orders {
         eprintln!("after one frame: {}", describe(sim, slot));
     }
-    for _ in 0..(900.0_f32.max(reach * 3.0) as u32) {
+    for _ in 0..(900.0_f32.max(reach * 3.0) as u32) { // determinism-ok: test stand-in; a literal bound, no NaN
         run_frame(sim, &mut NoFrameSeams);
     }
 

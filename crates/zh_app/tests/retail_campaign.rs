@@ -54,7 +54,7 @@ fn manager(retail: &Retail) -> CampaignManager {
 #[test]
 fn the_campaigns_list_their_missions_in_order() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut m = manager(&retail);
@@ -83,7 +83,7 @@ fn the_campaigns_list_their_missions_in_order() {
 #[test]
 fn the_first_missions_run_their_scripts() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut m = manager(&retail);
@@ -151,7 +151,7 @@ fn game_frames(p: &mut Program, n: usize) {
 #[test]
 fn the_menus_lead_into_a_campaign_and_on_to_the_next_mission() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let user = std::env::temp_dir().join(format!("zh_campaign_menu_{}", std::process::id()));
@@ -236,7 +236,7 @@ fn the_menus_lead_into_a_campaign_and_on_to_the_next_mission() {
 #[test]
 fn the_challenge_screen_starts_a_match_as_the_chosen_general() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let mut p = Program::new(&retail, 800, 600).unwrap();
@@ -304,7 +304,7 @@ fn the_challenge_screen_starts_a_match_as_the_chosen_general() {
 #[test]
 fn a_script_popup_message_is_a_window_that_the_ok_button_closes() {
     let Ok(retail) = Retail::open() else {
-        eprintln!("skipped: the game is not installed");
+        zh_common::retail_skip!("the game is not installed");
         return;
     };
     let user = std::env::temp_dir().join(format!("zh_campaign_popup_{}", std::process::id()));

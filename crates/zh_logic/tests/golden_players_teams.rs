@@ -508,7 +508,7 @@ impl Game {
             p.mp_start_index,
             self.list.find_player_with_name_key(p.name_key).unwrap_or(-1),
             p.mask(),
-            on(p.logical_retaliation_mode),
+            on(p.logical_retaliation_mode == TRUE),
             unit
                 .and_then(|k| p.production_cost_changes.get(&k))
                 .map_or(0, |v| v.to_bits()),
@@ -969,7 +969,7 @@ impl Game {
                     2 => p.list_in_score_screen = value & 1 != 0,
                     3 => p.attacked_by[value as usize] = true,
                     4 => p.units_should_hunt = value & 1 != 0,
-                    _ => p.logical_retaliation_mode = value & 1 != 0,
+                    _ => p.logical_retaliation_mode = u8::from(value & 1 != 0),
                 }
             }
             "kindof" => {
@@ -1612,12 +1612,9 @@ impl Game {
 
 #[test]
 fn retail_maps_match() {
-    let root = std::env::var("CNC_GENERALS_ZH_PATH").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let root = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     let mut keys = NameKeyGenerator::new();
     let (Ok(maps), Some(rules)) = (
         std::fs::read(format!("{root}/MapsZH.big")),

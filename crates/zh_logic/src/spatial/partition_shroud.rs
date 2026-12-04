@@ -10,8 +10,10 @@
 //! player `i`. Who is in a mask is the caller's business (`Object::look` and
 //! friends, not ported).
 //!
-//! Not ported: the display and radar updates, and invalidating the per-object
-//! shroud status when a cell changes (stage 4c).
+//! Not ported: the display and radar updates, which are the client's.
+//!
+//! The port keeps no per-object shroud status: the script conditions ask the cells
+//! afresh (`golden_script_sighted.rs`), so a cell change has nothing to invalidate.
 
 use std::collections::VecDeque;
 

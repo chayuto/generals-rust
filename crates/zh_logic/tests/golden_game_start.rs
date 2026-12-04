@@ -367,7 +367,7 @@ fn retail_game_starts_match_the_reference_and_run() {
             // The previous game is done with: run it and drop it.
             run_all(&mut started);
             let Some(game) = start(case) else {
-                eprintln!("skipped: the game or {name} is not installed");
+                zh_common::retail_skip!("the game or {name} is not installed");
                 continue;
             };
             compared += 1;

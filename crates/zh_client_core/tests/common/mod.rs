@@ -15,16 +15,18 @@ use zh_logic::rules::model_state::{ModelConditionFlags, MODELCONDITION_COUNT};
 /// The game directory, if the retail data is installed (`ZH_DIR`, default
 /// `$HOME/Games/generalszh`).
 pub fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
-    std::path::Path::new(&dir)
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
+    let found = std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
-        .then_some(dir)
+        .then_some(dir);
+    if found.is_none() {
+        // Fails instead of skipping when ZH_REQUIRE_RETAIL=1.
+        zh_common::retail_skip!("the game is not installed");
+    }
+    found
 }
 
 pub fn fnv(mut h: u64, bytes: &[u8]) -> u64 {

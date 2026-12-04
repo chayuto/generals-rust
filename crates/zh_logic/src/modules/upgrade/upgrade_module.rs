@@ -656,11 +656,10 @@ macro_rules! impl_upgrade_behavior {
                 _ctx: $crate::arena::ModuleContext,
                 key_mask: &$crate::rules::upgrade::UpgradeMaskType,
             ) -> zh_common::types::Bool {
-                let rules_ptr: *const $crate::sim::RulesRegistry = sim.rules();
-                // SAFETY: `rules` is immutable and disjoint from `self`.
+                // `rules` borrows `sim`, and `base` borrows `self`; the two are disjoint.
+                let rules = sim.rules();
                 let base =
                     $crate::modules::upgrade::upgrade_module::UpgradeBehaviorImpl::base_mut(self);
-                let rules = unsafe { &*rules_ptr };
                 base.mux.reset_upgrade(rules, &base.mux_data, key_mask)
             }
 

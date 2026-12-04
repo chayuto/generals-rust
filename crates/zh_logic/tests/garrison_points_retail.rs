@@ -21,12 +21,9 @@ use zh_logic::sim::RulesRegistry;
 use zh_logic::terrain::TerrainLogic;
 
 fn game_dir() -> Option<String> {
-    let dir = std::env::var("ZH_DIR").unwrap_or_else(|_| {
-        format!(
-            "{}/Games/generalszh",
-            std::env::var("HOME").unwrap_or_default()
-        )
-    });
+    let dir = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
     std::path::Path::new(&dir)
         .join("INIZH.big")
         .exists()
@@ -57,7 +54,7 @@ fn fire_points(rules: &RulesRegistry, flags: &[ModelConditionFlagType]) -> Vec<M
 #[test]
 fn a_wood_tower_garrisoned_at_night_has_the_fire_points_of_its_night_model() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);
@@ -84,12 +81,12 @@ fn a_wood_tower_garrisoned_at_night_has_the_fire_points_of_its_night_model() {
 #[test]
 fn the_lights_out_map_names_the_night() {
     let Some(dir) = game_dir() else {
-        eprintln!("retail data absent: skipped");
+        zh_common::retail_skip!("retail data absent");
         return;
     };
     let fs = mount_game_archives(&OsDiskFileHost, &dir);
     let Some(map) = map_source(&fs, b"maps/lights out", "") else {
-        eprintln!("map absent: skipped");
+        zh_common::retail_skip!("map absent");
         return;
     };
     let mut terrain = TerrainLogic::new();

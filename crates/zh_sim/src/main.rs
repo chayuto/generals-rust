@@ -47,11 +47,13 @@ fn main() -> ExitCode {
 
 /// `(game directory, user data directory)`.
 fn install_dirs() -> Result<(String, String), String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let game = std::env::var("ZH_DIR").unwrap_or_else(|_| format!("{home}/Games/generalszh"));
-    let user = std::env::var("ZH_USER_DIR")
-        .unwrap_or_else(|_| format!("{home}/Library/Application Support/GeneralsX/GeneralsZH"));
-    if !Path::new(&game).join("INIZH.big").is_file() {
+    let game = zh_common::install_dirs::game_dir()
+        .to_string_lossy()
+        .into_owned();
+    let user = zh_common::install_dirs::user_dir()
+        .to_string_lossy()
+        .into_owned();
+    if !zh_common::install_dirs::is_game_dir(Path::new(&game)) {
         return Err(format!("the game is not installed at {game} (set ZH_DIR)"));
     }
     if !Path::new(&user).is_dir() {
@@ -152,6 +154,35 @@ fn step_traced(
 }
 
 /// Plays the replay. `Ok(true)` when it reached unported code.
+/// Diagnostics outside the game state: the re-entrant module calls the port refused
+/// (the reference runs them) and the AI seam methods answered by a constant.
+fn print_hidden_gaps(sim: &zh_logic::sim::SimContext) {
+    let (accounted, open): (Vec<_>, Vec<_>) = sim
+        .world
+        .refused_dispatches
+        .iter()
+        .partition(|((site, module, _), _)| zh_logic::sim::reentry_is_accounted(site, module));
+    eprintln!("zh-sim: refused re-entrant dispatches the port may miss: {}", open.len());
+    for ((site, module, caller), count) in open {
+        eprintln!("  dispatch {site} {module} (from {caller}): {count}");
+    }
+    eprintln!("zh-sim: refused re-entrant dispatches that change nothing: {}", accounted.len());
+    for ((site, module, caller), count) in accounted {
+        eprintln!("  accounted {site} {module} (from {caller}): {count}");
+    }
+    let (taps, gaps): (Vec<_>, Vec<_>) = zh_logic::ai::seams::seam_call_counts(&sim.ai_seams)
+        .into_iter()
+        .partition(|(method, _)| zh_logic::ai::seams::is_tap(method));
+    eprintln!("zh-sim: AI seam calls answered by a constant (gaps): {}", gaps.len());
+    for (method, count) in gaps {
+        eprintln!("  seam {method}: {count}");
+    }
+    eprintln!("zh-sim: AI seam calls the port answers itself (taps): {}", taps.len());
+    for (method, count) in taps {
+        eprintln!("  tap {method}: {count}");
+    }
+}
+
 fn play(args: &Args) -> Result<bool, String> {
     let (game_dir, user_dir) = install_dirs()?;
     let path = replay_path(&args.replay, &user_dir);
@@ -233,6 +264,7 @@ fn play(args: &Args) -> Result<bool, String> {
     }
 
     println!("played {} of {frames} frames", session.frame());
+    print_hidden_gaps(&session.state.sim);
     if reached {
         let mut totals = session.unported();
         totals.extend(load_failures);

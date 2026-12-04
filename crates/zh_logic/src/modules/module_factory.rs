@@ -157,9 +157,9 @@ pub const BUILTIN_ZH_MODULES: [BuiltinModuleEntry; 198] = [
     BuiltinModuleEntry { name: "DemoTrapUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "ParticleUplinkCannonUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SpectreGunshipUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "SpectreGunshipDeploymentUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
+    BuiltinModuleEntry { name: "SpectreGunshipDeploymentUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "BaikonurLaunchPower", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x100), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "BattlePlanUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
+    BuiltinModuleEntry { name: "BattlePlanUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "ProjectileStreamUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "QueueProductionExitUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::EXIT_INTERFACE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "RepairDockUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::DOCK_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
@@ -171,7 +171,7 @@ pub const BUILTIN_ZH_MODULES: [BuiltinModuleEntry; 198] = [
     BuiltinModuleEntry { name: "MobMemberSlavedUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SLAVED_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "OCLUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SpecialAbilityUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
-    BuiltinModuleEntry { name: "MissileLauncherBuildingUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
+    BuiltinModuleEntry { name: "MissileLauncherBuildingUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::SPECIAL_POWER_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SupplyCenterProductionExitUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::EXIT_INTERFACE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SupplyCenterDockUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::DOCK_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
     BuiltinModuleEntry { name: "SupplyWarehouseDockUpdate", module_type: ModuleType::Behavior, facet_mask: FacetMask(0x001 | FacetMask::DOCK_UPDATE.0), update_phase: SleepyUpdatePhase::Normal, is_ai_module: false },
@@ -683,6 +683,11 @@ impl ModuleRegistry {
             } else {
                 None
             };
+            let beacon = if mod_type == ModuleType::ClientUpdate && desc.name == "BeaconClientUpdate" {
+                Some(parse_beacon_pulses(&mut ini.clone())?)
+            } else {
+                None
+            };
             skip_module_block(ini, draw)?;
             let tag_key = parse_ctx.name_keys.name_to_key(tag);
             let stub = StubModuleData {
@@ -694,6 +699,15 @@ impl ModuleRegistry {
                 is_ai_module: desc.is_ai_module,
             };
             let data: Box<dyn ModuleData> = match (spec, laser_width) {
+                _ if beacon.is_some() => {
+                    let (frames_between_radar_pulses, radar_pulse_duration) =
+                        beacon.unwrap_or((30, 15));
+                    Box::new(BeaconClientUpdateModuleData {
+                        base: stub,
+                        frames_between_radar_pulses,
+                        radar_pulse_duration,
+                    })
+                }
                 (Some(spec), _) => Box::new(ModelDrawModuleData { base: stub, spec }),
                 (None, Some(outer_beam_width)) => Box::new(LaserDrawModuleData {
                     base: stub,
@@ -742,6 +756,49 @@ impl Snapshot for ModuleRegistry {
     }
 }
 
+/// `BeaconClientUpdateModuleData::buildFieldParse` (`BeaconClientUpdate.cpp`): the frames
+/// between radar pulses (30 by default) and how long a pulse lasts (15). The client reads it.
+fn parse_beacon_pulses(ini: &mut IniReader<'_>) -> Result<(u32, u32), IniError> {
+    let (mut frequency, mut duration) = (30u32, 15u32);
+    ini.read_block_fields(|field, ini| match field {
+        "RadarPulseFrequency" => ini.parse_duration_unsigned_int(&mut frequency),
+        "RadarPulseDuration" => ini.parse_duration_unsigned_int(&mut duration),
+        _ => Ok(()),
+    })?;
+    Ok((frequency, duration))
+}
+
+/// `BeaconClientUpdateModuleData`: the part the client reads.
+pub struct BeaconClientUpdateModuleData {
+    pub base: StubModuleData,
+    /// `m_framesBetweenRadarPulses`.
+    pub frames_between_radar_pulses: u32,
+    /// `m_radarPulseDuration`, in frames.
+    pub radar_pulse_duration: u32,
+}
+
+impl ModuleData for BeaconClientUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn tag_key(&self) -> NameKeyType {
+        self.base.tag_key
+    }
+
+    fn module_name_key(&self) -> NameKeyType {
+        self.base.module_name_key
+    }
+
+    fn facet_mask(&self) -> FacetMask {
+        self.base.facet_mask
+    }
+
+    fn update_phase(&self) -> SleepyUpdatePhase {
+        self.base.update_phase
+    }
+}
+
 /// The part of `W3DLaserDrawModuleData` the logic reads.
 pub struct LaserDrawModuleData {
     pub base: StubModuleData,
@@ -778,4 +835,58 @@ fn parse_outer_beam_width(ini: &mut IniReader<'_>) -> Result<f32, IniError> {
         _ => Ok(()),
     })?;
     Ok(width)
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+    use crate::sim::RulesRegistry;
+
+    /// `BUILTIN_ZH_MODULES` is the one table of module metadata. The category
+    /// registrars restate each ported module's facet mask, phase and AI flag, and
+    /// `register_descriptor` overwrites the built-in entry with them, so a typo
+    /// there would go unnoticed. Every module of the fully registered rules must
+    /// agree with its built-in entry.
+    #[test]
+    fn registered_modules_agree_with_the_builtin_table() {
+        let rules = RulesRegistry::new();
+        let mut bad = Vec::new();
+        for entry in BUILTIN_ZH_MODULES.iter() {
+            let Some(d) = rules
+                .module_registry
+                .find_descriptor(entry.name, entry.module_type)
+            else {
+                bad.push(format!("{}: not registered", entry.name));
+                continue;
+            };
+            // `LeafletDropBehavior` implements `DieModuleInterface` but does not override
+            // the static `getInterfaceMask`, so the reference mask (which the PKT-164
+            // oracle records) is `UpdateModule`'s alone. `dispatch_on_die` selects
+            // modules by the `DIE` bit, so the registered runtime mask must carry it.
+            let runtime_extra = if entry.name == "LeafletDropBehavior" {
+                FacetMask::DIE.0
+            } else {
+                0
+            };
+            if d.facet_mask.0 != entry.facet_mask.0 | runtime_extra {
+                bad.push(format!(
+                    "{}: facet mask {:#x} registered, {:#x} built in",
+                    entry.name, d.facet_mask.0, entry.facet_mask.0
+                ));
+            }
+            if d.update_phase != entry.update_phase {
+                bad.push(format!(
+                    "{}: phase {:?} registered, {:?} built in",
+                    entry.name, d.update_phase, entry.update_phase
+                ));
+            }
+            if d.is_ai_module != entry.is_ai_module {
+                bad.push(format!(
+                    "{}: ai flag {} registered, {} built in",
+                    entry.name, d.is_ai_module, entry.is_ai_module
+                ));
+            }
+        }
+        assert!(bad.is_empty(), "module metadata disagrees:\n{}", bad.join("\n"));
+    }
 }

@@ -26,7 +26,7 @@ use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::special_power_types::SpecialPowerType;
 use zh_logic::scheduler::SleepyUpdatePhase;
-use zh_logic::sim::{MockSimApi, SimApi, SimContext, SimView};
+use zh_logic::sim::{SimApi, SimContext, SimView};
 
 struct DummyBehavior(NameKeyType);
 
@@ -468,7 +468,7 @@ fn test_wp52_special_power_oracle_integrity_and_base_contract() {
     assert_eq!(sp_loaded.paused_on_frame, 10);
     assert_eq!(sp_loaded.paused_percent, 0.5);
 
-    let mut dummy = MockSimApi::new();
+    let mut dummy = SimContext::new();
     let dummy_ctx = ModuleContext {
         mod_slot: ModuleSlot::INVALID,
         owner_slot: ObjectSlot::INVALID,
