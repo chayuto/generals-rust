@@ -1663,3 +1663,87 @@ fn a_person_sabotages_an_enemy_building_with_a_saboteur_with_the_mouse() {
         "the enemy lost the cash"
     );
 }
+
+#[test]
+fn a_person_hacks_with_a_black_lotus_with_the_mouse() {
+    use zh_logic::rules::disabled_types::DisabledType;
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Desert", 4, 3);
+    let player = game(&mut p).local_player;
+    let enemy = enemy_of(&mut p, player);
+    let first = mine(&game(&mut p).logic.session.state.sim, player)[0].id;
+
+    // ---- steal cash from an enemy supply center, from the bar: a right click would capture ----
+    let center = spawn_for(&mut p, "AmericaSupplyCenter", enemy, first, 150.0);
+    let lotus = spawn_for(&mut p, "ChinaInfantryBlackLotus", player, center, 60.0);
+    // The power charges for two seconds from the Lotus's creation.
+    tick(&mut p, 90);
+    let before = money_of(&game(&mut p).logic.session.state.sim, player);
+    show(&mut p, lotus);
+    assert!(select(&mut p, lotus));
+    tick(&mut p, 3);
+    let steal = {
+        let app = game(&mut p);
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        (0..18).find(|&i| {
+            ui.command_button_state(i).is_some_and(|(shown, enabled)| shown && enabled)
+                && ui.bar.slots[i]
+                    .command
+                    .and_then(|b| sim.rules.command_store.button(b))
+                    .is_some_and(|b| b.name.contains("CashHack"))
+        })
+    }
+    .unwrap_or_else(|| {
+        let app = game(&mut p);
+        let ui = app.control_bar.as_ref().unwrap();
+        let sim = &app.logic.session.state.sim;
+        let shown: Vec<String> = (0..18)
+            .filter_map(|i| {
+                let (s, e) = ui.command_button_state(i)?;
+                let b = sim.rules.command_store.button(ui.bar.slots[i].command?)?;
+                Some(format!("{i}:{}:{s}:{e}", b.name))
+            })
+            .collect();
+        panic!("a steal cash button among {shown:?}")
+    });
+    click_slot(&mut p, steal);
+    show(&mut p, center);
+    let (x, y) = pick_pixel(game(&mut p), center).expect("the center is in view");
+    click(&mut p, x, y);
+    assert!(
+        sent(&p, GameMessageType::MsgDoSpecialPowerAtObject) >= 1,
+        "the hack is a special power order"
+    );
+    assert!(
+        frames_until(&mut p, 1200, |sim| money_of(sim, player) >= before + 1000),
+        "the Lotus took the cash"
+    );
+
+    // ---- disable an enemy vehicle ----
+    let truck = spawn_for(&mut p, "AmericaTankCrusader", enemy, center, 120.0);
+    let sent_before = sent(&p, GameMessageType::MsgDoSpecialPowerAtObject);
+    let hint = order_on(&mut p, lotus, truck);
+    assert_eq!(hint, Some(GameMessageType::MsgHackHint), "the hack cursor over a vehicle");
+    assert!(sent(&p, GameMessageType::MsgDoSpecialPowerAtObject) > sent_before);
+    assert!(
+        frames_until(&mut p, 1200, |sim| {
+            let slot = sim.world.objects.slot_by_id(truck).unwrap();
+            sim.world.objects.get(slot).unwrap().is_disabled_by_type(DisabledType::Hacked) != 0
+        }),
+        "the vehicle is hacked"
+    );
+
+    // ---- capture the enemy building ----
+    let sent_before = sent(&p, GameMessageType::MsgDoSpecialPowerAtObject);
+    let hint = order_on(&mut p, lotus, center);
+    assert_eq!(hint, Some(GameMessageType::MsgHackHint), "the hack cursor over a building to capture");
+    assert!(sent(&p, GameMessageType::MsgDoSpecialPowerAtObject) > sent_before);
+    assert!(
+        frames_until(&mut p, 2400, |sim| owner_of(sim, center) == Some(player)),
+        "the Lotus captured the building"
+    );
+}
