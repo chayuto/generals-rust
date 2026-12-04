@@ -58,6 +58,10 @@ object and the team it is given; `Team::getTeamAsAIGroup` the team, the group an
 model condition it is asked about.
 `Pathfinder::processPathfindQueue` the queue's head, tail and ids; `AI::findClosestEnemy` (with `ZH_ORDER_OBJECT`) the seeker, range and
 qualifiers; `Object::getAbleToAttackSpecificObject` (with `ZH_ORDER_OBJECT`) the attacker and, in an indented line, what the call answers.
+`Pathfinder::adjustDestination` (with `ZH_ORDER_OBJECT`) the unit, the destination it is given and eight callers;
+`Pathfinder::checkForAdjust` and `Pathfinder::checkDestination` (with `ZH_ORDER_OBJECT`) the cell tried and, for
+`checkDestination`, each cell of the footprint: type, flags, zone, goal and position unit; `PartitionManager::tryPosition`
+the center, ring and angle tried (the last one logged in a `findPositionAround` is the one taken).
 """
 
 import argparse
@@ -210,6 +214,48 @@ def order_hit(frame, location, internal_dict):
         process = frame.GetThread().GetProcess()
         data = frame.EvaluateExpression("(unsigned long)((ThingTemplate*)$x1)->m_nameString.m_data").GetValueAsUnsigned()
         ORDER.append("%s template %s" % (name, process.ReadCStringFromMemory(data + 4, 80, err) if data else "(null)"))
+        return False
+    if name.startswith("PartitionManager::tryPosition"):
+        # The ring and angle tried around the center (the last one logged is the one taken).
+        ORDER.append("tryPosition center %s %s %s dist %s angle %s" % (
+            *(frame.EvaluateExpression("((float*)$x1)[%d]" % k).GetValue() for k in range(3)),
+            frame.FindRegister("s0").GetValue(), frame.FindRegister("s1").GetValue()))
+        return False
+    if name.startswith("Pathfinder::adjustDestination"):
+        # The unit and the destination it is given.
+        o = frame.EvaluateExpression("(int)obj->m_id").GetValueAsSigned()
+        if want and str(o) != want:
+            return False
+        ORDER.append("%s object %d dest %s %s %s" % (name.split("(")[0], o, *(
+            frame.EvaluateExpression("((float*)$x3)[%d]" % k).GetValue() for k in range(3))) + "".join(
+            " <- " + (frame.GetThread().GetFrameAtIndex(i).GetFunctionName() or "?").split("(")[0]
+            for i in range(1, 9)))
+        return False
+    check_frame = next((f for f in (frame.GetThread().GetFrameAtIndex(i) for i in range(2))
+                        if (f.GetFunctionName() or "").startswith(("Pathfinder::checkForAdjust", "Pathfinder::checkDestination"))), None)
+    if check_frame is not None:
+        # The breakpoint can land in `getCell`, inlined at the entry.
+        frame, name = check_frame, check_frame.GetFunctionName()
+        # The cell tried (with `ZH_ORDER_OBJECT`, only that unit's) and, for
+        # `checkDestination`, each cell it looks at: type, flags, goal and position unit, zone.
+        args = [frame.EvaluateExpression(e).GetValueAsSigned() for e in (
+            "obj ? (int)obj->m_id : 0", "cellX", "cellY", "(int)layer", "iRadius",
+            "(int)" + ("center" if "Adjust" in name else "centerInCell"))]
+        if want and str(args[0]) != want:
+            return False
+        text = "%s object %d cell %d %d layer %d radius %d center %d" % (name.split("(")[0], *args)
+        if "Destination" in name:
+            above = args[4] + (1 if args[5] else 0)
+            for i in range(args[1] - args[4], args[1] + above):
+                for j in range(args[2] - args[4], args[2] + above):
+                    cell = "this->m_map[%d][%d]" % (i, j)
+                    has = frame.EvaluateExpression("(int)(%s.m_info != 0)" % cell).GetValueAsSigned()
+                    vals = [frame.EvaluateExpression("(int)%s.%s" % (cell, f)).GetValueAsSigned()
+                            for f in ("m_type", "m_flags", "m_zone")]
+                    units = [frame.EvaluateExpression("(int)%s.m_info->%s" % (cell, f)).GetValueAsSigned()
+                             for f in ("m_goalUnitID", "m_posUnitID")] if has else [0, 0]
+                    text += " [%d,%d t%d f%d z%d goal %d pos %d]" % (i, j, *vals, *units)
+        ORDER.append(text)
         return False
     if name.startswith("AIHuntState::update"):
         # The hunter, its team, whether the team attacks a common target and which one it has,
