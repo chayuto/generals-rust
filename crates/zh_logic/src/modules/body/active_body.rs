@@ -253,6 +253,7 @@ impl ActiveBody {
             current_subdual_damage: self.current_subdual_damage,
             subdued,
             last_damage_ts: self.last_damage_timestamp,
+            last_damage_source: self.last_damage_info.input.source_id,
             last_healing_ts: self.last_healing_timestamp,
             armor_set_bits: armor_set_flags_to_u8(&self.cur_armor_set_flags),
         }

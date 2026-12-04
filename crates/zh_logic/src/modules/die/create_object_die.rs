@@ -155,9 +155,13 @@ impl DieBehaviorImpl for CreateObjectDie {
             let mut info = DamageInfo::default();
             info.input.amount = amount;
             info.input.damage_type = DamageType::Unresistable;
-            // The body is out of its slot while it dispatches its death, and the damage
-            // that is killing it is its last damage info.
-            info.input.source_id = dmg.input.source_id;
+            // `oldBody->getLastDamageInfo()->in.m_sourceID`: a source-less killing blow
+            // (a sneak attack's lifetime running out) does not replace the attacker of
+            // this or the previous frame (`ActiveBody::attemptDamage`), whom the new
+            // object's tunnel guards then answer (generated game g1_199).
+            info.input.source_id = sim
+                .object_last_damage(old_object)
+                .map_or(ObjectId::INVALID, |(source, _)| source);
             sim.attempt_damage(new_object, &mut info);
         }
         // Transfer attackers.

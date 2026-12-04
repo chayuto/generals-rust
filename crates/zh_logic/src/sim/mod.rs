@@ -5175,6 +5175,7 @@ impl SimContext {
                 mut current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(body_slot)
@@ -5213,6 +5214,7 @@ impl SimContext {
                             current_subdual_damage,
                             subdued,
                             last_damage_ts,
+                            last_damage_source,
                             last_healing_ts,
                             armor_set_bits,
                         },
@@ -5258,6 +5260,7 @@ impl SimContext {
                                 current_subdual_damage,
                                 subdued,
                                 last_damage_ts,
+                                last_damage_source,
                                 last_healing_ts,
                                 armor_set_bits,
                             },
@@ -6961,7 +6964,15 @@ impl SimView for SimContext {
 
     fn object_last_damage(&self, owner: ObjectSlot) -> Option<(ObjectId, UnsignedInt)> {
         let bs = self.world.objects.get(owner)?.body_slot?;
-        let body = self.world.modules.payload(bs)?.as_body()?;
+        let Some(body) = self.world.modules.payload(bs).and_then(|p| p.as_body()) else {
+            // The body is out of its slot while it dispatches its own death.
+            return match self.world.modules.sidecar(bs) {
+                ModuleSidecar::Body { last_damage_source, last_damage_ts, .. } => {
+                    Some((last_damage_source, last_damage_ts))
+                }
+                _ => None,
+            };
+        };
         let source = body.get_last_damage_info()?.input.source_id;
         Some((source, body.get_last_damage_timestamp()?))
     }
@@ -9800,6 +9811,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 mut armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -9827,6 +9839,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
@@ -9888,6 +9901,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -9927,6 +9941,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
@@ -10962,6 +10977,7 @@ impl SimApi for SimContext {
                 current_subdual_damage,
                 subdued,
                 last_damage_ts,
+                last_damage_source,
                 last_healing_ts,
                 armor_set_bits,
             } = self.world.modules.sidecar(bs)
@@ -10987,6 +11003,7 @@ impl SimApi for SimContext {
                         current_subdual_damage,
                         subdued,
                         last_damage_ts,
+                        last_damage_source,
                         last_healing_ts,
                         armor_set_bits,
                     },
