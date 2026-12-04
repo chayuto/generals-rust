@@ -311,15 +311,39 @@ is no longer drawn as a grey box, and has no shadow blob either; the box and the
 for a run with no models loaded at all. `FrameLayers::unmodelled` lists the objects whose named
 model fails to load, and `retail_unmodelled.rs` asserts the list is empty for a 4-player skirmish
 on `tournament desert` and `tournament island` and for the opening of the first mission of every
-campaign. Deliberate exceptions: a model that loads as a collision box or a legacy W3D emitter
-(`CINEExplBox`, the `WaterSpray` hydrant's `EXHydrant`) has no mesh to draw; the emitter's spray
-is not drawn (the W3D emitter render object is not ported). The scripts' `VICTORY`, `DEFEAT` and
+campaign. Deliberate exception: a model that loads as a collision box (`CINEExplBox`) has no mesh
+to draw. **W3D emitters (status):** `zh_client_core::w3d_emitter` ports the emitter render object
+(`W3D_CHUNK_EMITTER`, `part_ldr.cpp`, `part_emt.cpp`, `part_buf.cpp`): an emitter in a model (a
+sub-object of an HLod at its bone, or a lone emitter model at the root) becomes an `EmitterInstance`
+in `ObjectDraw::emitters`, and `build_frame_layers` turns each into a `ParticleBatch` for the
+existing particle pass, with the reference's emission interval and burst size, lifetime, creation
+and velocity volumes, outward and base velocity, acceleration, and the colour, opacity and size
+keys with their random offsets, blended as the shader bytes say. The state is a function of the
+frame time, not a particle buffer, so an emitter has been running since frame 0, `MaxEmissions`
+and `FutureStartTime` are not applied, particles ride the emitter's transform, and rotation,
+frame and blur keys and line mode are not ported. `scripts/list_w3d_emitters.py` lists the retail
+models with an emitter: only `EXLeafFall` and `EXDrtExp01`, and no object template names either
+(`WaterSpray`'s `EXHydrant` has no W3D file in the archives: it is listed as unmodelled in the
+reference too). Tested by `w3d_emitter_retail.rs` and the offscreen `zh_render` test
+`w3d_emitter_view.rs`. The scripts' `VICTORY`, `DEFEAT` and
 `LOCALDEFEAT` put up `Victorious.wnd`, `Defeat.wnd`, `LocalDefeat.wnd` or, for an observer or a
 player already shown the local defeat window, `ObserverQuit.wnd` (`end_window_ui`), lock the input,
 and `closeWindows` and the close window timer take them away; the end game timer ends the mission
 117 frames later and the score screen follows (`retail_end_windows.rs`). A Generals Challenge
 mission ends on the win and loss page of the score screen: the defeated (after a win) or victorious
-(after a loss) general's portrait, header and remarks (`retail_challenge_end.rs`); the win and
-loss sound is not played. Not done: the skirmish's own win and loss page (the multiplayer victory
-conditions give no window in the reference besides the scripts'), the chat and academy hiding of
-the score screen in a campaign.
+(after a loss) general's portrait, header and remarks, and his win or loss sound
+(`AudioEventRTS(general->getWinSound())`, played on a menu sound that `Program` opens on the first
+`ShellEvent::PlaySound`; `retail_challenge_end.rs`). The score screen hides the chat windows and,
+in a campaign, the academy's advice list and title (`initSkirmish`, `finishSinglePlayerInit`).
+**A skirmish ends through the victory conditions (status):** the conditions decide
+(`VICTORY_NOBUILDINGS`), the scripts of `MultiplayerScripts.scb` raise `VICTORY` or `DEFEAT`
+(the multiplayer victory conditions themselves show no window in the reference), the window comes
+up, the end game timer exits the game and the score screen follows. `Program` used to cut the game
+90 frames after the conditions decided, before the scripts' timers got to the window; it now ends
+the game on the scripts' exit as a mission does, and keeps its own timer only as a 900-frame
+fallback. `retail_skirmish_end.rs` plays a 2-player game (the human idle, a hard computer player)
+once to a defeat and once to a victory with no script action forced; to keep it short it razes the
+losing side's objects through the logic's damage path (unresistable damage; a GLA command centre's
+hole counts as a structure, so it is razed again) instead of waiting for a natural end. Not done: a
+natural full-length game to the end, the academy advice itself, the autosave line of a won campaign
+mission.
