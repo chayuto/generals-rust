@@ -1621,3 +1621,45 @@ fn a_person_captures_a_building_with_infantry_with_the_mouse() {
     );
 
 }
+
+/// The first computer player the human counts as an enemy.
+fn enemy_of(p: &mut Program, player: i32) -> i32 {
+    let sim = &game(p).logic.session.state.sim;
+    (0..8)
+        .find(|&i| sim.world.player_relation(player, i) == Some(zh_common::types::Relationship::Enemies))
+        .expect("an enemy computer")
+}
+
+#[test]
+fn a_person_sabotages_an_enemy_building_with_a_saboteur_with_the_mouse() {
+    let Some(retail) = retail_files() else {
+        zh_common::retail_skip!("the game is not installed");
+        return;
+    };
+    let mut p = start_game(retail, "Tournament Desert", 4, 3);
+    let player = game(&mut p).local_player;
+    let enemy = enemy_of(&mut p, player);
+    let first = mine(&game(&mut p).logic.session.state.sim, player)[0].id;
+    // The sabotage that pays: a supply center hands the saboteur's player 1000 of the enemy's cash.
+    let center = spawn_for(&mut p, "AmericaSupplyCenter", enemy, first, 150.0);
+    let saboteur = spawn_for(&mut p, "GLAInfantrySaboteur", player, center, 40.0);
+    let (mine_before, theirs_before) = {
+        let sim = &game(&mut p).logic.session.state.sim;
+        (money_of(sim, player), money_of(sim, enemy))
+    };
+    let hint = order_on(&mut p, saboteur, center);
+    assert_eq!(hint, Some(GameMessageType::MsgSabotageHint), "the sabotage cursor");
+    assert!(
+        frames_until(&mut p, 1200, |sim| {
+            sim.world.objects.slot_by_id(saboteur).is_none()
+                && money_of(sim, player) >= mine_before + 1000
+        }),
+        "the saboteur went in and took the cash"
+    );
+    let sim = &game(&mut p).logic.session.state.sim;
+    // The 1000 came from the enemy's side of the ledger (they may have earned a little since).
+    assert!(
+        money_of(sim, enemy) < theirs_before + 500,
+        "the enemy lost the cash"
+    );
+}
