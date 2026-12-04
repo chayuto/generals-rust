@@ -352,6 +352,33 @@ fn main() -> Result<(), String> {
             }
         }
     }
+    // The light map and the cloud map over the terrain. `ZH_LIGHT_MAP=0|1` and `ZH_CLOUD_MAP=0|1`
+    // turn them off or on whatever `GameData.ini` says (the reference's LOD preset decides);
+    // `ZH_CLOUD_OFFSET=x,y` puts the clouds where the reference's `TerrainShader2Stage` had them.
+    let mut noise = layers.terrain_noise.clone();
+    let flag = |var: &str| std::env::var(var).ok().map(|v| v == "1");
+    if let Some(on) = flag("ZH_LIGHT_MAP") {
+        noise.light_map = on.then(|| zh_client_core::frame_scene::LIGHT_MAP_TEXTURE.to_owned());
+    }
+    if let Some(on) = flag("ZH_CLOUD_MAP") {
+        noise.cloud = on.then(|| zh_client_core::frame_scene::CLOUD_MAP_TEXTURE.to_owned());
+    }
+    if let Ok(v) = std::env::var("ZH_CLOUD_OFFSET") {
+        let v: Vec<f32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        if v.len() == 2 {
+            noise.cloud_offset = [v[0], v[1]];
+        }
+    }
+    for name in noise.light_map.iter().chain(noise.cloud.iter()) {
+        let key = texture_key(&name.to_ascii_lowercase(), 0);
+        match load_texture(&fs, name, 0) {
+            Some(img) => {
+                textures.insert(key, img);
+            }
+            None => eprintln!("no texture {name}"),
+        }
+    }
+    eprintln!("terrain noise: {noise:?}");
     // The particles: their batches, and the textures they name.
     let batches = layers.batches.clone();
     for b in &batches {
@@ -510,7 +537,12 @@ fn main() -> Result<(), String> {
         height,
         clear,
     };
-    let extras = frame_extras(&layers);
+    let extras = zh_render::Extras {
+        light_map: noise.light_map.as_deref(),
+        cloud_map: noise.cloud.as_deref(),
+        cloud_offset: noise.cloud_offset,
+        ..frame_extras(&layers)
+    };
     if let Some(t) = &layers.shroud {
         eprintln!("shroud {}x{} texels", t.width, t.height);
     }

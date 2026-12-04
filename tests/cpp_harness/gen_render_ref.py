@@ -107,6 +107,11 @@ def lldb_commands(frame: int, target=None, source=None) -> list:
         "breakpoint set -n W3DInGameUI::draw",
         "continue",
         "breakpoint delete -f",
+        # The cloud map's offset the terrain of this frame was drawn with (`updateCloud` runs
+        # before the terrain draws); it follows the time drawn, not the logic frame.
+        "expression -- (void)printf(\"ZHCLOUD %.9g %.9g\\n\", "
+        "(double)terrainShader2Stage.m_xOffset, (double)terrainShader2Stage.m_yOffset); "
+        "(void)fflush(0)",
         "expression -- (void)W3D_TakeCompressedScreenshot((ScreenshotFormat)1, 0)",
         # The PNG is written on a detached thread; stop where it reports the write.
         "breakpoint set -f W3DScreenshot.cpp -l 139",
@@ -192,6 +197,11 @@ def shot(scratch: pathlib.Path, replay: str, frame: int, target=None, source=Non
               "view_min": values[12:14], "view_max": values[14:16],
               "near": values[16], "far": values[17], "width": WIDTH, "height": HEIGHT}
     (scratch / f"{stem}.cam").write_text(" ".join(cam[-1].split()[1:]) + "\n")
+    cloud = [l for l in text.splitlines() if l.startswith("ZHCLOUD ")]
+    if cloud:
+        # `render_replay` takes it as `ZH_CLOUD_OFFSET=x,y`.
+        camera["cloud_offset"] = [float(v) for v in cloud[-1].split()[1:3]]
+        (scratch / f"{stem}.cloud").write_text(",".join(cloud[-1].split()[1:3]) + "\n")
     camera["png"] = str(png)
     return camera
 

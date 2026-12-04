@@ -235,6 +235,52 @@ pub struct FrameLayers {
     /// Where the objects of the player the camera looks over stand (the local player's, else the
     /// first coloured player's).
     pub focus: Vec<[f32; 3]>,
+    /// The light map and the cloud shadows over the terrain.
+    pub terrain_noise: TerrainNoise,
+}
+
+/// The two noise textures `HeightMapRenderObjClass::Render` multiplies over the terrain and the
+/// extra blend tiles (`terrainnoise2.nvp`: base, times the vertex light, times the cloud, times
+/// the light map), each mapped by world x and y over 31.5 tiles (`STRETCH_FACTOR`) and repeated.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainNoise {
+    /// `m_stageThreeTexture`, `LightMapTerrainTextureClass`: `TSNoiseUrb.tga` (the macro texture
+    /// name is empty unless a script sets it), when `m_useLightMap`.
+    pub light_map: Option<String>,
+    /// `m_stageTwoTexture`, `CloudMapTerrainTextureClass`: `TSCloudMed.tga`, when `useCloud()`.
+    pub cloud: Option<String>,
+    /// `TerrainShader2Stage::m_xOffset`, `m_yOffset`: the cloud's uv offset.
+    pub cloud_offset: [f32; 2],
+}
+
+/// `LightMapTerrainTextureClass`'s default texture.
+pub const LIGHT_MAP_TEXTURE: &str = "TSNoiseUrb.tga";
+/// `CloudMapTerrainTextureClass`'s texture.
+pub const CLOUD_MAP_TEXTURE: &str = "TSCloudMed.tga";
+/// The world size one repeat of either noise texture covers: `1 / STRETCH_FACTOR`, 63 / 2 tiles.
+pub const NOISE_WORLD_SIZE: f32 = 63.0 * 10.0 / 2.0;
+
+/// `TerrainShader2Stage::updateCloud` after `seconds` of drawing: the offset moves by -0.02 and
+/// -0.03 a second, and its whole part is dropped (towards zero).
+pub fn cloud_offset(seconds: f32) -> [f32; 2] {
+    let x = -0.02f32 * seconds;
+    let y = 1.5 * -0.02f32 * seconds;
+    [x - x.trunc(), y - y.trunc()]
+}
+
+impl TerrainNoise {
+    /// What the reference draws with: the light map when `m_useLightMap`, the clouds when
+    /// `BaseHeightMapRenderObjClass::useCloud` (`m_useCloudMap`, and not at night), moved for
+    /// `seconds` of play.
+    pub fn from_global(g: &zh_logic::gamelogic::global_data::GlobalData, seconds: f32) -> Self {
+        use zh_logic::gamelogic::global_data::TimeOfDay;
+        let cloud = g.use_cloud_map != 0 && g.time_of_day != TimeOfDay::Night;
+        Self {
+            light_map: (g.use_light_map != 0).then(|| LIGHT_MAP_TEXTURE.to_owned()),
+            cloud: cloud.then(|| CLOUD_MAP_TEXTURE.to_owned()),
+            cloud_offset: cloud_offset(seconds),
+        }
+    }
 }
 
 /// What a frame reads.
@@ -492,6 +538,9 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             out.batches.push(b);
         }
     }
+    // The noise over the terrain; the clouds move with the time drawn, a logic frame's worth a
+    // frame at the normal speed.
+    out.terrain_noise = TerrainNoise::from_global(&sim.rules.global_data, src.frame as f32 / 30.0);
     // The shroud of the local player.
     let settings = ShroudSettings::from_global(&sim.rules.global_data);
     out.fog_light = settings.fogged_light_fraction();

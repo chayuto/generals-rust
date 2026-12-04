@@ -35,6 +35,9 @@ pub fn frame_extras(layers: &FrameLayers) -> Extras<'_> {
         overlay_textures: &[],
         shadow_volumes: &layers.shadow_volumes,
         shadow_color: crate::DEFAULT_SHADOW_COLOR,
+        light_map: layers.terrain_noise.light_map.as_deref(),
+        cloud_map: layers.terrain_noise.cloud.as_deref(),
+        cloud_offset: layers.terrain_noise.cloud_offset,
     }
 }
 

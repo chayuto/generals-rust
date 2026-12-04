@@ -125,12 +125,33 @@ use crate::overlay::{OverlayPipeline, OverlayQuad, OverlayTexture};
 use crate::particles::{build_particle_mesh, CameraAxes, PARTICLE_SHADER, PARTICLE_VERTEX_FLOATS};
 
 const TERRAIN_SHADER: &str = r#"
-struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
+// `noise` is the cloud's uv offset (xy), then 1 when the light map (z) and the clouds (w) are on.
+struct Uniforms {
+    view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32>, shadow: vec4<f32>,
+    noise: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var shroud_tex: texture_2d<f32>;
 @group(0) @binding(4) var shroud_samp: sampler;
+@group(0) @binding(5) var light_map: texture_2d<f32>;
+@group(0) @binding(6) var light_samp: sampler;
+@group(0) @binding(7) var cloud_map: texture_2d<f32>;
+@group(0) @binding(8) var cloud_samp: sampler;
+
+// `terrainnoise2.nvp`: the cloud map and the light map multiplied over the lit terrain, both
+// mapped by world x and y over 315 units (`STRETCH_FACTOR`, the camera-space position through
+// the inverse view), the cloud moved by its offset.
+fn noise_at(world: vec2<f32>) -> vec3<f32> {
+    let uv = world * (1.0 / 315.0);
+    var c = vec3<f32>(1.0);
+    if (u.noise.z > 0.5) { c = c * textureSampleLevel(light_map, light_samp, uv, 0.0).rgb; }
+    if (u.noise.w > 0.5) {
+        c = c * textureSampleLevel(cloud_map, cloud_samp, uv + u.noise.xy, 0.0).rgb;
+    }
+    return c;
+}
 
 fn shroud_at(world: vec2<f32>) -> vec3<f32> {
     if (u.params.x < 0.5) { return vec3<f32>(1.0); }
@@ -173,7 +194,7 @@ fn vs_main(v: VsIn) -> VsOut {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
     let blend = textureSampleLevel(atlas, samp, i.uv2, 0.0).rgb;
-    return vec4<f32>(mix(base, blend, i.weight) * i.light * shroud_at(i.world), 1.0);
+    return vec4<f32>(mix(base, blend, i.weight) * i.light * noise_at(i.world) * shroud_at(i.world), 1.0);
 }
 
 // The extra-blend pass (`renderExtraBlendTiles`): the third tile of a three-way blend over the
@@ -181,7 +202,7 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_extra(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(atlas, samp, i.uv1, 0.0).rgb;
-    return vec4<f32>(base * i.light * shroud_at(i.world), i.weight);
+    return vec4<f32>(base * i.light * noise_at(i.world) * shroud_at(i.world), i.weight);
 }
 "#;
 
@@ -280,6 +301,13 @@ pub struct Extras<'a> {
     pub shadow_volumes: &'a [[f32; 3]],
     /// What the shadow multiplies the scene by (`W3DShadowManager::m_shadowColor`, `0x7fa0a0a0`).
     pub shadow_color: [f32; 3],
+    /// The light map multiplied over the terrain, by its name in the scene's textures
+    /// (`texture_key(name, 0)`); none, or a name with no image, leaves the terrain as it is.
+    pub light_map: Option<&'a str>,
+    /// The cloud map multiplied over the terrain, the same way.
+    pub cloud_map: Option<&'a str>,
+    /// The cloud map's uv offset (`zh_client_core::frame_scene::cloud_offset`).
+    pub cloud_offset: [f32; 2],
 }
 
 /// `m_shadowColor` as the reference initialises it: `0xa0` a channel.
@@ -295,6 +323,9 @@ impl Default for Extras<'_> {
             overlay_textures: &[],
             shadow_volumes: &[],
             shadow_color: DEFAULT_SHADOW_COLOR,
+            light_map: None,
+            cloud_map: None,
+            cloud_offset: [0.0; 2],
         }
     }
 }
@@ -502,6 +533,22 @@ impl Renderer {
             },
             count: None,
         };
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
         let terrain_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &[
@@ -539,6 +586,11 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // The light map and the cloud map, each with its repeating sampler.
+                texture_entry(5),
+                sampler_entry(6),
+                texture_entry(7),
+                sampler_entry(8),
             ],
         });
         let box_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1076,7 +1128,51 @@ impl Renderer {
             extras.shadow_color[1],
             extras.shadow_color[2],
             1.0,
+            extras.cloud_offset[0],
+            extras.cloud_offset[1],
+            if extras.light_map.is_some() { 1.0 } else { 0.0 },
+            if extras.cloud_map.is_some() { 1.0 } else { 0.0 },
         ]));
+        // `TerrainShaderPixelShader::set`: the light map is sampled point when minified and
+        // linear when magnified, the cloud map linear; both repeat.
+        let noise_view = |name: Option<&str>| {
+            let key = name.map(|n| texture_key(&n.to_ascii_lowercase(), 0));
+            self.texture_view(key.as_ref(), key.as_ref().and_then(|k| scene.textures.get(k)))
+        };
+        let light_view = noise_view(extras.light_map);
+        let cloud_view = noise_view(extras.cloud_map);
+        let light_samp = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let cloud_samp = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let noise_entries = [
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&light_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(&light_samp),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&cloud_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::Sampler(&cloud_samp),
+            },
+        ];
         let uniform = self.buffer(&uniform_bytes, wgpu::BufferUsages::UNIFORM);
         let shroud_texture = self.device.create_texture_with_data(
             &self.queue,
@@ -1123,6 +1219,10 @@ impl Renderer {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                noise_entries[0].clone(),
+                noise_entries[1].clone(),
+                noise_entries[2].clone(),
+                noise_entries[3].clone(),
             ],
         });
         let box_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1219,6 +1319,10 @@ impl Renderer {
                             binding: 4,
                             resource: wgpu::BindingResource::Sampler(&sampler),
                         },
+                        noise_entries[0].clone(),
+                        noise_entries[1].clone(),
+                        noise_entries[2].clone(),
+                        noise_entries[3].clone(),
                     ],
                 });
                 groups.insert(tex.clone(), group);
@@ -1286,6 +1390,10 @@ impl Renderer {
                         binding: 4,
                         resource: wgpu::BindingResource::Sampler(&sampler),
                     },
+                    noise_entries[0].clone(),
+                    noise_entries[1].clone(),
+                    noise_entries[2].clone(),
+                    noise_entries[3].clone(),
                 ],
             });
             particle_groups.insert(run.texture.clone(), group);
