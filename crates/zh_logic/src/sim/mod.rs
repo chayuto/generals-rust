@@ -2414,6 +2414,13 @@ pub trait SimApi: SimView {
     fn reset_dynamic_physics(&mut self, owner: ObjectSlot);
     /// `AcademyStats::recordVehicleDisguised` on the controlling player.
     fn record_vehicle_disguised(&mut self, owner: ObjectSlot);
+    /// `AcademyStats::recordUnitEnteredTunnelNetwork` on the controlling player.
+    fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot);
+    /// `AcademyStats::recordProduction` of a structure a dozer finished, on the
+    /// structure's controlling player.
+    fn record_structure_production(&mut self, structure: ObjectSlot);
+    /// `TheRadar->removeObject` and `addObject` of an object whose look changed.
+    fn radar_readd_object(&mut self, owner: ObjectSlot);
     /// `recalcApparentControllingPlayer` of the object's contain module.
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot);
     /// `SpawnBehaviorInterface::revealSlaves`.
@@ -12043,6 +12050,23 @@ impl SimApi for SimContext {
         }
     }
 
+    fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot) {
+        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
+            return;
+        };
+        if let Some(academy) = self.academy(team) {
+            academy.record_unit_entered_tunnel_network();
+        }
+    }
+
+    fn record_structure_production(&mut self, structure: ObjectSlot) {
+        self.record_production_of(structure, structure);
+    }
+
+    fn radar_readd_object(&mut self, owner: ObjectSlot) {
+        self.radar_readd(owner);
+    }
+
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {
         let Some(cs) = self.world.objects.get(container).and_then(|o| o.contain_slot) else {
             return;
@@ -16297,6 +16321,18 @@ impl SimApi for MockSimApi {
 
     fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
         self.ctx.record_vehicle_disguised(owner);
+    }
+
+    fn record_unit_entered_tunnel_network(&mut self, owner: ObjectSlot) {
+        self.ctx.record_unit_entered_tunnel_network(owner);
+    }
+
+    fn record_structure_production(&mut self, structure: ObjectSlot) {
+        self.ctx.record_structure_production(structure);
+    }
+
+    fn radar_readd_object(&mut self, owner: ObjectSlot) {
+        self.ctx.radar_readd_object(owner);
     }
 
     fn contain_recalc_apparent_controlling_player(&mut self, container: ObjectSlot) {

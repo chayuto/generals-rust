@@ -7,8 +7,11 @@
 //! as its object dies or is deleted; here such entries are dropped before the lists
 //! are next read, which leaves the same lists.
 //!
-//! Not ported: the re-adds of a car bomb conversion, a disguise and a map boundary
-//! change, a script's own indicator color, and the events the simulation raises.
+//! A car bomb conversion and a disguise change link the object again
+//! ([`SimApi::radar_readd_object`], `tests/academy_records_sim.rs`).
+//!
+//! Not ported: the re-adds of a map boundary change and a script's own indicator
+//! color, and the events the simulation raises.
 
 use zh_common::types::{ObjectId, FALSE};
 
