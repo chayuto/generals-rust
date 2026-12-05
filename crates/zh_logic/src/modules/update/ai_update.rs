@@ -2996,6 +2996,14 @@ impl AiUpdate {
             xfer.xfer_bool(&mut states.afterburners)?;
             xfer.xfer_int(&mut states.check_airfield)?;
         }
+        if version >= 9 {
+            // `JetTakeoffOrLandingState::m_maxLift`, which its `xfer` (the base
+            // `AIFollowPathState`'s) leaves out: a jet loaded on the runway took off
+            // with no lift.
+            let states = &mut self.machine.jet_states;
+            xfer.xfer_real(&mut states.max_lift[0])?;
+            xfer.xfer_real(&mut states.max_lift[1])?;
+        }
         Ok(())
     }
 }
