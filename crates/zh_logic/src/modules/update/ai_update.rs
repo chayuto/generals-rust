@@ -2867,8 +2867,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 9;
-        xfer.xfer_version(&mut version, 9)?;
+        let mut version: XferVersion = 10;
+        xfer.xfer_version(&mut version, 10)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -3007,6 +3007,10 @@ impl AiUpdate {
             if let DerivedAi::DeliverPayload(payload) = &mut self.derived {
                 payload.xfer_hidden(xfer)?;
             }
+        }
+        if version >= 10 {
+            // The movement state objects, current or not (`MoveStates::xfer_hidden`).
+            self.machine.moves.xfer_hidden(xfer)?;
         }
         Ok(())
     }

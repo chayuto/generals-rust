@@ -5,8 +5,8 @@
 //! The module watches the physics' turning direction and sets the drawable's
 //! turn animation states (`CENTER_TO_LEFT` and the others). It needs the
 //! physics and a drawable; the states it keeps (`m_currentTurnAnim`,
-//! `m_nextTransitionFrame`) are not part of the CRC or the saved game, as in
-//! the C++.
+//! `m_nextTransitionFrame`) are not part of the CRC or the reference's saved game;
+//! the port's save keeps them in `CHUNK_ZhExtra` (`gamelogic::save_extra`).
 //!
 //! Packet doc: none. Checked against the generated games
 //! (`tests/cpp_harness/gen_games.py compare`) and `golden_game_crc_long.rs`.

@@ -22,8 +22,9 @@ use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
+use crate::modules::update::animation_steering_update::AnimationSteeringUpdate;
 use crate::modules::update::horde_update::HordeUpdate;
-use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
+use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MODEL_CONDITION_NAMES};
 use crate::player::team::TeamFactory;
 use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
@@ -38,8 +39,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// version 11 each object's cached heights; version 12 the queued sequential scripts;
 /// version 13 each horde member's refresh frame and true membership; version 14 the
 /// integers of the script conditions' parameters; version 15 each dumb projectile's bonus
-/// conditions and detonated flag, and the frame objects last changed trigger areas.
-const VERSION: XferVersion = 15;
+/// conditions and detonated flag, and the frame objects last changed trigger areas;
+/// version 16 each steering animation's turn and next transition frame.
+const VERSION: XferVersion = 16;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -461,6 +463,48 @@ pub fn save_extra(
     xfer_dumb_projectiles(sim, x)?;
     let mut changed = sim.world.trigger_areas_changed_frame;
     x.xfer_unsigned_int(&mut changed)?;
+
+    // Version 16: what `AnimationSteeringUpdate::xfer` leaves out.
+    xfer_steering(sim, x)?;
+    Ok(())
+}
+
+/// `AnimationSteeringUpdate::m_currentTurnAnim` and `m_nextTransitionFrame`, which its
+/// `xfer` leaves out: a vehicle loaded in a turn started the turn's animation again and
+/// held two turn states in its model condition. The count, then per module its object's
+/// id, the turn (-1 for none) and the frame.
+fn xfer_steering(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let mut steering: Vec<(ObjectId, Int, UnsignedInt)> = Vec::new();
+    if x.mode() != XferMode::Load {
+        let slots: Vec<_> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
+            let found = with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
+                (s.current_turn_anim.as_i32(), s.next_transition_frame)
+            });
+            if let Some((turn, frame)) = found {
+                steering.push((id, turn, frame));
+            }
+        }
+    }
+    let mut count = steering.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    steering.resize(count as usize, (ObjectId::INVALID, -1, 0));
+    for (id, turn, frame) in &mut steering {
+        x.xfer_object_id(id)?;
+        x.xfer_int(turn)?;
+        x.xfer_unsigned_int(frame)?;
+    }
+    if x.mode() == XferMode::Load {
+        for (id, turn, frame) in steering {
+            if let Some(slot) = sim.world.objects.slot_by_id(id) {
+                with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
+                    s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
+                    s.next_transition_frame = frame;
+                });
+            }
+        }
+    }
     Ok(())
 }
 
@@ -905,6 +949,9 @@ pub fn load_extra(
     if version >= 15 {
         xfer_dumb_projectiles(sim, x)?;
         x.xfer_unsigned_int(&mut sim.world.trigger_areas_changed_frame)?;
+    }
+    if version >= 16 {
+        xfer_steering(sim, x)?;
     }
     // A loaded locomotive couples its cars again on its first update, which makes each
     // car the producer of the next; the saved game's cars keep the locomotive.

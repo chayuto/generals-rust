@@ -117,6 +117,39 @@ fn xfer_waypoint(xfer: &mut dyn Xfer, waypoint: &mut Option<UnsignedInt>) -> Res
 }
 
 impl WaypointStates {
+    /// Every member of the follow, exact and wander-in-place state objects, for
+    /// [`super::movement::MoveStates::xfer_hidden`] (the repulsor state is its caller's).
+    pub(super) fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        for f in [
+            &mut self.follow_team,
+            &mut self.follow_individuals,
+            &mut self.attack_follow_team,
+            &mut self.attack_follow_individuals,
+            &mut self.wander,
+            &mut self.panic,
+        ] {
+            f.base.xfer_all(xfer)?;
+            xfer.xfer_real(&mut f.group_offset.x)?;
+            xfer.xfer_real(&mut f.group_offset.y)?;
+            xfer.xfer_real(&mut f.angle)?;
+            xfer.xfer_int(&mut f.frames_sleeping)?;
+            xfer_waypoint(xfer, &mut f.current)?;
+            xfer_waypoint(xfer, &mut f.prior)?;
+            xfer.xfer_bool(&mut f.append_goal_position)?;
+            xfer.xfer_int(&mut f.wait_frames)?;
+            xfer.xfer_int(&mut f.timer)?;
+        }
+        for e in [&mut self.exact_team, &mut self.exact_individuals] {
+            e.base.xfer_all(xfer)?;
+            xfer_waypoint(xfer, &mut e.last)?;
+        }
+        let w = &mut self.wander_in_place;
+        w.base.xfer_all(xfer)?;
+        xfer.xfer_coord3d(&mut w.origin)?;
+        xfer.xfer_int(&mut w.wait_frames)?;
+        xfer.xfer_int(&mut w.timer)
+    }
+
     pub(super) fn internal(&mut self, id: StateId) -> &mut InternalMove {
         match id {
             state_id::FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT => &mut self.exact_team.base,

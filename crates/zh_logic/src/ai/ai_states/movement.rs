@@ -115,6 +115,20 @@ impl InternalMove {
         xfer.xfer_bool(&mut self.adjust_destinations)
     }
 
+    /// Every member, `m_tryOneMoreRepath` too, for [`MoveStates::xfer_hidden`].
+    pub(crate) fn xfer_all(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        xfer.xfer_coord3d(&mut self.goal_position)?;
+        let mut layer = self.goal_layer as Int;
+        xfer.xfer_int(&mut layer)?;
+        self.goal_layer = PathfindLayerEnum::from_i32(layer).ok_or(XferError::InvalidData)?;
+        xfer.xfer_bool(&mut self.waiting_for_path)?;
+        xfer.xfer_coord3d(&mut self.path_goal_position)?;
+        xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
+        xfer.xfer_unsigned_int(&mut self.blocked_repath_timestamp)?;
+        xfer.xfer_bool(&mut self.adjust_destinations)?;
+        xfer.xfer_bool(&mut self.try_one_more_repath)
+    }
+
     /// `forceRepath`.
     fn force_repath(&mut self) {
         self.path_goal_position = Coord3D::new(-100.0, -100.0, -100.0);
@@ -287,6 +301,60 @@ pub struct MoveStates {
 }
 
 impl MoveStates {
+    /// The members of every movement state object, which outlive the state: the
+    /// reference keeps one object per state for the machine's life, and `onEnter`
+    /// leaves some members as the last use left them (`m_pathGoalPosition`, read by
+    /// `computePath`, and the follow states' `m_retryCount`). `StateMachine::xfer`
+    /// writes the current state only, so a loaded unit entered a state with the
+    /// constructor's values where the saved one had the last use's (a team ordered to
+    /// march after a load repathed at once). The current state's members come again
+    /// here, the same as `xfer` wrote them.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        fn follow(f: &mut FollowPathData, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+            f.base.xfer_all(xfer)?;
+            xfer.xfer_int(&mut f.index)?;
+            xfer.xfer_bool(&mut f.adjust_final)?;
+            xfer.xfer_bool(&mut f.adjust_final_override)?;
+            xfer.xfer_int(&mut f.retry_count)
+        }
+        fn tighten(t: &mut TightenData, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+            t.base.xfer_all(xfer)?;
+            xfer.xfer_int(&mut t.ok_to_repath_times)?;
+            xfer.xfer_bool(&mut t.check_for_path)
+        }
+        self.move_to.xfer_all(xfer)?;
+        self.out_of_way.xfer_all(xfer)?;
+        tighten(&mut self.tighten, xfer)?;
+        follow(&mut self.follow_path, xfer)?;
+        follow(&mut self.exit_path, xfer)?;
+        let attack = &mut self.attack_move;
+        attack.base.xfer_all(xfer)?;
+        xfer.xfer_unsigned_int(&mut attack.frame_to_sleep_until)?;
+        xfer.xfer_int(&mut attack.retry_count)?;
+        for chinook in &mut self.chinook {
+            chinook.xfer_all(xfer)?;
+        }
+        for jet in &mut self.jet {
+            follow(jet, xfer)?;
+        }
+        self.waypoint.xfer_hidden(xfer)?;
+        tighten(&mut self.waypoint.repulsors, xfer)?;
+        let container = &mut self.container;
+        container.enter.base.xfer_all(xfer)?;
+        xfer.xfer_object_id(&mut container.enter.entry_to_clear)?;
+        xfer.xfer_object_id(&mut container.exit)?;
+        xfer.xfer_object_id(&mut container.exit_instantly)?;
+        let errand = &mut self.errand;
+        xfer.xfer_bool(&mut errand.face_object)?;
+        xfer.xfer_bool(&mut errand.face_position)?;
+        for evacuate in [&mut errand.evacuate, &mut errand.evacuate_and_exit] {
+            evacuate.base.xfer_all(xfer)?;
+            xfer.xfer_coord3d(&mut evacuate.origin)?;
+        }
+        errand.delete.base.xfer_all(xfer)?;
+        xfer.xfer_bool(&mut errand.delete.append_goal_position)
+    }
+
     /// What the constructor of `AIAttackMoveToState` does to its sub machine:
     /// `initDefaultState`. The caller runs the idle state's `onEnter`.
     pub fn init_attack_move_machine(&mut self) {
@@ -1420,5 +1488,41 @@ pub fn on_exit(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) {
             follow_on_exit(sim, ctx, id)
         }
         _ => internal_on_exit(sim, ctx, id),
+    }
+}
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::*;
+    use zh_common::xfer::{XferLoad, XferSave};
+
+    /// What a movement state object keeps between uses comes back from the extra block,
+    /// whichever state is current.
+    #[test]
+    fn the_movement_states_save_and_load_back() {
+        let mut moves = MoveStates::default();
+        moves.follow_path.base.path_goal_position = Coord3D::new(1846.0, 836.0, 36.25);
+        moves.follow_path.base.path_timestamp = 9631;
+        moves.follow_path.base.try_one_more_repath = TRUE;
+        moves.follow_path.retry_count = 7;
+        moves.attack_move.frame_to_sleep_until = 4321;
+        moves.waypoint.panic.current = Some(12);
+        moves.waypoint.wander_in_place.origin = Coord3D::new(1.0, 2.0, 3.0);
+        moves.errand.delete.append_goal_position = TRUE;
+        let mut save = XferSave::new();
+        moves.xfer_hidden(&mut save).expect("save");
+        let bytes = save.into_bytes();
+        let mut back = MoveStates::default();
+        back.xfer_hidden(&mut XferLoad::new(&bytes)).expect("load");
+        let mut again = XferSave::new();
+        back.xfer_hidden(&mut again).expect("save again");
+        assert_eq!(again.into_bytes(), bytes);
+        let path = back.follow_path.base;
+        assert_eq!((path.path_goal_position.x, path.path_goal_position.y), (1846.0, 836.0));
+        assert_eq!((path.path_timestamp, path.try_one_more_repath), (9631, TRUE));
+        assert_eq!(back.follow_path.retry_count, 7);
+        assert_eq!(back.attack_move.frame_to_sleep_until, 4321);
+        assert_eq!(back.waypoint.panic.current, Some(12));
+        assert_eq!(back.errand.delete.append_goal_position, TRUE);
     }
 }
