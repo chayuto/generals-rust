@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use zh_common::math::Coord3D;
+use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{Bool, FALSE, TRUE};
 use zh_common::types::{Int, ObjectId, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
@@ -20,6 +20,9 @@ use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
+use crate::gamelogic::global_data::WeaponBonus;
+use crate::object::weapon::HistoricWeaponDamageInfo;
+use crate::object::weapon_effects::{DelayedDamage, WeaponHistory};
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::animation_steering_update::AnimationSteeringUpdate;
@@ -41,8 +44,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// integers of the script conditions' parameters; version 15 each dumb projectile's bonus
 /// conditions and detonated flag, and the frame objects last changed trigger areas;
 /// version 16 each steering animation's turn and next transition frame; version 17 each
-/// player's power production and consumption.
-const VERSION: XferVersion = 17;
+/// player's power production and consumption; version 18 the weapon store's delayed
+/// shots and damage history.
+const VERSION: XferVersion = 18;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -470,6 +474,76 @@ pub fn save_extra(
 
     // Version 17: each player's power, which `Energy::xfer` leaves out.
     xfer_energy(sim, x)?;
+
+    // Version 18: what `WeaponStore` holds, which has no `xfer`.
+    xfer_weapon_store(sim, x)?;
+    Ok(())
+}
+
+/// `WeaponStore::m_weaponDDI` and each weapon template's `m_historicDamage` and
+/// `m_historicDamageTriggerId`, which nothing saves: a shot in flight when the game was
+/// saved (a weapon whose damage lands frames after it fires) never hit after a load.
+/// The count of delayed shots, then per shot its weapon, place, frame, source, victim
+/// and bonus; the count of weapons with a history, then per weapon its name, trigger
+/// id and the count, frame, place and trigger id of each record.
+fn xfer_weapon_store(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let mut store = sim.world.weapon_store_state.clone();
+    let mut count = store.delayed.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    if x.mode() == XferMode::Load {
+        store.delayed = (0..count)
+            .map(|_| DelayedDamage {
+                weapon_name: String::new(),
+                pos: Coord3D::default(),
+                frame: 0,
+                source_id: ObjectId::INVALID,
+                victim_id: ObjectId::INVALID,
+                bonus: WeaponBonus::new(),
+            })
+            .collect();
+    }
+    for shot in &mut store.delayed {
+        x.xfer_ascii_string(&mut shot.weapon_name)?;
+        x.xfer_coord3d(&mut shot.pos)?;
+        x.xfer_unsigned_int(&mut shot.frame)?;
+        x.xfer_object_id(&mut shot.source_id)?;
+        x.xfer_object_id(&mut shot.victim_id)?;
+        for field in &mut shot.bonus.fields {
+            x.xfer_real(field)?;
+        }
+    }
+    let mut count = store.history.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    let mut history: Vec<(String, WeaponHistory)> = std::mem::take(&mut store.history).into_iter().collect();
+    if x.mode() == XferMode::Load {
+        history = (0..count).map(|_| (String::new(), WeaponHistory::default())).collect();
+    }
+    for (name, record) in &mut history {
+        x.xfer_ascii_string(name)?;
+        x.xfer_unsigned_int(&mut record.trigger_id)?;
+        let mut count = record.damage.len() as UnsignedInt;
+        x.xfer_unsigned_int(&mut count)?;
+        if x.mode() == XferMode::Load {
+            record.damage = (0..count)
+                .map(|_| HistoricWeaponDamageInfo {
+                    frame: 0,
+                    location: Coord2D::default(),
+                    trigger_id: 0,
+                })
+                .collect();
+        }
+        for damage in &mut record.damage {
+            x.xfer_unsigned_int(&mut damage.frame)?;
+            x.xfer_real(&mut damage.location.x)?;
+            x.xfer_real(&mut damage.location.y)?;
+            x.xfer_unsigned_int(&mut damage.trigger_id)?;
+        }
+    }
+    if x.mode() == XferMode::Load {
+        store.history = history.into_iter().collect();
+        sim.world.weapon_store_state.delayed = store.delayed;
+        sim.world.weapon_store_state.history = store.history;
+    }
     Ok(())
 }
 
@@ -984,6 +1058,9 @@ pub fn load_extra(
     }
     if version >= 17 {
         xfer_energy(sim, x)?;
+    }
+    if version >= 18 {
+        xfer_weapon_store(sim, x)?;
     }
     // A loaded locomotive couples its cars again on its first update, which makes each
     // car the producer of the next; the saved game's cars keep the locomotive.
