@@ -3003,6 +3003,7 @@ impl AiUpdate {
             let states = &mut self.machine.jet_states;
             xfer.xfer_real(&mut states.max_lift[0])?;
             xfer.xfer_real(&mut states.max_lift[1])?;
+            self.machine.attacks.xfer_initial_approach_hidden(xfer)?;
         }
         Ok(())
     }

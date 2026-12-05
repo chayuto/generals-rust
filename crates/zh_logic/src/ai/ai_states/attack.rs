@@ -386,6 +386,31 @@ impl AttackStates {
         Ok(())
     }
 
+    /// `m_isInitialApproach` of the approach and pursue states of each attack machine,
+    /// which no `onEnter` sets again: the machine's `xfer` writes its current state
+    /// only, so after a reference load the others start over as on their first
+    /// approach. Either direction; a machine the file has and the game has not is
+    /// skipped.
+    pub fn xfer_initial_approach_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        for state in [&mut self.main, &mut self.attack_move, &mut self.then_idle, &mut self.guard] {
+            let mut present = Bool::from(state.machine.is_some());
+            xfer.xfer_bool(&mut present)?;
+            if present == FALSE {
+                continue;
+            }
+            let mut flags = state.machine.as_ref().map_or((FALSE, FALSE), |m| {
+                (m.chase_state.is_initial_approach, m.approach_state.is_initial_approach)
+            });
+            xfer.xfer_bool(&mut flags.0)?;
+            xfer.xfer_bool(&mut flags.1)?;
+            if let Some(machine) = state.machine.as_mut().filter(|_| xfer.mode() == XferMode::Load) {
+                machine.chase_state.is_initial_approach = flags.0;
+                machine.approach_state.is_initial_approach = flags.1;
+            }
+        }
+        Ok(())
+    }
+
     pub fn state(&mut self, host: Host) -> &mut AttackState {
         match host {
             Host::Main => &mut self.main,
