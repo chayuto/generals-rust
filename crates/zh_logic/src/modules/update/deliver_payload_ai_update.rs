@@ -223,6 +223,15 @@ fn deliver(ai: &mut AiUpdate) -> &mut DeliverPayloadAi {
     }
 }
 
+impl DeliverPayloadAi {
+    /// `HeadOffMapState::facingDirectionUponDelivery`, which the state's `xfer` leaves
+    /// out: a plane loaded on its way off the map compared its heading with a zero
+    /// vector and blew up at its first turn. The port's extra save block holds it.
+    pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
+        xfer.xfer_coord3d(&mut self.facing)
+    }
+}
+
 fn dp(sim: &mut dyn SimApi, ctx: ModuleContext) -> &mut DeliverPayloadAi {
     deliver(ai(sim, ctx))
 }

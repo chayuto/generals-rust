@@ -3004,6 +3004,9 @@ impl AiUpdate {
             xfer.xfer_real(&mut states.max_lift[0])?;
             xfer.xfer_real(&mut states.max_lift[1])?;
             self.machine.attacks.xfer_initial_approach_hidden(xfer)?;
+            if let DerivedAi::DeliverPayload(payload) = &mut self.derived {
+                payload.xfer_hidden(xfer)?;
+            }
         }
         Ok(())
     }
