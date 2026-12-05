@@ -19,6 +19,7 @@ use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 
 use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
+use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::horde_update::HordeUpdate;
@@ -36,8 +37,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// frame an object was last made or destroyed, and the copies of the production conditions;
 /// version 11 each object's cached heights; version 12 the queued sequential scripts;
 /// version 13 each horde member's refresh frame and true membership; version 14 the
-/// integers of the script conditions' parameters.
-const VERSION: XferVersion = 14;
+/// integers of the script conditions' parameters; version 15 each dumb projectile's bonus
+/// conditions and detonated flag.
+const VERSION: XferVersion = 15;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -451,6 +453,48 @@ pub fn save_extra(
     for mut v in ints {
         x.xfer_int(&mut v)?;
     }
+
+    // Version 15: what `DumbProjectileBehavior::xfer` leaves out.
+    xfer_dumb_projectiles(sim, x)?;
+    Ok(())
+}
+
+/// `DumbProjectileBehavior::m_extraBonusFlags` and `m_hasDetonated`, which its `xfer`
+/// leaves out: a shell in flight when the game was saved hit with its launcher's
+/// bonuses lost (a horde's or a veteran's shell did plain damage). The count, then per
+/// projectile its id, the flags and the detonated flag.
+fn xfer_dumb_projectiles(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let mut shells: Vec<(ObjectId, UnsignedInt, Bool)> = Vec::new();
+    if x.mode() != XferMode::Load {
+        let slots: Vec<_> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
+            let found = with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
+                (p.extra_bonus_flags, p.has_detonated)
+            });
+            if let Some((flags, detonated)) = found {
+                shells.push((id, flags, detonated));
+            }
+        }
+    }
+    let mut count = shells.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    shells.resize(count as usize, (ObjectId::INVALID, 0, FALSE));
+    for (id, flags, detonated) in &mut shells {
+        x.xfer_object_id(id)?;
+        x.xfer_unsigned_int(flags)?;
+        x.xfer_bool(detonated)?;
+    }
+    if x.mode() == XferMode::Load {
+        for (id, flags, detonated) in shells {
+            if let Some(slot) = sim.world.objects.slot_by_id(id) {
+                with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
+                    p.extra_bonus_flags = flags;
+                    p.has_detonated = detonated;
+                });
+            }
+        }
+    }
     Ok(())
 }
 
@@ -852,6 +896,9 @@ pub fn load_extra(
         if !scripts.engine.restore_condition_parameter_ints(&ints) {
             return Err(XferError::InvalidData);
         }
+    }
+    if version >= 15 {
+        xfer_dumb_projectiles(sim, x)?;
     }
     // A loaded locomotive couples its cars again on its first update, which makes each
     // car the producer of the next; the saved game's cars keep the locomotive.
