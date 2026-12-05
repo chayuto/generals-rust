@@ -38,7 +38,7 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// version 11 each object's cached heights; version 12 the queued sequential scripts;
 /// version 13 each horde member's refresh frame and true membership; version 14 the
 /// integers of the script conditions' parameters; version 15 each dumb projectile's bonus
-/// conditions and detonated flag.
+/// conditions and detonated flag, and the frame objects last changed trigger areas.
 const VERSION: XferVersion = 15;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
@@ -454,8 +454,13 @@ pub fn save_extra(
         x.xfer_int(&mut v)?;
     }
 
-    // Version 15: what `DumbProjectileBehavior::xfer` leaves out.
+    // Version 15: what `DumbProjectileBehavior::xfer` leaves out, then
+    // `GameLogic::m_frameObjectsChangedTriggerAreas`, which `GameLogic::xfer` leaves out
+    // (a guard in an area scans for enemies only while objects have changed areas
+    // lately, so a loaded guard scanned where the saved one did not).
     xfer_dumb_projectiles(sim, x)?;
+    let mut changed = sim.world.trigger_areas_changed_frame;
+    x.xfer_unsigned_int(&mut changed)?;
     Ok(())
 }
 
@@ -899,6 +904,7 @@ pub fn load_extra(
     }
     if version >= 15 {
         xfer_dumb_projectiles(sim, x)?;
+        x.xfer_unsigned_int(&mut sim.world.trigger_areas_changed_frame)?;
     }
     // A loaded locomotive couples its cars again on its first update, which makes each
     // car the producer of the next; the saved game's cars keep the locomotive.
