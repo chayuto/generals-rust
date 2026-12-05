@@ -2540,9 +2540,10 @@ pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
         // ignores; FlammableUpdate's own flame damage is applied to it afterwards
         // (`attempt_damage_watching`); OpenContain.h:122 is empty. AutoHealBehavior
         // executes only in its own update, and its `onDamage` only sets its wake
-        // frame, which the update's return replaces.
+        // frame, which the update's return replaces. GarrisonContain::onDamage
+        // (GarrisonContain.cpp:1101) has an empty body.
         "onDamage" => {
-            matches!(module, "PoisonedBehavior" | "FlammableUpdate" | "AutoHealBehavior")
+            matches!(module, "PoisonedBehavior" | "FlammableUpdate" | "AutoHealBehavior" | "GarrisonContain")
                 || OPEN_CONTAIN.contains(&module)
         }
         // OpenContain.h:104 is empty and a body has none; TechBuildingBehavior's own
