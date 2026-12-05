@@ -83,6 +83,11 @@ pub trait Logic {
     }
     /// `TheGameLogic->isInReplayGame()`.
     fn is_replay(&self) -> bool;
+    /// The game's occupied slots (human or computer players), which set how many draws the load
+    /// screen makes after the map's objects (`load_screen_draws`); `None` when unknown.
+    fn occupied_slots(&self) -> Option<usize> {
+        None
+    }
     /// Whether the game runs over the network: the logic then runs when the network says every
     /// player's commands for the frame are in, not when the pacer says a frame is due.
     fn networked(&self) -> bool {
@@ -207,6 +212,13 @@ impl Logic for SessionLogic<'_> {
     }
     fn is_replay(&self) -> bool {
         self.session.replay().is_some()
+    }
+    fn occupied_slots(&self) -> Option<usize> {
+        if let Some(replay) = self.session.replay() {
+            let slots = &replay.options.slots;
+            return Some(slots.iter().filter(|s| s.is_human() || s.is_ai()).count());
+        }
+        self.setup.as_ref().map(|s| 1 + s.ais.len())
     }
     fn networked(&self) -> bool {
         self.net.is_some()
@@ -442,6 +454,11 @@ impl<L: Logic> App<L> {
         let local_player = logic.sim().map_or(0, |s| s.world.players.local_player());
         let mut pacer = FramePacer::new();
         let in_replay = logic.is_replay();
+        // The animation clock leads by the load screen's draws after the map's objects.
+        let mut client = LiveClient::new();
+        client.load_draws = logic
+            .occupied_slots()
+            .map_or(0, zh_client_core::live_client::load_screen_draws);
         // A replay's `TiVO` fast forward is a key press away; the plain pace is the default.
         pacer.fast_mode = false;
         let _ = in_replay;
@@ -457,7 +474,7 @@ impl<L: Logic> App<L> {
             popups_shown: 0,
             ui: UiState::default(),
             input: InputChain::new(w, h),
-            client: LiveClient::new(),
+            client,
             effects: None,
             models: None,
             scene: None,

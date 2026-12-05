@@ -305,7 +305,7 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_client_core/src/water.rs`
 
-- client: comment: Not here: the pixel shader's sparkle and noise stages, the soft shore edge (`ShowSoftWaterEdge` with the destination alpha), reflections, the shroud's
+- client: comment: Not here: the pixel shader's sparkle and noise stages, reflections, the shroud's tint, the deforming water grid (`renderWaterMesh`) and the sea of the
 
 ### `crates/zh_common/src/io/map_object.rs`
 

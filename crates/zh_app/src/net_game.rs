@@ -408,6 +408,10 @@ impl<L: NetInner> Logic for NetLogic<L> {
         false
     }
 
+    fn occupied_slots(&self) -> Option<usize> {
+        self.inner.occupied_slots()
+    }
+
     fn networked(&self) -> bool {
         true
     }

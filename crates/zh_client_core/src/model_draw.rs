@@ -62,6 +62,20 @@ pub struct Playing {
     pub clock: AnimClock,
 }
 
+impl Playing {
+    /// The frame the render object is posed at when it is drawn at `now_ms`: what
+    /// `Update_Sub_Object_Transforms` computes (`Compute_Current_Frame`) before it stores it.
+    /// [`ModelDraw::update_transforms`] then stores it for the objects that were drawn.
+    pub fn frame_at(&self, now_ms: UnsignedInt) -> Real {
+        if self.clock.mode == AnimMode::Manual {
+            return self.clock.frame;
+        }
+        self.clock
+            .current_frame(self.anim.num_frames, self.anim.frame_rate, now_ms)
+            .0
+    }
+}
+
 /// What `Drawable` tells the draw module each frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawInputs {

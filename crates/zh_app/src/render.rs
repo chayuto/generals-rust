@@ -303,6 +303,9 @@ pub fn with_frame_over<L: Logic, R>(
         },
         models.as_mut().map(|m| &mut m.assets),
     );
+    // The drawn objects' animations store the frame they were posed at; the others' clocks
+    // stand still (`Animatable3DObjClass::Render`).
+    client.sync_drawn(&layers.drawn);
     // The building being placed, at the cursor (`InGameUI::m_placeIcon`).
     if let Some(m) = models.as_mut() {
         let opacity = sim.rules.global_data.object_placement_opacity;

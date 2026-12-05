@@ -22,6 +22,8 @@ over a threshold, per-region numbers and mean colours) as JSON, and can write a 
 usage: gen_render_ref.py shot <scratch dir> <replay> <frame> [--target x,y,z] [--from x,y,z]
                               [--set Key=Value ...]   (scratch `Options.ini` lines)
                               [--probe <lldb command> ...]   (before `run`; output in shot.log)
+                              [--objects]   (`ZHOBJ` lines: each object's logic position and its
+                                             drawable's transform at the drawn frame)
        gen_render_ref.py compare <reference.png> <port.png> [--diff out.png] [--threshold T]
                                  [--grid CxR] [--crop WxH]
        gen_render_ref.py --self-test
@@ -88,7 +90,21 @@ CAMERA_PRINT = (
 )
 
 
-def lldb_commands(frame: int, target=None, source=None, probes=()) -> list:
+# Every object at the drawn frame: id, logic position and angle, then the position its
+# drawable is drawn at (`Drawable::getTransformMatrix`, the render object's transform source).
+OBJECTS_PRINT = (
+    # Members, not the inlined getters (lldb cannot call those).
+    "for (Object *zo = TheGameLogic->m_objList; zo; zo = zo->m_next) { "
+    "Drawable *zd = zo->m_drawable; "
+    "(void)printf(\"ZHOBJ %u %.6g %.6g %.6g %.6g %.6g %.6g %.6g\\n\", (unsigned)zo->m_id, "
+    "(double)zo->m_cachedPos.x, (double)zo->m_cachedPos.y, (double)zo->m_cachedPos.z, "
+    "(double)zo->m_cachedAngle, zd ? (double)zd->m_transform.Row[0].W : 0.0, "
+    "zd ? (double)zd->m_transform.Row[1].W : 0.0, zd ? (double)zd->m_transform.Row[2].W : 0.0); "
+    "} (void)fflush(0)"
+)
+
+
+def lldb_commands(frame: int, target=None, source=None, probes=(), objects=False) -> list:
     # `--probe` commands go in before `run` (for example an auto-continuing breakpoint that
     # prints a value on every call); the first stop deletes every breakpoint.
     commands = [
@@ -108,6 +124,7 @@ def lldb_commands(frame: int, target=None, source=None, probes=()) -> list:
         "expression -- (void)printf(\"ZHFRAME %u %d %d\\n\", TheGameLogic->m_frame, "
         "TheTacticalView->m_width, TheTacticalView->m_height); (void)fflush(0)",
         "expression -- " + CAMERA_PRINT,
+        *(["expression -- " + OBJECTS_PRINT] if objects else []),
         "breakpoint set -n W3DInGameUI::draw",
         "continue",
         "breakpoint delete -f",
@@ -157,13 +174,13 @@ def prepare_home(home: pathlib.Path, replay: str, extra=()) -> None:
 
 
 def shot(scratch: pathlib.Path, replay: str, frame: int, target=None, source=None,
-         extra=(), probes=()) -> dict:
+         extra=(), probes=(), objects=False) -> dict:
     home = scratch / "home"
     if home.exists():
         shutil.rmtree(home)
     prepare_home(home, replay, extra)
     argv = ["lldb", "--batch"]
-    for command in lldb_commands(frame, target, source, probes):
+    for command in lldb_commands(frame, target, source, probes, objects):
         argv += ["-o", command]
     argv += ["-k", "bt 15", "-k", "kill", "-k", "quit", "--", str(BINARY), *engine_args(replay)]
     log = scratch / "shot.log"
@@ -396,6 +413,9 @@ def main() -> int:
     if args == ["--self-test"]:
         return self_test()
     opts, extra, probes = {}, [], []
+    objects = "--objects" in args
+    if objects:
+        args.remove("--objects")
     while "--set" in args:
         at = args.index("--set")
         extra.append(args[at + 1])
@@ -416,7 +436,8 @@ def main() -> int:
         source = triple(opts["--from"]) if "--from" in opts else None
         if (target is None) != (source is None):
             raise SystemExit("--target and --from go together")
-        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source, extra, probes)))
+        print(json.dumps(shot(scratch, args[2], int(args[3]), target, source, extra, probes,
+                              objects)))
         return 0
     if len(args) == 3 and args[0] == "compare":
         w0, h0, ref = read_png(args[1])

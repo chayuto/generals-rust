@@ -208,6 +208,9 @@ pub struct LiveClient {
     pub load_draws: UnsignedInt,
     /// Whether [`LiveClient::update`] has run: the drawables of its first call are the map's.
     started: bool,
+    /// `WW3D::Get_Logic_Time_Milliseconds` of the frame [`LiveClient::update`] last ran for: the
+    /// time the frame is drawn at, which poses the animations.
+    now_ms: UnsignedInt,
 }
 
 /// The draws of the load screen between the end of `startNewGame`'s object loop and the game:
@@ -349,7 +352,7 @@ impl LiveClient {
         let animation = m
             .playing
             .as_ref()
-            .map(|pl| (pl.name.to_ascii_lowercase(), pl.clock.frame));
+            .map(|pl| (pl.name.to_ascii_lowercase(), pl.frame_at(self.now_ms)));
         let pose = pose_model(
             assets,
             &model,
@@ -376,6 +379,7 @@ impl LiveClient {
             ((f + self.load_draws) as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt
         };
         let now_ms = clock(frame);
+        self.now_ms = now_ms;
         let made_ms = if self.started {
             clock(frame.saturating_sub(1))
         } else {
@@ -443,6 +447,23 @@ impl LiveClient {
         for id in gone {
             self.drawables.destroy(id);
         }
+    }
+
+    /// The drawables of `ids` were drawn this frame: their render objects store the animation
+    /// frame they were posed at (`Animatable3DObjClass::Render`). The reference moves an
+    /// animation only when its object renders, so an object out of view keeps its clock, and a
+    /// loop unseen for more than two periods starts again at frame 0.
+    pub fn sync_drawn(&mut self, ids: &[ObjectId]) {
+        for &id in ids {
+            self.drawables.sync_transforms(id, self.now_ms);
+        }
+    }
+
+    /// Every drawable was drawn this frame ([`LiveClient::sync_drawn`] of all of them): for a
+    /// caller that draws no view while the game runs, as if the camera saw everything.
+    pub fn sync_all(&mut self) {
+        let ids: Vec<ObjectId> = self.drawables.iter().map(|d| d.object).collect();
+        self.sync_drawn(&ids);
     }
 
     /// The models the drawable names in its current states and that did not load
@@ -556,7 +577,7 @@ impl LiveClient {
             let animation = module
                 .playing
                 .as_ref()
-                .map(|pl| (pl.name.to_ascii_lowercase(), pl.clock.frame));
+                .map(|pl| (pl.name.to_ascii_lowercase(), pl.frame_at(self.now_ms)));
             let pose = pose_model(
                 assets,
                 model,
