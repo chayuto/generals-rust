@@ -40,8 +40,9 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// version 13 each horde member's refresh frame and true membership; version 14 the
 /// integers of the script conditions' parameters; version 15 each dumb projectile's bonus
 /// conditions and detonated flag, and the frame objects last changed trigger areas;
-/// version 16 each steering animation's turn and next transition frame.
-const VERSION: XferVersion = 16;
+/// version 16 each steering animation's turn and next transition frame; version 17 each
+/// player's power production and consumption.
+const VERSION: XferVersion = 17;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -466,6 +467,34 @@ pub fn save_extra(
 
     // Version 16: what `AnimationSteeringUpdate::xfer` leaves out.
     xfer_steering(sim, x)?;
+
+    // Version 17: each player's power, which `Energy::xfer` leaves out.
+    xfer_energy(sim, x)?;
+    Ok(())
+}
+
+/// Each player's power production and consumption, which `Energy::xfer` leaves out. The
+/// objects bring them back as they load, but not always to the saved sums (a new
+/// object counts on the neutral player first; a power plant's upgrade is counted only
+/// in `loadPostProcess`), and a player whose power differs is browned out when the
+/// saved one was not. The count of players, then per player the two sums.
+fn xfer_energy(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let players = &mut sim.world.players;
+    let mut count = players.player_count() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    if count != players.player_count() as UnsignedInt {
+        return Err(XferError::InvalidData);
+    }
+    for index in 0..count as Int {
+        let Some(player) = players.player_mut(index) else {
+            return Err(XferError::InvalidData);
+        };
+        let mut production = player.energy.raw_production();
+        let mut consumption = player.energy.get_consumption();
+        x.xfer_int(&mut production)?;
+        x.xfer_int(&mut consumption)?;
+        player.energy.set_totals(production, consumption);
+    }
     Ok(())
 }
 
@@ -952,6 +981,9 @@ pub fn load_extra(
     }
     if version >= 16 {
         xfer_steering(sim, x)?;
+    }
+    if version >= 17 {
+        xfer_energy(sim, x)?;
     }
     // A loaded locomotive couples its cars again on its first update, which makes each
     // car the producer of the next; the saved game's cars keep the locomotive.

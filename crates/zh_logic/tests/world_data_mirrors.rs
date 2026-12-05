@@ -59,7 +59,7 @@ const STATE: &str = "frame rng radar_feedback detached_team_members beacon_event
     pathfind_map_objects pathfind_goals blocked_pathfind_cells valid_movement_terrain_override \
     radar victory_conditions team_common_targets team_guard_targets action_permissions control_bar_overrides \
     skill_points_awarded buildable_overrides scoring_enabled completed_upgrades \
-    object_count_changed_frame trigger_areas_changed_frame units_produced \
+    object_count_changed_frame trigger_areas_changed_frame exact_load units_produced \
     pending_team_member_moves pending_team_activations teams_entered_exited pending_structures_produced \
     pending_team_actions team_overrides sell_list pending_retaliation_mode";
 // `team_overrides` repeats the relationship overrides the team factory holds and

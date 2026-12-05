@@ -58,6 +58,13 @@ impl Energy {
         self.energy_production
     }
 
+    /// Sets the production and consumption a saved game held (`Energy::xfer` leaves
+    /// them out: the objects bring them back as they load, not always to the same sums).
+    pub fn set_totals(&mut self, production: Int, consumption: Int) {
+        self.energy_production = production;
+        self.energy_consumption = consumption;
+    }
+
     pub fn init(&mut self, owner_player_index: Option<Int>) {
         self.energy_production = 0;
         self.energy_consumption = 0;

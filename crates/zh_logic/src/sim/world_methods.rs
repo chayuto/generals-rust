@@ -133,6 +133,7 @@ impl SimWorld {
             completed_upgrades: Vec::new(),
             object_count_changed_frame: 0,
             trigger_areas_changed_frame: 0,
+            exact_load: false,
             units_produced: Vec::new(),
             pending_team_member_moves: Vec::new(),
             pending_team_activations: Vec::new(),

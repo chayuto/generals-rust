@@ -162,6 +162,9 @@ impl SimContext {
     /// `Player::onPowerBrownOutChange`: radar off or on, then every `POWERED`
     /// object of the player.
     pub fn on_power_brown_out_change(&mut self, player: Int, brownout: Bool) {
+        if self.world.exact_load {
+            return;
+        }
         if let Some(p) = self.world.players.player_mut(player) {
             if brownout != FALSE {
                 p.disable_radar();

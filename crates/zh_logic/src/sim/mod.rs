@@ -2760,6 +2760,10 @@ pub struct SimWorld {
     pub object_count_changed_frame: UnsignedInt,
     /// `GameLogic::m_frameObjectsChangedTriggerAreas`.
     pub trigger_areas_changed_frame: UnsignedInt,
+    /// Set while the port's own file loads (it has `CHUNK_ZhExtra`): each object's
+    /// disabled state, its special powers' pause and each player's power are in the file,
+    /// so the brownouts the load passes through on the way to them change nothing.
+    pub exact_load: bool,
     /// `AIPlayer::onUnitProduced` calls (factory, unit), as logged; the AI player's own
     /// work is `ai::ai_team_queue::on_unit_produced_in_sim`.
     pub units_produced: Vec<(ObjectId, ObjectId)>,

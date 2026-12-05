@@ -599,6 +599,10 @@ fn save_and_continue(
         for (&n, (file, fade)) in &files {
             let tried = with_game(&fs, game, Some(options), dirs, full, |started| {
                 let map = started.map.clone();
+                if let Some(dir) = &dump {
+                    let stem = format!("{dir}/{}_{n}", game.trim_end_matches(".rep"));
+                    std::fs::write(format!("{stem}.save"), file).expect("dump");
+                }
                 let loaded = {
                     let (sim, parts) = started.session.save_parts();
                     load_game(sim, parts, file, &map, true)
@@ -612,7 +616,6 @@ fn save_and_continue(
                 let differs = first_block_difference(file, &again);
                 if let Some(dir) = &dump {
                     let stem = format!("{dir}/{}_{n}", game.trim_end_matches(".rep"));
-                    std::fs::write(format!("{stem}.save"), file).expect("dump");
                     std::fs::write(format!("{stem}.again"), &again).expect("dump");
                 }
                 // `ZH_LONG_CRC_DUMP` keeps the continued game's checkpoints apart.

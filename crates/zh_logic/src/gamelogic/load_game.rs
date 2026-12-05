@@ -190,6 +190,18 @@ fn refill_mirrors(sim: &mut SimContext, parts: &mut SaveParts<'_>) {
 /// width of `WideChar` of the engine that saved.
 pub fn load_blocks(
     sim: &mut SimContext,
+    parts: SaveParts<'_>,
+    data: &[u8],
+    map: &[u8],
+    wide_chars_32: bool,
+) -> Result<LoadedGame, LoadError> {
+    let loaded = load_blocks_of(sim, parts, data, map, wide_chars_32);
+    sim.world.exact_load = false;
+    loaded
+}
+
+fn load_blocks_of(
+    sim: &mut SimContext,
     mut parts: SaveParts<'_>,
     data: &[u8],
     map: &[u8],
@@ -231,6 +243,7 @@ pub fn load_blocks(
         0
     };
     clear_for_load(sim, &mut parts);
+    sim.world.exact_load = exact;
 
     let mut logic = None;
     let mut logic_campaign = CampaignState::default();
