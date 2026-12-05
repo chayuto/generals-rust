@@ -32,11 +32,13 @@ use crate::pose_trail::move_draw;
 use crate::roads::{build_roads, road_draw, MapTerrain, RoadType};
 use crate::scorch::scorch_draw;
 use crate::shadow::{decal_draw, decal_kind, Decal, DecalKind};
-use crate::shadow_volume::{light_position, object_volume, SHADOW_EXTRUSION_BUFFER};
+use crate::shadow_volume::{
+    draw_bounds, extrusion_floor, light_position, object_volume, SHADOW_EXTRUSION_BUFFER,
+};
 use crate::shroud::{DrawShroud, ShroudSettings, ShroudTexture, ShroudTracker};
 use crate::terrain_mesh::{MeshOptions, TerrainMesh};
 use crate::tracer::tracer_draw;
-use crate::water::{water_draw, WaterPolygon, WaterStyle};
+use crate::water::{shoreline_vertices, water_draw_soft, SoftEdge, WaterPolygon, WaterStyle};
 
 /// The water tables of the client INI files (`TheWaterTransparency`, the `WaterSet`s by time of
 /// day), which the simulation's rules do not hold.
@@ -75,6 +77,10 @@ pub struct MapLayers {
     pub road_focus: Option<[f32; 3]>,
     pub water_polygons: Vec<WaterPolygon>,
     pub water_style: Option<WaterStyle>,
+    /// The soft shore edge, when on (`ShowSoftWaterEdge`, `TransparentWaterDepth`).
+    pub soft_water: Option<SoftEdge>,
+    /// The shoreline tiles' triangles (see [`crate::water::shoreline_vertices`]).
+    pub shoreline: Vec<([f32; 3], f32)>,
     /// The sun's position for the shadows (`W3DShadowManager::setTimeOfDay`).
     pub sun_position: [f32; 3],
     /// The lowest height of the terrain: where a shadow volume ends.
@@ -176,6 +182,21 @@ impl MapLayers {
                     )
                 });
             let t = &water.transparency;
+            out.soft_water = SoftEdge::of(
+                rules.global_data.show_soft_water_edge != 0,
+                t.transparent_water_depth,
+                t.min_water_opacity,
+            );
+            if let (Some(edge), Some(hm)) = (out.soft_water, visual.height_map.as_ref()) {
+                out.shoreline = shoreline_vertices(
+                    &out.water_polygons,
+                    edge,
+                    (hm.width - 1, hm.height - 1),
+                    hm.border_size,
+                    |i, j| f32::from(hm.get_height(i, j)) * MAP_HEIGHT_SCALE,
+                    |i, j| mesh.flip_state(i, j),
+                );
+            }
             out.water_style = Some(WaterStyle {
                 texture: t.standing_water_texture.clone(),
                 additive: t.additive_blend != FALSE,
@@ -229,6 +250,13 @@ pub struct FrameLayers {
     pub hidden: usize,
     /// Objects outside the view (see [`FrameSource::cull`]).
     pub culled: usize,
+    /// The shoreline tiles' triangles, `[x, y, z, t]` per vertex, and the destination alpha
+    /// elsewhere (`TransparentWaterMinOpacity`), when the water's edge is soft.
+    pub shoreline: Vec<[f32; 4]>,
+    pub water_min_opacity: Option<f32>,
+    /// The objects posed this frame (not hidden, not culled), in id order: the caller passes
+    /// them to [`crate::live_client::LiveClient::sync_drawn`] once the frame is drawn.
+    pub drawn: Vec<ObjectId>,
     /// The shadow volumes of the models with `SHADOW_VOLUME` (`W3DVolumetricShadow`): triangles,
     /// three vertices each, in world space.
     pub shadow_volumes: Vec<[f32; 3]>,
@@ -389,6 +417,7 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                 continue;
             }
         }
+        out.drawn.push(id);
         // The decal shadow of a template that asks for one (`W3DProjectedShadowManager`).
         let mut volume_caster = false;
         if shown != DrawShroud::Ghost && src.toggles.shadows {
@@ -442,9 +471,16 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
                 }
             } else if src.map.sun_position[2] > 0.0 {
                 // `W3DVolumetricShadow`: the volume of each model of the drawable, down to the
-                // lowest ground of the map.
-                let floor = src.map.min_height - SHADOW_EXTRUSION_BUFFER;
+                // floor `updateOptimalExtrusionPadding` finds under its reach.
                 for d in &drawn {
+                    let floor = draw_bounds(d).map_or(
+                        src.map.min_height - SHADOW_EXTRUSION_BUFFER,
+                        |b| {
+                            extrusion_floor(b, p.z, src.map.sun_position, |x, y| {
+                                src.sim.terrain.get_ground_height(x, y, None)
+                            })
+                        },
+                    );
                     out.shadow_volumes
                         .extend(object_volume(d, src.map.sun_position, floor));
                 }
@@ -515,13 +551,28 @@ pub fn build_frame_layers(src: &FrameSource, mut assets: Option<&mut ModelAssets
             &src.map.water_style,
         ) {
             let v_origin = 0.002 * src.frame as f32;
+            let soft = src.map.soft_water.is_some();
             if flood.is_empty() {
-                out.objects
-                    .push(water_draw(&src.map.water_polygons, style, v_origin));
+                out.objects.push(water_draw_soft(
+                    &src.map.water_polygons,
+                    style,
+                    v_origin,
+                    soft,
+                ));
             } else {
                 let mut all = src.map.water_polygons.clone();
                 all.extend(flood);
-                out.objects.push(water_draw(&all, style, v_origin));
+                out.objects.push(water_draw_soft(&all, style, v_origin, soft));
+            }
+            // The destination alpha the lakes blend by.
+            if let Some(edge) = src.map.soft_water {
+                out.water_min_opacity = Some(edge.min_opacity);
+                out.shoreline = src
+                    .map
+                    .shoreline
+                    .iter()
+                    .map(|(p, t)| [p[0], p[1], p[2], *t])
+                    .collect();
             }
         }
     }

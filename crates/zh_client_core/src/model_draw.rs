@@ -62,6 +62,20 @@ pub struct Playing {
     pub clock: AnimClock,
 }
 
+impl Playing {
+    /// The frame the render object is posed at when it is drawn at `now_ms`: what
+    /// `Update_Sub_Object_Transforms` computes (`Compute_Current_Frame`) before it stores it.
+    /// [`ModelDraw::update_transforms`] then stores it for the objects that were drawn.
+    pub fn frame_at(&self, now_ms: UnsignedInt) -> Real {
+        if self.clock.mode == AnimMode::Manual {
+            return self.clock.frame;
+        }
+        self.clock
+            .current_frame(self.anim.num_frames, self.anim.frame_rate, now_ms)
+            .0
+    }
+}
+
 /// What `Drawable` tells the draw module each frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawInputs {
@@ -104,6 +118,10 @@ pub struct ModelDraw {
     pub next_duration: Option<UnsignedInt>,
     /// `m_hideHeadlights`.
     pub hide_headlights: bool,
+    /// The `Set_Hidden` calls `doHideShowSubObjs` made on the render object since it was made,
+    /// in order: each sub-object name (lower case) and whether it hides. A name named again
+    /// moves to the end. Applied with [`crate::model_scene::hidden_sub_objects`].
+    pub sub_object_hiding: Vec<(String, bool)>,
 }
 
 impl Default for ModelDraw {
@@ -117,6 +135,7 @@ impl Default for ModelDraw {
             animation_mode: AnimMode::Loop as Int,
             next_duration: None,
             hide_headlights: true,
+            sub_object_hiding: Vec::new(),
         }
     }
 }
@@ -229,12 +248,19 @@ impl ModelDraw {
         {
             if new_render_object {
                 self.playing = None;
+                self.sub_object_hiding.clear();
                 let model = &spec.state(self.state.cur().expect("switched")).model_name;
                 self.render = if model.is_empty() {
                     RenderKind::None
                 } else {
                     env.render_kind(model)
                 };
+            }
+            // `doHideShowSubObjs(&newState->m_hideShowVec)`, on the new or the kept render object.
+            let info = spec.state(self.state.cur().expect("switched"));
+            for (name, hide) in &info.hide_show {
+                self.sub_object_hiding.retain(|(n, _)| n != name);
+                self.sub_object_hiding.push((name.clone(), *hide));
             }
             self.next_duration = None;
             self.adjust_animation(spec, previous, prev_fraction, env, rng, now_ms);
@@ -499,6 +525,36 @@ mod tests {
         d.do_draw_module(&s, &inputs, &mut Env, &mut rng, 5000);
         assert_ne!(d.which_anim, first);
         assert!(!d.is_animation_complete());
+    }
+
+    #[test]
+    fn condition_states_hide_and_show_sub_objects_until_the_model_changes() {
+        // The CARRYING state inherits the default's list and flips it (`parseShowHideSubObject`
+        // updates a name already listed); a new model starts a new render object, and `None`
+        // empties the inherited list.
+        let s = spec(
+            "DefaultConditionState\n Model = A\n HideSubObject = Cargo01 Lid\nEnd\n\
+             ConditionState = CARRYING\n ShowSubObject = CARGO01\nEnd\n\
+             ConditionState = MOVING\n Model = B\n ShowSubObject = None\nEnd\nEnd\n",
+        );
+        assert_eq!(
+            s.condition_states[1].hide_show,
+            vec![("cargo01".to_string(), false), ("lid".to_string(), true)]
+        );
+        let mut rng = PrngState::new();
+        let mut d = ModelDraw::new();
+        d.replace_model_condition_state(&s, &ModelConditionFlags::default(), &mut Env, &mut rng, 0);
+        assert_eq!(
+            d.sub_object_hiding,
+            vec![("cargo01".to_string(), true), ("lid".to_string(), true)]
+        );
+        d.replace_model_condition_state(&s, &flags("CARRYING"), &mut Env, &mut rng, 0);
+        assert_eq!(
+            d.sub_object_hiding,
+            vec![("cargo01".to_string(), false), ("lid".to_string(), true)]
+        );
+        d.replace_model_condition_state(&s, &flags("MOVING"), &mut Env, &mut rng, 0);
+        assert!(d.sub_object_hiding.is_empty());
     }
 
     #[test]

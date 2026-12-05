@@ -44,6 +44,25 @@ pub struct DrawGroup {
 pub struct MeshDraw {
     pub vertices: Vec<DrawVertex>,
     pub groups: Vec<DrawGroup>,
+    /// Whether a volume shadow is built from these triangles: the first pass of a mesh that
+    /// is neither alpha nor translucent, or is flagged `CAST_SHADOW` ([`casts_volume_shadow`]).
+    pub casts_shadow: bool,
+}
+
+/// `W3DShadowGeometryManager::Load_Geom` (via `MeshClass::Is_Alpha`/`Is_Translucent` as
+/// `MeshClass::Init` sets them from pass 0): a mesh casts unless one of its polygons is
+/// alpha tested (translucent) or blended (`DSTBLEND != ZERO` or `SRCBLEND != ONE` without the
+/// alpha test), and a mesh flagged `CAST_SHADOW` casts regardless.
+pub fn casts_volume_shadow(mesh: &PreparedMesh) -> bool {
+    if mesh.cast_shadow {
+        return true;
+    }
+    let Some(pass) = mesh.passes.first() else {
+        return true;
+    };
+    !pass.shaders.iter().any(|&bits| {
+        shader::alpha_test(bits) || shader::dst_blend(bits) != 0 || shader::src_blend(bits) != 1
+    })
 }
 
 /// One drawable's triangles and the colour it was made with.
@@ -59,6 +78,9 @@ pub struct ObjectDraw {
     pub fogged: bool,
     /// Vertex colours only, no sun (terrain-lit decals such as roads and shadows).
     pub unlit: bool,
+    /// Multiplied by the terrain's light map and cloud map, as `RoadShaderPixelShader` does
+    /// (roads; only with `unlit`).
+    pub terrain_noise: bool,
     /// The particle emitters of the model, at their bones (drawn by the particle pass).
     pub emitters: Vec<EmitterInstance>,
 }
@@ -101,6 +123,7 @@ pub fn draw_mesh(
     house_color: i32,
 ) -> Vec<MeshDraw> {
     let recolor = is_colored(house_color) && is_house_color_mesh(&mesh.name);
+    let casts = casts_volume_shadow(mesh);
     let mut out = Vec::new();
     for (pass_index, pass) in mesh.passes.iter().enumerate() {
         let uv = pass.stages[0].uv.as_ref();
@@ -166,7 +189,11 @@ pub fn draw_mesh(
                 });
             groups[at].indices.extend_from_slice(tri);
         }
-        out.push(MeshDraw { vertices, groups });
+        out.push(MeshDraw {
+            vertices,
+            groups,
+            casts_shadow: casts && pass_index == 0,
+        });
     }
     out
 }
@@ -194,6 +221,8 @@ pub struct ModelPose {
     pub bones: Vec<Pose>,
     /// The bone names, in bone order; empty for a plain mesh.
     pub bone_names: Vec<String>,
+    /// Each bone's parent (`HTreeClass::Get_Parent_Index`, 0 for the root); empty for a plain mesh.
+    pub bone_parents: Vec<usize>,
     /// The mesh of a model that is no HLod.
     plain: Option<std::sync::Arc<PreparedMesh>>,
     /// The emitter of a model that is no HLod but a lone particle emitter.
@@ -233,6 +262,7 @@ pub fn pose_model(
                     visible: true,
                 }],
                 bone_names: Vec::new(),
+                bone_parents: Vec::new(),
                 plain: Some(m),
                 emitter: None,
             });
@@ -246,6 +276,7 @@ pub fn pose_model(
                     visible: true,
                 }],
                 bone_names: Vec::new(),
+                bone_parents: Vec::new(),
                 plain: None,
                 emitter: Some(e),
             });
@@ -277,10 +308,14 @@ pub fn pose_model(
     let bone_names = (0..skeleton.num_bones())
         .map(|i| skeleton.bone_name(i).to_string())
         .collect();
+    let bone_parents = (0..skeleton.num_bones())
+        .map(|i| skeleton.parent_index(i))
+        .collect();
     Some(ModelPose {
         hlod: Some(hlod),
         bones,
         bone_names,
+        bone_parents,
         plain: None,
         emitter: None,
     })
@@ -293,6 +328,79 @@ pub fn draw_posed(
     scale: f32,
     house_color: i32,
 ) -> ObjectDraw {
+    draw_posed_hiding(assets, pose, scale, house_color, &[])
+}
+
+/// `RenderObjClass::Get_Sub_Object_By_Name`: the full name, or the part after the first `.`,
+/// case-blind.
+pub fn sub_object_name_matches(sub_name: &str, name: &str) -> bool {
+    sub_name.eq_ignore_ascii_case(name)
+        || sub_name
+            .split_once('.')
+            .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(name))
+}
+
+/// Which of the drawn sub-objects (the top level's models, then the aggregates', as
+/// [`draw_posed_hiding`] walks them) the `Set_Hidden` calls `ops` leave hidden, in order:
+/// `W3DModelDraw::doHideShowSubObjs` hides or shows the first sub-object of the name
+/// (`Get_Sub_Object_By_Name`), then every sub-object on a bone below that one's bone
+/// (`doHideShowBoneSubObjs`: the walk up the parents stops at the root, so a sub-object on the
+/// root bone is no child of anything, and every other is a child of the root).
+pub fn hidden_sub_objects(pose: &ModelPose, ops: &[(String, bool)]) -> Vec<bool> {
+    let Some(hlod) = &pose.hlod else {
+        return Vec::new();
+    };
+    let subs: Vec<_> = hlod
+        .lods
+        .last()
+        .iter()
+        .flat_map(|l| &l.models)
+        .chain(hlod.aggregates.iter().flat_map(|a| &a.models))
+        .collect();
+    let mut hidden = vec![false; subs.len()];
+    let parent = |b: usize| pose.bone_parents.get(b).copied().unwrap_or(0);
+    for (name, hide) in ops {
+        let Some(at) = subs.iter().position(|s| sub_object_name_matches(&s.name, name)) else {
+            continue;
+        };
+        hidden[at] = *hide;
+        let bone = subs[at].bone_index as usize;
+        for (i, sub) in subs.iter().enumerate() {
+            let mut b = sub.bone_index as usize;
+            while b != 0 {
+                b = parent(b);
+                if b == bone {
+                    hidden[i] = *hide;
+                    break;
+                }
+            }
+        }
+    }
+    hidden
+}
+
+/// [`draw_posed`] without the sub-objects named in `hidden` (`Set_Hidden` by
+/// `W3DModelDraw::doHideShowSubObjs`).
+pub fn draw_posed_hiding(
+    assets: &mut ModelAssets,
+    pose: &ModelPose,
+    scale: f32,
+    house_color: i32,
+    hidden: &[String],
+) -> ObjectDraw {
+    let ops: Vec<(String, bool)> = hidden.iter().map(|h| (h.clone(), true)).collect();
+    draw_posed_sub_objects(assets, pose, scale, house_color, &ops)
+}
+
+/// [`draw_posed`] after the `Set_Hidden` calls `ops` (see [`hidden_sub_objects`]).
+pub fn draw_posed_sub_objects(
+    assets: &mut ModelAssets,
+    pose: &ModelPose,
+    scale: f32,
+    house_color: i32,
+    ops: &[(String, bool)],
+) -> ObjectDraw {
+    let hidden = hidden_sub_objects(pose, ops);
     let mut draw = ObjectDraw {
         house_color,
         ..ObjectDraw::default()
@@ -313,13 +421,17 @@ pub fn draw_posed(
     };
     let bones = &pose.bones;
     let level = hlod.lods.last();
-    for sub in level
+    for (i, sub) in level
         .iter()
         .flat_map(|l| &l.models)
         .chain(hlod.aggregates.iter().flat_map(|a| &a.models))
+        .enumerate()
     {
         let bone = sub.bone_index as usize;
         if bones.get(bone).is_some_and(|b| !b.visible) {
+            continue;
+        }
+        if hidden.get(i).copied().unwrap_or(false) {
             continue;
         }
         match assets.sub_object(&sub.name.to_ascii_lowercase()) {
@@ -358,6 +470,14 @@ pub fn draw_model(
 mod tests {
     use super::*;
     use crate::mesh_prep::{Material, Pass, Stage};
+
+    #[test]
+    fn a_sub_object_is_found_by_its_full_name_or_the_part_after_the_dot() {
+        assert!(sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "SUP30"));
+        assert!(sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "zbsupplydk_b.sup30"));
+        assert!(!sub_object_name_matches("ZBSUPPLYDK_B.SUP30", "SUP3"));
+        assert!(sub_object_name_matches("Barrel", "barrel"));
+    }
 
     fn bone(tx: f32, tz: f32) -> Pose {
         Pose {

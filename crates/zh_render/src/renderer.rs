@@ -15,13 +15,39 @@ use zh_client_core::terrain_mesh::TerrainMesh;
 /// sun and an ambient term, applied to the vertex normals.
 const MODEL_SHADER: &str = r#"
 // `shroud` is the uv offset (xy) and scale (zw) of a world position, `params.x` is 1 when a shroud
-// texture is bound, `params.y` the fogged light fraction.
-struct Uniforms { view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32> };
+// texture is bound, `params.y` the fogged light fraction. The rest is the terrain's (`noise`: the
+// cloud's uv offset, then 1 when the light map and the clouds are on).
+struct Uniforms {
+    view_proj: mat4x4<f32>, shroud: vec4<f32>, params: vec4<f32>, shadow: vec4<f32>,
+    noise: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var shroud_tex: texture_2d<f32>;
 @group(0) @binding(4) var shroud_samp: sampler;
+@group(0) @binding(5) var light_map: texture_2d<f32>;
+@group(0) @binding(6) var light_samp: sampler;
+@group(0) @binding(7) var cloud_map: texture_2d<f32>;
+@group(0) @binding(8) var cloud_samp: sampler;
+
+// `roadnoise2.pso` (`RoadShaderPixelShader`): a road is its texture times its vertex colour times
+// the cloud map times the light map, both mapped over the world as on the terrain.
+fn noise_at(world: vec2<f32>) -> vec3<f32> {
+    let uv = world * (1.0 / 315.0);
+    var c = vec3<f32>(1.0);
+    if (u.noise.z > 0.5) { c = c * textureSampleLevel(light_map, light_samp, uv, 0.0).rgb; }
+    if (u.noise.w > 0.5) {
+        c = c * textureSampleLevel(cloud_map, cloud_samp, uv + u.noise.xy, 0.0).rgb;
+    }
+    return c;
+}
+
+// `flags.z` 2: unlit, with the terrain's light and cloud maps (a road).
+fn road_noise(i_world: vec2<f32>, flag: f32) -> vec3<f32> {
+    if (flag > 1.5) { return noise_at(i_world); }
+    return vec3<f32>(1.0);
+}
 
 // `ShroudTextureShader::set`: the world position through the shroud's texture transform, sampled
 // bilinearly and clamped.
@@ -36,7 +62,8 @@ struct VsIn {
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) color: vec4<f32>,
-    // Shrouded (1 or 0), light scale, lit by the sun (1 or 0).
+    // Shrouded (1 or 0), light scale, lit by the sun (1, or 0 unlit, or 2 unlit with the
+    // terrain's light and cloud maps).
     @location(4) flags: vec3<f32>,
 };
 struct VsOut {
@@ -54,7 +81,7 @@ fn vs_main(v: VsIn) -> VsOut {
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
     let sun = normalize(vec3<f32>(-0.4, -0.5, 0.75));
     let sunlit = min(0.55 + 0.6 * abs(dot(normalize(v.normal), sun)), 1.15);
-    o.light = select(1.0, sunlit, v.flags.z > 0.5) * v.flags.y;
+    o.light = select(1.0, sunlit, v.flags.z > 0.5 && v.flags.z < 1.5) * v.flags.y;
     o.uv = v.uv;
     o.color = v.color;
     o.world = v.pos.xy;
@@ -65,7 +92,7 @@ fn vs_main(v: VsIn) -> VsOut {
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let t = textureSample(tex, samp, i.uv);
-    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x);
+    let sh = mix(vec3<f32>(1.0), shroud_at(i.world), i.flags.x) * road_noise(i.world, i.flags.z);
     return vec4<f32>(t.rgb * i.color.rgb * i.light * sh, t.a * i.color.a);
 }
 
@@ -88,12 +115,23 @@ pub enum Blend {
     Additive,
     /// Destination times source colour (`_PresetMultiplicativeShader`: the shadow decals).
     Multiplicative,
+    /// By the destination alpha (`DESTALPHA`, `INVDESTALPHA`): a lake with the soft shore edge.
+    DestAlpha,
+    /// `DESTALPHA`, `ONE`: additive water with the soft shore edge.
+    DestAlphaAdditive,
 }
 
 impl Blend {
     /// Which blend `ShaderClass::Get_Bits` asks for.
     pub fn of_shader(bits: u32) -> Blend {
         let (src, dst) = (shader::src_blend(bits), shader::dst_blend(bits));
+        if bits & zh_client_core::water::DEST_ALPHA_BIT != 0 {
+            return if dst == 1 {
+                Blend::DestAlphaAdditive
+            } else {
+                Blend::DestAlpha
+            };
+        }
         match (src, dst) {
             (_, 0) if shader::alpha_test(bits) => Blend::AlphaTest,
             (_, 0) => Blend::Opaque,
@@ -220,6 +258,12 @@ fn vs_main(v: VsIn) -> VsOut {
 }
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> { return i.color; }
+// The shoreline tiles: `t` (alpha) through `m_destAlphaTexture`, clamped to 0 and the minimum
+// opacity (red); only the alpha is written.
+@fragment
+fn fs_shore(i: VsOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(i.color.w, 0.0, i.color.x));
+}
 "#;
 
 /// The volume shadows' two passes. The volumes are drawn without colour: where a ray from the eye
@@ -308,6 +352,12 @@ pub struct Extras<'a> {
     pub cloud_map: Option<&'a str>,
     /// The cloud map's uv offset (`zh_client_core::frame_scene::cloud_offset`).
     pub cloud_offset: [f32; 2],
+    /// The shoreline tiles' triangles, `[x, y, z, t]` a vertex: they write the destination alpha
+    /// a soft-edged lake blends by (`renderShoreLinesSorted`).
+    pub shoreline: &'a [[f32; 4]],
+    /// `TransparentWaterMinOpacity`, the alpha the clear leaves (`WW3D::Begin_Render`); `None`
+    /// without a soft water edge (opaque).
+    pub water_min_opacity: Option<f32>,
 }
 
 /// `m_shadowColor` as the reference initialises it: `0xa0` a channel.
@@ -326,6 +376,8 @@ impl Default for Extras<'_> {
             light_map: None,
             cloud_map: None,
             cloud_offset: [0.0; 2],
+            shoreline: &[],
+            water_min_opacity: None,
         }
     }
 }
@@ -337,6 +389,7 @@ pub struct Renderer {
     terrain: wgpu::RenderPipeline,
     /// The extra-blend cells, alpha blended over the terrain.
     terrain_extra: wgpu::RenderPipeline,
+    shoreline: wgpu::RenderPipeline,
     boxes: wgpu::RenderPipeline,
     /// Shadow volumes into the stencil, then the full-screen darkening where it counts.
     volume: wgpu::RenderPipeline,
@@ -626,7 +679,8 @@ impl Renderer {
                     fs: &str,
                     blend: Option<wgpu::BlendState>,
                     depth_write: bool,
-                    compare: wgpu::CompareFunction| {
+                    compare: wgpu::CompareFunction,
+                    mask: wgpu::ColorWrites| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -656,7 +710,7 @@ impl Renderer {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend,
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: mask,
                     })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
@@ -682,6 +736,7 @@ impl Renderer {
             None,
             true,
             wgpu::CompareFunction::Less,
+            wgpu::ColorWrites::COLOR,
         );
         let terrain_extra = make(
             "terrain extra blend",
@@ -693,6 +748,7 @@ impl Renderer {
             Some(wgpu::BlendState::ALPHA_BLENDING),
             false,
             wgpu::CompareFunction::LessEqual,
+            wgpu::ColorWrites::COLOR,
         );
         let boxes = make(
             "boxes",
@@ -704,6 +760,7 @@ impl Renderer {
             None,
             true,
             wgpu::CompareFunction::Less,
+            wgpu::ColorWrites::COLOR,
         );
         let model_attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 4 => Float32x3
@@ -724,6 +781,35 @@ impl Renderer {
             },
             alpha: wgpu::BlendComponent::OVER,
         };
+        let dest_alpha = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let dest_alpha_additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        // `renderShoreLinesSorted`: the alpha only, at the terrain's depth, not written.
+        let shoreline = make(
+            "shoreline",
+            BOX_SHADER,
+            &box_layout,
+            28,
+            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+            "fs_shore",
+            None,
+            false,
+            wgpu::CompareFunction::LessEqual,
+            wgpu::ColorWrites::ALPHA,
+        );
         let mut models = BTreeMap::new();
         for (blend, fs, state, write) in [
             (Blend::Opaque, "fs_main", None, true),
@@ -735,6 +821,8 @@ impl Renderer {
                 false,
             ),
             (Blend::Additive, "fs_main", Some(additive), false),
+            (Blend::DestAlpha, "fs_main", Some(dest_alpha), false),
+            (Blend::DestAlphaAdditive, "fs_main", Some(dest_alpha_additive), false),
             (
                 Blend::Multiplicative,
                 "fs_main",
@@ -754,6 +842,7 @@ impl Renderer {
                     state,
                     write,
                     wgpu::CompareFunction::LessEqual,
+                    wgpu::ColorWrites::COLOR,
                 ),
             );
         }
@@ -787,6 +876,7 @@ impl Renderer {
                 state,
                 write,
                 wgpu::CompareFunction::LessEqual,
+                wgpu::ColorWrites::COLOR,
             )
         })
         .collect();
@@ -869,7 +959,7 @@ impl Renderer {
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Some(multiplicative),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             primitive: wgpu::PrimitiveState::default(),
@@ -896,6 +986,7 @@ impl Renderer {
             queue,
             terrain,
             terrain_extra,
+            shoreline,
             boxes,
             volume,
             shade,
@@ -1333,7 +1424,11 @@ impl Renderer {
                             verts.extend_from_slice(&[
                                 if obj.shrouded { 1.0 } else { 0.0 },
                                 if obj.fogged { extras.fog_light } else { 1.0 },
-                                if obj.unlit { 0.0 } else { 1.0 },
+                                match (obj.unlit, obj.terrain_noise) {
+                                    (false, _) => 1.0,
+                                    (true, false) => 0.0,
+                                    (true, true) => 2.0,
+                                },
                             ]);
                         }
                         idx.push(*slot);
@@ -1401,6 +1496,18 @@ impl Renderer {
         let model_ib = self.buffer(&all_idx, wgpu::BufferUsages::INDEX);
 
         _p = zh_client_core::prof::scope("  r.volumes+particles");
+        // The shoreline tiles: position, then (minimum opacity, 0, 0, t).
+        let shore_vb = match (extras.water_min_opacity, extras.shoreline.is_empty()) {
+            (Some(m), false) => {
+                let flat: Vec<f32> = extras
+                    .shoreline
+                    .iter()
+                    .flat_map(|v| [v[0], v[1], v[2], m, 0.0, 0.0, v[3]])
+                    .collect();
+                Some(self.buffer(&f32s(&flat), wgpu::BufferUsages::VERTEX))
+            }
+            _ => None,
+        };
         let volume_vb = (!extras.shadow_volumes.is_empty()).then(|| {
             let flat: Vec<f32> = extras.shadow_volumes.iter().flatten().copied().collect();
             self.buffer(&f32s(&flat), wgpu::BufferUsages::VERTEX)
@@ -1482,7 +1589,7 @@ impl Renderer {
                             r: scene.clear[0],
                             g: scene.clear[1],
                             b: scene.clear[2],
-                            a: 1.0,
+                            a: extras.water_min_opacity.unwrap_or(1.0) as f64,
                         }),
                         store: wgpu::StoreOp::Store,
                     },
@@ -1508,6 +1615,14 @@ impl Renderer {
                 pass.set_vertex_buffer(0, terrain_gpu.vb.slice(..));
                 pass.set_index_buffer(terrain_gpu.ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..terrain_gpu.index_count, 0, 0..1);
+            }
+            // After the base passes, the shoreline tiles write the destination alpha
+            // (`renderShoreLinesSorted`); everything else writes colour only.
+            if let Some(vb) = &shore_vb {
+                pass.set_pipeline(&self.shoreline);
+                pass.set_bind_group(0, &box_group, &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.draw(0..extras.shoreline.len() as u32, 0..1);
             }
             if let Some((vb, ib, extra_count)) = &terrain_gpu.extra {
                 pass.set_pipeline(&self.terrain_extra);
@@ -1601,6 +1716,10 @@ impl Renderer {
         let mut out = Vec::with_capacity((w * h * 4) as usize);
         for row in data.chunks(bytes_per_row as usize).take(h as usize) {
             out.extend_from_slice(&row[..(w * 4) as usize]);
+        }
+        // The destination alpha is the water's, not the picture's: the image is opaque.
+        for px in out.chunks_exact_mut(4) {
+            px[3] = 255;
         }
         drop(data);
         readback.unmap();

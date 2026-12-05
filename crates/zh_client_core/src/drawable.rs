@@ -196,8 +196,8 @@ impl DrawableArena {
     }
 
     /// One client frame of a drawable: the condition flags are applied, then each
-    /// module runs `doDrawModule`, then the render objects update their transforms
-    /// (which is what moves their animation clocks).
+    /// module runs `doDrawModule`. The animation clocks move only when the drawable is
+    /// drawn ([`DrawableArena::sync_transforms`]).
     pub fn update(
         &mut self,
         object: ObjectId,
@@ -212,10 +212,22 @@ impl DrawableArena {
         if let Some(drawable) = self.drawables.get_mut(&object) {
             for (module, spec) in drawable.modules.iter_mut().zip(specs) {
                 module.do_draw_module(spec, inputs, env, rng, now_ms);
-                module.update_transforms(now_ms);
             }
         }
         changes
+    }
+
+    /// The render objects of a drawn drawable update their transforms
+    /// (`Animatable3DObjClass::Render` calls `Update_Sub_Object_Transforms`), which is what
+    /// moves their animation clocks: an object that is not drawn keeps its last frame and sync
+    /// time, and a loop unseen for more than two periods starts again at frame 0
+    /// (`Compute_Current_Frame`).
+    pub fn sync_transforms(&mut self, object: ObjectId, now_ms: UnsignedInt) {
+        if let Some(drawable) = self.drawables.get_mut(&object) {
+            for module in drawable.modules.iter_mut() {
+                module.update_transforms(now_ms);
+            }
+        }
     }
 }
 

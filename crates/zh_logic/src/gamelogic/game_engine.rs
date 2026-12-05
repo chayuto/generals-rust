@@ -429,6 +429,22 @@ impl GameDataLoader {
         }
     }
 
+    /// `TheWaterTransparency` as a game on the map at `map_path` sees it: the loaded setting with
+    /// the `WaterTransparency` block of the map's `map.ini` over it (`loadMapINI` makes it an
+    /// override). Only the client setting is read; the rules here are not changed.
+    pub fn map_water_transparency(
+        &self,
+        fs: &BigFileSystem,
+        map_path: &str,
+    ) -> zh_assets::client_ini::world::WaterTransparencySetting {
+        let mut scratch = GameDataLoader::new();
+        scratch.stores.client.water_transparency = self.stores.client.water_transparency.clone();
+        if let Some((dir, _)) = map_path.rsplit_once(['\\', '/']) {
+            scratch.load_map_ini(fs, dir);
+        }
+        scratch.stores.client.water_transparency
+    }
+
     fn load_archive_file(&mut self, fs: &BigFileSystem, file: &str, load_type: IniLoadType) {
         match fs.open_file(file, 0, ArchiveFilter::All) {
             Some(ram) => self.load_bytes(file, ram.as_bytes(), load_type),

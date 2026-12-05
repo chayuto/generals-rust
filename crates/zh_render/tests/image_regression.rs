@@ -958,6 +958,7 @@ fn cube_draw(c: [f32; 3], s: f32) -> ObjectDraw {
         .collect();
     ObjectDraw {
         meshes: vec![MeshDraw {
+            casts_shadow: true,
             vertices,
             groups: vec![DrawGroup {
                 texture: None,

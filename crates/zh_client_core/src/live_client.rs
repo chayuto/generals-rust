@@ -26,12 +26,14 @@ use std::collections::BTreeSet;
 use zh_common::math::{gm_cosf, gm_sinf};
 use zh_common::random_value::PrngState;
 use zh_common::math::Coord3D;
-use zh_common::types::{ObjectId, Real, UnsignedInt};
-use zh_logic::modules::update::ai_update::AiUpdate;
+use zh_common::types::{Int, ObjectId, Real, UnsignedInt};
+use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
+use zh_logic::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use zh_logic::object::model_bones::draw_specs;
 use zh_logic::modules::module_factory::BeaconClientUpdateModuleData;
 use zh_logic::object::model_draw::{ModelDrawSpec, TurretSpec};
 use zh_logic::rules::kind_of::KindOfType;
+use zh_logic::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::sim::{ObjectRecord, SimContext};
 
@@ -44,7 +46,7 @@ use crate::drawable::DrawableArena;
 use crate::model_assets::ModelAssets;
 use crate::model_draw::{DrawInputs, RenderEnv, RenderKind, MSEC_PER_LOGICFRAME_REAL};
 use crate::model_scene::{
-    draw_posed, pose_model, root_transform, BoneControl, ObjectDraw, Playing,
+    draw_posed_sub_objects, pose_model, root_transform, BoneControl, ModelPose, ObjectDraw, Playing,
 };
 use crate::pose::Matrix3D;
 use crate::pose_trail::{Pose, PoseTrail};
@@ -88,6 +90,67 @@ pub fn turret_angles(sim: &SimContext, rec: &ObjectRecord, turret: usize) -> (Re
         .and_then(|a| a.downcast_ref::<AiUpdate>())
         .and_then(|ai| ai.turrets.get(turret)?.as_deref())
         .map_or((0.0, 0.0), |t| (t.get_turret_angle(), t.get_turret_pitch()))
+}
+
+/// `W3DSupplyDraw::updateDrawModuleSupplyStatus` as a `SupplyWarehouseDockUpdate` leaves it: it
+/// reports `(startingBoxes, boxesStored)` when the object is made and at every change, so the
+/// boxes `<prefix>NN` past `ceil(total * stored / starting)` are hidden. `total` is the count of
+/// the model's bones `<prefix>01`, `<prefix>02`, ... (`getPristineBonePositions`). The trucks
+/// have no `W3DSupplyDraw` in the retail data, so only the warehouse is read.
+fn supply_boxes_hidden(
+    sim: &SimContext,
+    rec: &ObjectRecord,
+    prefix: &str,
+    pose: &ModelPose,
+) -> Vec<String> {
+    let Some(dock) = sim
+        .world
+        .objects
+        .slot_by_id(rec.id)
+        .and_then(|slot| sim.dock_slot(slot))
+        .and_then(|ds| sim.world.modules.payload(ds))
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<SupplyWarehouseDockUpdate>())
+    else {
+        return Vec::new();
+    };
+    let mut total = 0;
+    while pose
+        .bone_names
+        .iter()
+        .any(|b| b.eq_ignore_ascii_case(&format!("{prefix}{:02}", total + 1)))
+    {
+        total += 1;
+    }
+    crate::derived_draw::SupplyDraw::default()
+        .update(prefix, dock.data.starting_boxes, dock.boxes_stored, || total)
+        .into_iter()
+        .filter(|h| h.hide)
+        .map(|h| h.name)
+        .collect()
+}
+
+/// The condition flags the drawable draws with: the object's, plus `CARRYING` while a supply
+/// truck, a worker or a chinook holds boxes. `W3DModelDraw::updateDrawModuleSupplyStatus` sets
+/// it on the drawable alone (the logic's flags never have it) when `SupplyTruckAIUpdate` or
+/// `WorkerAIUpdate` gains or loses a box; the box count starts at 0, flag clear.
+fn drawable_conditions(sim: &SimContext, rec: &ObjectRecord) -> ModelConditionFlags {
+    let mut flags = rec.model_condition.clone();
+    let boxes = rec
+        .ai_slot
+        .and_then(|slot| sim.world.modules.payload(slot))
+        .and_then(|m| m.as_any())
+        .and_then(|a| a.downcast_ref::<AiUpdate>())
+        .and_then(|ai| match &ai.derived {
+            DerivedAi::SupplyTruck(t) => Some(t.number_boxes),
+            DerivedAi::Worker(w) => Some(w.supply.number_boxes),
+            DerivedAi::Chinook(c) => Some(c.supply.number_boxes),
+            _ => None,
+        });
+    if boxes.is_some_and(|n| n > 0) {
+        flags.set(ModelConditionFlagType::Carrying as Int, 1);
+    }
+    flags
 }
 
 /// `Drawable::Drawable`'s loop over the template's `ClientUpdate` entries: the modules the client
@@ -139,6 +202,27 @@ pub struct LiveClient {
     pub interpolation: Option<f32>,
     /// `GameClientRandomValue`'s stream, apart from the simulation's.
     rng: PrngState,
+    /// The load screen's draws after the map's objects are made (see [`load_screen_draws`]):
+    /// each moves the W3D clock a logic step, so the animations of the map's objects are that
+    /// many steps along when the game starts.
+    pub load_draws: UnsignedInt,
+    /// Whether [`LiveClient::update`] has run: the drawables of its first call are the map's.
+    started: bool,
+    /// `WW3D::Get_Logic_Time_Milliseconds` of the frame [`LiveClient::update`] last ran for: the
+    /// time the frame is drawn at, which poses the animations.
+    now_ms: UnsignedInt,
+}
+
+/// The draws of the load screen between the end of `startNewGame`'s object loop and the game:
+/// `updateLoadProgress` once for every occupied slot (`placeNetworkBuildingsForPlayer`), then
+/// `POST_INITIAL_NETWORK_BUILDINGS`, `POST_PRELOAD_ASSETS`, `POST_STARTING_CAMERA`,
+/// `POST_STARTING_CAMERA_2` and `END` (`GameLogic.cpp`); every `LoadScreen::update` draws, and
+/// `W3DDisplay::draw` adds `MSEC_PER_LOGICFRAME_REAL` to `WW3D`'s logic time. The loop's own
+/// draws (every 500 ms of wall time) are not counted. In the reference on
+/// `macos_2p_vanilla_map.rep` (two slots) a map object's animation is 7 steps along at the first
+/// frame.
+pub fn load_screen_draws(occupied_slots: usize) -> UnsignedInt {
+    occupied_slots as UnsignedInt + 5
 }
 
 impl LiveClient {
@@ -268,7 +352,7 @@ impl LiveClient {
         let animation = m
             .playing
             .as_ref()
-            .map(|pl| (pl.name.to_ascii_lowercase(), pl.clock.frame));
+            .map(|pl| (pl.name.to_ascii_lowercase(), pl.frame_at(self.now_ms)));
         let pose = pose_model(
             assets,
             &model,
@@ -288,7 +372,20 @@ impl LiveClient {
         self.trail.observe(sim, frame);
         let world = &sim.world;
         let rules = &sim.rules;
-        let now_ms = (frame as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt;
+        // `WW3D::Get_Logic_Time_Milliseconds` at this frame's draw. The map's drawables set
+        // their animations at the load screen (time 0); later ones in the logic step before this
+        // frame, at the last frame's draw time.
+        let clock = |f: UnsignedInt| {
+            ((f + self.load_draws) as f32 * MSEC_PER_LOGICFRAME_REAL) as UnsignedInt
+        };
+        let now_ms = clock(frame);
+        self.now_ms = now_ms;
+        let made_ms = if self.started {
+            clock(frame.saturating_sub(1))
+        } else {
+            0
+        };
+        self.started = true;
         let mut alive = BTreeSet::new();
         for raw in 1..world.next_object_id {
             let id = ObjectId(raw);
@@ -305,6 +402,7 @@ impl LiveClient {
                 continue;
             }
             alive.insert(id);
+            let conditions = drawable_conditions(sim, rec);
             if self.drawables.get(id).is_none() {
                 let client_updates = make_client_updates(sim, rec, frame);
                 let drawable = self.drawables.create(id, specs.len());
@@ -317,6 +415,14 @@ impl LiveClient {
                         .validate_for_time_and_weather(spec, false, false);
                     module.state.in_logic_update = false;
                 }
+                self.drawables.sync_conditions(
+                    id,
+                    &specs,
+                    &conditions,
+                    env,
+                    &mut self.rng,
+                    made_ms,
+                );
             }
             let inputs = DrawInputs {
                 should_animate: true,
@@ -325,7 +431,7 @@ impl LiveClient {
             self.drawables.update(
                 id,
                 &specs,
-                &rec.model_condition,
+                &conditions,
                 &inputs,
                 env,
                 &mut self.rng,
@@ -341,6 +447,23 @@ impl LiveClient {
         for id in gone {
             self.drawables.destroy(id);
         }
+    }
+
+    /// The drawables of `ids` were drawn this frame: their render objects store the animation
+    /// frame they were posed at (`Animatable3DObjClass::Render`). The reference moves an
+    /// animation only when its object renders, so an object out of view keeps its clock, and a
+    /// loop unseen for more than two periods starts again at frame 0.
+    pub fn sync_drawn(&mut self, ids: &[ObjectId]) {
+        for &id in ids {
+            self.drawables.sync_transforms(id, self.now_ms);
+        }
+    }
+
+    /// Every drawable was drawn this frame ([`LiveClient::sync_drawn`] of all of them): for a
+    /// caller that draws no view while the game runs, as if the camera saw everything.
+    pub fn sync_all(&mut self) {
+        let ids: Vec<ObjectId> = self.drawables.iter().map(|d| d.object).collect();
+        self.sync_drawn(&ids);
     }
 
     /// The models the drawable names in its current states and that did not load
@@ -454,7 +577,7 @@ impl LiveClient {
             let animation = module
                 .playing
                 .as_ref()
-                .map(|pl| (pl.name.to_ascii_lowercase(), pl.clock.frame));
+                .map(|pl| (pl.name.to_ascii_lowercase(), pl.frame_at(self.now_ms)));
             let pose = pose_model(
                 assets,
                 model,
@@ -467,7 +590,17 @@ impl LiveClient {
                 &controls,
             );
             if let Some(pose) = pose {
-                let mut d = draw_posed(assets, &pose, scale, house_color);
+                // The state's `HideSubObject`/`ShowSubObject`, then `updateSubObjects` (the
+                // supply boxes' `showSubObject`).
+                let mut ops = module.sub_object_hiding.clone();
+                if !spec.supply_bone_prefix.is_empty() {
+                    ops.extend(
+                        supply_boxes_hidden(sim, rec, &spec.supply_bone_prefix, &pose)
+                            .into_iter()
+                            .map(|n| (n, true)),
+                    );
+                }
+                let mut d = draw_posed_sub_objects(assets, &pose, scale, house_color, &ops);
                 // `getSelectionColor`: the flash is added to the lights of the drawable.
                 if let Some(tint) = drawable.selection_color() {
                     crate::tint_envelope::tint_object_draw(&mut d, tint);

@@ -167,7 +167,6 @@ fn main() -> Result<(), String> {
         max_camera_height: loader.rules.global_data.max_camera_height,
     };
     let water_sets = loader.stores.client.water_sets.clone();
-    let water_transparency = loader.stores.client.water_transparency.clone();
     let particle_templates = loader.stores.client.particle_systems.clone();
     let fx_lists = loader.stores.client.fx_lists.clone();
     let particle_settings = ParticleSettings {
@@ -180,6 +179,11 @@ fn main() -> Result<(), String> {
     let reader =
         ReplayReader::open(&bytes, &rules).map_err(|e| format!("not a usable replay: {e:?}"))?;
     let options = reader.options.clone();
+    eprintln!("replay frame count {}", reader.header.frame_count);
+    let occupied = options.slots.iter().filter(|s| s.is_human() || s.is_ai()).count();
+    // The map's `map.ini` may override the water's transparency (the soft shore edge).
+    let water_transparency =
+        loader.map_water_transparency(&fs, &String::from_utf8_lossy(&options.map));
     let mut parms = start_parms(&fs, &loader, options, &game_dir, &user_dir)
         .ok_or("the replay's map is not installed")?;
     parms.model_bones = Some(load_model_bones(&fs, &loader, &game_dir));
@@ -194,6 +198,11 @@ fn main() -> Result<(), String> {
             .map(|f| f.as_bytes().to_vec())
     });
     let mut client = LiveClient::new();
+    client.load_draws = zh_client_core::live_client::load_screen_draws(occupied);
+    // `ZH_LOAD_DRAWS=n`: another count of load screen draws (the animation clock's lead).
+    if let Some(n) = std::env::var("ZH_LOAD_DRAWS").ok().and_then(|v| v.parse().ok()) {
+        client.load_draws = n;
+    }
     // The effects: the logic's weapon fire reaches the client through this sink.
     let events = EventQueue::new();
     if std::env::var("ZH_NO_SINK").is_err() {
@@ -235,6 +244,9 @@ fn main() -> Result<(), String> {
                 &mut AssetsEnv(&mut assets),
                 session.frame(),
             );
+            // No view is drawn on the way to the frame: every animation moves as if it were
+            // seen (the reference's camera before the shot is not reproduced here).
+            client.sync_all();
             if std::env::var("ZH_NO_EFFECTS").is_err() {
                 effects.update(
                     &session.state.sim,
@@ -245,6 +257,21 @@ fn main() -> Result<(), String> {
             }
             if let Some(player) = local_player {
                 tracker.observe(&session.state.sim, player, session.frame());
+            }
+            // `ZH_FIRE_LOG=n`: every n frames, the shots and detonations so far and the objects
+            // alive, to find where a replay fights.
+            if let Some(n) = std::env::var("ZH_FIRE_LOG").ok().and_then(|v| v.parse::<u32>().ok()) {
+                if session.frame() % n.max(1) == 0 {
+                    let alive = (1..session.state.sim.world.next_object_id)
+                        .filter(|&i| session.state.sim.world.objects.slot_by_id(ObjectId(i)).is_some())
+                        .count();
+                    eprintln!(
+                        "firelog {} fire {} det {} alive {alive}",
+                        session.frame(),
+                        effects.stats.weapon_fire,
+                        effects.stats.detonation
+                    );
+                }
             }
         }
         frozen = if session.frame() == before {
@@ -294,7 +321,7 @@ fn main() -> Result<(), String> {
     // The layers of the frame: models (or boxes), roads, decal shadows, water, particles and the
     // shroud, built by the function the game window calls too.
     let t_models = Instant::now();
-    let map_layers = MapLayers::build(
+    let mut map_layers = MapLayers::build(
         &visual,
         &raw_map,
         &mesh,
@@ -303,6 +330,16 @@ fn main() -> Result<(), String> {
             sets: water_sets,
             transparency: water_transparency,
         },
+    );
+    // `ZH_NO_SOFT_WATER=1`: the water's edge hard, as with `ShowSoftWaterEdge = no`.
+    if std::env::var("ZH_NO_SOFT_WATER").is_ok() {
+        map_layers.soft_water = None;
+        map_layers.shoreline.clear();
+    }
+    eprintln!(
+        "soft water edge: {:?}, {} shoreline vertices",
+        map_layers.soft_water,
+        map_layers.shoreline.len()
     );
     let toggles = LayerToggles {
         roads: std::env::var("ZH_NO_ROADS").is_err(),
@@ -442,6 +479,42 @@ fn main() -> Result<(), String> {
     // `ZH_FOCUS_TURRET=1`: look at the first object whose turret is turned away from its rest
     // angle, and say which it is (a check that turrets follow their targets).
     let mut target = target;
+    // `ZH_LIST_OBJECTS=1`: every object's id, template, position and model condition state
+    // count with `HideSubObject`/`ShowSubObject` (to pick a view for a comparison).
+    if std::env::var("ZH_LIST_OBJECTS").is_ok() {
+        let sim = &session.state.sim;
+        for b in sim.bridge_list().into_iter().flat_map(|l| l.iter()) {
+            let g = &b.geometry;
+            eprintln!(
+                "bridge {} object {} from {:.1},{:.1},{:.1} to {:.1},{:.1},{:.1} damage {:?}",
+                b.template_name, b.object_id.0, g.from.x, g.from.y, g.from.z, g.to.x, g.to.y,
+                g.to.z, b.damage_state
+            );
+        }
+        for id in 1..sim.world.next_object_id {
+            let Some(rec) = sim
+                .world
+                .objects
+                .slot_by_id(ObjectId(id))
+                .and_then(|s| sim.world.objects.get(s))
+            else {
+                continue;
+            };
+            let template = rec.thing.get_template(&sim.rules.thing_factory);
+            let hide_show = zh_logic::object::model_bones::draw_specs(&sim.rules, template)
+                .flat_map(|(_, s)| s.condition_states.iter())
+                .filter(|c| !c.hide_show.is_empty())
+                .count();
+            let p = rec.thing.get_position();
+            eprintln!(
+                "object {id} {} at {:.3},{:.3},{:.3} angle {:.4} hide_show_states {hide_show}",
+                template.get_name(),
+                p.x,
+                p.y,
+                p.z, rec.thing.get_orientation()
+            );
+        }
+    }
     if std::env::var("ZH_FOCUS_TURRET").is_ok() {
         let sim = &session.state.sim;
         for id in 1..sim.world.next_object_id {
@@ -488,11 +561,25 @@ fn main() -> Result<(), String> {
                 [a[0] + q[0] as f32, a[1] + q[1] as f32, a[2] + q[2] as f32]
             });
             target = [sum[0] / k, sum[1] / k, sum[2] / k];
+            // Every water area's extent, to pick a view.
+            for q in &polygons {
+                let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+                for p in &q.points {
+                    lo = [lo[0].min(p[0] as f32), lo[1].min(p[1] as f32)];
+                    hi = [hi[0].max(p[0] as f32), hi[1].max(p[1] as f32)];
+                }
+                let z = q.points.first().map_or(0.0, |p| p[2] as f32);
+                eprintln!(
+                    "water from {:.0},{:.0} to {:.0},{:.0} at z {z:.0}",
+                    lo[0], lo[1], hi[0], hi[1]
+                );
+            }
         }
     }
     // `ZH_FOCUS_ROAD=1`: look at the middle of the first road layer.
     if let (Ok(_), Some(p)) = (std::env::var("ZH_FOCUS_ROAD"), road_focus) {
         target = p;
+        eprintln!("road focus at {:.0},{:.0},{:.0}", p[0], p[1], p[2]);
     }
     let mut camera =
         default_view_camera(target, view_defaults, width as f32 / height as f32, 8000.0);

@@ -38,6 +38,8 @@ pub fn frame_extras(layers: &FrameLayers) -> Extras<'_> {
         light_map: layers.terrain_noise.light_map.as_deref(),
         cloud_map: layers.terrain_noise.cloud.as_deref(),
         cloud_offset: layers.terrain_noise.cloud_offset,
+        shoreline: &layers.shoreline,
+        water_min_opacity: layers.water_min_opacity,
     }
 }
 

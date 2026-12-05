@@ -125,6 +125,7 @@ pub fn tracer_draw(t: &LiveTracer, frame: UnsignedInt) -> Option<ObjectDraw> {
     .collect();
     Some(ObjectDraw {
         meshes: vec![MeshDraw {
+            casts_shadow: false,
             vertices,
             groups: vec![DrawGroup {
                 texture: None,

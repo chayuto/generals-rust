@@ -13,14 +13,18 @@
 //! which is blue), and the alpha of `DiffuseColor`. Drawn with the alpha preset shader (the
 //! additive one when `AdditiveBlending` is set) from `StandingWaterTexture`.
 //!
-//! Not here: the pixel shader's sparkle and noise stages, the soft shore edge (`ShowSoftWaterEdge`
-//! with the destination alpha), reflections, the shroud's tint, the deforming water grid
+//! The soft shore edge (`ShowSoftWaterEdge`): the shoreline tiles of the terrain
+//! ([`shoreline_vertices`], `updateShorelineTile`) write an opacity into the destination alpha,
+//! which the clear sets to `TransparentWaterMinOpacity` elsewhere, and a lake blends by it
+//! (`SRCBLEND = DESTALPHA`, [`DEST_ALPHA_BIT`]). Rivers keep the plain alpha blend.
+//!
+//! Not here: the pixel shader's sparkle and noise stages, reflections, the shroud's tint, the deforming water grid
 //! (`renderWaterMesh`) and the sea of the pixel shader water type, `featherWater` (zero in the
 //! retail data) and the river's alpha edge texture.
 //!
 //! Tests: the unit tests below.
 
-use zh_common::math::{gm_cosf, gm_sinf, gm_sqrtf};
+use zh_common::math::{gm_cosf, gm_floorf, gm_sinf, gm_sqrtf};
 
 use crate::model_scene::{DrawGroup, DrawVertex, MeshDraw, ObjectDraw};
 
@@ -33,6 +37,137 @@ const WATER_FACTOR: f32 = 150.0;
 pub const ALPHA_SHADER_BITS: u32 = (2 << 14) | (5 << 5) | (1 << 16);
 /// `ShaderClass::_PresetAdditiveShader`: one and one, texturing.
 pub const ADDITIVE_SHADER_BITS: u32 = (1 << 14) | (1 << 5) | (1 << 16);
+
+/// Not a `ShaderClass` bit: the water's soft edge, `SRCBLEND = D3DBLEND_DESTALPHA` and
+/// `DESTBLEND = D3DBLEND_INVDESTALPHA` (`ONE` with additive water), set beside the shader by
+/// `drawTrapezoidWater` when the edge is soft.
+pub const DEST_ALPHA_BIT: u32 = 1 << 31;
+
+/// `TheWaterTransparency`'s soft edge: `TransparentWaterDepth` and `TransparentWaterMinOpacity`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoftEdge {
+    pub depth: f32,
+    pub min_opacity: f32,
+}
+
+impl SoftEdge {
+    /// The edge is soft with `m_showSoftWaterEdge` and a nonzero depth (the reference also
+    /// needs an `A8R8G8B8` back buffer, which the retail setup has).
+    pub fn of(show: bool, depth: f32, min_opacity: f32) -> Option<SoftEdge> {
+        (show && depth != 0.0).then_some(SoftEdge { depth, min_opacity })
+    }
+}
+
+/// `WaterRenderObjClass::getWaterHeight`: the height of the highest water area (its first
+/// point's) that holds the point rounded to whole units, 0 outside every one.
+pub fn water_height_at(polygons: &[WaterPolygon], x: f32, y: f32) -> f32 {
+    let px = gm_floorf(x + 0.5) as i32;
+    let py = gm_floorf(y + 0.5) as i32;
+    let mut water_z = 0.0f32;
+    for poly in polygons {
+        if poly.points.is_empty() || !point_in_polygon(&poly.points, px, py) {
+            continue;
+        }
+        let z = poly.points[0][2] as f32;
+        if z >= water_z {
+            water_z = z;
+        }
+    }
+    water_z
+}
+
+/// `PolygonTrigger::pointInTrigger`: the bounds, then the ray cast of the reference.
+fn point_in_polygon(points: &[[i32; 3]], x: i32, y: i32) -> bool {
+    let (mut lo, mut hi) = ([i32::MAX; 2], [i32::MIN; 2]);
+    for p in points {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    if x < lo[0] || y < lo[1] || x > hi[0] || y > hi[1] {
+        return false;
+    }
+    let mut inside = false;
+    let n = points.len();
+    for i in 0..n {
+        let p1 = points[i];
+        let p2 = points[(i + 1) % n];
+        if p1[1] == p2[1]
+            || (p1[1] < y && p2[1] < y)
+            || (p1[1] >= y && p2[1] >= y)
+            || (p1[0] < x && p2[0] < x)
+        {
+            continue;
+        }
+        let dy = p2[1].wrapping_sub(p1[1]);
+        let dx = p2[0].wrapping_sub(p1[0]);
+        let ix = p1[0] as f32 + (dx.wrapping_mul(y.wrapping_sub(p1[1])) as f32) / dy as f32;
+        if ix >= x as f32 {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// The shoreline tiles (`updateShorelineTile` over the map, `renderShoreLinesSorted`): every
+/// cell with a corner under water and none outside the water areas, kept when a corner is above
+/// the water or less than `depth * min_opacity` under it. Each is two triangles (split as the
+/// terrain cell, `flip`) of `(position on the terrain, t)` with
+/// `t = (water - terrain) / (depth * min_opacity)`; the destination alpha written there is
+/// `t` clamped to `0..=min_opacity` (`m_destAlphaTexture`, `initDestAlphaLUT`).
+/// `height(i, j)` is the map's height sample in world units, `border` its border cells.
+pub fn shoreline_vertices(
+    polygons: &[WaterPolygon],
+    edge: SoftEdge,
+    cells: (i32, i32),
+    border: i32,
+    height: impl Fn(i32, i32) -> f32,
+    flip: impl Fn(i32, i32) -> bool,
+) -> Vec<([f32; 3], f32)> {
+    let mut out = Vec::new();
+    if polygons.is_empty() {
+        return out;
+    }
+    let transparent_depth = edge.depth * edge.min_opacity;
+    let scale = 1.0 / transparent_depth;
+    for j in 0..cells.1 {
+        for i in 0..cells.0 {
+            let x0 = (i - border) as f32 * MAP_XY_FACTOR;
+            let y0 = (j - border) as f32 * MAP_XY_FACTOR;
+            let x1 = (i - border + 1) as f32 * MAP_XY_FACTOR;
+            let y1 = (j - border + 1) as f32 * MAP_XY_FACTOR;
+            let corners = [
+                (x0, y0, height(i, j)),
+                (x1, y0, height(i + 1, j)),
+                (x1, y1, height(i + 1, j + 1)),
+                (x0, y1, height(i, j + 1)),
+            ];
+            let water = corners.map(|(x, y, _)| water_height_at(polygons, x, y));
+            let mut side = 0;
+            for k in 0..4 {
+                if water[k] > corners[k].2 {
+                    side |= 1 << k;
+                }
+            }
+            if side == 0 || water[0] * water[1] * water[2] * water[3] <= 0.0 {
+                continue;
+            }
+            if side == 0xf && (0..4).all(|k| water[k] - corners[k].2 >= transparent_depth) {
+                continue;
+            }
+            let v = |k: usize| {
+                let (x, y, z) = corners[k];
+                ([x, y, z], (water[k] - z) * scale)
+            };
+            let order: [usize; 6] = if flip(i, j) {
+                [1, 3, 0, 1, 2, 3]
+            } else {
+                [0, 2, 3, 0, 1, 2]
+            };
+            out.extend(order.iter().map(|&k| v(k)));
+        }
+    }
+    out
+}
 
 /// A `PolygonTrigger` that `isWaterArea`.
 #[derive(Clone, Debug, PartialEq)]
@@ -228,16 +363,28 @@ fn river(
 /// `renderWater`: every water polygon of more than two points, as one draw with the standing
 /// water texture. `v_origin` is `m_riverVOrigin`.
 pub fn water_draw(polygons: &[WaterPolygon], style: &WaterStyle, v_origin: f32) -> ObjectDraw {
+    water_draw_soft(polygons, style, v_origin, false)
+}
+
+/// [`water_draw`], the lakes blending by the destination alpha when `soft` (the soft shore
+/// edge, [`DEST_ALPHA_BIT`]); rivers never do (`drawRiverWater`).
+pub fn water_draw_soft(
+    polygons: &[WaterPolygon],
+    style: &WaterStyle,
+    v_origin: f32,
+    soft: bool,
+) -> ObjectDraw {
     let color = style.diffuse();
     let mut mesh = MeshDraw::default();
     let mut indices = Vec::new();
+    let mut river_indices = Vec::new();
     for poly in polygons {
         let n = poly.points.len();
         if n <= 2 {
             continue;
         }
         if poly.is_river {
-            river(poly, color, v_origin, &mut mesh, &mut indices);
+            river(poly, color, v_origin, &mut mesh, &mut river_indices);
             continue;
         }
         let mut k = 1;
@@ -256,15 +403,23 @@ pub fn water_draw(polygons: &[WaterPolygon], style: &WaterStyle, v_origin: f32) 
             k += 2;
         }
     }
-    mesh.groups.push(DrawGroup {
-        texture: Some(style.texture.to_ascii_lowercase()),
-        shader: if style.additive {
-            ADDITIVE_SHADER_BITS
-        } else {
-            ALPHA_SHADER_BITS
-        },
-        indices,
-    });
+    let shader = if style.additive {
+        ADDITIVE_SHADER_BITS
+    } else {
+        ALPHA_SHADER_BITS
+    };
+    for (indices, bits) in [
+        (indices, if soft { shader | DEST_ALPHA_BIT } else { shader }),
+        (river_indices, shader),
+    ] {
+        if !indices.is_empty() {
+            mesh.groups.push(DrawGroup {
+                texture: Some(style.texture.to_ascii_lowercase()),
+                shader: bits,
+                indices,
+            });
+        }
+    }
     ObjectDraw {
         meshes: if mesh.vertices.is_empty() {
             Vec::new()
@@ -291,6 +446,47 @@ mod tests {
             ambient: [0.5, 0.5, 0.5],
             lights: vec![([1.0, 1.0, 1.0], 0.5), ([1.0, 1.0, 1.0], -0.5)],
         }
+    }
+
+    #[test]
+    fn shoreline_tiles_take_the_depth_over_the_transparent_depth() {
+        // A lake at height 20 over the whole grid; the ground slopes up along x (its height is x).
+        let lake = WaterPolygon {
+            points: vec![[-100, -100, 20], [100, -100, 20], [100, 100, 20], [-100, 100, 20]],
+            is_river: false,
+            river_start: 0,
+        };
+        assert_eq!(water_height_at(std::slice::from_ref(&lake), 10.0, 10.0), 20.0);
+        assert_eq!(water_height_at(std::slice::from_ref(&lake), 500.0, 10.0), 0.0);
+        let edge = SoftEdge { depth: 10.0, min_opacity: 0.5 };
+        let v = shoreline_vertices(
+            std::slice::from_ref(&lake),
+            edge,
+            (4, 4),
+            0,
+            |i, _| i as f32 * 10.0,
+            |_, _| false,
+        );
+        // x 0..10 is 20..10 under, deeper than 10 * 0.5 everywhere: no tile. x 10..20 has a
+        // corner at the water line (not under): a tile. From x 20 on nothing is under water.
+        assert_eq!(v.len(), 4 * 6);
+        let at = |x: f32, y: f32| v.iter().find(|(p, _)| p[0] == x && p[1] == y).unwrap().1;
+        assert_eq!(at(10.0, 10.0), 2.0);
+        assert_eq!(at(20.0, 20.0), 0.0);
+        assert!(SoftEdge::of(true, 0.0, 0.5).is_none());
+        assert!(SoftEdge::of(false, 3.0, 0.5).is_none());
+    }
+
+    #[test]
+    fn a_soft_edge_marks_the_lakes_only() {
+        let lake = WaterPolygon {
+            points: vec![[0, 0, 5], [100, 0, 5], [100, 100, 5], [0, 100, 5]],
+            is_river: false,
+            river_start: 0,
+        };
+        let d = water_draw_soft(std::slice::from_ref(&lake), &style(), 0.0, true);
+        assert_eq!(d.meshes[0].groups.len(), 1);
+        assert_eq!(d.meshes[0].groups[0].shader, ALPHA_SHADER_BITS | DEST_ALPHA_BIT);
     }
 
     #[test]

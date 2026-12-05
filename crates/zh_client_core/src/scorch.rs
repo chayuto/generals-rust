@@ -173,6 +173,7 @@ pub fn scorch_draw(
     }
     Some(ObjectDraw {
         meshes: vec![MeshDraw {
+            casts_shadow: false,
             vertices,
             groups: vec![DrawGroup {
                 texture: Some(SCORCH_TEXTURE.into()),
