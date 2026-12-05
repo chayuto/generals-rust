@@ -1196,6 +1196,48 @@ impl ScriptEngine {
         true
     }
 
+    /// The integer of every condition parameter, script by script: conditions such as
+    /// `evaluateSkirmishSpecialPowerIsReady` keep the next frame worth asking there
+    /// (`Parameter::friend_setInt`), which no `xfer` writes.
+    pub fn condition_parameter_ints(&self) -> Vec<Int> {
+        let mut out = Vec::new();
+        for list in self.sides.iter().flatten() {
+            for script in list
+                .scripts
+                .iter()
+                .chain(list.groups.iter().flat_map(|g| g.scripts.iter()))
+            {
+                for c in script.or_conditions.iter().flat_map(|o| o.conditions.iter()) {
+                    out.extend(c.parms.iter().map(|p| p.int_val));
+                }
+            }
+        }
+        out
+    }
+
+    /// Puts back what [`Self::condition_parameter_ints`] gave; false, with nothing
+    /// changed, when the count is not the scripts'.
+    pub fn restore_condition_parameter_ints(&mut self, ints: &[Int]) -> bool {
+        if self.condition_parameter_ints().len() != ints.len() {
+            return false;
+        }
+        let mut values = ints.iter();
+        for list in self.sides.iter_mut().flatten() {
+            let ScriptList { scripts, groups } = list;
+            for script in scripts
+                .iter_mut()
+                .chain(groups.iter_mut().flat_map(|g| g.scripts.iter_mut()))
+            {
+                for c in script.or_conditions.iter_mut().flat_map(|o| o.conditions.iter_mut()) {
+                    for p in &mut c.parms {
+                        p.int_val = values.next().copied().unwrap_or(p.int_val);
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub fn script(&self, r: ScriptRef) -> Option<&Script> {
         let list = self.sides.get(r.side)?.as_ref()?;
         match r.group {
@@ -2303,6 +2345,50 @@ impl ScriptEngine {
 
     /// `appendSequentialScript`: queued behind a chain of the same object or
     /// team, from the first instruction.
+    /// The scripts queued behind each chain's head (`m_nextScriptInSequence`), which
+    /// `ScriptEngine::xfer` leaves out: per chain the count, then each script's team,
+    /// object, script name, instruction, loops, frames to wait and hold flag. A load
+    /// after [`Self::xfer`] puts them back behind the heads it read. `chains` is
+    /// [`Self::sequential`], taken out for the call.
+    pub fn xfer_sequential_tails(
+        &self,
+        chains: &mut [Vec<SequentialScript>],
+        xfer: &mut dyn Xfer,
+    ) -> Result<(), XferError> {
+        let loading = xfer.mode() == XferMode::Load;
+        let mut count = chains.len() as UnsignedInt;
+        xfer.xfer_unsigned_int(&mut count)?;
+        if count as usize != chains.len() {
+            return Err(XferError::InvalidData);
+        }
+        for chain in chains.iter_mut() {
+            let mut count = chain.len().saturating_sub(1) as UnsignedInt;
+            xfer.xfer_unsigned_int(&mut count)?;
+            for k in 0..count as usize {
+                let mut s = chain.get(k + 1).cloned().unwrap_or_default();
+                let mut team = s.team.unwrap_or(0);
+                xfer.xfer_unsigned_int(&mut team)?;
+                s.team = Some(team).filter(|&t| t != 0);
+                xfer.xfer_object_id(&mut s.object_id)?;
+                let mut name = s
+                    .script
+                    .and_then(|r| self.script(r))
+                    .map(|sc| sc.script_name.clone())
+                    .unwrap_or_default();
+                xfer.xfer_ascii_string(&mut name)?;
+                xfer.xfer_int(&mut s.current_instruction)?;
+                xfer.xfer_int(&mut s.times_to_loop)?;
+                xfer.xfer_int(&mut s.frames_to_wait)?;
+                xfer_flag(xfer, &mut s.dont_advance_instruction)?;
+                if loading {
+                    s.script = self.find_script(&name);
+                    chain.push(s);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn append_sequential_script(&mut self, mut script: SequentialScript) {
         script.current_instruction = -1;
         let found = self.sequential.iter_mut().find(|chain| {

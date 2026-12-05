@@ -160,10 +160,16 @@ fn refill_mirrors(sim: &mut SimContext, parts: &mut SaveParts<'_>) {
     }
     world.team_attack_priorities.clear();
     world.team_guard_targets.clear();
+    world.team_waypoints.clear();
     let players = world.players.clone();
     for team in team_ids(parts.teams) {
         sync_team_to_sim_world(world, &players, parts.teams, team);
         if let Some(loaded) = parts.teams.team(team) {
+            // `m_currentWaypoint`: the members on a path as a team read it each frame,
+            // and end their path where it is none.
+            if loaded.current_waypoint != 0 {
+                world.team_waypoints.insert(team, loaded.current_waypoint);
+            }
             let stored = loaded.common_attack_target;
             if let Some(target) = world.team_common_targets.get_mut(&team) {
                 *target = stored;
@@ -381,6 +387,13 @@ pub fn load_blocks(
             (!team.xfer_member_ids.is_empty()).then(|| (id, team.xfer_member_ids.clone()))
         })
         .collect();
+    // The objects a loaded object's constructor made (an Avenger's turret) are destroyed
+    // again and stay listed until the next frame, in the object list and their team: a
+    // save right after the load writes them. The port's own file, loaded to play on as
+    // it was saved, takes them out now, before the teams get their saved order back.
+    if logic.is_some() && extra.is_some() {
+        sim.process_destroy_list();
+    }
     if let Some(logic) = &mut logic {
         finish_objects(sim, &mut parts, logic, extra.is_some())?;
     }
@@ -397,9 +410,12 @@ pub fn load_blocks(
     }
     // `GameLogic::loadPostProcess` sets the next object id one past the highest object
     // left, lower than the saved game's when its newest objects are gone, so the next
-    // object made would take another id. The port's own file keeps the saved counter.
+    // object made would take another id. It also counts the objects a loaded object's
+    // constructor made (an Avenger's turret), which the load destroys again and which
+    // took ids past the objects the map start made. The port's own file keeps the saved
+    // counter.
     if let (Some(read), true, Some(_)) = (&loaded_map, logic.is_some(), extra) {
-        sim.world.next_object_id = sim.world.next_object_id.max(read.object_id_counter.0);
+        sim.world.next_object_id = read.object_id_counter.0;
     }
     if let (Some(marks), true, Some(_)) = (saved_players, logic.is_some(), extra) {
         marks.restore(sim);

@@ -2694,6 +2694,9 @@ fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, exact: bool) {
         _ => layer_of(sim, owner),
     };
     // The states transferred inside the module are post processed before it.
+    for turret in 0..MAX_TURRETS {
+        turrets::load_post_process(sim, ctx, turret);
+    }
     // The reference enters a guard state again; a game the port saved holds that
     // state whole, and entering it would move its goal and look for targets.
     if !exact {
@@ -2864,8 +2867,8 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 7;
-        xfer.xfer_version(&mut version, 7)?;
+        let mut version: XferVersion = 8;
+        xfer.xfer_version(&mut version, 8)?;
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2980,6 +2983,18 @@ impl AiUpdate {
                 4 => CommandSourceType::DefaultSwitchWeapon,
                 _ => return Err(XferError::InvalidData),
             };
+        }
+        if version >= 8 {
+            // A jet's pause before takeoff is an `AIFaceState` whose `xfer` it does not
+            // call, so `m_canTurnInPlace` is lost and a loaded jet drove at the runway's
+            // end instead of turning to it. Its timer and afterburner flags, which only
+            // the retail layout saves (the port runs the retail update), and the circling
+            // state's airfield check.
+            let states = &mut self.machine.jet_states;
+            xfer.xfer_bool(&mut states.face_turns)?;
+            xfer.xfer_bool(&mut states.reset_timer)?;
+            xfer.xfer_bool(&mut states.afterburners)?;
+            xfer.xfer_int(&mut states.check_airfield)?;
         }
         Ok(())
     }

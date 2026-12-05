@@ -21,6 +21,7 @@ use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
+use crate::modules::update::horde_update::HordeUpdate;
 use crate::rules::model_state::{ModelConditionFlags, MODEL_CONDITION_NAMES};
 use crate::player::team::TeamFactory;
 use crate::scripts::script_engine::script_template_registry;
@@ -33,8 +34,10 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// The fields follow in the order `save_extra` writes them; each version appends.
 /// Version 10 added the player and computer player members no `xfer` writes and the
 /// frame an object was last made or destroyed, and the copies of the production conditions;
-/// version 11 each object's cached heights.
-const VERSION: XferVersion = 11;
+/// version 11 each object's cached heights; version 12 the queued sequential scripts;
+/// version 13 each horde member's refresh frame and true membership; version 14 the
+/// integers of the script conditions' parameters.
+const VERSION: XferVersion = 14;
 
 /// Runs `act` on the module of class `T` of the object in `slot`, if it has one
 /// (a body module is the object's body slot).
@@ -429,7 +432,65 @@ pub fn save_extra(
     // Version 11: each object's cached heights above the terrain and above the terrain
     // or water and which are valid (`Thing::m_cacheFlags`); a valid one outlives a
     // change of the ground.
-    xfer_altitude_caches(sim, x)
+    xfer_altitude_caches(sim, x)?;
+
+    // Version 12: the sequential scripts queued behind each chain's head, which
+    // `ScriptEngine::xfer` leaves out (a team's looping script queues itself again
+    // there, and a load without it ends the loop).
+    let mut chains = scripts.engine.sequential.clone();
+    scripts.engine.xfer_sequential_tails(&mut chains, x)?;
+
+    // Version 13: what `HordeUpdate::xfer` leaves out.
+    xfer_horde_state(sim, x)?;
+
+    // Version 14: the integer of each script condition's parameter, where conditions
+    // keep the next frame worth asking (a loaded AI fired its superweapon late).
+    let ints = scripts.engine.condition_parameter_ints();
+    let mut count = ints.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    for mut v in ints {
+        x.xfer_int(&mut v)?;
+    }
+    Ok(())
+}
+
+/// `HordeUpdate::m_lastHordeRefreshFrame` and `m_trueHordeMember`, which its `xfer`
+/// leaves out: a loaded unit counted its horde again on its next update, and a true
+/// member's neighbours lost the rub-off. The count, then per member its id, the
+/// frame and the flag.
+fn xfer_horde_state(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
+    let mut members: Vec<(ObjectId, UnsignedInt, Bool)> = Vec::new();
+    if x.mode() != XferMode::Load {
+        let slots: Vec<_> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
+            let found = with_module::<HordeUpdate, _>(sim, slot, |h| {
+                (h.last_horde_refresh_frame, h.true_horde_member)
+            });
+            if let Some((frame, member)) = found {
+                members.push((id, frame, member));
+            }
+        }
+    }
+    let mut count = members.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    members.resize(count as usize, (ObjectId::INVALID, 0, FALSE));
+    for (id, frame, member) in &mut members {
+        x.xfer_object_id(id)?;
+        x.xfer_unsigned_int(frame)?;
+        x.xfer_bool(member)?;
+    }
+    if x.mode() == XferMode::Load {
+        for (id, frame, member) in members {
+            if let Some(slot) = sim.world.objects.slot_by_id(id) {
+                with_module::<HordeUpdate, _>(sim, slot, |h| {
+                    h.last_horde_refresh_frame = frame;
+                    h.true_horde_member = member;
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The count, then per object its id, flags, height above the terrain and height
@@ -771,6 +832,26 @@ pub fn load_extra(
     }
     if version >= 11 {
         xfer_altitude_caches(sim, x)?;
+    }
+    if version >= 12 {
+        let mut chains = std::mem::take(&mut scripts.engine.sequential);
+        let read = scripts.engine.xfer_sequential_tails(&mut chains, x);
+        scripts.engine.sequential = chains;
+        read?;
+    }
+    if version >= 13 {
+        xfer_horde_state(sim, x)?;
+    }
+    if version >= 14 {
+        let mut count: UnsignedInt = 0;
+        x.xfer_unsigned_int(&mut count)?;
+        let mut ints = vec![0; count as usize];
+        for v in &mut ints {
+            x.xfer_int(v)?;
+        }
+        if !scripts.engine.restore_condition_parameter_ints(&ints) {
+            return Err(XferError::InvalidData);
+        }
     }
     Ok(())
 }

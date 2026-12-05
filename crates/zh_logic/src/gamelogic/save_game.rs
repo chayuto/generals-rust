@@ -252,6 +252,12 @@ pub fn save_game(
             team.common_attack_target = target;
         }
     }
+    // So is `m_currentWaypoint`, the waypoint a team on a path heads for.
+    for id in teams.listed_prototypes().flat_map(|p| teams.instance_ids(p)).collect::<Vec<_>>() {
+        if let Some(team) = teams.team_mut(id) {
+            team.current_waypoint = sim.world.team_waypoints.get(&id).copied().unwrap_or(0);
+        }
+    }
     with_player_world(sim, waypoints, stores, None, |_, env| {
         file.block("CHUNK_TeamFactory", |x| teams.xfer(x, env.world))
     })

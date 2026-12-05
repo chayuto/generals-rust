@@ -655,8 +655,9 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
         sim.call_ai(slot, &call);
     }
     // The object keeps a copy of its AI's last command source (which other modules read
-    // through `ai_last_command_source`) and attitude; the module's loaded values are the
-    // ones the saved game had.
+    // through `ai_last_command_source`), attitude and locomotor set (the reference asks
+    // the AI for `getCurLocomotorSetType`); the module's loaded values are the ones the
+    // saved game had.
     for &slot in &slots {
         let Some(ai) = sim.world.objects.get(slot).and_then(|o| o.ai_slot) else {
             continue;
@@ -664,11 +665,12 @@ pub fn post_process_ai_as(sim: &mut SimContext, exact: bool) {
         let mut read = None;
         let _ = sim.dispatch_hook(Some("postProcessAiAs"), ai, |module, _, _| {
             let ai = module.as_any_mut().and_then(|any| any.downcast_mut::<AiUpdate>());
-            read = ai.map(|ai| (ai.last_command_source, ai.attitude));
+            read = ai.map(|ai| (ai.last_command_source, ai.attitude, ai.cur_locomotor_set));
         });
-        if let (Some((source, attitude)), Some(object)) = (read, sim.world.objects.get_mut(slot)) {
+        if let (Some((source, attitude, set)), Some(object)) = (read, sim.world.objects.get_mut(slot)) {
             object.ai_last_command_source = source;
             object.ai_attitude = attitude;
+            object.cur_locomotor_set = set;
         }
     }
     // A chinook's AI mirrors whether its contain module has riders waiting to board

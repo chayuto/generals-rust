@@ -270,11 +270,23 @@ units retaliated. All 24 games now match.
   g1_001 (4500, 9000, 13500) and g1_002 (2700, 5500, 8200) now play on to their ends matching. A load gives the object's
   copy of its layer to the height cache (a unit on a bridge measured its height from the
   ground), and an exact load puts each unit's pathfinder goal back on its saved destination
-  layer. g1_004 saves at 2700 and 5500 play on matching. Open: g1_004 saved at 8200 differs
-  from 8201: in frame 8200 the nine members of team 49 (Demo GLA, attack-follow waypoint
-  path as a team) go idle in the loaded game only, so the sequential script
-  "GLA Attack Enemy Base Center0" advances and orders a hunt; find why the team waypoint
-  state ends there (`ai_states/waypoint.rs`).
+  layer. 2026-12-05 (later): a save writes each team's `m_currentWaypoint` from the sim's
+  copy and a load gives it back (a team on a path as a team went idle); a load runs
+  `TurretAI::loadPostProcess` and copies the AI's locomotor set to the object; an exact
+  load keeps the saved object id counter and runs the destroy list before the teams get
+  their order back (an Avenger's constructor turret, destroyed again by the load, stayed
+  listed and raised the counter). The hidden AI state keeps the guard, retaliate and
+  tunnel guard return states' moves (their `xfer` saves only a scan time) and a jet's
+  pause before takeoff (`m_canTurnInPlace`, its timer flags). `CHUNK_ZhExtra` version 12
+  holds the sequential scripts queued behind each head (`ScriptEngine::xfer` saves heads
+  only, so a looping team script ended), 13 each horde member's refresh frame and true
+  membership, 14 the integers of the script conditions' parameters (the next frame
+  `evaluateSkirmishSpecialPowerIsReady` asks again). All three saves of g1_001, g1_002,
+  g1_004, g1_005, g1_007 and g1_028 now play on to their ends matching.
+  Gate: `ZH_GEN_SAVES_GATE=1 ZH_LONG_CRC_JOBS=1 cargo test --release -p zh_logic --test
+  golden_game_crc_long generated_games_save_gate -- --nocapture` saves those six games
+  (`GATE_SAVE_GAMES`) at their three checkpoints and fails on any save that differs after
+  a load or plays on differently; without the variable it is skipped.
 - Every game-state marker in the inventory is ported or shown to be out of reach of every
   generated game, with campaign-only items named.
 

@@ -155,6 +155,12 @@ pub(crate) fn set_enabled(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usiz
     run(sim, ctx, turret, |t, w| t.set_turret_enabled(enabled, w));
 }
 
+/// `TurretAI::loadPostProcess`: the team of the loaded target, which the aim state
+/// requires the target to keep.
+pub(super) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize) {
+    run(sim, ctx, turret, |t, w| t.load_post_process(w));
+}
+
 /// `recenterTurret`.
 pub(crate) fn recenter(sim: &mut dyn SimApi, ctx: ModuleContext, turret: usize) {
     run(sim, ctx, turret, |t, w| t.recenter_turret(w));
