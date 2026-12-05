@@ -542,14 +542,72 @@ view needs another corpus replay with fighting before its end. That shot does sh
 difference: the reference's road there is a speckled gravel texture, the port's a darker
 tracked one (another road type or texture choice; not investigated).
 
+### Soft water, positions, animation and bridges (2026-12-05, fifth run)
+
+`gen_render_ref.py shot --objects` prints each object's logic position and its drawable's
+transform (`ZHOBJ`) at the drawn frame; `render_replay` prints the same with `ZH_LIST_OBJECTS=1`
+(and the bridges, and the replay's frame count), and `ZH_FIRE_LOG=n` prints the shots so far every
+`n` frames.
+
+| Fix | View | Region | Before | After |
+|---|---|---|---|---|
+| 11. Soft water shore | frame 150, the lake (camera from (1800, 2280, 260) to (1800, 2480, 60)) | whole view | 8.31 / 9.97 % | 4.36 / 6.21 % |
+
+11. **Soft water shore.** `updateShorelineTile` keeps every terrain cell with a corner under the
+    water (and none outside a water area) where a corner is above the water or less than
+    `TransparentWaterDepth * TransparentWaterMinOpacity` under it, with
+    `t = (water - terrain) / (depth * opacity)` at each corner. `renderShoreLinesSorted` draws them
+    after the base terrain passes with only the alpha written (`m_destAlphaTexture`: `t` clamped
+    to `0..opacity`); every other pass writes colour only, and `Begin_Render` clears the alpha to
+    the minimum opacity. A lake (`drawTrapezoidWater`, not a river) then blends `DESTALPHA` /
+    `INVDESTALPHA`. In the port: `water::shoreline_vertices`, the `shoreline` pipeline (alpha
+    only), `Blend::DestAlpha`, colour-only writes elsewhere, the clear's alpha, and an opaque
+    readback. With the retail `Water.ini` (opacity 1, depth 3) deep water came out opaque, while
+    the reference showed the lake bed through it: an lldb probe of `TheWaterTransparency` gave a
+    map override of 0.6 and 8 from the map's `map.ini`, which the port never read.
+    `GameDataLoader::map_water_transparency` reads it for `render_replay`; `zh_app` still builds
+    its water rules before the map is known.
+12. **Animation only when drawn.** `Animatable3DObjClass::Render` updates the sub-object
+    transforms, which stores the frame the clock has reached; an object that is not drawn keeps
+    its last frame and sync time, and a loop unseen for more than two periods restarts at frame 0
+    (`Compute_Current_Frame`, already ported). The port poses at the clock's frame for the draw
+    time (`Playing::frame_at`) and stores it only for the drawables a frame drew
+    (`FrameLayers::drawn` to `LiveClient::sync_drawn`); `render_replay`, which draws no view on its
+    way to the frame, syncs every drawable each frame (`sync_all`), so its numbers do not change.
+    A bone query does not store the frame (the reference's does). `zh_app` sets the clock's lead
+    (`load_draws`) from the game's occupied slots (`Logic::occupied_slots`: the replay's slots,
+    or the skirmish's human and computer players).
+
+**Moving units.** At frame 2400 (camera from (1400, 2240, 260) to (1400, 2440, 0)) the reference's
+logic positions and drawable transforms of all 171 objects equal the port's to 0.01, and the
+supply trucks are drawn in the same place. The reference does not interpolate a drawable's position
+between logic frames: `Drawable::applyPhysicsXform` interpolates only the locomotor's pitch, roll,
+yaw and height by `getLogicFramePhase`, and the drawable takes the object's transform at each logic
+step. `render_replay` draws the current pose, as the reference does at the logic rate. `zh_app`'s
+`pose_trail` lerps positions by the pacer's phase, which equals 1 at the logic rate (a logic
+frame every client frame), so it draws the current pose there too; above the logic rate it draws
+between the last two steps, where the reference draws the last.
+
+**Bridges.** No corpus map has one: `ZH_LIST_OBJECTS` lists no bridge and no bridge object on any
+of the six replays, so there is nothing to compare. What a port needs (`W3DBridgeBuffer.cpp`): the
+pairs of `FLAG_BRIDGE_POINT1`/`POINT2` map objects, the template's model by damage state
+(`BridgeModelName`, `...Damaged`, `...ReallyDamaged`, `...Broken`, with `Texture...`), the
+sub-objects `BRIDGE_LEFT`, `BRIDGE_SPAN` and `BRIDGE_RIGHT` measured along x, the spans repeated
+for the length and the whole stretched to it, vertex lighting by the terrain lights
+(`doTheLight`), the cloud map but not the light map, `SC_ALPHA_DETAIL` (alpha test, no culling),
+drawn after the roads and scorches. Towers are made only for landmark bridges, as ordinary
+objects. The logic side (`bridge_load`, damage states) is already ported.
+
+**Battle.** Shots so far by frame (`ZH_FIRE_LOG`): `macos_6p_custom_map.rep` (22058 frames) has 10
+by frame 14000; `macos_2p_custom_map.rep` (15596 frames) fires from about frame 13000 (116 shots
+by 14000, 443 by 15000), but few combat units are on the map then. Not compared yet.
+
 ### Not yet
 
-- The water's soft shore (destination alpha, above), then reflections; bridges are not drawn.
+- Reflections; bridges are not drawn (no corpus map has one); `zh_app` does not read the map's
+  `map.ini` water transparency.
 - A battle view (above), and the road texture at (1004, 918).
-- Moving units are drawn ahead of the reference's position (the supply truck, frame 2400).
-- Animations sync every frame, not only when drawn (the two-period restart, above).
 - The oil derrick's two lamp posts on its pad (frame 150, (305, 980)) are missing in the port.
-- `zh_app` leaves `LiveClient::load_draws` at 0 (it does not see the game's slots yet).
 - The supply dock's crates look taller and brighter than the reference's; buildings and palms in
   general are brighter (the oil derrick, the China supply center).
 - The `StaticGameLOD` preset is not applied, so the gates read `GameData.ini` (both maps on, as
