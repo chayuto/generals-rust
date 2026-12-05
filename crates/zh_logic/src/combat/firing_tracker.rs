@@ -502,6 +502,13 @@ impl BehaviorModule for FiringTracker {
         self.xfer_snapshot(xfer)
     }
 
+    /// The loaded `UpdateModule::xfer` schedule goes to the sleepy update heap, as every
+    /// update module's does (a loaded tracker slept where the saved one was due).
+    fn load_post_process(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
+        self.mod_slot = Some(ctx.mod_slot);
+        sim.set_module_schedule(ctx.mod_slot, self.schedule);
+    }
+
     fn as_firing_tracker(&self) -> Option<&FiringTracker> {
         Some(self)
     }

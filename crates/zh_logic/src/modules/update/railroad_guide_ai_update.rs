@@ -155,6 +155,10 @@ pub struct RailroadState {
     pub held: Bool,
     pub conductor_state: Int,
     pub anchor_waypoint_id: UnsignedInt,
+    /// Not saved, and not the reference's: a load of the port's own file sets it so
+    /// that the locomotive's first update, which couples the loaded cars again
+    /// (`m_trackDataLoaded` is not saved), keeps each car's producer as it was.
+    pub keeps_producers: Bool,
 }
 
 impl RailroadState {
@@ -178,6 +182,7 @@ impl RailroadState {
             disembark: FALSE,
             in_tunnel: FALSE,
             held: FALSE,
+            keeps_producers: FALSE,
             conductor_state: if is_locomotive != FALSE {
                 ACCELERATE
             } else {

@@ -361,15 +361,16 @@ fn load_object(
         Default::default(),
     );
     sim.rename_new_resource_entries(&listed, counter);
-    // What the constructor made besides (an Avenger's turret) took counter ids.
+    // What the constructor made besides took counter ids: an Avenger's turret, or the
+    // mines of an Infantry General's bunker (`GrantUpgradeCreate::onCreate` gives the
+    // new bunker its upgrade, and `GenerateMinefieldBehavior` places neutral mines).
     let mut extras = Vec::new();
     for extra in loaded.counter..sim.world.next_object_id {
         let extra = sim.find_object(ObjectId(extra));
         let extra = extra.ok_or(XferError::InvalidData)?;
-        // `OpenContain::xfer` destroys what a new container already holds. Any
-        // other further object is not handled.
-        let holder = sim.world.objects.get(extra).and_then(|o| o.contained_by);
-        require(holder == Some(slot))?;
+        // `OpenContain::xfer` destroys what a new container already holds. The
+        // reference's load leaves any other such object in the world, where the saved
+        // game had none; the file holds the objects it had, so these go too.
         extras.push(extra);
     }
     loaded.counter = sim.world.next_object_id;

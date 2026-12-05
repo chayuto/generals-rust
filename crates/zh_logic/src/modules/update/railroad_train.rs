@@ -192,6 +192,19 @@ fn create_carriages(sim: &mut dyn SimApi, car: ObjectSlot, data: &RailroadBehavi
         return;
     }
     let track = state.track.clone();
+    // The producers of the cars a loaded train already pulls, put back afterwards on a
+    // load of the port's own file (`RailroadState::keeps_producers`).
+    let mut kept = Vec::new();
+    if state.keeps_producers != FALSE {
+        let mut next = state.trailer_id;
+        while let Some(trailer) = sim.find_object(next).filter(|_| kept.len() < 64) {
+            let Some(object) = sim.object(trailer) else {
+                break;
+            };
+            kept.push((trailer, object.producer_id));
+            next = railroad(sim, trailer).map_or(ObjectId::INVALID, |s| s.trailer_id);
+        }
+    }
     let close = find_close_carriage(sim, car);
     let names = &data.carriage_template_names;
     if let (Some(track), Some(first_name)) = (track, names.first()) {
@@ -212,8 +225,14 @@ fn create_carriages(sim: &mut dyn SimApi, car: ObjectSlot, data: &RailroadBehavi
             }
         }
     }
+    for (trailer, producer) in kept {
+        if let Some(object) = sim.object_mut(trailer) {
+            object.producer_id = producer;
+        }
+    }
     if let Some(state) = railroad_mut(sim, car) {
         state.carriages_created = TRUE;
+        state.keeps_producers = FALSE;
     }
 }
 

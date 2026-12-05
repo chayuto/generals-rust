@@ -853,5 +853,14 @@ pub fn load_extra(
             return Err(XferError::InvalidData);
         }
     }
+    // A loaded locomotive couples its cars again on its first update, which makes each
+    // car the producer of the next; the saved game's cars keep the locomotive.
+    let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
+    for slot in slots {
+        let object = sim.world.objects.get_mut(slot);
+        if let Some(state) = object.and_then(|o| o.railroad.as_deref_mut()) {
+            state.keeps_producers = TRUE;
+        }
+    }
     Ok(())
 }
