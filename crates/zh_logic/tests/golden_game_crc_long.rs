@@ -1031,9 +1031,16 @@ fn generated_games_save_and_continue() {
     });
 }
 
-/// The games the merge gate saves and plays on: short games of every faction, each
-/// saved at its three checkpoints, all of which play on matching.
-const GATE_SAVE_GAMES: &str = "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028";
+/// The games the merge gate saves and plays on: short games of every faction and
+/// general, each saved at its three checkpoints, all of which play on matching.
+/// g1_035, g1_051, g1_086, g1_113 and g1_123 each found a save defect; g1_008 and
+/// g1_104 bring the Tank and Superweapon Generals. These seed-1 games also pass and
+/// are left out for time
+/// (2026-12-05): g1_031, g1_043, g1_059, g1_075, g1_077, g1_079, g1_091, g1_093,
+/// g1_096, g1_099, g1_103, g1_105, g1_106, g1_130, g1_144, g1_145, g1_151, g1_160,
+/// g1_165.
+const GATE_SAVE_GAMES: &str =
+    "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028,g1_008,g1_035,g1_051,g1_086,g1_104,g1_113,g1_123";
 
 /// [`generated_games_save_and_continue`] over [`GATE_SAVE_GAMES`], failing on any
 /// save that differs after a load or plays on differently. `ZH_GEN_SAVES_GATE=1`

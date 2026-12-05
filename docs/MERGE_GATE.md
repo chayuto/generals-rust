@@ -17,9 +17,9 @@ it, because it needs retail data and `vendor/GeneralsX`.
    zh_logic --test golden_game_crc_long`. Every game must equal the reference CRC at every
    checkpoint.
 4. **Saves.** `ZH_GEN_SAVES_GATE=1 ZH_LONG_CRC_JOBS=1 cargo test --release -p zh_logic
-   --test golden_game_crc_long generated_games_save_gate`. Six generated games, saved at
-   three checkpoints each. Each save must save again to the same blocks and play on
-   matching. It takes about 450 seconds.
+   --test golden_game_crc_long generated_games_save_gate`. Thirteen generated games
+   (`GATE_SAVE_GAMES`), saved at three checkpoints each. Each save must save again to the
+   same blocks and play on matching. It takes about 670 seconds.
 5. **Generated games.**
    - `python3 tests/cpp_harness/gen_games.py compare --count 200 --seed 1 --jobs 2`
    - `python3 tests/cpp_harness/gen_games.py compare --count 100 --seed 2 --jobs 2`
