@@ -1720,13 +1720,11 @@ impl SimContext {
         let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
             return;
         };
-        if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_hook(Some("setDamageState"), bs, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_damage_state(sim, ctx, new_state);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("setDamageState"), bs, |m, sim, ctx| {
+            if let Some(b) = m.as_body_mut() {
+                b.set_damage_state(sim, ctx, new_state);
+            }
+        });
     }
 
     pub(super) fn projectile_handle_collision(
@@ -1869,13 +1867,11 @@ impl SimContext {
             .get(target)
             .and_then(|o| o.countermeasures_slot)
         {
-            if !self.world.modules.is_executing(cm_slot) {
-                let _ = self.dispatch_hook(Some("reportMissileForCountermeasures"), cm_slot, |m, sim, ctx| {
-                    if let Some(cm) = m.as_countermeasures_mut() {
-                        cm.report_missile_for_countermeasures(sim, ctx, missile);
-                    }
-                });
-            }
+            let _ = self.dispatch_hook(Some("reportMissileForCountermeasures"), cm_slot, |m, sim, ctx| {
+                if let Some(cm) = m.as_countermeasures_mut() {
+                    cm.report_missile_for_countermeasures(sim, ctx, missile);
+                }
+            });
         }
     }
 
@@ -1907,13 +1903,11 @@ impl SimContext {
             .get(owner)
             .and_then(|o| o.countermeasures_slot);
         if let Some(ms) = slot {
-            if !self.world.modules.is_executing(ms) {
-                let _ = self.dispatch_hook(Some("reloadCountermeasures"), ms, |m, sim, ctx| {
-                    if let Some(cm) = m.as_countermeasures_mut() {
-                        cm.reload_countermeasures(sim, ctx);
-                    }
-                });
-            }
+            let _ = self.dispatch_hook(Some("reloadCountermeasures"), ms, |m, sim, ctx| {
+                if let Some(cm) = m.as_countermeasures_mut() {
+                    cm.reload_countermeasures(sim, ctx);
+                }
+            });
         }
     }
 
@@ -1926,9 +1920,6 @@ impl SimContext {
         else {
             return ObjectId::INVALID;
         };
-        if self.world.modules.is_executing(ms) {
-            return ObjectId::INVALID;
-        }
         self.dispatch_hook(Some("calculateCountermeasureToDivertTo"), ms, |m, sim, ctx| {
             m.as_countermeasures_mut().map_or(ObjectId::INVALID, |cm| {
                 cm.calculate_countermeasure_to_divert_to(sim, ctx, victim)
@@ -2006,13 +1997,11 @@ impl SimContext {
         let Some(bs) = self.world.objects.get(owner).and_then(|o| o.body_slot) else {
             return;
         };
-        if !self.world.modules.is_executing(bs) {
-            let _ = self.dispatch_hook(Some("setInitialHealth"), bs, |m, sim, ctx| {
-                if let Some(b) = m.as_body_mut() {
-                    b.set_initial_health(sim, ctx, initial_percent);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("setInitialHealth"), bs, |m, sim, ctx| {
+            if let Some(b) = m.as_body_mut() {
+                b.set_initial_health(sim, ctx, initial_percent);
+            }
+        });
     }
 
     pub(super) fn apply_damage_scalar(&mut self, owner: ObjectSlot, scalar: Real) {

@@ -855,6 +855,7 @@ fn retail_whole_replays_match_the_ratchet() {
     let mut worse = Vec::new();
     let mut better = Vec::new();
     let mut written = Vec::new();
+    let mut gapped = Vec::new();
     for (at, found) in results {
         let game = &chosen[at].0;
         let Some(found) = found else {
@@ -863,6 +864,7 @@ fn retail_whole_replays_match_the_ratchet() {
         };
         let rows = &reference[game];
         eprintln!("{}", summary(game, rows, &found));
+        gapped.extend(found.gaps.offenders().into_iter().map(|o| format!("{game}: {o}")));
         let current = line(game, &found.first);
         for (field, found) in values(&current) {
             let expected = AGREEMENT
@@ -902,6 +904,13 @@ fn retail_whole_replays_match_the_ratchet() {
         worse.is_empty(),
         "CRC agreement got worse:\n{}",
         worse.join("\n")
+    );
+    // As for the generated games: every game is reported first (the 2026-12-06
+    // review, finding 2).
+    assert!(
+        gapped.is_empty(),
+        "recorded games reached hidden gaps:\n{}",
+        gapped.join("\n")
     );
 }
 
@@ -1082,6 +1091,18 @@ fn generated_games_save_gate() {
                     });
                 if !good {
                     failed.lock().expect("lock").push(line.clone());
+                }
+                // A loaded game runs the post-load rebuilds, which a fresh game does
+                // not: its gaps count too (the 2026-12-06 review, finding 2).
+                let played = std::iter::once(("whole game".to_owned(), &trial.base)).chain(
+                    trial.saves.iter().filter_map(|(at, _, found)| {
+                        found.as_ref().map(|f| (format!("loaded at {at}"), f))
+                    }),
+                );
+                for (which, found) in played {
+                    for offender in found.gaps.offenders() {
+                        failed.lock().expect("lock").push(format!("{game} ({which}): {offender}"));
+                    }
                 }
                 line
             }

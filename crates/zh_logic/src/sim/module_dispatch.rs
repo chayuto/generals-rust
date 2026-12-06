@@ -118,13 +118,11 @@ impl SimContext {
         let id = obj.id;
         self.world.partition.make_dirty(id);
         if let Some(cs) = contain_slot {
-            if !self.world.modules.is_executing(cs) {
-                let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
-                    if let Some(c) = m.as_contain_mut() {
-                        c.contain_react_to_transform_change(sim, ctx);
-                    }
-                });
-            }
+            let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
+                if let Some(c) = m.as_contain_mut() {
+                    c.contain_react_to_transform_change(sim, ctx);
+                }
+            });
         }
         if moved {
             self.update_trigger_areas(owner);

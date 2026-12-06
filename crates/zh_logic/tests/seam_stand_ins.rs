@@ -121,3 +121,32 @@ fn a_refused_reentrant_hook_is_counted_and_classified() {
     // `RadarUpgrade` asks only the `RadarUpdate`: refusing the upgrade itself is exact.
     assert!(reentry_is_accounted("extendRadar", "RadarUpgrade"));
 }
+
+#[test]
+fn on_capture_refusals_follow_the_reference_overrides() {
+    // OpenContain.h:104 is an empty override; ParachuteContain keeps it.
+    assert!(reentry_is_accounted("onCapture", "OpenContain"));
+    assert!(reentry_is_accounted("onCapture", "ParachuteContain"));
+    // TransportContain.h:81 overrides it to empty itself: a refusal can miss that.
+    assert!(!reentry_is_accounted("onCapture", "TransportContain"));
+    // The other overrides in GameLogic/Module/*.h.
+    for module in [
+        "BattlePlanUpdate",
+        "TunnelContain",
+        "HelixContain",
+        "RiderChangeContain",
+        "SpyVisionUpdate",
+        "CostModifierUpgrade",
+        "PropagandaTowerBehavior",
+        "OverchargeBehavior",
+        "OverlordContain",
+        "RadarUpgrade",
+        "PowerPlantUpgrade",
+    ] {
+        assert!(!reentry_is_accounted("onCapture", module), "{module}");
+    }
+    // TechBuildingBehavior's wake-up comes from its own `onDie`; bodies have no override.
+    assert!(reentry_is_accounted("onCapture", "TechBuildingBehavior"));
+    assert!(reentry_is_accounted("onCapture", "ActiveBody"));
+    assert!(reentry_is_accounted("onCapture", "AutoHealBehavior"));
+}

@@ -207,4 +207,46 @@ mod tests {
             "use dispatch_hook(Some(\"<C++ method>\"), ..) at: {found:?}"
         );
     }
+
+    /// A site that checks `is_executing` and skips the dispatch itself hides the
+    /// refusal from the counter (the 2026-12-06 review, finding 1). `dispatch_hook`
+    /// refuses an executing module anyway and counts it, so call it directly. Reading
+    /// the sidecar or deferring an operation while the module executes is the
+    /// mechanism, not a skip, and stays allowed.
+    #[test]
+    fn no_dispatch_is_skipped_by_an_is_executing_check() {
+        fn scan(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("source directory") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    scan(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("source file");
+                    let lines: Vec<&str> = text.lines().collect();
+                    for (n, line) in lines.iter().enumerate() {
+                        let code = line.trim_start();
+                        if code.starts_with("//")
+                            || !code.contains(concat!("is_exec", "uting("))
+                            || code.contains("fn is_executing")
+                        {
+                            continue;
+                        }
+                        let next = lines[n + 1..lines.len().min(n + 5)].join("\n");
+                        if next.contains("dispatch_hook(")
+                            && !next.contains("push_deferred_op")
+                            && !next.contains("ModuleSidecar")
+                        {
+                            found.push(format!("{}:{}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        scan(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(
+            found.is_empty(),
+            "call dispatch_hook directly; it refuses and counts a re-entrant call: {found:?}"
+        );
+    }
 }

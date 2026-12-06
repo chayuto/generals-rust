@@ -57,7 +57,7 @@ use crate::ai::ai_skirmish_player::{build_specific_ai_building, get_ai_enemy, En
 use crate::ai::ai_team_queue::{
     ai_pre_team_destroy, build_specific_ai_team_with_env, recruit_specific_ai_team_with_env,
 };
-use crate::arena::{with_module_dispatch, ModuleSlot};
+use crate::arena::ModuleSlot;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use crate::arena::ObjectSlot;
@@ -2164,23 +2164,19 @@ impl ScriptWorld for LiveWorld<'_> {
         });
         for module in modules {
             // `findUpdateModule` takes the first.
-            let found = with_module_dispatch(
-                &mut *self.sim,
-                module,
-                |sim| &mut sim.world.modules,
-                |payload, sim, _| {
-                    let dock = payload
-                        .as_any_mut()
-                        .and_then(|a| a.downcast_mut::<SupplyWarehouseDockUpdate>());
-                    match dock {
-                        Some(dock) => {
-                            dock.set_cash_value(sim, cash);
-                            true
-                        }
-                        None => false,
+            // Through `dispatch_hook`, so that a refused re-entrant call is counted.
+            let found = self.sim.dispatch_hook(Some("setCashValue"), module, |payload, sim, _| {
+                let dock = payload
+                    .as_any_mut()
+                    .and_then(|a| a.downcast_mut::<SupplyWarehouseDockUpdate>());
+                match dock {
+                    Some(dock) => {
+                        dock.set_cash_value(sim, cash);
+                        true
                     }
-                },
-            );
+                    None => false,
+                }
+            });
             if found == Ok(true) {
                 return;
             }

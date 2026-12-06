@@ -2550,6 +2550,8 @@ pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
         // wake-up is applied by its `onDie`, which made the capture.
         // Any other module keeps `BehaviorModule::onCapture`, which is empty: only the modules
         // below override it (GameLogic/Module/*.h), so a refusal of any other changes nothing.
+        // `OPEN_CONTAIN` is not a shortcut here: `TransportContain` overrides `onCapture`
+        // (TransportContain.h:81) to empty itself.
         "onCapture" => {
             const OVERRIDES: [&str; 12] = [
                 "BattlePlanUpdate",
@@ -2568,7 +2570,6 @@ pub fn reentry_is_accounted(hook: &str, module: &str) -> bool {
             module == "TechBuildingBehavior"
                 || module == "GarrisonContain"
                 || module.ends_with("Body")
-                || OPEN_CONTAIN.contains(&module)
                 || !OVERRIDES.contains(&module)
         }
         // Only an `AutoHealBehavior` stops healing.

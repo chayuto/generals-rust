@@ -773,13 +773,11 @@ impl SimContext {
         let stealth_slot = obj.stealth_slot;
         self.world.stealth_detected_events.push((obj_id, frames));
         if let Some(ss) = stealth_slot {
-            if !self.world.modules.is_executing(ss) {
-                let _ = self.dispatch_hook(Some("markAsDetected"), ss, |m, sim, ctx| {
-                    if let Some(st) = m.as_stealth_mut() {
-                        st.mark_as_detected(sim, ctx, frames);
-                    }
-                });
-            }
+            let _ = self.dispatch_hook(Some("markAsDetected"), ss, |m, sim, ctx| {
+                if let Some(st) = m.as_stealth_mut() {
+                    st.mark_as_detected(sim, ctx, frames);
+                }
+            });
         }
     }
 
@@ -800,13 +798,11 @@ impl SimContext {
         if active != FALSE {
             self.world.stealth_granted.insert(obj_id);
         }
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_hook(Some("receiveGrant"), ss, |m, sim, ctx| {
-                if let Some(st) = m.as_stealth_mut() {
-                    st.receive_grant(sim, ctx, active, frames);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("receiveGrant"), ss, |m, sim, ctx| {
+            if let Some(st) = m.as_stealth_mut() {
+                st.receive_grant(sim, ctx, active, frames);
+            }
+        });
     }
 
     pub(super) fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
@@ -822,9 +818,6 @@ impl SimContext {
         let Some(ss) = self.world.objects.get(owner).and_then(|o| o.stealth_slot) else {
             return FALSE;
         };
-        if self.world.modules.is_executing(ss) {
-            return FALSE;
-        }
         self.dispatch_hook(Some("allowedToStealth"), ss, |m, sim, ctx| {
             m.as_stealth_mut()
                 .map_or(FALSE, |st| st.allowed_to_stealth(sim, ctx, owner))
@@ -840,13 +833,11 @@ impl SimContext {
         let Some(ss) = self.world.objects.get(owner).and_then(|o| o.stealth_slot) else {
             return;
         };
-        if !self.world.modules.is_executing(ss) {
-            let _ = self.dispatch_hook(Some("disguiseAsObject"), ss, |m, sim, ctx| {
-                if let Some(st) = m.as_stealth_mut() {
-                    st.disguise_as_object(sim, ctx, target);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("disguiseAsObject"), ss, |m, sim, ctx| {
+            if let Some(st) = m.as_stealth_mut() {
+                st.disguise_as_object(sim, ctx, target);
+            }
+        });
     }
 
     pub(super) fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {

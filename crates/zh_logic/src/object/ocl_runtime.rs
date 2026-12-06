@@ -313,19 +313,17 @@ fn exec_attack(
     }
 
     if let Some(rd_slot) = sim.module_by_name(args.primary, "RadiusDecalUpdate") {
-        if !sim.world.modules.is_executing(rd_slot) {
-            let decal_name = nugget.delivery_decal.name.clone();
-            let radius = nugget.delivery_decal_radius;
-            let _ = sim.dispatch_hook(Some("createRadiusDecal"), rd_slot, |m, sim_api, ctx| {
-                if let Some(rd) = m
-                    .as_any_mut()
-                    .and_then(|a| a.downcast_mut::<RadiusDecalUpdate>())
-                {
-                    rd.create_radius_decal(sim_api, ctx, &decal_name, radius);
-                    rd.set_kill_when_no_longer_attacking(TRUE);
-                }
-            });
-        }
+        let decal_name = nugget.delivery_decal.name.clone();
+        let radius = nugget.delivery_decal_radius;
+        let _ = sim.dispatch_hook(Some("createRadiusDecal"), rd_slot, |m, sim_api, ctx| {
+            if let Some(rd) = m
+                .as_any_mut()
+                .and_then(|a| a.downcast_mut::<RadiusDecalUpdate>())
+            {
+                rd.create_radius_decal(sim_api, ctx, &decal_name, radius);
+                rd.set_kill_when_no_longer_attacking(TRUE);
+            }
+        });
     }
     None
 }
@@ -1155,29 +1153,25 @@ fn set_lifetime_range(
     let Some(ms) = find_module_slot_by_name(sim, owner, "LifetimeUpdate") else {
         return;
     };
-    if !sim.world.modules.is_executing(ms) {
-        let _ = sim.dispatch_hook(Some("setLifetimeRange"), ms, |m, sim_api, ctx| {
-            if let Some(lup) = m
-                .as_any_mut()
-                .and_then(|a| a.downcast_mut::<LifetimeUpdate>())
-            {
-                lup.set_lifetime_range(sim_api, ctx, min_frames, max_frames);
-            }
-        });
-    }
+    let _ = sim.dispatch_hook(Some("setLifetimeRange"), ms, |m, sim_api, ctx| {
+        if let Some(lup) = m
+            .as_any_mut()
+            .and_then(|a| a.downcast_mut::<LifetimeUpdate>())
+        {
+            lup.set_lifetime_range(sim_api, ctx, min_frames, max_frames);
+        }
+    });
 }
 
 fn set_float_enabled(sim: &mut SimContext, owner: ObjectSlot, enabled: Bool) {
     let Some(ms) = find_module_slot_by_name(sim, owner, "FloatUpdate") else {
         return;
     };
-    if !sim.world.modules.is_executing(ms) {
-        let _ = sim.dispatch_hook(Some("setEnabled"), ms, |m, _, _| {
-            if let Some(fu) = m.as_any_mut().and_then(|a| a.downcast_mut::<FloatUpdate>()) {
-                fu.set_enabled(enabled);
-            }
-        });
-    }
+    let _ = sim.dispatch_hook(Some("setEnabled"), ms, |m, _, _| {
+        if let Some(fu) = m.as_any_mut().and_then(|a| a.downcast_mut::<FloatUpdate>()) {
+            fu.set_enabled(enabled);
+        }
+    });
 }
 
 /// The footprint of an object that terrain edits use.

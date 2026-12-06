@@ -5,7 +5,7 @@
 
 use super::{SimApi, SimContext, SimView, TunnelTrackerState};
 use crate::arena::{
-    DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot,
+    DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot, TakeError,
     ThingTemplateId,
 };
 use crate::combat::damage::DamageInfo;
@@ -330,9 +330,6 @@ impl SimContext {
             .objects
             .get(owner)
             .and_then(|o| o.exit_slot.or(o.contain_slot))?;
-        if self.world.modules.is_executing(es) {
-            return None;
-        }
         // The callers pass no template and no particular object.
         self.dispatch_hook(Some("reserveDoorForExit"), es, |m, sim, ctx| {
             m.as_exit_mut()
@@ -347,13 +344,11 @@ impl SimContext {
             obj.passengers_allowed_to_fire = allowed;
         }
         if let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) {
-            if !self.world.modules.is_executing(cs) {
-                let _ = self.dispatch_hook(Some("setPassengerAllowedToFire"), cs, |m, _, _| {
-                    if let Some(c) = m.as_contain_mut() {
-                        c.set_passenger_allowed_to_fire(allowed);
-                    }
-                });
-            }
+            let _ = self.dispatch_hook(Some("setPassengerAllowedToFire"), cs, |m, _, _| {
+                if let Some(c) = m.as_contain_mut() {
+                    c.set_passenger_allowed_to_fire(allowed);
+                }
+            });
         }
     }
 
@@ -460,13 +455,11 @@ impl SimContext {
         else {
             return;
         };
-        if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_hook(Some("killAllContained"), cs, |m, sim, ctx| {
-                if let Some(c) = m.as_contain_mut() {
-                    c.kill_all_contained(sim, ctx);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("killAllContained"), cs, |m, sim, ctx| {
+            if let Some(c) = m.as_contain_mut() {
+                c.kill_all_contained(sim, ctx);
+            }
+        });
     }
 
     pub(super) fn contain_harm_and_force_exit_all(
@@ -482,13 +475,11 @@ impl SimContext {
         else {
             return;
         };
-        if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_hook(Some("harmAndForceExitAllContained"), cs, |m, sim, ctx| {
-                if let Some(c) = m.as_contain_mut() {
-                    c.harm_and_force_exit_all_contained(sim, ctx, dmg);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("harmAndForceExitAllContained"), cs, |m, sim, ctx| {
+            if let Some(c) = m.as_contain_mut() {
+                c.harm_and_force_exit_all_contained(sim, ctx, dmg);
+            }
+        });
     }
 
     pub(super) fn set_contained_by(
@@ -588,13 +579,11 @@ impl SimContext {
         else {
             return;
         };
-        if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_hook(Some("recalcApparentControllingPlayer"), cs, |m, sim, ctx| {
-                if let Some(c) = m.as_contain_mut() {
-                    c.recalc_apparent_controlling_player(sim, ctx);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("recalcApparentControllingPlayer"), cs, |m, sim, ctx| {
+            if let Some(c) = m.as_contain_mut() {
+                c.recalc_apparent_controlling_player(sim, ctx);
+            }
+        });
     }
 
     pub(super) fn exit_object_by_budding(
@@ -611,13 +600,11 @@ impl SimContext {
         else {
             return;
         };
-        if !self.world.modules.is_executing(es) {
-            let _ = self.dispatch_hook(Some("exitObjectByBudding"), es, |m, sim, ctx| {
-                if let Some(e) = m.as_exit_mut() {
-                    e.exit_object_by_budding(sim, ctx, new_obj, bud_host);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("exitObjectByBudding"), es, |m, sim, ctx| {
+            if let Some(e) = m.as_exit_mut() {
+                e.exit_object_by_budding(sim, ctx, new_obj, bud_host);
+            }
+        });
     }
 
     pub(super) fn with_contain(
@@ -633,9 +620,6 @@ impl SimContext {
         else {
             return FALSE;
         };
-        if self.world.modules.is_executing(cs) {
-            return FALSE;
-        }
         Bool::from(
             self.dispatch_hook(Some("withContain"), cs, |m, sim, ctx| f(m, sim, ctx))
                 .is_ok(),
@@ -724,14 +708,14 @@ impl SimContext {
             );
             return;
         }
-        if !self.world.modules.is_executing(es) {
-            let _ = self.dispatch_hook(Some("exitObjectViaDoor"), es, |m, sim, ctx| {
-                if let Some(e) = m.as_exit_mut() {
-                    e.exit_object_via_door(sim, ctx, obj, door);
-                }
-            });
-            // A jet asks its airfield about parking as soon as it is told to
-            // leave, so that order waited for the airfield module to be free.
+        let done = self.dispatch_hook(Some("exitObjectViaDoor"), es, |m, sim, ctx| {
+            if let Some(e) = m.as_exit_mut() {
+                e.exit_object_via_door(sim, ctx, obj, door);
+            }
+        });
+        // A jet asks its airfield about parking as soon as it is told to
+        // leave, so that order waited for the airfield module to be free.
+        if done != Err(TakeError::Reentered) {
             if let Some((jet, parms)) = self.world.pending_jet_exit.take() {
                 self.call_ai(jet, &AiCall::Command(parms));
             }
@@ -751,13 +735,11 @@ impl SimContext {
         let Some(cs) = self.world.objects.get(owner).and_then(|o| o.contain_slot) else {
             return;
         };
-        if !self.world.modules.is_executing(cs) {
-            let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
-                if let Some(c) = m.as_contain_mut() {
-                    c.contain_react_to_transform_change(sim, ctx);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("containReactToTransformChange"), cs, |m, sim, ctx| {
+            if let Some(c) = m.as_contain_mut() {
+                c.contain_react_to_transform_change(sim, ctx);
+            }
+        });
     }
 
     pub(super) fn contain_mark_all_detected(&mut self, owner: ObjectSlot) {

@@ -1248,13 +1248,11 @@ impl SimContext {
         else {
             return;
         };
-        if !self.world.modules.is_executing(rs) {
-            let _ = self.dispatch_hook(Some("startRebuildProcess"), rs, |m, sim, ctx| {
-                if let Some(rh) = m.as_rebuild_hole_mut() {
-                    rh.start_rebuild_process(sim, ctx, rebuild_tmpl, spawner_id);
-                }
-            });
-        }
+        let _ = self.dispatch_hook(Some("startRebuildProcess"), rs, |m, sim, ctx| {
+            if let Some(rh) = m.as_rebuild_hole_mut() {
+                rh.start_rebuild_process(sim, ctx, rebuild_tmpl, spawner_id);
+            }
+        });
     }
 
     pub(super) fn rebuild_hole_construct(

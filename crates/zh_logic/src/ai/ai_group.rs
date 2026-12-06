@@ -1647,9 +1647,6 @@ fn with_spawn(
     let Some(module) = sim.object(slot).and_then(|o| o.spawn_slot) else {
         return;
     };
-    if sim.world.modules.is_executing(module) {
-        return;
-    }
     let _ = sim.dispatch_hook(Some("withSpawn"), module, |m, sim, ctx| {
         if let Some(spawn) = m.as_spawn_behavior_mut() {
             f(spawn, sim, ctx);
