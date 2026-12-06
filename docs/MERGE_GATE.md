@@ -100,8 +100,10 @@ sys.exit(1 if earlier or len(new) < len(base) else 0)
 
 ## The last run
 
-The gate on 2026-12-06 ran the review fixes that count every refused call (`2afbe770`). It
-was the first run in which the recorded games and the save games fail on a hidden gap:
+The gate on 2026-12-07 ran the typed Gate V1 and the review's small fixes (`48bfdb0a`), with
+the same results as the run before it. That run, on 2026-12-06, ran the review fixes that
+count every refused call (`2afbe770`). It was the first run in which the recorded games and
+the save games fail on a hidden gap:
 - every script check and every workspace test passed (1,433);
 - all 24 recorded games matched, with no gap;
 - all 17 save games passed, with no gap;

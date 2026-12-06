@@ -370,6 +370,21 @@ Pushed on 2026-12-06 in `790f86f8` and `2afbe770`, after a full gate run:
   `on_capture_refusals_follow_the_reference_overrides` names each override.
 - **Finding 12, stale test comments.** There were 17 files, not 8. All are fixed.
 
+Pushed on 2026-12-07 in `48bfdb0a`, after a full gate run:
+- **Finding 8.** `clippy.toml` forbids the float methods of DET003 and DET012 (`min`, `max`
+  and `clamp` included) and the types of DET001 and DET002. `bootstrap_repo.sh`, and so CI,
+  runs clippy with these lints denied on `zh_common`, `zh_logic`, `zh_net`, `zh_assets` and
+  `zh_sim`. The client crates are left out: they only draw and play sound. Its first run
+  found two sites, both now written as the reference compares: `div_safe_f32`
+  (`BaseAlgorithm.h:59`) and the cliff flags in `zh_assets/src/map.rs`
+  (`WorldHeightMap.cpp:2443-2450`). The regex linter stays for DET006, DET007 and the
+  client crates.
+- **Finding 12, the rest.** The logic seed CRC hashes the words' little-endian bytes. A
+  module freed during a `lend_module` call is counted under `lendModule`, so a game that
+  reaches it shows a gap. `ScriptWorld` has no `unimplemented!` defaults. Still open from
+  finding 12: the `DerivedAi` panics, `zh_ffi/build.rs` needing Python, `static mut
+  GLOBAL_PRNG`, and the size of the golden vectors.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time
