@@ -28,6 +28,7 @@ use zh_logic::modules::module::{
     StealthFacet, UpdateFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
@@ -272,17 +273,31 @@ impl ModuleData for TestModuleData {
 struct TestAIUpdate {
     data: TestModuleData,
     ai_dead: Bool,
-    enter_target: Option<ObjectSlot>,
+    enter_target: Option<zh_common::types::ObjectId>,
     schedule: UpdateScheduleTracker,
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for TestAIUpdate {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        resident_ai::me::<Self>(sim, ctx).schedule.bind(ctx);
+        sim.set_wake_frame(ctx.mod_slot, UpdateSleepTime::NONE);
+    }
+    fn call(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        if let AiCall::MarkAsDead = call {
+            resident_ai::me::<Self>(sim, ctx).ai_dead = TRUE;
+        }
+    }
 }
 
 impl BehaviorModule for TestAIUpdate {
     fn module_name_key(&self) -> NameKeyType {
         self.data.module_name_key
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        self.schedule.bind(ctx);
-        sim.set_wake_frame(ctx.mod_slot, UpdateSleepTime::NONE);
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn crc(&self, xfer: &mut dyn Xfer) {
         self.schedule.crc(xfer);
@@ -323,10 +338,7 @@ impl AiUpdateFacet for TestAIUpdate {
     fn is_ai_in_dead_state(&self) -> Bool {
         self.ai_dead
     }
-    fn mark_as_dead(&mut self) {
-        self.ai_dead = TRUE;
-    }
-    fn get_enter_target(&self) -> Option<ObjectSlot> {
+    fn enter_target_id(&self) -> Option<zh_common::types::ObjectId> {
         self.enter_target
     }
 }
@@ -1807,6 +1819,7 @@ fn wp53_a_contracts_registration_collide_and_reentrancy() {
 
     let oc_slot = find_module_by_name(&mut sim, oc, "OpenContain", 0).unwrap();
     let ai_slot = find_module_by_name(&mut sim, veh, "AIUpdateInterface", 0).unwrap();
+    let oc_id = sim.world.objects.id_of(oc);
     sim.world
         .modules
         .payload_mut(ai_slot)
@@ -1815,7 +1828,7 @@ fn wp53_a_contracts_registration_collide_and_reentrancy() {
         .unwrap()
         .downcast_mut::<TestAIUpdate>()
         .unwrap()
-        .enter_target = Some(oc);
+        .enter_target = oc_id;
 
     let _ = sim.dispatch_module(oc_slot, |m, s, c| {
         m.as_contain_mut().unwrap().add_to_contain(s, c, enemy);

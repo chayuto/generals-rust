@@ -19,10 +19,11 @@ use zh_logic::modules::behavior::parking_place_behavior::{
     ParkingPlaceBehavior, ParkingPlaceBehaviorModuleData,
 };
 use zh_logic::modules::module::{
-    AiUpdateFacet, BehaviorModule, CommandSourceType, ExitDoorType, JetAiState, ModuleData,
+    AiUpdateFacet, BehaviorModule, ExitDoorType, JetAiState, ModuleData,
     ModuleType, ParkingPlaceInfo, RunwayReservationType,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
@@ -98,27 +99,19 @@ impl AiUpdateFacet for Ai {
             parking_offset: self.data.parking_offset,
         })
     }
-    fn ai_move_to_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        pos: &Coord3D,
-        cmd_source: CommandSourceType,
-    ) {
-        order(format!(
-            "{{{}:1:{}:{}}}",
-            ctx.owner_id.0,
-            cmd_source as i32,
-            coord(pos)
-        ));
-    }
-    fn ai_idle(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        cmd_source: CommandSourceType,
-    ) {
-        order(format!("{{{}:3:{}}}", ctx.owner_id.0, cmd_source as i32));
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn command(_sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src) = (ctx.owner_id.0, p.source as i32);
+        match p.cmd {
+            AiCommandType::MoveToPosition => order(format!("{{{id}:1:{src}:{}}}", coord(&p.pos))),
+            AiCommandType::Idle => order(format!("{{{id}:3:{src}}}")),
+            _ => {}
+        }
     }
 }
 
@@ -143,6 +136,9 @@ impl BehaviorModule for Ai {
     }
     fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
         Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 }
 

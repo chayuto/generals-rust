@@ -27,6 +27,7 @@ use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, FrameSeams};
 use zh_logic::modules::module::AiUpdateFacet;
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::{BehaviorModule, CommandSourceType, ModuleData, ModuleType};
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::{DisabledMaskType, DisabledType};
@@ -105,21 +106,29 @@ impl AiUpdateFacet for Ai {
     fn is_idle(&self) -> Bool {
         self.idle
     }
+}
 
-    fn ai_attack_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        pos: &Coord3D,
-        max_shots: Int,
-        _src: CommandSourceType,
-    ) {
-        self.idle = FALSE;
-        emit(&format!(
-            "[o {} {} {max_shots}]",
-            self.id.0,
-            pos.x.to_bits()
-        ));
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        // The state machine's draws happen, but no order is acted on afterwards.
+        sim.ai_init_state_machine(ctx.owner_slot);
+        if let Some(o) = sim.object_mut(ctx.owner_slot) {
+            o.ai_state_machine_ready = FALSE;
+        }
+    }
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        if p.cmd == AiCommandType::AttackPosition {
+            resident_ai::me::<Self>(sim, ctx).idle = FALSE;
+            emit(&format!(
+                "[o {} {} {}]",
+                ctx.owner_id.0,
+                p.pos.x.to_bits(),
+                p.int_value
+            ));
+        }
     }
 }
 
@@ -145,12 +154,8 @@ impl BehaviorModule for Ai {
         sim.set_wake_frame(ctx.mod_slot, UpdateSleepTime::NONE);
     }
 
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        // The state machine's draws happen, but no order is acted on afterwards.
-        sim.ai_init_state_machine(ctx.owner_slot);
-        if let Some(o) = sim.object_mut(ctx.owner_slot) {
-            o.ai_state_machine_ready = FALSE;
-        }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {

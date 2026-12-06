@@ -868,10 +868,10 @@ fn world_orders_reach_the_module() {
     sim.object_mut(unit).expect("object").contained_by = None;
     sim.ai_idle(unit, source);
 
-    // An object without an AI keeps its goal on the record.
+    // An object without an AI has no goal object (`getAI()` is null), and clearing
+    // it does nothing.
     let bare = spawn(&mut sim, "S8_Crate", 1);
-    sim.object_mut(bare).expect("object").ai_goal_object = Some(other);
-    assert_eq!(sim.object_ai_goal_object(bare), Some(other));
+    assert_eq!(sim.object_ai_goal_object(bare), None);
     sim.ai_clear_goal_object(bare);
     assert_eq!(sim.object_ai_goal_object(bare), None);
 

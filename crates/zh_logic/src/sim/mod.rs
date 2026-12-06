@@ -734,17 +734,13 @@ pub struct ObjectRecord {
     pub passengers_allowed_to_fire: Bool,
     pub sub_objects_shown: BTreeSet<String>,
     pub sub_objects_hidden: BTreeSet<String>,
-    pub ai_goal_object: Option<ObjectSlot>,
     pub ai_dead: Bool,
-    pub ai_enter_target: Option<ObjectSlot>,
     /// `Object::m_physics`: the members of the object's `PhysicsBehavior`.
     pub physics: Option<Box<PhysicsState>>,
     /// The members of the object's `RailroadBehavior`.
     pub railroad: Option<Box<crate::modules::update::railroad_guide_ai_update::RailroadState>>,
     pub ai_attitude: AttitudeType,
     pub ai_free_to_exit: Bool,
-    pub ai_current_victim: Option<ObjectSlot>,
-    pub ai_current_victim_pos: Option<Coord3D>,
     pub ai_has_locomotor: Bool,
     pub loco_max_lift: Real,
     pub loco_max_turn_rate: Real,

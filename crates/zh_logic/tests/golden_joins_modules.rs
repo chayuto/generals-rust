@@ -27,6 +27,7 @@ use zh_logic::modules::module::{
     SupplyTruckAiFacet, UpdateFacet,
 };
 use zh_logic::modules::module_factory::{ModuleDataParseFn, ModuleParseContext};
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::production_update::ProductionUpdate;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::command_set::{CommandButton, CommandButtonType};
@@ -66,6 +67,9 @@ const ANGLES: [f32; 8] = [
 ];
 
 // ---- the AI stand-in ---------------------------------------------------------------
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
 
 thread_local! {
     static TAGS: RefCell<BTreeMap<i32, &'static str>> = const { RefCell::new(BTreeMap::new()) }; // determinism-ok: test cache
@@ -125,56 +129,29 @@ impl AiUpdateFacet for Ai {
             None
         }
     }
-    fn ai_idle(&mut self, _s: &mut dyn SimApi, _c: ModuleContext, src: CommandSourceType) {
-        order(format!("{} idle {}", self.id.0, src as i32));
+}
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        // The state machine's draws happen, but no order is acted on afterwards.
+        sim.ai_init_state_machine(ctx.owner_slot);
+        if let Some(o) = sim.object_mut(ctx.owner_slot) {
+            o.ai_state_machine_ready = FALSE;
+        }
     }
-    fn ai_exit(
-        &mut self,
-        sim: &mut dyn SimApi,
-        _c: ModuleContext,
-        container: ObjectSlot,
-        src: CommandSourceType,
-    ) {
-        let other = sim.object(container).map_or(0, |o| o.id.0);
-        order(format!("{} exit {} {other}", self.id.0, src as i32));
-    }
-    fn ai_move_to_position(
-        &mut self,
-        _s: &mut dyn SimApi,
-        _c: ModuleContext,
-        pos: &Coord3D,
-        src: CommandSourceType,
-    ) {
-        order(format!("{} move {} {}", self.id.0, src as i32, bits3(pos)));
-    }
-    fn ai_force_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        _c: ModuleContext,
-        victim: ObjectSlot,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        let victim = sim.object(victim).map_or(0, |o| o.id.0);
-        order(format!(
-            "{} force {} {victim} {max_shots}",
-            self.id.0, src as i32
-        ));
-    }
-    fn ai_attack_position(
-        &mut self,
-        _s: &mut dyn SimApi,
-        _c: ModuleContext,
-        pos: &Coord3D,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        order(format!(
-            "{} attackpos {} {} {max_shots}",
-            self.id.0,
-            src as i32,
-            bits3(pos)
-        ));
+    fn command(_sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src) = (ctx.owner_id.0, p.source as i32);
+        let (obj, max_shots) = (resident_ai::obj_id(p), p.int_value);
+        match p.cmd {
+            AiCommandType::Idle => order(format!("{id} idle {src}")),
+            AiCommandType::Exit => order(format!("{id} exit {src} {obj}")),
+            AiCommandType::MoveToPosition => order(format!("{id} move {src} {}", bits3(&p.pos))),
+            AiCommandType::ForceAttackObject => order(format!("{id} force {src} {obj} {max_shots}")),
+            AiCommandType::AttackPosition => {
+                order(format!("{id} attackpos {src} {} {max_shots}", bits3(&p.pos)));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -226,12 +203,8 @@ impl BehaviorModule for Ai {
         // `AIUpdateInterface`'s constructor ends with `setWakeFrame(UPDATE_SLEEP_NONE)`.
         sim.set_wake_frame(ctx.mod_slot, UpdateSleepTime::NONE);
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        // The state machine's draws happen, but no order is acted on afterwards.
-        sim.ai_init_state_machine(ctx.owner_slot);
-        if let Some(o) = sim.object_mut(ctx.owner_slot) {
-            o.ai_state_machine_ready = FALSE;
-        }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())

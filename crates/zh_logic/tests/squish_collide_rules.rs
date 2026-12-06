@@ -10,6 +10,9 @@ use zh_logic::modules::update::physics_update::physics_mut;
 use zh_logic::modules::update::special_ability_update::SpecialAbilityUpdate;
 use zh_logic::sim::{SimApi, SimContext, SimView};
 
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
 const OBJECTS: &str = "\
 Object SQ_Hunter
   KindOf = SELECTABLE INFANTRY
@@ -102,8 +105,9 @@ fn collide(targets_tank: bool, active: Bool) -> f32 {
             .active = active;
     })
     .expect("dispatch");
-    let record = sim.object_mut(hunter).expect("hunter");
-    record.ai_goal_object = targets_tank.then_some(tank);
+    if targets_tank {
+        resident_ai::set_goal_object(&mut sim, hunter, Some(tank));
+    }
 
     let pos = *sim.object(tank).expect("tank").thing.get_position();
     let normal = Coord3D::new(0.0, 0.0, 1.0);

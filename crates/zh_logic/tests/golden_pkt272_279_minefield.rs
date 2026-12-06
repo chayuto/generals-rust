@@ -15,6 +15,7 @@ use zh_common::types::{
 };
 use zh_common::xfer::{Xfer, XferCrc, XferError, XferLoad, XferSave};
 use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::modules::module::{AiUpdateFacet, BehaviorModule, ModuleData};
 use zh_logic::modules::module_factory::ModuleParseContext;
@@ -141,9 +142,25 @@ impl ModuleData for AiData {
     }
 }
 
-struct PlainAi(NameKeyType);
+/// The goal object is kept by id, as the reference's state machine keeps it.
+struct PlainAi(NameKeyType, Option<ObjectId>);
 
-impl AiUpdateFacet for PlainAi {}
+impl AiUpdateFacet for PlainAi {
+    fn goal_of(&self) -> (Option<ObjectId>, Coord3D) {
+        (self.1, Coord3D::default())
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for PlainAi {
+    fn call(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        if let AiCall::SetGoalObject(goal) = call {
+            resident_ai::me::<Self>(sim, ctx).1 = *goal;
+        }
+    }
+}
 
 impl BehaviorModule for PlainAi {
     fn module_name_key(&self) -> NameKeyType {
@@ -156,6 +173,12 @@ impl BehaviorModule for PlainAi {
         Some(self)
     }
     fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
+        Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)
     }
 }
@@ -171,7 +194,7 @@ fn parse_ai(
 }
 
 fn create_ai(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn BehaviorModule> {
-    Box::new(PlainAi(data.module_name_key()))
+    Box::new(PlainAi(data.module_name_key(), None))
 }
 
 // ---------------------------------------------------------------------------
@@ -781,10 +804,7 @@ fn minefield_matches_reference() {
                 sim.set_status(*u, ObjectStatusType::IsAttacking);
             }
             let goal = units.get(b[1] as usize).copied();
-            let record = sim.world.objects.get_mut(*u).unwrap();
-            if record.ai_slot.is_some() {
-                record.ai_goal_object = goal;
-            }
+            resident_ai::set_goal_object(&mut sim, *u, goal);
         }
         sim.update_partition();
         sim.world.rng.init_random_with_seed(seed + 1);
@@ -870,10 +890,7 @@ fn minefield_matches_reference() {
                 7 => {
                     let goal = unit(&sim, p[1]);
                     if let Some(o) = unit(&sim, p[0]) {
-                        let record = sim.world.objects.get_mut(o).unwrap();
-                        if record.ai_slot.is_some() {
-                            record.ai_goal_object = goal;
-                        }
+                        resident_ai::set_goal_object(&mut sim, o, goal);
                     }
                 }
                 8 => {

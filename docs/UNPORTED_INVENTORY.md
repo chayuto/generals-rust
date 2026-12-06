@@ -751,10 +751,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
 - not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
 
-### `crates/zh_logic/src/sim/ai_orders.rs`
-
-- not-needed: comment: `false`, and nothing done, for an object with a stand-in record in place of an AI module.
-
 ### `crates/zh_logic/src/sim/mod.rs`
 
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.

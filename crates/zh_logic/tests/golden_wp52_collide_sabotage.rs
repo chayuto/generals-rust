@@ -188,13 +188,35 @@ fn hacked_until(api: &SimContext, slot: ObjectSlot) -> UnsignedInt {
         .map_or(0, |o| o.disabled_till_frame[DisabledType::Hacked.as_i32() as usize])
 }
 
-struct StubAiBehavior(NameKeyType);
+struct StubAiBehavior {
+    key: NameKeyType,
+    goal: Option<zh_common::types::ObjectId>,
+}
 
-impl AiUpdateFacet for StubAiBehavior {}
+impl AiUpdateFacet for StubAiBehavior {
+    /// The goal object is kept by id, as the reference's state machine keeps it.
+    fn goal_of(&self) -> (Option<zh_common::types::ObjectId>, Coord3D) {
+        (self.goal, Coord3D::default())
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+use zh_logic::arena::ModuleContext;
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
+
+impl resident_ai::TestAi for StubAiBehavior {
+    fn call(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        if let AiCall::SetGoalObject(goal) = call {
+            resident_ai::me::<Self>(sim, ctx).goal = *goal;
+        }
+    }
+}
 
 impl BehaviorModule for StubAiBehavior {
     fn module_name_key(&self) -> NameKeyType {
-        self.0
+        self.key
     }
 
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
@@ -208,6 +230,14 @@ impl BehaviorModule for StubAiBehavior {
     fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
         Some(self)
     }
+
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
 }
 
 fn attach_stub_ai(api: &mut SimContext, slot: ObjectSlot) {
@@ -217,7 +247,10 @@ fn attach_stub_ai(api: &mut SimContext, slot: ObjectSlot) {
         ModuleDataId::INVALID,
         FacetMask::AI_UPDATE,
         SleepyUpdatePhase::Normal,
-        Box::new(StubAiBehavior(NameKeyType(902))),
+        Box::new(StubAiBehavior {
+            key: NameKeyType(902),
+            goal: None,
+        }),
     );
 }
 
@@ -232,7 +265,8 @@ fn spawn_sab_unit(
 ) -> (ObjectSlot, ModuleSlot) {
     let s = spawn(api, tmpl, team_b, col_loc);
     attach_stub_ai(api, s);
-    api.object_mut(s).unwrap().ai_goal_object = Some(if sab_goal_match { target } else { decoy });
+    let goal = if sab_goal_match { target } else { decoy };
+    resident_ai::set_goal_object(api, s, Some(goal));
     let ms = first_collide_module(api, s);
     (s, ms)
 }
@@ -616,11 +650,12 @@ fn wp52_collide_sabotage_golden_vectors() {
         };
         if crate_has_ai {
             attach_stub_ai(&mut api, crate_slot);
-            api.object_mut(crate_slot).unwrap().ai_goal_object = match goal_mode_a {
+            let goal = match goal_mode_a {
                 1 => target_a,
                 2 => Some(decoy_a),
                 _ => None,
             };
+            resident_ai::set_goal_object(&mut api, crate_slot, goal);
         }
 
         let cm_a = first_collide_module(&api, crate_slot);

@@ -24,6 +24,7 @@ use zh_logic::modules::module::{
     AiUpdateFacet, BehaviorModule, CommandSourceType, ModuleData, ModuleType, SpawnBehaviorFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::slaved_update::SlavedUpdate;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon_set::CanAttackResult;
@@ -80,6 +81,7 @@ struct Ai {
     id: ObjectId,
     idle: Bool,
     path: Option<Coord3D>,
+    victim: ObjectId,
 }
 
 fn bits3(c: &Coord3D) -> String {
@@ -96,46 +98,35 @@ impl AiUpdateFacet for Ai {
     fn destroy_path(&mut self) {
         self.path = None;
     }
-    fn ai_idle(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, src: CommandSourceType) {
-        log(format!("{} idle {}", self.id.0, src as i32));
+    /// `getCurrentVictim` finds the object by id at each call.
+    fn current_victim_id(&self) -> Option<ObjectId> {
+        (self.victim != ObjectId::INVALID).then_some(self.victim)
     }
-    fn ai_move_to_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        pos: &Coord3D,
-        src: CommandSourceType,
-    ) {
-        log(format!("{} move {} {}", self.id.0, src as i32, bits3(pos)));
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        // The state machine's draws happen, but no order is acted on afterwards.
+        sim.ai_init_state_machine(ctx.owner_slot);
+        if let Some(o) = sim.object_mut(ctx.owner_slot) {
+            o.ai_state_machine_ready = FALSE;
+        }
     }
-    fn ai_force_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        victim: ObjectSlot,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        let victim = sim.object(victim).map_or(0, |o| o.id.0);
-        log(format!(
-            "{} force {} {victim} {max_shots}",
-            self.id.0, src as i32
-        ));
-    }
-    fn ai_attack_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        pos: &Coord3D,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        log(format!(
-            "{} attackpos {} {} {max_shots}",
-            self.id.0,
-            src as i32,
-            bits3(pos)
-        ));
+    fn command(_sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src) = (ctx.owner_id.0, p.source as i32);
+        let (obj, max_shots) = (resident_ai::obj_id(p), p.int_value);
+        match p.cmd {
+            AiCommandType::Idle => log(format!("{id} idle {src}")),
+            AiCommandType::MoveToPosition => log(format!("{id} move {src} {}", bits3(&p.pos))),
+            AiCommandType::ForceAttackObject => log(format!("{id} force {src} {obj} {max_shots}")),
+            AiCommandType::AttackPosition => {
+                log(format!("{id} attackpos {src} {} {max_shots}", bits3(&p.pos)));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -147,12 +138,8 @@ impl BehaviorModule for Ai {
         self.id = ctx.owner_id;
         sim.ai_construct(ctx.owner_slot);
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        // The state machine's draws happen, but no order is acted on afterwards.
-        sim.ai_init_state_machine(ctx.owner_slot);
-        if let Some(o) = sim.object_mut(ctx.owner_slot) {
-            o.ai_state_machine_ready = FALSE;
-        }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())
@@ -190,6 +177,7 @@ fn create_ai(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn BehaviorModu
         id: ObjectId::INVALID,
         idle: TRUE,
         path: None,
+        victim: ObjectId::INVALID,
     })
 }
 
@@ -312,7 +300,6 @@ struct Scene {
     master: i32,
     frame: u32,
     last: BTreeMap<i32, String>,
-    victims: BTreeMap<i32, i32>,
 }
 
 fn find(sim: &SimContext, id: i32) -> Option<ObjectSlot> {
@@ -544,16 +531,6 @@ fn row(sim: &mut SimContext, scene: &mut Scene, query: &str) -> String {
     parts.join(";")
 }
 
-/// `AIUpdateInterface::getCurrentVictim` finds the object by id at each call.
-fn refresh_victims(sim: &mut SimContext, scene: &Scene) {
-    for (&who, &victim) in &scene.victims {
-        let victim = find(sim, victim);
-        if let Some(o) = find(sim, who) {
-            sim.object_mut(o).expect("object").ai_current_victim = victim;
-        }
-    }
-}
-
 fn tick(sim: &mut SimContext, scene: &mut Scene) {
     scene.frame += 1;
     sim.world.frame = scene.frame;
@@ -575,7 +552,6 @@ fn tick(sim: &mut SimContext, scene: &mut Scene) {
             if !updates.contains(&key) {
                 continue;
             }
-            refresh_victims(sim, scene);
             let Some(rec) = sim.object(o) else {
                 continue;
             };
@@ -684,7 +660,6 @@ fn real(v: i64) -> Real {
 fn apply(sim: &mut SimContext, scene: &mut Scene, op: &[i64]) -> String {
     let (code, a, b, c, d, e) = (op[0], op[1], op[2], op[3], op[4], op[5]);
     sim.world.frame = scene.frame;
-    refresh_victims(sim, scene);
     let target = find(sim, a as i32);
     let mut query = String::new();
     match code {
@@ -723,12 +698,12 @@ fn apply(sim: &mut SimContext, scene: &mut Scene, op: &[i64]) -> String {
         }
         4 => {
             if let Some(t) = target {
-                if ai_mut(sim, t, |ai| ai.idle = Bool::from(b != 0)) {
+                let victim = find(sim, d as i32).map_or(ObjectId::INVALID, |_| ObjectId(d as i32));
+                if ai_mut(sim, t, |ai| {
+                    ai.idle = Bool::from(b != 0);
+                    ai.victim = victim;
+                }) {
                     sim.object_mut(t).expect("object").ai_last_command_source = source(c);
-                    let victim = find(sim, d as i32).map_or(0, |_| d as i32);
-                    scene.victims.insert(a as i32, victim);
-                    let slot = find(sim, victim);
-                    sim.object_mut(t).expect("object").ai_current_victim = slot;
                 }
             }
         }
@@ -965,7 +940,6 @@ fn build_scene(sim: &mut SimContext, line: &str) -> Scene {
         master: master_id,
         frame: field("frame"),
         last: BTreeMap::new(),
-        victims: BTreeMap::new(),
     }
 }
 
@@ -1144,7 +1118,6 @@ fn populated(sim: &mut SimContext, master: &str) -> (ObjectSlot, ObjectSlot, Vec
         master: sim.object(master).expect("master").id.0,
         frame: 100,
         last: BTreeMap::new(),
-        victims: BTreeMap::new(),
     };
     for _ in 0..40 {
         tick(sim, &mut scene);

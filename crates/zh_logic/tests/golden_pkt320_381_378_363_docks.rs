@@ -19,6 +19,7 @@ use zh_logic::modules::module::{
     AiUpdateFacet, BehaviorModule, DockFacet, ModuleData, ModuleType, SupplyTruckAiFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::supply_warehouse_dock_update::SupplyWarehouseDockUpdate;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::model_state::ModelConditionFlagType;
@@ -120,15 +121,26 @@ impl AiUpdateFacet for Truck {
     }
 }
 
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Truck {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        sim.ai_init_state_machine(ctx.owner_slot);
+    }
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
+        if parms.cmd == AiCommandType::Idle {
+            resident_ai::private_idle(sim, ctx, parms.source);
+        }
+    }
+}
+
 impl BehaviorModule for Truck {
     fn module_name_key(&self) -> NameKeyType {
         self.data.module_name_key
     }
     fn on_construct(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         sim.ai_construct(ctx.owner_slot);
-    }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        sim.ai_init_state_machine(ctx.owner_slot);
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())
@@ -141,6 +153,9 @@ impl BehaviorModule for Truck {
     }
     fn as_any(&self) -> Option<&dyn Any> {
         Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 }
 

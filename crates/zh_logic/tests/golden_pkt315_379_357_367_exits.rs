@@ -19,6 +19,7 @@ use zh_logic::modules::module::{
     SupplyTruckAiFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::physics_update::physics_mut;
 use zh_logic::modules::update::stealth_update::StealthUpdate;
 use zh_logic::object::thing::ThingTerrainAccess;
@@ -91,14 +92,16 @@ impl AiUpdateFacet for Ai {
             None
         }
     }
-    fn ai_move_to_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        pos: &Coord3D,
-        cmd_source: CommandSourceType,
-    ) {
-        self.move_order = Some((*pos, cmd_source));
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
+        if parms.cmd == AiCommandType::MoveToPosition {
+            resident_ai::me::<Self>(sim, ctx).move_order = Some((parms.pos, parms.source));
+        }
     }
 }
 
@@ -120,6 +123,12 @@ impl BehaviorModule for Ai {
     }
     fn as_any(&self) -> Option<&dyn Any> {
         Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 }
 

@@ -27,8 +27,9 @@ use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::modules::module::AiUpdateFacet;
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::horde_update::TerrainDecalType;
-use zh_logic::modules::{BehaviorModule, CommandSourceType, ModuleData, ModuleType};
+use zh_logic::modules::{BehaviorModule, ModuleData, ModuleType};
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::object::weapon_set::WeaponSlotType;
@@ -90,48 +91,37 @@ impl AiUpdateFacet for Ai {
         Bool::from(!self.busy)
     }
 
-    fn ai_get_healed(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        heal_unit: ObjectSlot,
-        cmd_source: CommandSourceType,
-    ) {
-        let target = sim.object(heal_unit).expect("heal unit").id;
-        ORDERS.with(|o| {
-            let _ = write!(
-                o.borrow_mut(),
-                " H {} {} {}",
-                ctx.owner_id.0,
-                target.0,
-                cmd_source as i32
-            );
-        });
-    }
-
-    fn ai_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        victim: ObjectSlot,
-        max_shots_to_fire: i32,
-        cmd_source: CommandSourceType,
-    ) {
-        let target = sim.object(victim).expect("victim").id;
-        ORDERS.with(|o| {
-            let _ = write!(
-                o.borrow_mut(),
-                " A {} {} {max_shots_to_fire} {}",
-                ctx.owner_id.0,
-                target.0,
-                cmd_source as i32
-            );
-        });
-    }
-
     fn is_weapon_slot_enabled(&self, slot: WeaponSlotType) -> Bool {
         let on_turret = self.data.turret_slots & (1 << slot as u8) != 0;
         Bool::from(!on_turret || self.turret_enabled)
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        sim.ai_init_state_machine(ctx.owner_slot);
+    }
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src) = (ctx.owner_id.0, p.source as i32);
+        match p.cmd {
+            AiCommandType::GetHealed => {
+                let target = p.obj.expect("heal unit").0;
+                ORDERS.with(|o| {
+                    let _ = write!(o.borrow_mut(), " H {id} {target} {src}");
+                });
+            }
+            AiCommandType::AttackObject => {
+                let target = p.obj.expect("victim").0;
+                ORDERS.with(|o| {
+                    let _ = write!(o.borrow_mut(), " A {id} {target} {} {src}", p.int_value);
+                });
+            }
+            AiCommandType::Idle => resident_ai::private_idle(sim, ctx, p.source),
+            _ => {}
+        }
     }
 }
 
@@ -142,8 +132,8 @@ impl BehaviorModule for Ai {
     fn on_construct(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         sim.ai_construct(ctx.owner_slot);
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        sim.ai_init_state_machine(ctx.owner_slot);
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())

@@ -16,7 +16,8 @@ use zh_common::xfer::{Xfer, XferCrc, XferError, XferSave};
 use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::modules::module::AiUpdateFacet;
 use zh_logic::modules::module_factory::ModuleParseContext;
-use zh_logic::modules::{BehaviorModule, CommandSourceType, ModuleData, ModuleType};
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
+use zh_logic::modules::{BehaviorModule, ModuleData, ModuleType};
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
 
@@ -96,73 +97,35 @@ impl AiUpdateFacet for Ai {
     fn is_busy(&self) -> Bool {
         Bool::from(IN_BUSY_STATE.with(|b| b.borrow().contains(&self.owner)))
     }
+}
 
-    fn ai_busy(&mut self, _sim: &mut dyn SimApi, ctx: ModuleContext, cmd_source: CommandSourceType) {
-        order(format_args!(" B {} {}", ctx.owner_id.0, cmd_source as i32));
+#[path = "../support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        sim.ai_init_state_machine(ctx.owner_slot);
     }
-
-    fn ai_enter(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        target: ObjectSlot,
-        cmd_source: CommandSourceType,
-    ) {
-        let target = sim.object(target).expect("target").id;
-        order(format_args!(
-            " E {} {} {}",
-            ctx.owner_id.0, target.0, cmd_source as i32
-        ));
-    }
-
-    fn ai_move_to_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        pos: &Coord3D,
-        cmd_source: CommandSourceType,
-    ) {
-        order(format_args!(
-            " M {} {} {} {} {}",
-            ctx.owner_id.0,
-            pos.x.to_bits(),
-            pos.y.to_bits(),
-            pos.z.to_bits(),
-            cmd_source as i32
-        ));
-    }
-
-    fn ai_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        target: ObjectSlot,
-        max_shots: i32,
-        cmd_source: CommandSourceType,
-    ) {
-        let target = sim.object(target).expect("target").id;
-        order(format_args!(
-            " A {} {} {max_shots} {}",
-            ctx.owner_id.0, target.0, cmd_source as i32
-        ));
-    }
-
-    fn ai_attack_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        pos: &Coord3D,
-        max_shots: i32,
-        cmd_source: CommandSourceType,
-    ) {
-        order(format_args!(
-            " P {} {} {} {} {max_shots} {}",
-            ctx.owner_id.0,
-            pos.x.to_bits(),
-            pos.y.to_bits(),
-            pos.z.to_bits(),
-            cmd_source as i32
-        ));
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src, max_shots) = (ctx.owner_id.0, p.source as i32, p.int_value);
+        let (x, y, z) = (p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits());
+        match p.cmd {
+            AiCommandType::Busy => order(format_args!(" B {id} {src}")),
+            AiCommandType::Enter => {
+                let target = p.obj.expect("target").0;
+                order(format_args!(" E {id} {target} {src}"));
+            }
+            AiCommandType::MoveToPosition => order(format_args!(" M {id} {x} {y} {z} {src}")),
+            AiCommandType::AttackObject => {
+                let target = p.obj.expect("target").0;
+                order(format_args!(" A {id} {target} {max_shots} {src}"));
+            }
+            AiCommandType::AttackPosition => {
+                order(format_args!(" P {id} {x} {y} {z} {max_shots} {src}"));
+            }
+            AiCommandType::Idle => resident_ai::private_idle(sim, ctx, p.source),
+            _ => {}
+        }
     }
 }
 
@@ -174,8 +137,8 @@ impl BehaviorModule for Ai {
         self.owner = ctx.owner_id.0;
         sim.ai_construct(ctx.owner_slot);
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        sim.ai_init_state_machine(ctx.owner_slot);
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())

@@ -13,14 +13,15 @@ use std::fmt::Write as _;
 use zh_common::golden_json::{get_str, get_u32};
 use zh_common::ini::{IniError, IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Matrix3D, Region3D};
-use zh_common::types::{Bool, Int, NameKeyType, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
+use zh_common::types::{Bool, NameKeyType, ObjectId, Real, Relationship, TeamId, FALSE, TRUE};
 use zh_common::xfer::{Snapshot, Xfer, XferCrc, XferError, XferSave};
 
 use zh_logic::ai::seams::{shared, AiSeams};
 use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::gamelogic::global_data::WeaponBonusConditionType;
-use zh_logic::modules::module::{AiUpdateFacet, BehaviorModule, CommandSourceType, ModuleData};
+use zh_logic::modules::module::{AiUpdateFacet, BehaviorModule, ModuleData};
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::ModuleType;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::{Weapon, WeaponTemplate};
@@ -89,43 +90,38 @@ impl ModuleData for AiData {
 
 struct Ai {
     data: AiData,
-    id: ObjectId,
 }
 
 impl AiUpdateFacet for Ai {
     fn is_idle(&self) -> Bool {
         TRUE
     }
-    fn ai_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        target: ObjectSlot,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        let target = sim.object(target).map_or(0, |o| o.id.0);
-        log(&format!(
-            "C{} attack {} {target} {max_shots};",
-            self.id.0, src as i32
-        ));
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        // The state machine's draws happen, but no order is acted on afterwards.
+        sim.ai_init_state_machine(ctx.owner_slot);
+        if let Some(o) = sim.object_mut(ctx.owner_slot) {
+            o.ai_state_machine_ready = FALSE;
+        }
     }
-    fn ai_attack_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        pos: &Coord3D,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        log(&format!(
-            "C{} attackpos {} {} {} {} {max_shots};",
-            self.id.0,
-            src as i32,
-            pos.x.to_bits(),
-            pos.y.to_bits(),
-            pos.z.to_bits()
-        ));
+    fn command(_sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let (id, src, max_shots) = (ctx.owner_id.0, p.source as i32, p.int_value);
+        match p.cmd {
+            AiCommandType::AttackObject => {
+                log(&format!("C{id} attack {src} {} {max_shots};", resident_ai::obj_id(p)));
+            }
+            AiCommandType::AttackPosition => {
+                let pos = p.pos;
+                let (x, y, z) = (pos.x.to_bits(), pos.y.to_bits(), pos.z.to_bits());
+                log(&format!("C{id} attackpos {src} {x} {y} {z} {max_shots};"));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -133,13 +129,8 @@ impl BehaviorModule for Ai {
     fn module_name_key(&self) -> NameKeyType {
         self.data.module_name_key
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        self.id = ctx.owner_id;
-        // The state machine's draws happen, but no order is acted on afterwards.
-        sim.ai_init_state_machine(ctx.owner_slot);
-        if let Some(o) = sim.object_mut(ctx.owner_slot) {
-            o.ai_state_machine_ready = FALSE;
-        }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn crc(&self, _xfer: &mut dyn Xfer) {}
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
@@ -172,7 +163,6 @@ fn create_ai(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn BehaviorModu
     let data = data.as_any().downcast_ref::<AiData>().expect("ai").clone();
     Box::new(Ai {
         data,
-        id: ObjectId::INVALID,
     })
 }
 

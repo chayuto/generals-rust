@@ -9,7 +9,8 @@ use zh_common::types::{NameKeyType, ObjectId, Relationship, TeamId, UpdateSleepT
 use zh_common::xfer::{Xfer, XferCrc, XferError, XferLoad, XferSave};
 use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::damage::DamageInfo;
-use zh_logic::modules::module::{ContainFacet, SpawnBehaviorFacet};
+use zh_logic::modules::module::{AiUpdateFacet, ContainFacet, SpawnBehaviorFacet};
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
 use zh_logic::modules::module_factory::ModuleParseContext;
 use zh_logic::modules::{BehaviorModule, CommandSourceType, ModuleData, ModuleType};
 use zh_logic::object::weapon::{Weapon, WeaponTemplate};
@@ -80,9 +81,32 @@ fn position(p: usize) -> Coord3D {
     Coord3D::new(200.0 + OFFSETS[p][0], 200.0 + OFFSETS[p][1], OFFSETS[p][2])
 }
 
-/// Stand-in for the unported `AIUpdateInterface`: only the slot it gives the object
-/// matters here.
-struct SlotStub(NameKeyType);
+/// Stand-in for `AIUpdateInterface`: the slot it gives the object and the victim
+/// the harness gives it are what matter here.
+struct SlotStub(NameKeyType, Option<ObjectId>);
+
+impl AiUpdateFacet for SlotStub {
+    /// `getCurrentVictim` finds the object by id at each call.
+    fn current_victim_id(&self) -> Option<ObjectId> {
+        self.1
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+thread_local! {
+    /// The objects told `wakeUpAndAttemptToTarget` since the last operation.
+    static WOKEN: std::cell::RefCell<Vec<ObjectId>> = const { std::cell::RefCell::new(Vec::new()) }; // determinism-ok: test log
+}
+
+impl resident_ai::TestAi for SlotStub {
+    fn call(_sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        if let AiCall::WakeUpAndAttemptToTarget = call {
+            WOKEN.with_borrow_mut(|w| w.push(ctx.owner_id));
+        }
+    }
+}
 
 impl BehaviorModule for SlotStub {
     fn module_name_key(&self) -> NameKeyType {
@@ -90,6 +114,18 @@ impl BehaviorModule for SlotStub {
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())
+    }
+    fn as_ai(&self) -> Option<&dyn AiUpdateFacet> {
+        Some(self)
+    }
+    fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
+        Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
     }
 }
 
@@ -126,7 +162,7 @@ fn parse_slot_stub(
 }
 
 fn create_slot_stub(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn BehaviorModule> {
-    Box::new(SlotStub(data.module_name_key()))
+    Box::new(SlotStub(data.module_name_key(), None))
 }
 
 fn rules_from(objects: &str) -> SimContext {
@@ -315,11 +351,7 @@ impl Scene {
                 let id = self.o[i]
                     .and_then(|o| sim.object(o))
                     .map_or(ObjectId::INVALID, |o| o.id);
-                let woke = sim
-                    .world
-                    .ai_commands
-                    .iter()
-                    .any(|(who, what)| *who == id && what == "wakeUpAndAttemptToTarget");
+                let woke = WOKEN.with_borrow(|w| w.contains(&id));
                 if woke {
                     '1'
                 } else {
@@ -437,10 +469,10 @@ fn apply(sim: &mut SimContext, sc: &Scene, frame: &mut u32, code: u32, a: u32, b
         }
         9 => {
             let victim = (a != 0).then(|| sc.obj(a as usize));
+            let victim = victim.and_then(|v| sim.world.objects.id_of(v));
             let o = sc.obj(S);
-            let record = sim.object_mut(o).expect("object");
-            if record.ai_slot.is_some() {
-                record.ai_current_victim = victim;
+            if let Some(ai) = resident_ai::stand_in_mut::<SlotStub>(sim, o) {
+                ai.1 = victim;
             }
         }
         10 => {
@@ -614,6 +646,7 @@ fn stealth_and_detector_match_reference() {
         for (k, (op, expected)) in ops.chunks(3).zip(&rows).enumerate() {
             let (code, a, b) = (op[0], op[1], op[2]);
             sim.world.ai_commands.clear();
+            WOKEN.with_borrow_mut(Vec::clear);
             sim.world.frame = frame;
             apply(&mut sim, &sc, &mut frame, code, a, b);
             let what = format!(

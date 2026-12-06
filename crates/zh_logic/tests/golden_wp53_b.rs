@@ -41,6 +41,7 @@ use zh_logic::modules::module::{
     ModuleType, StealthFacet, UpdateFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::{DamageType, DeathType, WeaponSetType};
 use zh_logic::rules::disabled_types::DisabledType;
@@ -233,13 +234,9 @@ impl BehaviorModule for StubModule {
     }
     fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         self.schedule.bind(ctx);
-        match self.kind {
-            StubKind::Ai => sim.ai_init_state_machine(ctx.owner_slot),
-            StubKind::Stealth => {
-                if self.data.innate_stealth != FALSE {
-                    sim.set_status(ctx.owner_slot, ObjectStatusType::CanStealth);
-                }
-            }
+        // The AI stand-in gets this as a call (`resident_ai::TestAi::object_created`).
+        if self.kind == StubKind::Stealth && self.data.innate_stealth != FALSE {
+            sim.set_status(ctx.owner_slot, ObjectStatusType::CanStealth);
         }
     }
     fn xfer(&mut self, xfer: &mut dyn Xfer, sim: &dyn SimView) -> Result<(), XferError> {
@@ -260,6 +257,12 @@ impl BehaviorModule for StubModule {
     fn as_stealth_mut(&mut self) -> Option<&mut dyn StealthFacet> {
         (self.kind == StubKind::Stealth).then_some(self as &mut dyn StealthFacet)
     }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        (self.kind == StubKind::Ai).then_some(resident_ai::entry::<Self> as AiCallEntry)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
 }
 
 impl UpdateFacet for StubModule {
@@ -269,6 +272,21 @@ impl UpdateFacet for StubModule {
 }
 
 impl AiUpdateFacet for StubModule {}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for StubModule {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        resident_ai::me::<Self>(sim, ctx).schedule.bind(ctx);
+        sim.ai_init_state_machine(ctx.owner_slot);
+    }
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
+        if parms.cmd == AiCommandType::Idle {
+            resident_ai::private_idle(sim, ctx, parms.source);
+        }
+    }
+}
 
 impl StealthFacet for StubModule {}
 

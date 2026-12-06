@@ -23,6 +23,7 @@ use zh_logic::modules::module::{
     AiUpdateFacet, BehaviorModule, ModuleData, ModuleType, ParkingPlaceFacet, UpdateFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry};
 use zh_logic::modules::update::helicopter_slow_death_update::HelicopterSlowDeathBehavior;
 use zh_logic::modules::update::ocl_update::OclUpdate;
 use zh_logic::modules::update::physics_update;
@@ -138,6 +139,9 @@ impl BehaviorModule for StubAi {
     fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
         Some(self)
     }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
 }
 
 impl UpdateFacet for StubAi {
@@ -147,6 +151,11 @@ impl UpdateFacet for StubAi {
 }
 
 impl AiUpdateFacet for StubAi {}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for StubAi {}
 
 fn parse_ai(
     reader: &mut IniReader<'_>,

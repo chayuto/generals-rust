@@ -2008,10 +2008,6 @@ pub trait AiUpdateFacet {
     fn which_turret_for_cur_weapon(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> WhichTurretType {
         WhichTurretType::Invalid
     }
-    /// `setTurretEnabled`.
-    fn set_turret_enabled(&mut self, _turret: WhichTurretType, _enabled: Bool) {}
-    /// `recenterTurret`.
-    fn recenter_turret(&mut self, _turret: WhichTurretType) {}
     /// `isTurretInNaturalPosition`.
     fn is_turret_in_natural_position(&self, _turret: WhichTurretType) -> Bool {
         FALSE
@@ -2068,72 +2064,15 @@ pub trait AiUpdateFacet {
     fn get_ignored_obstacle_id(&self) -> ObjectId {
         ObjectId::INVALID
     }
-    /// `AIUpdateInterface::processCollision`, which `AiUpdate` implements. The reference answers `FALSE`
-    /// except for blocked panicking infantry and squishable dead infantry.
-    fn process_collision(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _other: ObjectSlot,
-    ) -> Bool {
-        FALSE
-    }
-    fn mark_as_dead(&mut self) {}
-    fn get_enter_target(&self) -> Option<ObjectSlot> {
-        None
-    }
     /// `getEnterTarget` of an AI that keeps its goal by id.
     fn enter_target_id(&self) -> Option<ObjectId> {
         None
     }
-    fn ai_exit(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _container: ObjectSlot,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
     fn set_locomotor_goal_none(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
     fn destroy_path(&mut self) {}
-    fn ai_idle(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, _cmd_source: CommandSourceType) {
-    }
-    fn ai_hunt(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, _cmd_source: CommandSourceType) {
-    }
-    fn ai_move_to_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _pos: &Coord3D,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_follow_path(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _path: &[Coord3D],
-        _ignore_obj: Option<ObjectSlot>,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_hack_internet(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
     fn set_attitude(&mut self, _attitude: AttitudeType) {}
-    fn wake_up_and_attempt_to_target(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext) {}
     fn is_free_to_exit(&self, _sim: &dyn SimView, _ctx: ModuleContext) -> Bool {
         TRUE
-    }
-    fn get_current_victim(&self) -> Option<ObjectSlot> {
-        None
-    }
-    fn get_current_victim_pos(&self) -> Option<Coord3D> {
-        None
     }
     /// `m_currentVictimID` of an AI that keeps it.
     fn current_victim_id(&self) -> Option<ObjectId> {
@@ -2150,52 +2089,6 @@ pub trait AiUpdateFacet {
     fn goal_of(&self) -> (Option<ObjectId>, Coord3D) {
         (None, Coord3D::default())
     }
-    /// Orders of `AICommandInterface` only a port of the AI can carry out. Like
-    /// every command, an implementation records `cmd_source` as the owner's
-    /// `m_lastCommandSource`.
-    fn ai_busy(&mut self, _sim: &mut dyn SimApi, _ctx: ModuleContext, _cmd_source: CommandSourceType) {
-    }
-    fn ai_move_to_object(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _target: ObjectSlot,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_attack_object(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _target: ObjectSlot,
-        _max_shots: Int,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_face_object(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _target: ObjectSlot,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_face_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _pos: &Coord3D,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_enter(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _target: ObjectSlot,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
     /// `ignoreObstacle`; not a command.
     fn ignore_obstacle(&mut self, _obstacle: ObjectId) {}
     /// `getAttackInfo()->getPriority(victim template)`; `None` without attack info.
@@ -2209,15 +2102,6 @@ pub trait AiUpdateFacet {
     fn set_locomotor_allow_invalid_position(&mut self, _allow: Bool) {}
     fn set_locomotor_close_enough_dist(&mut self, _dist: Real) {}
     fn set_locomotor_close_enough_dist_3d(&mut self, _is_3d: Bool) {}
-    /// `AICommandInterface::aiGetHealed`.
-    fn ai_get_healed(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _heal_unit: ObjectSlot,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
     /// `FALSE` when the slot is on a turret that is disabled
     /// (`getWhichTurretForWeaponSlot`, `isTurretEnabled`).
     fn is_weapon_slot_enabled(&self, _slot: WeaponSlotType) -> Bool {
@@ -2228,24 +2112,6 @@ pub trait AiUpdateFacet {
     /// The position of the last node of `AIUpdateInterface::getPath`; `None` without a path.
     fn get_path_destination(&self) -> Option<Coord3D> {
         None
-    }
-    fn ai_force_attack_object(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _victim: ObjectSlot,
-        _max_shots_to_fire: Int,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-    fn ai_attack_position(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        _ctx: ModuleContext,
-        _pos: &Coord3D,
-        _max_shots_to_fire: Int,
-        _cmd_source: CommandSourceType,
-    ) {
     }
 }
 

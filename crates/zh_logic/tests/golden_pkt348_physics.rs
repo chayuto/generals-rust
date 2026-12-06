@@ -17,6 +17,7 @@ use zh_logic::modules::module::{
     AiUpdateFacet, BehaviorModule, ModuleData, ModuleType, ProjectileFacet,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry};
 use zh_logic::modules::update::physics_update::{self as pb, physics, physics_mut};
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::object::weapon::WeaponTemplate;
@@ -172,6 +173,11 @@ impl AiUpdateFacet for StubAi {
     }
 }
 
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for StubAi {}
+
 impl BehaviorModule for StubAi {
     fn module_name_key(&self) -> NameKeyType {
         self.key
@@ -187,6 +193,9 @@ impl BehaviorModule for StubAi {
     }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 }
 

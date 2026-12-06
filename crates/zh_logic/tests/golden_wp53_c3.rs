@@ -30,6 +30,7 @@ use zh_logic::modules::module::{
     AiUpdateFacet, BehaviorModule, BridgeFacet, BridgeTowerType, ModuleData, ModuleType,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::DisabledType;
@@ -225,12 +226,33 @@ impl ModuleData for StubData {
     }
 }
 
-/// `AIUpdateInterface`: only the construction draws, which the spine imitates.
+/// `AIUpdateInterface`: the construction draws, which the spine imitates, and the
+/// victim the harness gives it.
 struct AiStandIn {
     key: NameKeyType,
+    victim: Option<zh_common::types::ObjectId>,
 }
 
-impl AiUpdateFacet for AiStandIn {}
+impl AiUpdateFacet for AiStandIn {
+    /// `getCurrentVictim` finds the object by id at each call.
+    fn current_victim_id(&self) -> Option<zh_common::types::ObjectId> {
+        self.victim
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for AiStandIn {
+    fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {
+        sim.ai_init_state_machine(ctx.owner_slot);
+    }
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
+        if parms.cmd == AiCommandType::Idle {
+            resident_ai::private_idle(sim, ctx, parms.source);
+        }
+    }
+}
 
 impl BehaviorModule for AiStandIn {
     fn module_name_key(&self) -> NameKeyType {
@@ -239,8 +261,11 @@ impl BehaviorModule for AiStandIn {
     fn on_construct(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         sim.ai_construct(ctx.owner_slot);
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
-        sim.ai_init_state_machine(ctx.owner_slot);
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())
@@ -326,6 +351,7 @@ fn parse_bridge(
 fn create_ai(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn BehaviorModule> {
     Box::new(AiStandIn {
         key: data.module_name_key(),
+        victim: None,
     })
 }
 
@@ -1061,7 +1087,10 @@ fn run_bunker(sim: &mut SimContext, v: &Input) -> (Vec<Row>, u32) {
                     2 => Some(other),
                     _ => None,
                 };
-                sim.object_mut(bomb).expect("bomb").ai_current_victim = victim;
+                let victim = victim.and_then(|v| sim.world.objects.id_of(v));
+                if let Some(ai) = resident_ai::stand_in_mut::<AiStandIn>(sim, bomb) {
+                    ai.victim = victim;
+                }
             }
             0 => {}
             1 => {

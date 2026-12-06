@@ -16,6 +16,7 @@ use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::modules::module::{AiUpdateFacet, StickyBombFacet};
 use zh_logic::modules::module::{SpecialPowerCaller, SpecialPowerFacet};
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::command_button_hunt_update::CommandButtonHuntUpdate;
 use zh_logic::modules::update::special_ability_update::{AbilityFeedback, SpecialAbilityUpdate};
 use zh_logic::modules::{BehaviorModule, CommandSourceType, ModuleData, ModuleType};
@@ -191,18 +192,13 @@ struct ScriptedAi {
 const USER_ID: ObjectId = ObjectId(1);
 
 impl ScriptedAi {
-    fn order(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        mut text: String,
-        src: CommandSourceType,
-    ) {
+    fn order(sim: &mut dyn SimApi, ctx: ModuleContext, mut text: String, src: CommandSourceType) {
         if ctx.owner_id == USER_ID {
             if let Some((name, rest)) = text.split_once('|') {
                 text = format!("{name}:{}{rest}", src as i32);
             }
-            self.log.lock().unwrap().ai.push(text);
+            let log = resident_ai::me::<Self>(sim, ctx).log.clone();
+            log.lock().unwrap().ai.push(text);
         }
         if let Some(o) = sim.object_mut(ctx.owner_slot) {
             o.ai_last_command_source = src;
@@ -227,74 +223,6 @@ impl AiUpdateFacet for ScriptedAi {
     fn ignore_obstacle(&mut self, obstacle: ObjectId) {
         self.ignored = obstacle;
     }
-    fn ai_idle(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, src: CommandSourceType) {
-        self.order(sim, ctx, "idle|".into(), src);
-    }
-    fn ai_hunt(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, src: CommandSourceType) {
-        self.order(sim, ctx, "hunt|".into(), src);
-    }
-    fn ai_busy(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext, src: CommandSourceType) {
-        self.order(sim, ctx, "busy|".into(), src);
-    }
-    fn ai_enter(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        t: ObjectSlot,
-        src: CommandSourceType,
-    ) {
-        let text = format!("enter|:{}", id_of(sim, t));
-        self.order(sim, ctx, text, src);
-    }
-    fn ai_move_to_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        t: ObjectSlot,
-        src: CommandSourceType,
-    ) {
-        let text = format!("moveObj|:{}", id_of(sim, t));
-        self.order(sim, ctx, text, src);
-    }
-    fn ai_move_to_position(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        p: &Coord3D,
-        src: CommandSourceType,
-    ) {
-        self.order(sim, ctx, format!("movePos|:{}", pos_bits(p)), src);
-    }
-    fn ai_attack_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        t: ObjectSlot,
-        max_shots: Int,
-        src: CommandSourceType,
-    ) {
-        let text = format!("attack|:{}:{}", id_of(sim, t), max_shots as u32);
-        self.order(sim, ctx, text, src);
-    }
-    fn ai_face_object(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        t: ObjectSlot,
-        src: CommandSourceType,
-    ) {
-        let text = format!("faceObj|:{}", id_of(sim, t));
-        self.order(sim, ctx, text, src);
-    }
-    fn ai_face_position(
-        &mut self,
-        sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        p: &Coord3D,
-        src: CommandSourceType,
-    ) {
-        self.order(sim, ctx, format!("facePos|:{}", pos_bits(p)), src);
-    }
     fn attack_priority(&self, sim: &dyn SimView, victim: ObjectSlot) -> Option<Int> {
         let (default, map) = self.priorities.as_ref()?;
         let name = sim.object(victim).and_then(|o| {
@@ -304,6 +232,28 @@ impl AiUpdateFacet for ScriptedAi {
                 .map(|t| t.get_name().to_owned())
         })?;
         Some(map.get(&name).copied().unwrap_or(*default))
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for ScriptedAi {
+    fn command(sim: &mut dyn SimApi, ctx: ModuleContext, p: &AiCommandParms) {
+        let obj = resident_ai::obj_id(p);
+        let text = match p.cmd {
+            AiCommandType::Idle => "idle|".to_owned(),
+            AiCommandType::Hunt => "hunt|".to_owned(),
+            AiCommandType::Busy => "busy|".to_owned(),
+            AiCommandType::Enter => format!("enter|:{obj}"),
+            AiCommandType::MoveToObject => format!("moveObj|:{obj}"),
+            AiCommandType::MoveToPosition => format!("movePos|:{}", pos_bits(&p.pos)),
+            AiCommandType::AttackObject => format!("attack|:{obj}:{}", p.int_value as u32),
+            AiCommandType::FaceObject => format!("faceObj|:{obj}"),
+            AiCommandType::FacePosition => format!("facePos|:{}", pos_bits(&p.pos)),
+            _ => return,
+        };
+        Self::order(sim, ctx, text, p.source);
     }
 }
 
@@ -322,6 +272,9 @@ impl BehaviorModule for ScriptedAi {
     }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)
+    }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
 }
 

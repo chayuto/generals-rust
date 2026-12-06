@@ -402,9 +402,29 @@ End";
 struct StubAiBehavior {
     key: NameKeyType,
     locomotor_set: LocomotorSetType,
+    goal: Option<zh_common::types::ObjectId>,
 }
 
-impl AiUpdateFacet for StubAiBehavior {}
+impl AiUpdateFacet for StubAiBehavior {
+    /// The goal object is kept by id, as the reference's state machine keeps it.
+    fn goal_of(&self) -> (Option<zh_common::types::ObjectId>, Coord3D) {
+        (self.goal, Coord3D::default())
+    }
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+use zh_logic::arena::ModuleContext;
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
+
+impl resident_ai::TestAi for StubAiBehavior {
+    fn call(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        if let AiCall::SetGoalObject(goal) = call {
+            resident_ai::me::<Self>(sim, ctx).goal = *goal;
+        }
+    }
+}
 
 impl BehaviorModule for StubAiBehavior {
     fn module_name_key(&self) -> NameKeyType {
@@ -429,6 +449,14 @@ impl BehaviorModule for StubAiBehavior {
     }
 
     fn as_ai_mut(&mut self) -> Option<&mut dyn AiUpdateFacet> {
+        Some(self)
+    }
+
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
         Some(self)
     }
 }
@@ -456,6 +484,7 @@ fn attach_stub_ai(api: &mut SimContext, slot: ObjectSlot) {
         Box::new(StubAiBehavior {
             key,
             locomotor_set: LocomotorSetType::Normal,
+            goal: None,
         }),
     );
 }
@@ -1093,8 +1122,8 @@ fn wp52_collide_crates_golden_vectors() {
                 o
             }
         };
-        api.object_mut(cb_crate).unwrap().ai_goal_object =
-            Some(if cb_goal { cb_tgt } else { cb_decoy });
+        let goal = if cb_goal { cb_tgt } else { cb_decoy };
+        resident_ai::set_goal_object(&mut api, cb_crate, Some(goal));
         let m_cb = first_collide_module(&api, cb_crate);
         let (cb_is_cb, _, _, cb_is_rr) = collide_flags(&mut api, m_cb);
         let cb_would = collide_would(&mut api, m_cb, Some(cb_tgt));
@@ -1195,8 +1224,8 @@ fn wp52_collide_crates_golden_vectors() {
         if hj_sel >= 9 {
             api.object_mut(hj_tgt).unwrap().set_effectively_dead(TRUE);
         }
-        api.object_mut(hj_crate).unwrap().ai_goal_object =
-            Some(if hj_goal { hj_tgt } else { hj_decoy });
+        let goal = if hj_goal { hj_tgt } else { hj_decoy };
+        resident_ai::set_goal_object(&mut api, hj_crate, Some(goal));
         let m_hj = first_collide_module(&api, hj_crate);
         let (_, hj_is_hj, _, _) = collide_flags(&mut api, m_hj);
         let hj_would = collide_would(&mut api, m_hj, Some(hj_tgt));
@@ -1617,8 +1646,8 @@ fn wp52_collide_crates_golden_vectors() {
             Coord3D { x: 120.0, y: 100.0, z: 0.0 },
             0.0,
         );
-        api.object_mut(sq_self).unwrap().ai_goal_object =
-            Some(if sq_hjk { sq_crusher } else { sq_decoy });
+        let goal = if sq_hjk { sq_crusher } else { sq_decoy };
+        resident_ai::set_goal_object(&mut api, sq_self, Some(goal));
         let m_sq = first_collide_module(&api, sq_self);
         let sq_arg = if sq_gnd { None } else { Some(sq_crusher) };
         collide_exec(&mut api, m_sq, sq_arg, &col_loc, &col_norm);
@@ -1775,8 +1804,8 @@ fn wp52_collide_crates_golden_vectors() {
 
         // The harness updates the partition here.
         api.update_partition();
-        api.object_mut(vt_crate).unwrap().ai_goal_object =
-            Some(if vt_goal { vt_tgt } else { vt_decoy });
+        let goal = if vt_goal { vt_tgt } else { vt_decoy };
+        resident_ai::set_goal_object(&mut api, vt_crate, Some(goal));
         let m_vt = first_collide_module(&api, vt_crate);
         let vt_would = collide_would(&mut api, m_vt, Some(vt_tgt));
         collide_exec(&mut api, m_vt, Some(vt_tgt), &col_loc, &col_norm);

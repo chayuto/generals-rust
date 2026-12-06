@@ -19,10 +19,11 @@ use zh_logic::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot, ThingTem
 use zh_logic::combat::WhichTurretType;
 use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::modules::module::{
-    AiUpdateFacet, BehaviorModule, CommandSourceType, MaxHealthChangeType, ModuleData, ModuleType,
+    AiUpdateFacet, BehaviorModule, MaxHealthChangeType, ModuleData, ModuleType,
     SpecialPowerCaller,
 };
 use zh_logic::modules::module_factory::ModuleParseContext;
+use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry, AiCommandParms, AiCommandType};
 use zh_logic::modules::update::battle_plan_update::{
     BattlePlanStatus, BattlePlanUpdate, BattlePlanUpdateModuleData,
 };
@@ -148,14 +149,12 @@ struct Ai {
     owner: ObjectId,
 }
 
-impl Ai {
-    fn turret(&self, f: impl FnOnce(&mut Turret)) {
-        TURRETS.with_borrow_mut(|t| {
-            if let Some(turret) = t.get_mut(&self.owner) {
-                f(turret);
-            }
-        });
-    }
+fn turret(owner: ObjectId, f: impl FnOnce(&mut Turret)) {
+    TURRETS.with_borrow_mut(|t| {
+        if let Some(turret) = t.get_mut(&owner) {
+            f(turret);
+        }
+    });
 }
 
 impl AiUpdateFacet for Ai {
@@ -170,27 +169,42 @@ impl AiUpdateFacet for Ai {
             WhichTurretType::Invalid
         }
     }
-    fn set_turret_enabled(&mut self, turret: WhichTurretType, enabled: Bool) {
-        assert_eq!(turret, WhichTurretType::Main);
-        self.turret(|t| t.enabled = enabled != FALSE);
-    }
-    fn recenter_turret(&mut self, turret: WhichTurretType) {
-        assert_eq!(turret, WhichTurretType::Main);
-        self.turret(|t| t.recentering = true);
-    }
     fn is_turret_in_natural_position(&self, turret: WhichTurretType) -> Bool {
         assert_eq!(turret, WhichTurretType::Main);
         Bool::from(!TURRETS.with_borrow(|t| t.get(&self.owner).is_some_and(|t| t.turned)))
     }
-    fn ai_idle(
-        &mut self,
-        _sim: &mut dyn SimApi,
-        ctx: ModuleContext,
-        cmd_source: CommandSourceType,
-    ) {
-        ORDERS.with_borrow_mut(|o| {
-            let _ = write!(o, "{{{}:3:{}}}", ctx.owner_id.0, cmd_source as i32);
-        });
+}
+
+#[path = "support/resident_ai.rs"]
+mod resident_ai;
+
+impl resident_ai::TestAi for Ai {
+    fn object_created(sim: &mut dyn SimApi, _ctx: ModuleContext) {
+        // The state machine the C++ AI builds draws four times; the recording AI never
+        // lets an order reach it, so it is not marked ready.
+        for _ in 0..4 {
+            let _ = sim.rng_logic_int(0, 1);
+        }
+    }
+    fn command(_sim: &mut dyn SimApi, ctx: ModuleContext, parms: &AiCommandParms) {
+        if parms.cmd == AiCommandType::Idle {
+            ORDERS.with_borrow_mut(|o| {
+                let _ = write!(o, "{{{}:3:{}}}", ctx.owner_id.0, parms.source as i32);
+            });
+        }
+    }
+    fn call(_sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {
+        match *call {
+            AiCall::SetTurretEnabled(which, enabled) => {
+                assert_eq!(which, WhichTurretType::Main);
+                turret(ctx.owner_id, |t| t.enabled = enabled != FALSE);
+            }
+            AiCall::RecenterTurret(which) => {
+                assert_eq!(which, WhichTurretType::Main);
+                turret(ctx.owner_id, |t| t.recentering = true);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -213,12 +227,8 @@ impl BehaviorModule for Ai {
             });
         }
     }
-    fn on_object_created(&mut self, sim: &mut dyn SimApi, _ctx: ModuleContext) {
-        // The state machine the C++ AI builds draws four times; the recording AI never
-        // lets an order reach it, so it is not marked ready.
-        for _ in 0..4 {
-            let _ = sim.rng_logic_int(0, 1);
-        }
+    fn ai_call_entry(&self) -> Option<AiCallEntry> {
+        Some(resident_ai::entry::<Self>)
     }
     fn xfer(&mut self, _xfer: &mut dyn Xfer, _sim: &dyn SimView) -> Result<(), XferError> {
         Ok(())
