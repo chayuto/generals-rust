@@ -2,8 +2,8 @@
 """
 Gate V1: Static Determinism Linter for generals-rust.
 
-Scans Rust source files (.rs) in crates/zh_common, crates/zh_logic, crates/zh_ffi,
-and crates/zh_sim for constructs that break cross-platform replay determinism:
+Scans Rust source files (.rs) under crates/ by default (or the paths given) for
+constructs that break cross-platform replay determinism:
   1. Randomized hash containers (std::collections::HashMap, HashSet, RandomState)
   2. Standard library BinaryHeap (violates GameLogic::m_sleepyUpdates tie-breaking)
   3. Non-deterministic libm float transcendentals (.sin(), .cos(), .tan(), .asin(),

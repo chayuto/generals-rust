@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Offscreen terrain and object renderer on wgpu (R2 of docs/CLIENT_ARCHITECTURE_PLAN.md). The only crate with external dependencies."
+description = "Offscreen terrain and object renderer on wgpu (R2 of docs/CLIENT_ARCHITECTURE_PLAN.md). Its external crates are wgpu and fontdue."
 
 [dependencies]
 zh_assets = { path = "../zh_assets" }

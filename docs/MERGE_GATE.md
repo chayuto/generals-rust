@@ -28,8 +28,9 @@ it, because it needs retail data and `vendor/GeneralsX`.
    earlier than it did before. A row that says `gaps reached:` counts as worse than
    `match`: the game reached a hidden gap, meaning a re-entrant dispatch refused and not
    on the allow-list (`reentry_is_accounted` in `crates/zh_logic/src/sim/mod.rs`), or a
-   seam stand-in. `GATE_SKIP_GAMES=1` skips this step, for changes outside `zh_logic` and
-   `zh_common`.
+   seam stand-in. `GATE_SKIP_GAMES=1` skips this step, only for changes outside `zh_logic`,
+   `zh_common` and `zh_assets` (the simulation reads models, bones and bridges through
+   `zh_assets`).
 6. **Push.** The gate runs `git push origin HEAD:main` only if every step passed and
    `HEAD` did not move while it ran. After a push, the two tables become the new
    baselines.
@@ -89,14 +90,12 @@ sys.exit(1 if earlier or len(new) < len(base) else 0)
 
 ## The last run
 
-The final gate on 2026-12-05 had these results:
-- every script check passed;
-- 1,430 workspace tests passed and none failed;
+The gate on 2026-12-06 ran the save fixes that brought saves to 61 of 61 games:
+- every workspace test passed (1,431);
 - all 24 recorded games matched;
-- all six save games passed;
-- seed 1 matched 200 of 200;
-- seed 2 matched 99 of 100.
+- all 17 save games passed;
+- the generated games ran against the seed 1 and seed 2 baselines.
 
-The guard stopped g2_036 for a refused `onDamage` on `GarrisonContain`.
-`GarrisonContain::onDamage` has an empty body in C++, so it was added to the allow-list.
-After that, the 100 seed-2 games were run again against the baseline before the push.
+Its script check failed: the jet waypoint fix had removed a "no port" comment, and the
+inventory still listed it. Run `unported_inventory.py --check` before the gate. After the
+docs-only fix, the script checks were run again on the new commit before the push.

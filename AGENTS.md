@@ -87,6 +87,7 @@ This verifies that:
 - [docs/FULL_PORT_PLAN.md](docs/FULL_PORT_PLAN.md) and [docs/CLIENT_ARCHITECTURE_PLAN.md](docs/CLIENT_ARCHITECTURE_PLAN.md) — The six stages and the client's architecture.
 - [PLAN.md](PLAN.md) and [docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md) — The simulation's design: `SimContext`, the arenas, the sleepy-update heap, take-and-restore dispatch.
 - [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md) — Owner decisions and known gaps.
+- [docs/ARCHITECTURE_REVIEW_2026-12-06.md](docs/ARCHITECTURE_REVIEW_2026-12-06.md) — The latest architecture review: findings ranked by return on effort, and the status of the previous review's.
 - [docs/UNPORTED_INVENTORY.md](docs/UNPORTED_INVENTORY.md) and [docs/PORT_MAP.md](docs/PORT_MAP.md) — What has no port, and packet coverage (both checked by scripts).
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Verified facts about the reference at `84a7a20`: the init order, the `GameLogic::update()` pipeline, the sleepy-update heap, `XferCRC`.
 - [docs/RUST_CONVENTIONS.md](docs/RUST_CONVENTIONS.md) — Mandatory C++-to-Rust determinism rules.

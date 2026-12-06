@@ -1,6 +1,7 @@
 //! The places a run may differ from the reference without any checkpoint showing it
 //! yet: re-entrant module calls the port refused and AI seam methods answered by a
-//! constant. Slice 1 and 2 of `docs/ARCHITECTURE_REVIEW_2026-12-04.md` section 7.
+//! constant. Slices 1 and 2 of section 7 of the 2026-12-04 architecture review (in git history; its
+//! findings' status is in `docs/ARCHITECTURE_REVIEW_2026-12-06.md`).
 //!
 //! The counts are diagnostics outside the game state (`SimWorld::refused_dispatches`,
 //! `CountedNoAiSeams`). This turns them into a check: [`HiddenGaps::is_clean`] is

@@ -19,10 +19,10 @@ in the git history of this file.
    extra field separately (`golden_wp53_c1`, `golden_pkt330_327_fire`,
    `golden_s13_weapon_firing`). Whole games and saves are compared with the reference's own
    build settings. Should the default features match the reference?
-3. **AI random-number draws.** Still open. Stand-in draws for an AI's construction, its state
-   machine start and its idle remain in `SimContext` (`sim/ai_orders.rs`: `ai_construct`,
-   `ai_init_state_machine`, `ai_idle`). Whole games match with them, but they are not checked
-   against the module's own draws one by one.
+3. **AI random-number draws.** Still open (#105). Stand-in random draws remain in
+   `SimContext`: four in `ai_init_state_machine` and one in `ai_idle`
+   (`sim/ai_orders.rs`). (`ai_construct` now only chooses the locomotor set.) Whole games
+   match with them, but they aren't checked one by one against the module's own draws.
 4. **Shared and redirected passenger lists.** Settled 2026-11-26: do what a faithful port does.
    The contain getters take `(sim, ctx)`, as the C++ virtuals reach the tunnel tracker and
    the rider's contain module.

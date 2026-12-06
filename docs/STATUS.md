@@ -4,7 +4,7 @@ Last updated 2026-12-06. This page is the starting point for whoever picks the w
 covers what works on `main`, how that is checked, and what is left. Update it with each push
 that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 [progress_history.csv](progress_history.csv). The open tasks are also GitHub issues, labelled
-`status:remaining` (#102 to #109).
+`status:remaining` (#102 to #110).
 
 ## What works
 
@@ -55,10 +55,12 @@ that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 
   It pushes only if nothing gets worse.
 - **Refused calls and stand-ins.** `zh-sim --fail-on-gaps` and the generated-game comparison
-  fail on two things:
-  - a refused re-entrant dispatch that is not on the allow-list (`reentry_is_accounted` in
-    `crates/zh_logic/src/sim/mod.rs`);
-  - a seam stand-in reached in a real game.
+  fail on a seam stand-in reached in a real game, and on a refused re-entrant dispatch that
+  is not on the allow-list (`reentry_is_accounted` in `crates/zh_logic/src/sim/mod.rs`). Two
+  limits are open (the 2026-12-06 review, findings 1 and 2):
+  - call sites that check `is_executing` and skip the dispatch themselves are not counted;
+  - only the generated-game comparison fails on a gap. The recorded games print theirs, and
+    the save test doesn't check.
 - **The steps for finding and fixing a difference** are in [ROI_PLAN.md](ROI_PLAN.md).
 
 ## What the saves taught
@@ -107,6 +109,9 @@ Each item is a GitHub issue labelled `status:remaining`.
 7. **Windows and Linux client builds** (#109). These are a planned extension, by owner
    decision. The simulation already builds and tests on all three platforms in CI.
 8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
+9. **The 2026-12-06 architecture review's findings** (#110,
+   [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). First, the
+   re-entrancy guard's blind spot and the guard on the recorded games and saves.
 
 ## Rules learned the hard way
 

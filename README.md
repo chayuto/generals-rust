@@ -5,7 +5,7 @@
 [![Simulation: macOS | Linux | Windows](https://img.shields.io/badge/Simulation-macOS%20%7C%20Linux%20%7C%20Windows-informational.svg)](docs/CPP_TO_RUST_PORTING_PLAYBOOK.md)
 [![Game client: macOS](https://img.shields.io/badge/Game%20client-macOS%20(Metal)-informational.svg)](docs/CLIENT_ARCHITECTURE_PLAN.md)
 
-**`generals-rust`** is a Rust port of *Command & Conquer: Generals – Zero Hour* (SAGE engine). The 30 Hz simulation (`GameLogic` and `Common`) is bit-exact: every game is checked against the original engine's own checksum at every checkpoint. Around it, the assets, renderer, interface, sound, video and network are being ported, so that the whole game runs in Rust with no C++. The game client runs on macOS today. The simulation builds and is tested on macOS, Linux and Windows.
+**`generals-rust`** is a Rust port of *Command & Conquer: Generals – Zero Hour* (SAGE engine). The 30 Hz simulation (`GameLogic` and `Common`) is bit-exact: recorded, generated and scripted games, and saves, are checked against the original engine's own checksum at every checkpoint. Around it, the assets, renderer, interface, sound, video and network are being ported, so that the whole game runs in Rust with no C++. The game client runs on macOS today. The simulation builds and is tested on macOS, Linux and Windows.
 
 > [!IMPORTANT]
 > **Non-Official Community Project & Zero Proprietary Assets Policy**
@@ -113,7 +113,7 @@ frame, down to the field that first differs.
 
 The simulation keeps the original's structure where the checksum depends on it, such as
 evaluation order, field order and the sleepy-update heap's tie-breaking. Objects and their
-222 kinds of behaviour module live in generational arenas. A module's state is moved out of
+222 kinds of behaviour module live in slot-indexed arenas. A module's state is moved out of
 the arena while it runs, so it can change the whole world without shared mutable borrows.
 
 ## Documentation
@@ -127,6 +127,7 @@ the arena while it runs, so it can change the whole world without shared mutable
 | [docs/FULL_PORT_PLAN.md](docs/FULL_PORT_PLAN.md) | The six stages, from simulation to network. |
 | [docs/CLIENT_ARCHITECTURE_PLAN.md](docs/CLIENT_ARCHITECTURE_PLAN.md) | The client: assets, renderer, interface, audio, video and network. |
 | [PLAN.md](PLAN.md), [docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md) | The simulation's design. |
+| [docs/ARCHITECTURE_REVIEW_2026-12-06.md](docs/ARCHITECTURE_REVIEW_2026-12-06.md) | The latest architecture review and its recommendations. |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Verified facts about the original engine. |
 | [docs/RUST_CONVENTIONS.md](docs/RUST_CONVENTIONS.md) | The C++-to-Rust determinism rules. |
 | [docs/CPP_TO_RUST_PORTING_PLAYBOOK.md](docs/CPP_TO_RUST_PORTING_PLAYBOOK.md) | Lessons from other C++-to-Rust ports, and cross-platform pitfalls. |

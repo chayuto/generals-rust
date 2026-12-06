@@ -45,6 +45,8 @@ flowchart LR
 - **Fixed Logic Step + Visual Interpolation:** `zh_app` steps `GameSession::step_frame()` at fixed `1/30 s` (`33.333 ms` default, adjustable for replay speed/fast-forward), stores `(prev_pose, curr_pose)` per object in `RenderSnapshot`, and passes interpolation factor `alpha in [0.0, 1.0]` to `zh_client_core` / `zh_render` for smooth 60/120+ FPS rendering.
 - **No Re-Entrant Simulation:** `ClientSink` appends `ClientEvent` values into a `Vec<ClientEvent>` drained *after* `step_frame()` finishes, preserving `SimContext` borrow-splitting cleanly.
 
+> **As built (2026-12-06):** `ClientSink` is a 17-method trait (`zh_logic/src/sim/mod.rs`), and about 35 more event logs live in `SimWorld`, which the app drains after each frame. Interpolation between logic frames is not in the loop yet (`zh_app/src/app.rs`). See the 2026-12-06 architecture review, findings 5 and 11.
+
 ---
 
 ## 2. External Crates (Owner Decision #12)
@@ -139,7 +141,7 @@ flowchart LR
 
 ## 5. Stage 4: Interface, ControlBar, Menus & Input (`zh_client_core` + `zh_app`)
 
-Putting `GameWindowManager`, all 11 gadgets, `ControlBar`, `InGameUI`, `Shell`, and `MessageStream` translators inside `zh_client_core` (**0 external crates**) makes ~95% of UI code unit-testable without opening a window:
+Putting `GameWindowManager`, all 11 gadgets, `ControlBar`, `InGameUI`, `Shell`, and `MessageStream` translators inside `zh_client_core` (**0 external crates**) was meant to make ~95% of UI code unit-testable without opening a window. As built, about 10,900 lines of window-free UI and host logic sit in `zh_app` instead (2026-12-06 review, finding 11):
 
 | Slice | Crate | Scope (C++ Counterparts) | Est. Workers | Verification Oracle |
 |---|---|---|---:|---|
