@@ -54,13 +54,12 @@ that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
   - the 300 generated games.
 
   It pushes only if nothing gets worse.
-- **Refused calls and stand-ins.** `zh-sim --fail-on-gaps` and the generated-game comparison
-  fail on a seam stand-in reached in a real game, and on a refused re-entrant dispatch that
-  is not on the allow-list (`reentry_is_accounted` in `crates/zh_logic/src/sim/mod.rs`). Two
-  limits are open (the 2026-12-06 review, findings 1 and 2):
-  - call sites that check `is_executing` and skip the dispatch themselves are not counted;
-  - only the generated-game comparison fails on a gap. The recorded games print theirs, and
-    the save test doesn't check.
+- **Refused calls and stand-ins.** `zh-sim --fail-on-gaps`, the generated games, the 24
+  recorded games and the save games all fail on a seam stand-in reached in a real game, and
+  on a refused re-entrant dispatch that is not on the allow-list (`reentry_is_accounted` in
+  `crates/zh_logic/src/sim/mod.rs`). Every module call goes through `dispatch_hook`, which
+  counts each refusal under the C++ method's name. A source test rejects a call site that
+  checks `is_executing` and skips the call itself, since such a skip is never counted.
 - **The steps for finding and fixing a difference** are in [ROI_PLAN.md](ROI_PLAN.md).
 
 ## What the saves taught
@@ -110,8 +109,9 @@ Each item is a GitHub issue labelled `status:remaining`.
    decision. The simulation already builds and tests on all three platforms in CI.
 8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 9. **The 2026-12-06 architecture review's findings** (#110,
-   [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). First, the
-   re-entrancy guard's blind spot and the guard on the recorded games and saves.
+   [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1, 2,
+   3 and 12 are fixed. Next is the clippy check (finding 8), then the larger refactors, one
+   gate run each.
 
 ## Rules learned the hard way
 

@@ -15,11 +15,13 @@ it, because it needs retail data and `vendor/GeneralsX`.
    the gate stops here.
 3. **The 24 recorded games.** `ZH_LONG_CRC=1 ZH_LONG_CRC_JOBS=2 cargo test --release -p
    zh_logic --test golden_game_crc_long`. Every game must equal the reference CRC at every
-   checkpoint.
+   checkpoint, and no game may reach a hidden gap (see step 5). The gate also needs the
+   test to pass, not only the 24 matching lines.
 4. **Saves.** `ZH_GEN_SAVES_GATE=1 ZH_LONG_CRC_JOBS=1 cargo test --release -p zh_logic
    --test golden_game_crc_long generated_games_save_gate`. Seventeen generated games
    (`GATE_SAVE_GAMES`), saved at three checkpoints each. Each save must save again to the
-   same blocks and play on matching. It takes about 1,060 seconds.
+   same blocks and play on matching, and neither the whole game nor a loaded one may reach
+   a hidden gap. It takes about 1,060 seconds.
 5. **Generated games.**
    - `python3 tests/cpp_harness/gen_games.py compare --count 200 --seed 1 --jobs 2`
    - `python3 tests/cpp_harness/gen_games.py compare --count 100 --seed 2 --jobs 2`
@@ -97,12 +99,12 @@ sys.exit(1 if earlier or len(new) < len(base) else 0)
 
 ## The last run
 
-The gate on 2026-12-06 ran the save fixes that brought saves to 61 of 61 games:
-- every workspace test passed (1,431);
-- all 24 recorded games matched;
-- all 17 save games passed;
-- seed 1 matched 200 of 200 and seed 2 matched 100 of 100, none earlier than before.
+The gate on 2026-12-06 ran the review fixes that count every refused call (`2afbe770`). It
+was the first run in which the recorded games and the save games fail on a hidden gap:
+- every script check and every workspace test passed (1,433);
+- all 24 recorded games matched, with no gap;
+- all 17 save games passed, with no gap;
+- seed 1 matched 200 of 200 and seed 2 matched 100 of 100, with no gap.
 
-Its script check failed: the jet waypoint fix had removed a "no port" comment, and the
-inventory still listed it. Run `unported_inventory.py --check` before the gate. After the
-docs-only fix, the script checks were run again on the new commit before the push.
+The run before it, on the same day, found a stale inventory row in its script check. Run
+`unported_inventory.py --check` before the gate.

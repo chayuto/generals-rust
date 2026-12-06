@@ -353,6 +353,23 @@ Ordered by return on effort.
 - **Platform paths.** `zh_common::install_dirs` is the one platform-aware lookup, used by
   `zh_sim` (`main.rs:63-67`), `zh_app` (`retail.rs:45-46`) and `zh_video`.
 
+## Fixed since the review
+
+Pushed on 2026-12-06 in `790f86f8` and `2afbe770`, after a full gate run:
+- **Finding 1.** The pre-checks are gone from 51 dispatch sites, more than the 46 counted
+  above: 44 skip blocks, 6 early returns and one `else if`. (The commit message says 50.)
+  The other `is_executing` checks stay, because they skip nothing: deferred operations,
+  sidecar reads, `lend_module`, the dispatch itself, and one bridge-damage check that
+  guards no call on that module. `set_warehouse_cash` goes through
+  `dispatch_hook`. The source test `no_dispatch_is_skipped_by_an_is_executing_check`
+  (`sim/hidden_gaps.rs`) rejects a new pre-check. The gate found no new gap.
+- **Finding 2.** The recorded games and the save gate fail on a gap, after reporting every
+  game. The save gate checks the whole game and each game played on after a load.
+- **Finding 3.** `TransportContain` overrides `onCapture` (`TransportContain.h:81`), so the
+  `OPEN_CONTAIN` shortcut was dropped from that arm. The test
+  `on_capture_refusals_follow_the_reference_overrides` names each override.
+- **Finding 12, stale test comments.** There were 17 files, not 8. All are fixed.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time
