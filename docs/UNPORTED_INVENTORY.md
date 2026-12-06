@@ -130,7 +130,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 | `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches of` | campaign | As above. |
 | `modules/behavior/neuton_blast_behavior.rs` | `comment: Not modelled` | out-of-reach | No retail INI lists `NeutonBlastBehavior`. |
 | `modules/update/deliver_payload_ai_update.rs` | `comment: Not ported: the delivery decal` | skirmish | The decal, sound and FX are the client's; loading a save is left. Owned by the save and load work. |
-| `modules/update/hack_internet_ai_update.rs` | `comment: Finding the waypoint again` | skirmish | Loading a save. Owned by the save and load work. |
 | `modules/update/particle_uplink_cannon_update.rs` | `comment: Not ported: a launch along a waypoint path` | campaign | `NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` (19 uses: MD_GLA03, MD_GLA03_END, GC_SuperWeaponsGeneral, GC_LaserGeneral). |
 | `player/build_assistant.rs` | `call: Player::onUnitCreated in buildObjectNow` | out-of-reach | All 192 retail `DOZER_CONSTRUCT` buttons build a `STRUCTURE`, and the AI builds structures. |
 | `player/build_assistant.rs` | `call: aiIdle without resident AI` | out-of-reach | As for `aiResumeConstruction`: every AI module is resident outside a dispatch. |
@@ -592,7 +591,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_logic/src/modules/update/hack_internet_ai_update.rs`
 
-- state/skirmish: comment: Finding the waypoint again has no port.
 - client: comment: Left out: the sounds, the animation durations and the floating cash text.
 
 ### `crates/zh_logic/src/modules/update/helicopter_slow_death_update.rs`
