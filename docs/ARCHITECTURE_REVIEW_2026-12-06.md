@@ -353,6 +353,30 @@ Ordered by return on effort.
 - **Platform paths.** `zh_common::install_dirs` is the one platform-aware lookup, used by
   `zh_sim` (`main.rs:63-67`), `zh_app` (`retail.rs:45-46`) and `zh_video`.
 
+## What each finding costs to fix (added 2026-12-06)
+
+This Mac is shared with other agents, so only one memory-heavy task runs at a time
+(AGENTS.md §4.2). Any change to the simulation also needs a full merge-gate run, about three
+hours, before it reaches `main`. Batch simulation changes so that one gate run proves several
+of them.
+
+| Finding | Writing it | Proving it | Class |
+|---|---|---|---|
+| 12 (stale `#[ignore]` pointers in eight test files) | comment edits | none | no resources |
+| 3 (`onCapture` allow-list contradiction) | one function | `cargo test -p zh_logic --lib`; changes only what the guard reports | light |
+| 8 (no clippy configuration) | a `clippy.toml` with `disallowed-methods` | one `cargo clippy` run (check-level build) | light to moderate |
+| 1 (pre-checked skips not counted) | about an hour: delete 45 pre-checks | a full gate run; the guard may then report gaps that need triage | gate |
+| 2 (guard on recorded games and saves) | small test-harness change | a full gate run | gate |
+| 4 (split `SimView`/`SimApi` into topic traits) | large refactor | large compile and a full gate run | heavy |
+| 5, 6 (test-only logs, fields and AI branches in production) | medium refactor | compile and a full gate run | heavy |
+| 7 (`CHUNK_ZhExtra` written twice, no old-version fixtures) | fixtures, or one field list for save and load | the save tests and a full gate run | heavy |
+| 9 to 11 (test binary count, `ObjectSlot` generation, UI logic in `zh_app`) | refactors | compile and tests; 10 needs a gate run | heavy |
+
+Suggested order when resources allow:
+1. Do finding 12 at any time.
+2. Batch 3, 1 and 2, with 8 if wanted, into one gate run.
+3. Then take the heavy refactors one at a time, each with its own gate run.
+
 ## Status of the 2026-12-04 findings
 
 28 findings: **9 fixed, 10 partly fixed, 9 open.**
