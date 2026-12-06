@@ -405,8 +405,17 @@ fn command_from_number(number: Int) -> Option<AiCommandType> {
     COMMANDS.into_iter().find(|&c| command_number(c) == number)
 }
 
-/// The centre point of a loaded command's area, which a guard order reads.
+/// The centre point of a loaded command's area, which a guard order reads, and its
+/// waypoint (`TheTerrainLogic->getWaypointByID`: none if the map has no such id).
 pub(super) fn find_area_centre(parms: &mut AiCommandParms, sim: &dyn SimView) {
+    if let Some((id, name)) = &mut parms.waypoint {
+        if name.is_empty() {
+            match sim.terrain().terrain_logic().and_then(|t| t.waypoint_by_id(*id)) {
+                Some(way) => *name = way.name.clone(),
+                None => parms.waypoint = None,
+            }
+        }
+    }
     let Some((name, centre)) = &mut parms.area else {
         return;
     };
@@ -509,11 +518,8 @@ pub(super) fn xfer_command(
         .map_or_else(String::new, |(name, _)| name.clone());
     xfer.xfer_ascii_string(&mut trigger)?;
     if load {
-        // Finding the waypoint again has no port. The area's centre follows in
-        // [`find_area_centre`].
-        if waypoint != 0x7fff_ffff {
-            return Err(XferError::InvalidData);
-        }
+        // The waypoint's name and the area's centre follow in [`find_area_centre`].
+        parms.waypoint = Some((waypoint, String::new())).filter(|&(id, _)| id != 0x7fff_ffff);
         parms.area = Some((trigger, Coord3D::default())).filter(|(name, _)| !name.is_empty());
     }
     xfer.xfer_int(&mut parms.int_value)?;
