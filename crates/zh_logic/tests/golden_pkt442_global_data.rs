@@ -1,8 +1,7 @@
 //! Gate V2 Golden Vector parity tests for `PKT-442` (`WP-7.1` `GlobalData`).
 //!
-//! Active structural & INI-oracle check (`test_pkt442_oracle_structure_and_constants`) verifies
-//! the committed C++ oracle, constants, and 1,000-seed synthetic INI CRC parity.
-//! Remove the two `#[ignore]` attributes once `PKT-442` is implemented.
+//! Active structural & INI-oracle check (`test_pkt442_oracle_structure_and_constants`) verifies the
+//! committed C++ oracle, constants, and 1,000-seed synthetic INI CRC parity.
 
 use zh_common::crc::Crc;
 use zh_common::golden_json::{extract_vector_lines, get_i32_array, get_u32};

@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-038` (`Dict`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-038`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 use zh_common::core::dict::{Dict, DictDataType};
 use zh_common::golden_json::{extract_vector_lines, get_i32, get_u32};

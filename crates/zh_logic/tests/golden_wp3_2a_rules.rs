@@ -1,8 +1,5 @@
 //! Gate V2-Golden test suite for `WP-3.2a` Phase 3 Core Enum & BitFlags Registry Bundle
 //! (`12` packets, 1,000 C++ reference vectors).
-//!
-//! When implementing `WP-3.2a`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 #![allow(dead_code)]
 

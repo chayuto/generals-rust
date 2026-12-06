@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-015` + `PKT-016` (`BezFwdIterator` & `BezierSegment`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-015` and `PKT-016`, remove the `#[ignore]` attribute below so this suite
-//! runs automatically in `cargo test --workspace` and CI!
 
 use zh_common::golden_json::{extract_vector_lines, get_i32, get_u32, get_u32_array};
 use zh_common::math::bezier_segment::BezierSegment;

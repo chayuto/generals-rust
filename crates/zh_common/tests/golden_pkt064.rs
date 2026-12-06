@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-064` (`NameKeyGenerator`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-064`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 use zh_common::core::name_key_generator::{
     calc_hash_for_lowercase_string, calc_hash_for_string, NameKeyGenerator, SOCKET_COUNT,

@@ -1,9 +1,5 @@
 //! Gate V2 Golden Vector parity tests for `PKT-418` (`PathfindZoneManager`)
 //! & `PKT-420` (`ZoneBlock`) (`WP-6.2`).
-//!
-//! When implementing `PKT-418` & `PKT-420`, remove both `#[ignore]` attributes
-//! below so all 1,000 stateful zone calculation, block equivalency, passability,
-//! bridge connectivity, and incremental `update_zones_for_modify` vectors run in CI.
 
 use zh_common::golden_json::{
     extract_vector_lines, get_i32, get_i32_array, get_i32_vec, get_u16_vec, get_u32,

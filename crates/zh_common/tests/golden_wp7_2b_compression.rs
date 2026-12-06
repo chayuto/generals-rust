@@ -5,11 +5,10 @@
 //! 1,000 small vectors with full hex blobs (seeds 0..999) and 12 large vectors (seeds
 //! 1000..1011) recorded as FNV-1a 64 digests, whose payloads are regenerated here.
 //!
-//! When implementing `WP-7.2b`, remove the four `#[ignore]` attributes below so these suites
-//! run in `cargo test --workspace` and CI. Two tests are not ignored and need no codec code:
-//! `test_wp7_2b_payload_generator_matches_cpp` checks this file's port of the C++ payload
-//! generator, and `test_wp7_2b_oracle_streams_are_big_endian` checks the committed oracle's
-//! byte order (`tests/cpp_harness/README.md` explains why).
+//! Two tests need no codec code: `test_wp7_2b_payload_generator_matches_cpp` checks this
+//! file's port of the C++ payload generator, and
+//! `test_wp7_2b_oracle_streams_are_big_endian` checks the committed oracle's byte order
+//! (`tests/cpp_harness/README.md` explains why).
 
 use zh_common::golden_json::{decode_hex_bytes, extract_vector_lines, get_str, get_u32};
 use zh_common::io::compression::{

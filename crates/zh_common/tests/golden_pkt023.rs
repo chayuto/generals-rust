@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-023` (`PartitionSolver`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-023`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 use zh_common::golden_json::{extract_vector_lines, get_u32};
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};

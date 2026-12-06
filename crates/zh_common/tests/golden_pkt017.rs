@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-017` (`DiscreteCircle`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-017`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 use zh_common::golden_json::{extract_vector_lines, get_i32, get_u32};
 use zh_common::math::discrete_circle::DiscreteCircle;

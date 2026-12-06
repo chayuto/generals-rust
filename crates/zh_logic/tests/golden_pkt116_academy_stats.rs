@@ -1,7 +1,7 @@
 //! Gate V2 Golden Vector parity tests for `PKT-116` (`WP-3.1` `AcademyStats`).
 //!
 //! Active structural check (`test_pkt116_oracle_structure_and_constants`) verifies the committed
-//! C++ oracle and constants. Remove the two `#[ignore]` attributes once `PKT-116` is implemented.
+//! C++ oracle and constants.
 
 use zh_common::golden_json::{
     decode_hex_bytes, extract_vector_lines, get_i32, get_str, get_u32, parse_i64_token,

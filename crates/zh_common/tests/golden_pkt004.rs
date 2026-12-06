@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-004` (`BitFlags`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-004`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 use zh_common::golden_json::{extract_vector_lines, get_i32, get_str, get_u32};
 use zh_common::xfer::bit_flags::{ArmorSetFlags, BitFlags, ARMOR_SET_BIT_NAMES};

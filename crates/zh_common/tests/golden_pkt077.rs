@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-077` (`StateMachine`, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-077`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 #![allow(dead_code)]
 

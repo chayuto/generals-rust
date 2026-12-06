@@ -1,7 +1,7 @@
 //! Gate V2 Golden Vector parity tests for `PKT-434` (`WP-6.4` `Scripts`).
 //!
 //! Active structural check (`test_pkt434_oracle_structure_and_constants`) verifies the committed
-//! C++ oracle and constants. Remove the two `#[ignore]` attributes once `PKT-434` is implemented.
+//! C++ oracle and constants.
 
 use zh_common::core::name_key_generator::NameKeyGenerator;
 use zh_common::crc::Crc;

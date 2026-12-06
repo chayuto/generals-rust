@@ -1,7 +1,4 @@
 //! Gate V2-Golden test suite for `PKT-087` (`INI` parser & scanners, 1,000 C++ reference vectors).
-//!
-//! When implementing `PKT-087`, remove the `#[ignore]` attribute below so this suite runs
-//! automatically in `cargo test --workspace` and CI!
 
 #![allow(dead_code)]
 

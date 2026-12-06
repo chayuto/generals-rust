@@ -1,8 +1,5 @@
 //! Gate V2 Golden Vector parity tests for `PKT-413`..`PKT-416`
 //! (`PathfindCell`, `PathfindCellInfo`, `PathfindCellList`, `PathfindConstants`).
-//!
-//! When implementing `PKT-413`, remove both `#[ignore]` attributes below so all
-//! 196 terrain predicate combinations and 1,000 stateful vectors run in CI.
 
 use zh_common::golden_json::{
     extract_vector_lines, get_i32, get_i32_vec, get_str, get_u32, parse_i64_token,
