@@ -35,6 +35,11 @@ it, because it needs retail data and `vendor/GeneralsX`.
    `HEAD` did not move while it ran. After a push, the two tables become the new
    baselines.
 
+The gate's script and its two baseline tables are not in the repository. They live in the
+coordinator's worktree, in `.gate/`. If that folder is lost, rebuild the script from this
+page. The baselines need no rebuilding while every game matches: since 2026-12-06 every row
+of both tables is `match`, so a new table passes only if every row is `match` too.
+
 The whole gate takes about three hours on the reference Mac.
 
 ## Before starting it
@@ -44,7 +49,9 @@ These catch most gate failures in minutes instead of hours:
 - `cargo test --workspace --no-run`;
 - `cargo test -p zh_logic --test world_data_mirrors`, because every new `SimWorld` field
   must be classified;
-- `python3 scripts/check_retail_skips.py`.
+- `python3 scripts/check_retail_skips.py`;
+- `python3 scripts/unported_inventory.py --check`, because removing a "not ported" comment
+  leaves a stale inventory row.
 
 ## Rules while it runs
 
