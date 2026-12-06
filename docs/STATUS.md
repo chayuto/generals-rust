@@ -110,9 +110,9 @@ Each item is a GitHub issue labelled `status:remaining`.
 8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 9. **The 2026-12-06 architecture review's findings** (#110,
    [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1, 2,
-   3 and 8 are fixed, and most of 12. Next are the larger refactors, one gate run each:
-   test-only state in production code (5 and 6), the save side channel (7), then the trait
-   split (4).
+   3, 6 and 8 are fixed, with most of 5 and 12. Next is the save side channel (7): both
+   version numbers go back to 1, by owner decision of 2026-12-07. Then the trait split
+   (4).
 
 ## Rules learned the hard way
 

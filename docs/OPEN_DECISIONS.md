@@ -47,6 +47,11 @@ in the git history of this file.
     - Ask before adding any other crate. For example, there is no compression or image crate,
       so `zh_render` has its own deflate and PNG code.
     - Bink video is decoded by `zh_video`, written here, with no C library.
+13. **Versions of the port's own save chunks.** Decided by the owner on 2026-12-07:
+    `CHUNK_ZhExtra` (then version 18) and the hidden AI state (then version 10) go back to
+    version 1, and their old-version branches are deleted. No saves are released, so saves
+    made before the reset stop loading. From then on, bump a version only once saves are
+    released.
 
 ## Where the reference has undefined or crashing behaviour
 

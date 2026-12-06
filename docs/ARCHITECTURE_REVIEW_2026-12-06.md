@@ -385,6 +385,18 @@ Pushed on 2026-12-07 in `48bfdb0a`, after a full gate run:
   finding 12: the `DerivedAi` panics, `zh_ffi/build.rs` needing Python, `static mut
   GLOBAL_PRNG`, and the size of the golden vectors.
 
+Pushed on 2026-12-07 in `ecc6b1d2` and `10043ba9`, after a full gate run:
+- **Finding 5, short term.** `zh-sim` and the whole-game tests drain the client event
+  logs after every frame, so they no longer grow for a whole headless game. Moving the 30
+  test-only logs behind an observation sink is still open.
+- **Finding 6.** The tests' 23 AI stand-ins share one resident test AI
+  (`tests/support/resident_ai.rs`). Deleted: the non-resident branch of 22 order and call
+  functions in `sim/ai_orders.rs`, `order_ai`, 23 `AiUpdateFacet` methods only those
+  branches called, and the four `ObjectRecord` fallback fields. `golden_s8_ai_orders` no
+  longer checks a goal kept on an object without an AI, which only the fallback did.
+  Still used only by test AIs: the record's locomotor fields and the "unported AI" path in
+  `object_lifecycle.rs`.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time
