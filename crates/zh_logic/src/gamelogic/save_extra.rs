@@ -31,7 +31,7 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MOD
 use crate::player::team::TeamFactory;
 use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::{ObjectRecord, SimApi, SimContext, SimView};
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
@@ -61,14 +61,6 @@ fn with_module<T: 'static, R>(
         .ok()
         .flatten()
     })
-}
-
-fn with_ai<R>(
-    sim: &mut SimContext,
-    slot: ObjectSlot,
-    act: impl FnOnce(&mut AiUpdate) -> R,
-) -> Option<R> {
-    with_module::<AiUpdate, R>(sim, slot, act)
 }
 
 /// The update modules in heap order, as object id and index in its module list.
@@ -150,8 +142,8 @@ fn xfer_groups(x: &mut dyn Xfer, groups: &mut AiGroups) -> Result<(), XferError>
     Ok(())
 }
 
-/// Writes the block.
 /// What the block keeps of the team factory, taken before the script engine borrows it.
+#[derive(Default)]
 pub struct TeamExtra {
     /// The next team and team prototype ids.
     pub counters: (UnsignedInt, UnsignedInt),
@@ -215,262 +207,485 @@ fn restore_production_conditions(
     Ok(())
 }
 
-pub fn save_extra(
+/// Writes or reads the block, as the mode of `x` says. Saving, `team_extra` is what
+/// [`TeamExtra::of`] took of `teams`. Loading, it is `TeamExtra::default()`, and the
+/// call comes once every other block is loaded and the objects are post processed.
+pub fn xfer_extra(
     sim: &mut SimContext,
-    scripts: &GameScripts,
+    scripts: &mut GameScripts,
+    teams: &mut TeamFactory,
     team_extra: TeamExtra,
     x: &mut dyn Xfer,
 ) -> Result<(), XferError> {
+    let loading = x.mode() == XferMode::Load;
     let mut version = VERSION;
     x.xfer_version(&mut version, VERSION)?;
+    if version != VERSION {
+        return Err(XferError::InvalidData);
+    }
 
     // The random streams.
-    let mut rng = sim.world.rng.clone();
+    let rng = &mut sim.world.rng;
     xfer_seeds(x, &mut rng.audio_seed)?;
     xfer_seeds(x, &mut rng.client_seed)?;
     xfer_seeds(x, &mut rng.logic_seed)?;
     x.xfer_unsigned_int(&mut rng.logic_base_seed)?;
 
     // The pathfinder's count of cells made, which `getCRC` takes.
-    let mut cells = sim
-        .world
-        .pathfinder
-        .as_ref()
-        .map_or(0, |p| p.cumulative_cells_allocated);
+    let mut cells = (sim.world.pathfinder.as_ref()).map_or(0, |p| p.cumulative_cells_allocated);
     x.xfer_int(&mut cells)?;
 
-    let mut groups = sim.world.ai_groups.clone();
-    xfer_groups(x, &mut groups)?;
+    // The AI groups, and the group of each member.
+    if loading {
+        sim.world.ai_groups = AiGroups::default();
+    }
+    xfer_groups(x, &mut sim.world.ai_groups)?;
+    if loading {
+        let members: Vec<_> = (sim.world.ai_groups.list.iter())
+            .flat_map(|g| g.members.iter().map(|&m| (m, g.id)))
+            .collect();
+        for (member, group) in members {
+            if let Some(object) = sim.find_object(member).and_then(|s| sim.object_mut(s)) {
+                object.ai_group = Some(group);
+            }
+        }
+    }
+    if let Some(pathfinder) = sim.world.pathfinder.as_mut() {
+        pathfinder.cumulative_cells_allocated = cells;
+    }
 
     // The path request ring.
-    let (mut ring, mut head, mut tail) = sim
-        .world
-        .pathfinder
-        .as_ref()
+    let (mut ring, mut head, mut tail) = (sim.world.pathfinder.as_ref())
         .map_or((Vec::new(), 0, 0), |p| p.queue_state());
-    let mut count = ring.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for id in &mut ring {
-        x.xfer_object_id(id)?;
-    }
+    xfer_list(x, &mut ring, |x, id| x.xfer_object_id(id))?;
     x.xfer_int(&mut head)?;
     x.xfer_int(&mut tail)?;
+    let pathfinder = sim.world.pathfinder.as_mut();
+    if let Some(pathfinder) = pathfinder.filter(|_| loading && !ring.is_empty()) {
+        if !pathfinder.set_queue_state(&ring, head, tail) {
+            return Err(XferError::InvalidData);
+        }
+    }
 
     // The cell each object was last filed in.
-    let slots: Vec<_> = sim.world.objects.world_iter().collect();
-    let mut count = slots.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for slot in slots {
-        let Some(mut id) = sim.world.objects.id_of(slot) else {
-            return Err(XferError::InvalidData);
-        };
-        x.xfer_object_id(&mut id)?;
-        let mut cell: Int = sim
-            .world
-            .partition
-            .object_center_cell(id)
-            .map_or(-1, |c| c as Int);
-        x.xfer_int(&mut cell)?;
-    }
+    xfer_objects(
+        sim,
+        x,
+        |sim, _, id| Ok(Some(sim.world.partition.object_center_cell(id).map_or(-1, |c| c as Int))),
+        |x, cell| x.xfer_int(cell),
+        |sim, id, cell| {
+            sim.world.partition.set_object_center_cell(id, usize::try_from(cell).ok());
+            Ok(())
+        },
+    )?;
 
     // The drawable's model condition, which the objects here keep for themselves.
-    let slots: Vec<_> = sim.world.objects.world_iter().collect();
-    let mut count = slots.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for slot in slots {
-        let Some(mut id) = sim.world.objects.id_of(slot) else {
-            return Err(XferError::InvalidData);
-        };
-        x.xfer_object_id(&mut id)?;
-        let mut flags = sim
-            .world
-            .objects
-            .get(slot)
-            .map(|o| o.model_condition.clone())
-            .ok_or(XferError::InvalidData)?;
-        flags.xfer_named(x, &MODEL_CONDITION_NAMES)?;
-    }
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            let object = sim.world.objects.get(slot).ok_or(XferError::InvalidData)?;
+            Ok(Some(object.model_condition.clone()))
+        },
+        |x, flags: &mut ModelConditionFlags| flags.xfer_named(x, &MODEL_CONDITION_NAMES),
+        |sim, id, flags| {
+            if let Some(object) = object_mut(sim, id) {
+                object.model_condition = flags;
+            }
+            Ok(())
+        },
+    )?;
 
     // Debris that has died already (`InactiveBody::m_dieCalled` has no `xfer`).
-    let slots: Vec<_> = sim.world.objects.world_iter().collect();
-    let mut died = Vec::new();
-    for slot in slots {
-        let id = sim.world.objects.id_of(slot);
-        if with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE) == Some(true) {
-            died.extend(id);
-        }
-    }
-    let mut count = died.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for mut id in died {
-        x.xfer_object_id(&mut id)?;
-    }
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            let died = with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE);
+            Ok((died == Some(true)).then_some(()))
+        },
+        |_, ()| Ok(()),
+        |sim, id, ()| {
+            with_module_of::<InactiveBody, _>(sim, id, |b| b.die_called = TRUE);
+            Ok(())
+        },
+    )?;
 
-    // The hidden members of each AI module.
-    let slots: Vec<_> = sim.world.objects.world_iter().collect();
-    let mut ais = Vec::new();
-    for slot in slots {
-        let Some(id) = sim.world.objects.id_of(slot) else {
-            continue;
-        };
-        let mut bytes = XferSave::new();
-        if with_ai(sim, slot, |ai| ai.xfer_hidden(&mut bytes))
-            .transpose()?
-            .is_some()
-        {
-            ais.push((id, bytes.into_bytes()));
-        }
-    }
-    let mut count = ais.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for (mut id, mut bytes) in ais {
-        x.xfer_object_id(&mut id)?;
-        let mut size = bytes.len() as UnsignedInt;
-        x.xfer_unsigned_int(&mut size)?;
-        x.xfer_user(&mut bytes)?;
-    }
+    // The hidden members of each AI module (`AiUpdate::xfer_hidden`): the size, then the
+    // bytes.
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            let mut bytes = XferSave::new();
+            let found = with_module::<AiUpdate, _>(sim, slot, |ai| ai.xfer_hidden(&mut bytes));
+            found.transpose().map(|found| found.map(|()| bytes.into_bytes()))
+        },
+        xfer_blob,
+        |sim, id, bytes| {
+            let mut inner = XferLoad::new(&bytes);
+            let found = with_module_of::<AiUpdate, _>(sim, id, |ai| ai.xfer_hidden(&mut inner));
+            found.transpose().map(|_| ())
+        },
+    )?;
 
-    // The update heap's array.
-    let order = update_order(sim);
-    let mut count = order.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for (mut id, mut at) in order {
-        x.xfer_object_id(&mut id)?;
-        x.xfer_unsigned_short(&mut at)?;
+    // The update heap's array: per module its object and its place in the object's list.
+    let mut order = if loading { Vec::new() } else { update_order(sim) };
+    xfer_list(x, &mut order, |x, (id, at)| {
+        x.xfer_object_id(id)?;
+        x.xfer_unsigned_short(at)
+    })?;
+    if loading {
+        restore_update_order(sim, &order)?;
     }
 
     // The pathfinder's cells, zones and layers.
-    let mut state = sim
-        .world
-        .pathfinder
-        .as_ref()
-        .map_or_else(Vec::new, |p| p.save_state());
-    let mut size = state.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut size)?;
-    x.xfer_user(&mut state)?;
-
-    // The ground, which buildings have lowered.
-    let mut ground = sim
-        .terrain
-        .terrain_logic()
-        .map_or_else(Vec::new, |t| t.height_samples().to_vec());
-    let mut size = ground.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut size)?;
-    x.xfer_user(&mut ground)?;
-
-    // The partition's cell lists and filing state.
-    let mut lists = sim.world.partition.save_lists();
-    let mut size = lists.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut size)?;
-    x.xfer_user(&mut lists)?;
-
-    // The copies of the generic team scripts.
-    let generic = scripts.generic_state();
-    let mut count = generic.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for (mut prototype, copies) in generic {
-        x.xfer_unsigned_int(&mut prototype)?;
-        let mut n = copies.len() as UnsignedInt;
-        x.xfer_unsigned_int(&mut n)?;
-        for copy in copies {
-            let (mut present, mut active, mut frame) = (Bool::from(copy.is_some()), 0, 0);
-            if let Some((a, f)) = copy {
-                (active, frame) = (a, f);
-            }
-            x.xfer_bool(&mut present)?;
-            x.xfer_bool(&mut active)?;
-            x.xfer_unsigned_int(&mut frame)?;
+    let mut state = match &sim.world.pathfinder {
+        Some(pathfinder) if !loading => pathfinder.save_state(),
+        _ => Vec::new(),
+    };
+    xfer_blob(x, &mut state)?;
+    let pathfinder = sim.world.pathfinder.as_mut();
+    if let Some(pathfinder) = pathfinder.filter(|_| loading && !state.is_empty()) {
+        if !pathfinder.load_state(&state) {
+            return Err(XferError::InvalidData);
         }
     }
 
+    // The ground, which buildings have lowered.
+    let mut ground = match sim.terrain.terrain_logic() {
+        Some(terrain) if !loading => terrain.height_samples().to_vec(),
+        _ => Vec::new(),
+    };
+    xfer_blob(x, &mut ground)?;
+    if loading && !ground.is_empty() {
+        let terrain = sim.terrain.terrain_logic_mut();
+        if !terrain.is_some_and(|t| t.restore_height_samples(&ground)) {
+            return Err(XferError::InvalidData);
+        }
+    }
+
+    // The partition's cell lists and filing state; left as the load made them when the
+    // objects do not match.
+    let mut lists = if loading { Vec::new() } else { sim.world.partition.save_lists() };
+    xfer_blob(x, &mut lists)?;
+    if loading {
+        let _ = sim.world.partition.load_lists(&lists);
+    }
+
+    // The copies of the generic team scripts: per prototype, per copy whether it is
+    // there, whether it is active and its frame.
+    let mut generic = if loading { Vec::new() } else { scripts.generic_state() };
+    xfer_list(x, &mut generic, |x, (prototype, copies)| {
+        x.xfer_unsigned_int(prototype)?;
+        xfer_list(x, copies, |x, copy| {
+            let mut present = Bool::from(copy.is_some());
+            let (mut active, mut frame) = copy.unwrap_or((0, 0));
+            x.xfer_bool(&mut present)?;
+            x.xfer_bool(&mut active)?;
+            x.xfer_unsigned_int(&mut frame)?;
+            *copy = (present != FALSE).then_some((active, frame));
+            Ok(())
+        })
+    })?;
+    if loading {
+        scripts.restore_generic_state(generic);
+    }
+
     // What each script keeps that `Script::xfer` leaves out.
-    let mut state = scripts.engine.script_state();
-    let mut count = state.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for v in &mut state {
-        x.xfer_unsigned_int(v)?;
+    let mut state = if loading { Vec::new() } else { scripts.engine.script_state() };
+    xfer_list(x, &mut state, |x, v| x.xfer_unsigned_int(v))?;
+    if loading && !scripts.engine.restore_script_state(&state) {
+        return Err(XferError::InvalidData);
     }
 
     // Each object's angle, which its matrix gives only to the last bit.
-    let slots: Vec<_> = sim.world.objects.world_iter().collect();
-    let mut count = slots.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for slot in slots {
-        let Some(mut id) = sim.world.objects.id_of(slot) else {
-            return Err(XferError::InvalidData);
-        };
-        x.xfer_object_id(&mut id)?;
-        let mut angle = sim
-            .world
-            .objects
-            .get(slot)
-            .map_or(0.0, |o| o.thing.get_orientation());
-        x.xfer_real(&mut angle)?;
-    }
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            let object = sim.world.objects.get(slot);
+            Ok(Some(object.map_or(0.0, |o| o.thing.get_orientation())))
+        },
+        |x, angle| x.xfer_real(angle),
+        |sim, id, angle| {
+            if let Some(object) = object_mut(sim, id) {
+                object.thing.restore_cached_angle(angle);
+            }
+            Ok(())
+        },
+    )?;
 
     // The next team and team prototype ids. `TeamFactory::loadPostProcess` sets them one
     // past the highest in use, which is lower than they were when the newest were gone.
-    let (mut team, mut prototype) = team_extra.counters;
+    let TeamExtra { counters: (mut team, mut prototype), mut production } = team_extra;
     x.xfer_unsigned_int(&mut team)?;
     x.xfer_unsigned_int(&mut prototype)?;
+    if loading {
+        (teams.unique_team_id, teams.unique_prototype_id) = (team, prototype);
+    }
 
     // Which players the victory conditions have found defeated.
     sim.world.victory_conditions.xfer_state(x)?;
 
-    // What `Player::xfer`, `AIPlayer::xfer` and `AISkirmishPlayer::xfer`
-    // leave out, then the frame an object was last made or destroyed, as the logic and
-    // the script engine (`m_frameObjectCountChanged`) hold it. The load makes every
-    // object anew, which would make each counting condition count again.
+    // What `Player::xfer`, `AIPlayer::xfer` and `AISkirmishPlayer::xfer` leave out, then
+    // the frame an object was last made or destroyed, as the logic and the script engine
+    // (`m_frameObjectCountChanged`) hold it. The load makes every object anew, which
+    // would make each counting condition count again.
     xfer_player_state(sim, x)?;
-    let mut counted = sim.world.object_count_changed_frame;
-    x.xfer_unsigned_int(&mut counted)?;
-    let mut heard = scripts.engine.frame_object_count_changed;
-    x.xfer_unsigned_int(&mut heard)?;
-    // Then each prototype's copy of its production condition (`TeamExtra::production`):
-    // the count, and per copy the prototype id, the frame, the condition count and each
-    // condition's data and frame.
-    let mut production = team_extra.production;
-    xfer_production(x, &mut production)?;
+    x.xfer_unsigned_int(&mut sim.world.object_count_changed_frame)?;
+    x.xfer_unsigned_int(&mut scripts.engine.frame_object_count_changed)?;
 
-    // Each object's cached heights above the terrain and above the terrain
-    // or water and which are valid (`Thing::m_cacheFlags`); a valid one outlives a
-    // change of the ground.
-    xfer_altitude_caches(sim, x)?;
+    // Each prototype's copy of its production condition (`TeamExtra::production`): per
+    // copy the prototype id, the frame, and each condition's data and frame.
+    xfer_list(x, &mut production, |x, (id, frame, conditions)| {
+        x.xfer_unsigned_int(id)?;
+        x.xfer_unsigned_int(frame)?;
+        xfer_list(x, conditions, |x, (data, at)| {
+            x.xfer_int(data)?;
+            x.xfer_unsigned_int(at)
+        })
+    })?;
+    if loading {
+        restore_production_conditions(sim, scripts, teams, production)?;
+    }
+
+    // Each object's cached heights above the terrain and above the terrain or water and
+    // which are valid (`Thing::m_cacheFlags`); a valid one outlives a change of the
+    // ground.
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            let object = sim.world.objects.get(slot);
+            Ok(Some(object.map_or((0, 0.0, 0.0), |o| o.thing.altitude_cache())))
+        },
+        |x, (flags, terrain, water)| {
+            x.xfer_int(flags)?;
+            x.xfer_real(terrain)?;
+            x.xfer_real(water)
+        },
+        |sim, id, cache| {
+            if let Some(object) = object_mut(sim, id) {
+                object.thing.restore_altitude_cache(cache);
+            }
+            Ok(())
+        },
+    )?;
 
     // The sequential scripts queued behind each chain's head, which
     // `ScriptEngine::xfer` leaves out (a team's looping script queues itself again
     // there, and a load without it ends the loop).
-    let mut chains = scripts.engine.sequential.clone();
-    scripts.engine.xfer_sequential_tails(&mut chains, x)?;
+    let mut chains = std::mem::take(&mut scripts.engine.sequential);
+    let done = scripts.engine.xfer_sequential_tails(&mut chains, x);
+    scripts.engine.sequential = chains;
+    done?;
 
-    // What `HordeUpdate::xfer` leaves out.
-    xfer_horde_state(sim, x)?;
+    // `HordeUpdate::m_lastHordeRefreshFrame` and `m_trueHordeMember`, which its `xfer`
+    // leaves out: a loaded unit counted its horde again on its next update, and a true
+    // member's neighbours lost the rub-off.
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            Ok(with_module::<HordeUpdate, _>(sim, slot, |h| {
+                (h.last_horde_refresh_frame, h.true_horde_member)
+            }))
+        },
+        |x, (frame, member)| {
+            x.xfer_unsigned_int(frame)?;
+            x.xfer_bool(member)
+        },
+        |sim, id, (frame, member)| {
+            with_module_of::<HordeUpdate, _>(sim, id, |h| {
+                (h.last_horde_refresh_frame, h.true_horde_member) = (frame, member);
+            });
+            Ok(())
+        },
+    )?;
 
-    // The integer of each script condition's parameter, where conditions
-    // keep the next frame worth asking (a loaded AI fired its superweapon late).
-    let ints = scripts.engine.condition_parameter_ints();
-    let mut count = ints.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for mut v in ints {
-        x.xfer_int(&mut v)?;
+    // The integer of each script condition's parameter, where conditions keep the next
+    // frame worth asking (a loaded AI fired its superweapon late).
+    let mut ints = if loading { Vec::new() } else { scripts.engine.condition_parameter_ints() };
+    xfer_list(x, &mut ints, |x, v| x.xfer_int(v))?;
+    if loading && !scripts.engine.restore_condition_parameter_ints(&ints) {
+        return Err(XferError::InvalidData);
     }
 
-    // What `DumbProjectileBehavior::xfer` leaves out, then
+    // `DumbProjectileBehavior::m_extraBonusFlags` and `m_hasDetonated`, which its `xfer`
+    // leaves out: a shell in flight when the game was saved hit with its launcher's
+    // bonuses lost (a horde's or a veteran's shell did plain damage).
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            Ok(with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
+                (p.extra_bonus_flags, p.has_detonated)
+            }))
+        },
+        |x, (flags, detonated)| {
+            x.xfer_unsigned_int(flags)?;
+            x.xfer_bool(detonated)
+        },
+        |sim, id, (flags, detonated)| {
+            with_module_of::<DumbProjectileBehavior, _>(sim, id, |p| {
+                (p.extra_bonus_flags, p.has_detonated) = (flags, detonated);
+            });
+            Ok(())
+        },
+    )?;
     // `GameLogic::m_frameObjectsChangedTriggerAreas`, which `GameLogic::xfer` leaves out
     // (a guard in an area scans for enemies only while objects have changed areas
     // lately, so a loaded guard scanned where the saved one did not).
-    xfer_dumb_projectiles(sim, x)?;
-    let mut changed = sim.world.trigger_areas_changed_frame;
-    x.xfer_unsigned_int(&mut changed)?;
+    x.xfer_unsigned_int(&mut sim.world.trigger_areas_changed_frame)?;
 
-    // What `AnimationSteeringUpdate::xfer` leaves out.
-    xfer_steering(sim, x)?;
+    // `AnimationSteeringUpdate::m_currentTurnAnim` (-1 for none) and
+    // `m_nextTransitionFrame`, which its `xfer` leaves out: a vehicle loaded in a turn
+    // started the turn's animation again and held two turn states in its model
+    // condition.
+    xfer_objects(
+        sim,
+        x,
+        |sim, slot, _| {
+            Ok(with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
+                (s.current_turn_anim.as_i32(), s.next_transition_frame)
+            }))
+        },
+        |x, (turn, frame)| {
+            x.xfer_int(turn)?;
+            x.xfer_unsigned_int(frame)
+        },
+        |sim, id, (turn, frame)| {
+            with_module_of::<AnimationSteeringUpdate, _>(sim, id, |s| {
+                s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
+                s.next_transition_frame = frame;
+            });
+            Ok(())
+        },
+    )?;
 
     // Each player's power, which `Energy::xfer` leaves out.
     xfer_energy(sim, x)?;
 
     // What `WeaponStore` holds, which has no `xfer`.
     xfer_weapon_store(sim, x)?;
+
+    if loading {
+        // A loaded locomotive couples its cars again on its first update, which makes
+        // each car the producer of the next; the saved game's cars keep the locomotive.
+        let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let object = sim.world.objects.get_mut(slot);
+            if let Some(state) = object.and_then(|o| o.railroad.as_deref_mut()) {
+                state.keeps_producers = TRUE;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A count, then each item as `each` transfers it; a load fills `items` with that many.
+fn xfer_list<T: Default>(
+    x: &mut dyn Xfer,
+    items: &mut Vec<T>,
+    mut each: impl FnMut(&mut dyn Xfer, &mut T) -> Result<(), XferError>,
+) -> Result<(), XferError> {
+    let mut count = items.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut count)?;
+    if x.mode() == XferMode::Load {
+        items.clear();
+        items.resize_with(count as usize, T::default);
+    }
+    for item in items.iter_mut() {
+        each(x, item)?;
+    }
+    Ok(())
+}
+
+/// The size, then the bytes.
+fn xfer_blob(x: &mut dyn Xfer, bytes: &mut Vec<u8>) -> Result<(), XferError> {
+    let mut size = bytes.len() as UnsignedInt;
+    x.xfer_unsigned_int(&mut size)?;
+    if x.mode() == XferMode::Load {
+        *bytes = vec![0; size as usize];
+    }
+    x.xfer_user(bytes)
+}
+
+/// A list of objects: the count, then per object its id and what `each` transfers.
+/// Saving, it holds each object of the world for which `read` gives something; loading,
+/// `apply` gets each entry once all are read.
+fn xfer_objects<T: Default>(
+    sim: &mut SimContext,
+    x: &mut dyn Xfer,
+    mut read: impl FnMut(&mut SimContext, ObjectSlot, ObjectId) -> Result<Option<T>, XferError>,
+    mut each: impl FnMut(&mut dyn Xfer, &mut T) -> Result<(), XferError>,
+    mut apply: impl FnMut(&mut SimContext, ObjectId, T) -> Result<(), XferError>,
+) -> Result<(), XferError> {
+    let loading = x.mode() == XferMode::Load;
+    let mut entries = Vec::new();
+    if !loading {
+        let slots: Vec<_> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
+            if let Some(value) = read(sim, slot, id)? {
+                entries.push((id, value));
+            }
+        }
+    }
+    xfer_list(x, &mut entries, |x, (id, value)| {
+        x.xfer_object_id(id)?;
+        each(x, value)
+    })?;
+    if loading {
+        for (id, value) in entries {
+            apply(sim, id, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// The object `id` names, if it is there.
+fn object_mut(sim: &mut SimContext, id: ObjectId) -> Option<&mut ObjectRecord> {
+    let slot = sim.world.objects.slot_by_id(id)?;
+    sim.world.objects.get_mut(slot)
+}
+
+/// [`with_module`] on the object `id` names, if it is there.
+fn with_module_of<T: 'static, R>(
+    sim: &mut SimContext,
+    id: ObjectId,
+    act: impl FnOnce(&mut T) -> R,
+) -> Option<R> {
+    let slot = sim.world.objects.slot_by_id(id)?;
+    with_module(sim, slot, act)
+}
+
+/// Puts back the update heap's array that [`update_order`] gave. The heap stands when
+/// the saved array does not hold every module in it.
+fn restore_update_order(
+    sim: &mut SimContext,
+    order: &[(ObjectId, UnsignedShort)],
+) -> Result<(), XferError> {
+    let objects = &sim.world.objects;
+    let slots = (order.iter())
+        .map(|&(id, at)| {
+            let object = objects.slot_by_id(id).and_then(|slot| objects.get(slot));
+            let module = object.and_then(|o| o.behaviors.get(usize::from(at)));
+            module.map(|&(ms, _)| ms).ok_or(XferError::InvalidData)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut have = sim.world.sleepy_updates.as_slice().to_vec();
+    let mut saved = slots.clone();
+    have.sort_unstable();
+    saved.sort_unstable();
+    if have == saved {
+        let world = &mut sim.world;
+        world.sleepy_updates.clear(&mut world.modules);
+        for ms in slots {
+            world.sleepy_updates.push_raw_for_load(&mut world.modules, ms);
+        }
+    }
     Ok(())
 }
 
@@ -566,175 +781,6 @@ fn xfer_energy(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> 
     Ok(())
 }
 
-/// `AnimationSteeringUpdate::m_currentTurnAnim` and `m_nextTransitionFrame`, which its
-/// `xfer` leaves out: a vehicle loaded in a turn started the turn's animation again and
-/// held two turn states in its model condition. The count, then per module its object's
-/// id, the turn (-1 for none) and the frame.
-fn xfer_steering(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
-    let mut steering: Vec<(ObjectId, Int, UnsignedInt)> = Vec::new();
-    if x.mode() != XferMode::Load {
-        let slots: Vec<_> = sim.world.objects.world_iter().collect();
-        for slot in slots {
-            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
-            let found = with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
-                (s.current_turn_anim.as_i32(), s.next_transition_frame)
-            });
-            if let Some((turn, frame)) = found {
-                steering.push((id, turn, frame));
-            }
-        }
-    }
-    let mut count = steering.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    steering.resize(count as usize, (ObjectId::INVALID, -1, 0));
-    for (id, turn, frame) in &mut steering {
-        x.xfer_object_id(id)?;
-        x.xfer_int(turn)?;
-        x.xfer_unsigned_int(frame)?;
-    }
-    if x.mode() == XferMode::Load {
-        for (id, turn, frame) in steering {
-            if let Some(slot) = sim.world.objects.slot_by_id(id) {
-                with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
-                    s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
-                    s.next_transition_frame = frame;
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `DumbProjectileBehavior::m_extraBonusFlags` and `m_hasDetonated`, which its `xfer`
-/// leaves out: a shell in flight when the game was saved hit with its launcher's
-/// bonuses lost (a horde's or a veteran's shell did plain damage). The count, then per
-/// projectile its id, the flags and the detonated flag.
-fn xfer_dumb_projectiles(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
-    let mut shells: Vec<(ObjectId, UnsignedInt, Bool)> = Vec::new();
-    if x.mode() != XferMode::Load {
-        let slots: Vec<_> = sim.world.objects.world_iter().collect();
-        for slot in slots {
-            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
-            let found = with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
-                (p.extra_bonus_flags, p.has_detonated)
-            });
-            if let Some((flags, detonated)) = found {
-                shells.push((id, flags, detonated));
-            }
-        }
-    }
-    let mut count = shells.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    shells.resize(count as usize, (ObjectId::INVALID, 0, FALSE));
-    for (id, flags, detonated) in &mut shells {
-        x.xfer_object_id(id)?;
-        x.xfer_unsigned_int(flags)?;
-        x.xfer_bool(detonated)?;
-    }
-    if x.mode() == XferMode::Load {
-        for (id, flags, detonated) in shells {
-            if let Some(slot) = sim.world.objects.slot_by_id(id) {
-                with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
-                    p.extra_bonus_flags = flags;
-                    p.has_detonated = detonated;
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `HordeUpdate::m_lastHordeRefreshFrame` and `m_trueHordeMember`, which its `xfer`
-/// leaves out: a loaded unit counted its horde again on its next update, and a true
-/// member's neighbours lost the rub-off. The count, then per member its id, the
-/// frame and the flag.
-fn xfer_horde_state(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
-    let mut members: Vec<(ObjectId, UnsignedInt, Bool)> = Vec::new();
-    if x.mode() != XferMode::Load {
-        let slots: Vec<_> = sim.world.objects.world_iter().collect();
-        for slot in slots {
-            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
-            let found = with_module::<HordeUpdate, _>(sim, slot, |h| {
-                (h.last_horde_refresh_frame, h.true_horde_member)
-            });
-            if let Some((frame, member)) = found {
-                members.push((id, frame, member));
-            }
-        }
-    }
-    let mut count = members.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    members.resize(count as usize, (ObjectId::INVALID, 0, FALSE));
-    for (id, frame, member) in &mut members {
-        x.xfer_object_id(id)?;
-        x.xfer_unsigned_int(frame)?;
-        x.xfer_bool(member)?;
-    }
-    if x.mode() == XferMode::Load {
-        for (id, frame, member) in members {
-            if let Some(slot) = sim.world.objects.slot_by_id(id) {
-                with_module::<HordeUpdate, _>(sim, slot, |h| {
-                    h.last_horde_refresh_frame = frame;
-                    h.true_horde_member = member;
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The count, then per object its id, flags, height above the terrain and height
-/// above the terrain or water.
-fn xfer_altitude_caches(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferError> {
-    let objects = &mut sim.world.objects;
-    let slots: Vec<_> = objects.world_iter().collect();
-    let mut count = slots.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    for at in 0..count as usize {
-        let saving = slots.get(at).copied().filter(|_| x.mode() != XferMode::Load);
-        let mut id = saving.and_then(|s| objects.id_of(s)).unwrap_or(ObjectId::INVALID);
-        x.xfer_object_id(&mut id)?;
-        let (mut flags, mut terrain, mut water) = saving
-            .and_then(|s| objects.get(s))
-            .map_or((0, 0.0, 0.0), |o| o.thing.altitude_cache());
-        x.xfer_int(&mut flags)?;
-        x.xfer_real(&mut terrain)?;
-        x.xfer_real(&mut water)?;
-        if x.mode() == XferMode::Load {
-            let slot = objects.slot_by_id(id);
-            if let Some(object) = slot.and_then(|s| objects.get_mut(s)) {
-                object.thing.restore_altitude_cache((flags, terrain, water));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn xfer_production(
-    x: &mut dyn Xfer,
-    production: &mut Vec<(UnsignedInt, UnsignedInt, Vec<(Int, UnsignedInt)>)>,
-) -> Result<(), XferError> {
-    let mut count = production.len() as UnsignedInt;
-    x.xfer_unsigned_int(&mut count)?;
-    if x.mode() == XferMode::Load {
-        production.resize_with(count as usize, Default::default);
-    }
-    for (id, frame, conditions) in production.iter_mut() {
-        x.xfer_unsigned_int(id)?;
-        x.xfer_unsigned_int(frame)?;
-        let mut n = conditions.len() as UnsignedInt;
-        x.xfer_unsigned_int(&mut n)?;
-        if x.mode() == XferMode::Load {
-            conditions.resize(n as usize, (0, 0));
-        }
-        for (data, at) in conditions.iter_mut() {
-            x.xfer_int(data)?;
-            x.xfer_unsigned_int(at)?;
-        }
-    }
-    Ok(())
-}
-
 /// The player members no `xfer` writes: per player `m_attackedFrame` and
 /// `m_logicalRetaliationModeEnabled`, then per computer player `m_repairDozerOrigin`,
 /// `m_supplySourceAttackCheckFrame`, `m_attackedSupplyCenter` and, for a skirmish one,
@@ -779,256 +825,6 @@ fn xfer_player_state(sim: &mut SimContext, x: &mut dyn Xfer) -> Result<(), XferE
             let mut enemy = s.current_enemy.unwrap_or(-1);
             x.xfer_int(&mut enemy)?;
             s.current_enemy = (enemy >= 0).then_some(enemy);
-        }
-    }
-    Ok(())
-}
-
-/// Reads the block into the loaded game; call it once every other block is loaded
-/// and the objects are post processed.
-pub fn load_extra(
-    sim: &mut SimContext,
-    scripts: &mut GameScripts,
-    teams: &mut TeamFactory,
-    x: &mut XferLoad<'_>,
-) -> Result<(), XferError> {
-    let mut version = VERSION;
-    x.xfer_version(&mut version, VERSION)?;
-    if version != VERSION {
-        return Err(XferError::InvalidData);
-    }
-    let mut rng = sim.world.rng.clone();
-    xfer_seeds(x, &mut rng.audio_seed)?;
-    xfer_seeds(x, &mut rng.client_seed)?;
-    xfer_seeds(x, &mut rng.logic_seed)?;
-    x.xfer_unsigned_int(&mut rng.logic_base_seed)?;
-    sim.world.rng = rng;
-
-    let mut cells: Int = 0;
-    x.xfer_int(&mut cells)?;
-    let mut groups = AiGroups::default();
-    xfer_groups(x, &mut groups)?;
-    let members: Vec<_> = groups
-        .list
-        .iter()
-        .flat_map(|g| g.members.iter().map(|&m| (m, g.id)))
-        .collect();
-    sim.world.ai_groups = groups;
-    for (member, group) in members {
-        if let Some(slot) = sim.find_object(member) {
-            if let Some(object) = sim.object_mut(slot) {
-                object.ai_group = Some(group);
-            }
-        }
-    }
-    if let Some(pathfinder) = sim.world.pathfinder.as_mut() {
-        pathfinder.cumulative_cells_allocated = cells;
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    let mut ring = Vec::new();
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        ring.push(id);
-    }
-    let (mut head, mut tail): (Int, Int) = (0, 0);
-    x.xfer_int(&mut head)?;
-    x.xfer_int(&mut tail)?;
-    if let Some(pathfinder) = sim.world.pathfinder.as_mut() {
-        if !ring.is_empty() && !pathfinder.set_queue_state(&ring, head, tail) {
-            return Err(XferError::InvalidData);
-        }
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        let mut cell: Int = 0;
-        x.xfer_int(&mut cell)?;
-        let cell = usize::try_from(cell).ok();
-        sim.world.partition.set_object_center_cell(id, cell);
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        let mut flags = ModelConditionFlags::new();
-        flags.xfer_named(x, &MODEL_CONDITION_NAMES)?;
-        if let Some(slot) = sim.world.objects.slot_by_id(id) {
-            if let Some(object) = sim.world.objects.get_mut(slot) {
-                object.model_condition = flags;
-            }
-        }
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        if let Some(slot) = sim.world.objects.slot_by_id(id) {
-            with_module::<InactiveBody, _>(sim, slot, |b| b.die_called = TRUE);
-        }
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        let mut size: UnsignedInt = 0;
-        x.xfer_unsigned_int(&mut size)?;
-        let mut bytes = vec![0; size as usize];
-        x.xfer_user(&mut bytes)?;
-        if let Some(slot) = sim.world.objects.slot_by_id(id) {
-            let mut inner = XferLoad::new(&bytes);
-            with_ai(sim, slot, |ai| ai.xfer_hidden(&mut inner)).transpose()?;
-        }
-    }
-
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    let mut slots = Vec::new();
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        let mut at: UnsignedShort = 0;
-        x.xfer_unsigned_short(&mut at)?;
-        let found = sim
-            .world
-            .objects
-            .slot_by_id(id)
-            .and_then(|slot| sim.world.objects.get(slot))
-            .and_then(|object| object.behaviors.get(usize::from(at)))
-            .map(|&(ms, _)| ms);
-        slots.push(found.ok_or(XferError::InvalidData)?);
-    }
-    // Every module of the heap must be in the saved array, or the heap stands.
-    let mut have: Vec<_> = sim.world.sleepy_updates.as_slice().to_vec();
-    let mut saved = slots.clone();
-    have.sort_unstable();
-    saved.sort_unstable();
-    if have == saved {
-        let world = &mut sim.world;
-        world.sleepy_updates.clear(&mut world.modules);
-        for ms in slots {
-            world
-                .sleepy_updates
-                .push_raw_for_load(&mut world.modules, ms);
-        }
-    }
-
-    let mut size: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut size)?;
-    let mut state = vec![0; size as usize];
-    x.xfer_user(&mut state)?;
-    if let Some(pathfinder) = sim.world.pathfinder.as_mut().filter(|_| size > 0) {
-        if !pathfinder.load_state(&state) {
-            return Err(XferError::InvalidData);
-        }
-    }
-    let mut size: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut size)?;
-    let mut ground = vec![0; size as usize];
-    x.xfer_user(&mut ground)?;
-    if size > 0 {
-        let fits = sim
-            .terrain
-            .terrain_logic_mut()
-            .is_some_and(|t| t.restore_height_samples(&ground));
-        if !fits {
-            return Err(XferError::InvalidData);
-        }
-    }
-    let mut size: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut size)?;
-    let mut lists = vec![0; size as usize];
-    x.xfer_user(&mut lists)?;
-    // Left as the load made it when the objects do not match.
-    let _ = sim.world.partition.load_lists(&lists);
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    let mut generic = Vec::new();
-    for _ in 0..count {
-        let mut prototype: UnsignedInt = 0;
-        x.xfer_unsigned_int(&mut prototype)?;
-        let mut n: UnsignedInt = 0;
-        x.xfer_unsigned_int(&mut n)?;
-        let mut copies = Vec::new();
-        for _ in 0..n {
-            let (mut present, mut active, mut frame): (Bool, Bool, UnsignedInt) = (0, 0, 0);
-            x.xfer_bool(&mut present)?;
-            x.xfer_bool(&mut active)?;
-            x.xfer_unsigned_int(&mut frame)?;
-            copies.push((present != FALSE).then_some((active, frame)));
-        }
-        generic.push((prototype, copies));
-    }
-    scripts.restore_generic_state(generic);
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    let mut state = vec![0; count as usize];
-    for v in &mut state {
-        x.xfer_unsigned_int(v)?;
-    }
-    if !scripts.engine.restore_script_state(&state) {
-        return Err(XferError::InvalidData);
-    }
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    for _ in 0..count {
-        let mut id = ObjectId::INVALID;
-        x.xfer_object_id(&mut id)?;
-        let mut angle = 0.0;
-        x.xfer_real(&mut angle)?;
-        if let Some(slot) = sim.world.objects.slot_by_id(id) {
-            if let Some(object) = sim.world.objects.get_mut(slot) {
-                object.thing.restore_cached_angle(angle);
-            }
-        }
-    }
-    x.xfer_unsigned_int(&mut teams.unique_team_id)?;
-    x.xfer_unsigned_int(&mut teams.unique_prototype_id)?;
-    sim.world.victory_conditions.xfer_state(x)?;
-    xfer_player_state(sim, x)?;
-    x.xfer_unsigned_int(&mut sim.world.object_count_changed_frame)?;
-    x.xfer_unsigned_int(&mut scripts.engine.frame_object_count_changed)?;
-    let mut production = Vec::new();
-    xfer_production(x, &mut production)?;
-    restore_production_conditions(sim, scripts, teams, production)?;
-    xfer_altitude_caches(sim, x)?;
-    let mut chains = std::mem::take(&mut scripts.engine.sequential);
-    let read = scripts.engine.xfer_sequential_tails(&mut chains, x);
-    scripts.engine.sequential = chains;
-    read?;
-    xfer_horde_state(sim, x)?;
-    let mut count: UnsignedInt = 0;
-    x.xfer_unsigned_int(&mut count)?;
-    let mut ints = vec![0; count as usize];
-    for v in &mut ints {
-        x.xfer_int(v)?;
-    }
-    if !scripts.engine.restore_condition_parameter_ints(&ints) {
-        return Err(XferError::InvalidData);
-    }
-    xfer_dumb_projectiles(sim, x)?;
-    x.xfer_unsigned_int(&mut sim.world.trigger_areas_changed_frame)?;
-    xfer_steering(sim, x)?;
-    xfer_energy(sim, x)?;
-    xfer_weapon_store(sim, x)?;
-    // A loaded locomotive couples its cars again on its first update, which makes each
-    // car the producer of the next; the saved game's cars keep the locomotive.
-    let slots: Vec<ObjectSlot> = sim.world.objects.world_iter().collect();
-    for slot in slots {
-        let object = sim.world.objects.get_mut(slot);
-        if let Some(state) = object.and_then(|o| o.railroad.as_deref_mut()) {
-            state.keeps_producers = TRUE;
         }
     }
     Ok(())

@@ -23,7 +23,7 @@ use crate::gamelogic::load_logic::{
     keep_saved_contained_frames, keep_saved_tower_order, load_logic, post_process_ai_as, verify_objects, LoadedLogic,
     ModuleFailure,
 };
-use crate::gamelogic::save_extra::{load_extra, EXTRA_BLOCK};
+use crate::gamelogic::save_extra::{xfer_extra, TeamExtra, EXTRA_BLOCK};
 use crate::gamelogic::save_game::{with_player_world, xfer_sides, SaveParts};
 use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::player::team::{sync_team_to_sim_world, TeamFactory};
@@ -416,9 +416,12 @@ fn load_blocks_of(
         } else {
             XferLoad::new(payload)
         };
-        load_extra(sim, parts.scripts, parts.teams, &mut x).map_err(|error| LoadError::Block {
-            block: EXTRA_BLOCK.to_owned(),
-            error,
+        let (scripts, teams) = (&mut *parts.scripts, &mut *parts.teams);
+        xfer_extra(sim, scripts, teams, TeamExtra::default(), &mut x).map_err(|error| {
+            LoadError::Block {
+                block: EXTRA_BLOCK.to_owned(),
+                error,
+            }
         })?;
     }
     // `GameLogic::loadPostProcess` sets the next object id one past the highest object

@@ -14,7 +14,7 @@ use zh_common::xfer::game_state::{CampaignState, SaveDate, SaveGameInfo, SaveWri
 use zh_common::xfer::game_state_map::{GameStateMapSave, MapDirs};
 use zh_common::xfer::{Snapshot, Xfer, XferError};
 
-use crate::gamelogic::save_extra::{save_extra, TeamExtra, EXTRA_BLOCK};
+use crate::gamelogic::save_extra::{xfer_extra, TeamExtra, EXTRA_BLOCK};
 use crate::gamelogic::save_logic::save_logic;
 use crate::gamelogic::save_object::ObjectSaveEnv;
 use crate::gamelogic::session::GameSession;
@@ -294,7 +294,7 @@ pub fn save_game(
 
     let team_extra = TeamExtra::of(teams);
     let game = ScriptGame {
-        teams,
+        teams: &mut *teams,
         stores,
         waypoints,
         named_objects,
@@ -311,7 +311,7 @@ pub fn save_game(
     file.block("CHUNK_Partition", |x| sim.world.partition.xfer(x))
         .map_err(within("CHUNK_Partition"))?;
     file.block(EXTRA_BLOCK, |x| {
-        save_extra(sim, scripts, team_extra, x)
+        xfer_extra(sim, scripts, teams, team_extra, x)
     })
         .map_err(within(EXTRA_BLOCK))?;
     file.finish().map_err(within("SG_EOF"))
