@@ -1,6 +1,6 @@
 //! `zh-sim`: plays a replay headless over the ported simulation and prints the game
 //! CRC at the frames the reference takes one. It reads the installed game in place.
-//! Slice L12 of `docs/STAGE1_COMPLETION_PLAN.md`; the game is
+//! Stage 1 (`docs/ROI_PLAN.md`); the game is
 //! `zh_logic::gamelogic::session`.
 
 mod args;

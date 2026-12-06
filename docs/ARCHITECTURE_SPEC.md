@@ -1,6 +1,8 @@
 # Interface-Level Architectural Specification (`generals-rust`)
 
-This specification locks down the exact Rust trait contracts, arena borrow-splitting rules, C-ABI FFI headers (`zh_ffi.h`), and Gate V2 Golden-Vector schemas so that `Tier 1A`, `Tier 1B`, `Tier 2`, and `Tier 3` agents (across both `env:ephemeral-web` and `env:local-full`) code against a single frozen interface contract.
+This specification set down the Rust trait contracts, arena borrow-splitting rules, C-ABI FFI headers (`zh_ffi.h`) and Gate V2 golden-vector schemas that the port was built against.
+
+> **Status (2026-12-06).** §1.1–§1.4 (take-and-restore dispatch, same-slot re-entrancy, module data) and §3 (the golden-vector schema) describe the code as it is. §1.5 is superseded by the code; its note says how. §2.1–§2.2 (Patterns 1 and 2) were built and are now frozen with `zh_ffi`, which is only a test tool. §2.3 (Pattern 3, the universal adapter) was never built, because the owner chose an all-Rust game (`docs/OPEN_DECISIONS.md` item 10). Remote agents (`env:ephemeral-web`), which §2.2 and §3 mention, are not used (AGENTS.md §4.1).
 
 ---
 
@@ -183,7 +185,7 @@ To allow parallel module porting across `225` `BehaviorModule` subclasses withou
 > - `SimView` and `SimApi` are not narrow. Every cross-module question became a trait method (about 240 and 360, no default bodies), implemented by `SimContext` (tests use it directly, as `MockSimApi` was only a forwarder and is gone), and again by a file that `zh_ffi`'s `build.rs` generates. They live in `crates/zh_logic/src/sim/mod.rs`; read the code, not the list below.
 > - Production dispatch is `SimContext::dispatch_module`, which also drains deferred self-operations and syncs the sidecar. The free function `arena::with_module_dispatch` is used only by the script world. §1.3's re-entrancy protocol is implemented as `TakeError::Reentered` from `ModuleArena::take_payload`; many call sites discard the result.
 > - A second mode exists for resident modules (AI): the state stays in the arena and is reached with `SimApi::resident_state_mut` and a downcast. `lend_module` puts a taken payload back for the length of a nested call.
-> - The "3-mode portability" claim holds for `SimContext` and `MockSimApi`. `FfiSimApi` is the generated `zh_ffi` file, and most of its methods abort as not wired.
+> - The "3-mode portability" claim holds only for `SimContext`. `FfiSimApi` is the generated `zh_ffi` file, and most of its methods abort as not wired.
 
 ```rust
 pub struct SimContext {
@@ -315,7 +317,7 @@ Because `ZhExpTrackerState` interacts with `Object` exclusively through `ZhExpTr
 
 ---
 
-### 2.3 Pattern 3: Universal `RustBehaviorModuleAdapter` C-ABI Contract (Phase 5, All 222 Modules)
+### 2.3 Pattern 3: Universal `RustBehaviorModuleAdapter` C-ABI Contract (never built)
 
 In Phase 5 (`WP-5.0`), a single C++ adapter class `RustBehaviorModuleAdapter` in `z_gameengine` bridges all 222 `BehaviorModule` subclasses to `crates/zh_logic::ModuleArena` via a 32-bit `ModuleSlot`:
 
@@ -396,7 +398,7 @@ To uphold **"Never build something you cannot verify"** for `env:ephemeral-web` 
 }
 ```
 
-### How Golden Vectors Bridge `env:local-full` and `env:ephemeral-web`:
+### How a Golden Vector Is Checked
 1. **Verified Against C++ Reference:** Notice in `exp_float_scale_truncation_001` above:
    - `experience_gain = 9`, `experience_scalar = 1.25f32`.
    - `(9 as f32) * 1.25f32 = 11.25f32`, truncated toward zero to `i32` = `11`.

@@ -1,6 +1,6 @@
 //! A running game: the owner of the world, the script engine and the replay's
 //! commands, stepping `GameLogic::update` (`gamelogic::frame`) one frame at a time.
-//! Packet `PKT-440`, slice L12 of `docs/STAGE1_COMPLETION_PLAN.md`; the games are
+//! Packet `PKT-440` (Stage 1, `docs/ROI_PLAN.md`); the games are
 //! compared with the reference in `tests/golden_game_frames.rs`.
 //!
 //! Not everything of a frame is ported. What a game reaches and the port cannot do

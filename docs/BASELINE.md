@@ -1,5 +1,7 @@
 # Local replay baseline (`env:local-full` only)
 
+> **Status (2026-12-06).** A record of the module-swap test, which is now only a test tool: the finished game has no C++ (`OPEN_DECISIONS.md` item 10), and `zh_ffi` is frozen. Stage 1 is checked by whole-game comparison instead (`ROI_PLAN.md`).
+
 This is the check that Rust code swapped into the real engine behaves like the code it replaces. It is not Gate 0 as `PLAN.md` defines it.
 
 ## What it proves and what it does not

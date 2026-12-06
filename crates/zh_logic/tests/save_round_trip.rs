@@ -373,8 +373,8 @@ fn saved_and_loaded_games_play_as_unsaved_ones() {
         }
         failures.extend(round_trip(&fs, case, &frames, dirs));
     }
-    // Saves made later in a game do not yet continue exactly (`docs/HANDOFF.md`, saved
-    // games): the pathfinder's cell state is rebuilt on load. These are tolerated until
+    // Saves made later in a game do not yet continue exactly here: the pathfinder's cell
+    // state is rebuilt on load. These are tolerated until
     // fixed; any other failure, a frame-300 save included, fails the test.
     let gap = |f: &String| {
         KNOWN_GAPS

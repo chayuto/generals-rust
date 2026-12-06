@@ -13,7 +13,7 @@ quirks and bugs included.
 - First step: `git merge --ff-only main`, so you start from the current local main.
 - Before any cargo command, in the same shell call:
   `export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3`.
-  Disk and memory are shared. Do not build the x86 target; CI does (`AGENTS.md` §4.4).
+  Disk and memory are shared. Do not build the x86 target; CI does (`AGENTS.md` §4.1).
 
 ## Safety
 
@@ -32,8 +32,14 @@ quirks and bugs included.
   work on them. Check the reference file with the reading tool where the packet is unclear.
 - Retail data (`~/Games/generalszh`) is read in place. Never commit game data or anything
   that reproduces its content; digests and counts are fine.
-- No GUI windows, no `open`. Always `-headless` with `SDL_VIDEODRIVER=dummy` and
-  `SDL_AUDIODRIVER=dummy`. No external crates.
+- No GUI windows, no `open`. The stock engine always runs `-headless` with
+  `SDL_VIDEODRIVER=dummy` and `SDL_AUDIODRIVER=dummy` (AGENTS.md §3.5 has the one
+  exception). No new external crates; the approved ones are listed in `CLAUDE.md`.
+- **One memory-heavy task at a time.** Other agents share this Mac. Run game batches with
+  `--jobs 1`. Whole-game runs take the machine lock `$TMPDIR/zh_game_frames.lock`: never set
+  `ZH_GAMES_NO_LOCK`. Never `pkill` or `killall` by name; kill only PIDs you started.
+- Delete anything you extract from the archives, and any save or trace dumps, before you
+  report.
 
 ## Code
 
@@ -63,8 +69,13 @@ quirks and bugs included.
   `retail-xfer-save` features on `-p zh_logic`; `cargo test --workspace`;
   `python3 scripts/gen_engine_sim.py --check` after trait changes (no regeneration needed);
   `python3 scripts/port_map.py --write`.
-- `golden_game_frames` is a ratchet and must not get worse. Record gains with
-  `GAME_FRAMES_RATCHET=write` and say what moved. Report any loss with its cause.
+- For simulation changes, the whole-game checks decide: rerun the generated games and
+  saves your change can reach (`tests/cpp_harness/gen_games.py compare|saves --only ...`),
+  and say which you ran. No game may first differ earlier than before. The coordinator's
+  merge gate (`docs/MERGE_GATE.md`) runs all of them before a push.
+- A new `SimWorld` field must be classified in `crates/zh_logic/tests/world_data_mirrors.rs`.
+  Removing a "not ported" comment needs `python3 scripts/unported_inventory.py --check`
+  (and `--write`, then classify).
 
 ## Finishing
 

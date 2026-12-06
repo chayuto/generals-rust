@@ -25,7 +25,7 @@ Not needed yet: threat and value maps (~340), position finding and line of sight
 
 ## Using the wired grid
 
-- A frame is `step_sleepy_updates`, `update_partition`, `process_destroy_list`. There is no frame driver yet, so callers run the three.
+- A frame is `step_sleepy_updates`, `update_partition`, `process_destroy_list`. The frame driver (`gamelogic::frame::run_frame`) runs them in that order.
 - A new object is invisible to searches until the next `update_partition`. Destroyed objects stay visible until the destroy list is processed, so a caller must apply the C++ caller's own filters (`PartitionFilterAlive` is `!isEffectivelyDead` only).
 - Every search comparison is strict. Match a new caller to its C++ distance rule, order type, filters and from-object or from-position form.
 - `init_partition` is a map boundary change: it sets the extent and registers every object. A position on the map edge counts as off the map.

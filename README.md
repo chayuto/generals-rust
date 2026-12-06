@@ -5,7 +5,7 @@
 [![Simulation: macOS | Linux | Windows](https://img.shields.io/badge/Simulation-macOS%20%7C%20Linux%20%7C%20Windows-informational.svg)](docs/CPP_TO_RUST_PORTING_PLAYBOOK.md)
 [![Game client: macOS](https://img.shields.io/badge/Game%20client-macOS%20(Metal)-informational.svg)](docs/CLIENT_ARCHITECTURE_PLAN.md)
 
-**`generals-rust`** is an incremental, bit-exact Rust port of the 30 Hz deterministic simulation engine (`GameLogic` and `Common`) from *Command & Conquer: Generals – Zero Hour* (SAGE engine), verified frame-for-frame against real game replays across **macOS (`aarch64`)**, **Linux (`x86_64` / `aarch64`)**, and **Windows (`x86_64`)**.
+**`generals-rust`** is a Rust port of *Command & Conquer: Generals – Zero Hour* (SAGE engine). The 30 Hz simulation (`GameLogic` and `Common`) is bit-exact: every game is checked against the original engine's own checksum at every checkpoint. Around it, the assets, renderer, interface, sound, video and network are being ported, so that the whole game runs in Rust with no C++. The game client runs on macOS today. The simulation builds and is tested on macOS, Linux and Windows.
 
 > [!IMPORTANT]
 > **Non-Official Community Project & Zero Proprietary Assets Policy**
@@ -37,7 +37,7 @@ The game runs in Rust on macOS: menus, skirmish against the computer, the campai
 
 | Area | State |
 |---|---|
-| **Simulation** (`zh_common`, `zh_logic`, `zh_sim`) | All 24 recorded games and all 300 generated games (random maps, 2 to 8 players, every faction and difficulty) match the original engine's checksum at every checkpoint over their whole length, as do 24 generated games where a scripted human builds, trains, garrisons, attacks and uses powers. A save taken mid-game loads and plays on matching the original on the tested games. |
+| **Simulation** (`zh_common`, `zh_logic`, `zh_sim`) | All 24 recorded games and all 300 generated games (random maps, 2 to 8 players, every faction and difficulty) match the original engine's checksum at every checkpoint over their whole length, as do 24 generated games where a scripted human builds, trains, garrisons, attacks and uses powers. Saves taken at a quarter, half and three quarters of 61 generated games load and play on to the end matching. |
 | **Assets** (`zh_assets`) | Every retail archive, string table, interface layout, map, model, texture and client INI block reads with no errors; values are checked against the original's own parsers. |
 | **Renderer** (`zh_render`, Metal via `wgpu`) | Terrain with its light map and cloud shadows, models with animation and player colours, turrets, water, roads, fog of war, particles and effects, tracers, scorch marks, and volume shadows. Frames are compared pixel by pixel with the original engine's own: on terrain the mean difference is under 1 on a 0 to 255 scale. |
 | **Interface** (`zh_client_core`, `zh_app`) | Main menu with its 3D map, skirmish setup, options, the command bar (build, train, upgrades, generals' powers, promotions), radar, portraits, text, tooltips, load/save and replay screens, the campaign and Generals Challenge, the victory and defeat screens. A test plays a skirmish through the mouse and keyboard alone, and every campaign and challenge mission is played in the app by another. |
@@ -81,89 +81,66 @@ cargo run --release -p zh_app --bin zh-app -- --window --lan-same-host 1 --lan-n
 
 ---
 
-## 1. Project Goals & Two-Stage Roadmap
+## How it is built and checked
 
-The SAGE engine in *Zero Hour* contains ~330,000 lines of C++ across `GameLogic` and `Common` (`833` source/header files mapped into `463` atomic translation packets). Unlike a ground-up rewrite that approximates gameplay mechanics, `generals-rust` uses the engine's built-in multiplayer lockstep checksum pipeline (`XferCRC` / `GameLogic::getCRC()`) as a **mathematical verification oracle**:
+The original engine has a built-in check: in multiplayer, every machine computes a checksum
+of the whole game state (`XferCRC`, `GameLogic::getCRC()`) and compares it. The port computes
+the same checksum, so a game played by the port can be compared with the original, frame by
+frame, down to the field that first differs.
 
-1. **Stage 1 — Bit-Exact Headless Simulation (`Phase 0` – `Phase 7`, [docs/STAGE1_COMPLETION_PLAN.md](docs/STAGE1_COMPLETION_PLAN.md)):**
-   - Incrementally replace C++ subsystems in `GameLogic` and `Common` with idiomatic, deterministic Rust crates (`zh_common`, `zh_logic`, `zh_sim`, `zh_ffi`) using a **Strangler-Fig C-ABI FFI bridge** against the cross-platform reference build (`fbraz3/GeneralsX` at pinned commit `84a7a20769aa5749f388b1f49bd542c79b3c33e8`).
-   - Run headless replays at 30 logic frames per second (`LOGICFRAMES_PER_SECOND = 30`) and match the C++ reference engine's per-frame `GameLogic::getCRC()` bit-for-bit across all replay frames.
-2. **Stages 2–6 — Pure-Rust Assets, Native Renderer, UI, A/V & Multiplayer ([docs/FULL_PORT_PLAN.md](docs/FULL_PORT_PLAN.md), [docs/CLIENT_ARCHITECTURE_PLAN.md](docs/CLIENT_ARCHITECTURE_PLAN.md)):**
-   - Expand `zh_assets` and build a zero-external-crate `zh_client_core` + `zh_net` alongside `wgpu` rendering (`zh_render`), `cpal`/`symphonia` audio (`zh_audio`), Bink `.bik` video (`zh_video`), and `winit` shell (`zh_app`) until the entire game runs cleanly in Rust with zero C++.
+- **The reference.** The cross-platform build of the original source, `fbraz3/GeneralsX` at
+  pinned commit `84a7a20`, runs headless and records each game's checksums.
+- **The games.** The checks run on:
+  - 24 recorded multiplayer games;
+  - 300 generated games, with random maps, 2 to 8 players, and every faction and difficulty;
+  - 24 games with scripted human orders;
+  - saves taken mid-game.
 
----
+  Every one must match over its whole length.
+- **Determinism rules.** A linter (`scripts/lint_determinism.py`) rejects anything that could
+  differ between machines:
+  - hash maps;
+  - the standard library's float functions; the port ships its own, exact to the original;
+  - fused multiply-add;
+  - pointer ordering;
+  - platform-sized integers in saved data.
+- **Unit checks.** Golden vectors recorded from the original code check single modules:
+  returns, save bytes and checksums.
+- **The merge gate.** Every push to `main` runs every test, the recorded games, the saves and
+  the generated games, and goes in only if nothing gets worse ([docs/MERGE_GATE.md](docs/MERGE_GATE.md)).
+- **CI.** It runs the script checks and the workspace tests on Linux, macOS and Windows. It has
+  no game data, so the whole-game checks run on the reference Mac.
 
-## 2. Architecture & Verification Highlights
+The simulation keeps the original's structure where the checksum depends on it, such as
+evaluation order, field order and the sleepy-update heap's tie-breaking. Objects and their
+222 kinds of behaviour module live in generational arenas. A module's state is moved out of
+the arena while it runs, so it can change the whole world without shared mutable borrows.
 
-```mermaid
-flowchart LR
-    subgraph SimContext["Rust SimContext (Three-Layer Split)"]
-        RR["1. RulesRegistry (&RulesRegistry)\nImmutable INI Templates:\nThingTemplate, WeaponTemplate,\nLocomotorTemplate, ScienceStore"]
-        SW["2. SimWorld (&mut SimWorld)\nDeterministic Frame State (XferCRC):\nObjectArena + ModuleArena (64-bit FacetMask)\n+ SleepyUpdateHeap + GameLogic RNG"]
-        CS["3. ClientSink (&mut dyn ClientSink)\nWrite-Only Visual/Audio Event Sink\n(Zero-Op in Stage 1 Headless Mode)"]
-    end
+## Documentation
 
-    subgraph VnV["4-Gate V&V Verification Funnel"]
-        V1["Gate V1: Static Determinism Linter\n(DET001..DET011) + cargo check"]
-        V2["Gate V2: 1,000-Seed In-Process C++/Rust\nDifferential Fuzz & Golden Vectors"]
-        V3["Gate V3: Lockstep Shadow-Verify\nPer-Call Live Replay Assertion"]
-        V4["Gate V4: 6-Replay Cross-Platform\nCorpus CRC Matrix + Bisection"]
-        V1 --> V2 --> V3 --> V4
-    end
-
-    RR --> SW --> CS
-    SW --> VnV
-```
-
-### Key Technical Pillars
-- **Borrow-Split Generational Arenas (`ObjectArena` & `ModuleArena`):** Replaces C++ deep inheritance hierarchies (`Object` + 222 `BehaviorModule` subclasses with diamond virtual inheritance) with cache-friendly generational handles, a 64-bit `FacetMask` replacing dynamic `dynamic_cast` / vtable queries, and a `Take-and-Restore` dispatch protocol (`SimWorld::with_module_dispatch`) that safely supports deep re-entrant damage/death/spawn callbacks without `RefCell` or `unsafe` aliasing.
-- **Bit-Exact `SleepyUpdateHeap` & Determinism Rules:** Preserves the exact `(wake_frame.min(0x3fff_ffff) << 2) | phase` priority key, strict `>` comparator with left-child tie-breaking, in-place root sifting, and reverse-heap-index destruction order from `GameLogic.cpp`.
-- **Cross-Platform Determinism Enforcement (`Gate V1`):** Static linter (`scripts/lint_determinism.py`) rejects `HashMap`/`HashSet`, `std::collections::BinaryHeap`, standard library `f32` transcendentals, fused multiply-add (`mul_add`), pointer-keyed maps, platform-sized `usize`/`c_long`/`c_char` in serialized or FFI code, and locale-sensitive float parsing.
-- **3-Pattern FFI Strangler Seam & Runtime Desync Bisection:** Supports leaf function replacement (`Pattern 1`), opaque Rust-owned sub-structs (`Pattern 2`), and per-class `RustBehaviorModuleAdapter` swaps (`Pattern 3`) with runtime `ZH_RUST_BYPASS_MODULES` bisection to isolate any CRC divergence in $O(\log N)$ steps without recompiling.
-
----
-
-## 3. Repository Map & Documentation
-
-| Document / Path | Description |
+| Document | What it covers |
 | :--- | :--- |
-| **[PLAN.md](PLAN.md)** | Stage 1 architectural blueprint, 3-layer `SimContext` design, FFI strangler patterns, and Work Packages `WP-0.1`..`WP-7.3`. |
-| **[docs/FULL_PORT_PLAN.md](docs/FULL_PORT_PLAN.md)** | Master 6-stage architecture, verified codebase census, full-game workspace map, risk register, and owner decision gates. |
-| **[docs/STAGE1_COMPLETION_PLAN.md](docs/STAGE1_COMPLETION_PLAN.md)** | Slice-by-slice engineering plan (`L1`–`L12`) from current simulation state to standalone headless replay CRC parity (`zh-sim`). |
-| **[docs/CLIENT_ARCHITECTURE_PLAN.md](docs/CLIENT_ARCHITECTURE_PLAN.md)** | Stages 2–6 architecture (`zh_assets`, `zh_client_core`, `zh_render`, `zh_audio`, `zh_video`, `zh_net`, `zh_app`), logic-client boundary, and proposed external crate table. |
-| **[docs/MULTI_AGENT_ROADMAP.md](docs/MULTI_AGENT_ROADMAP.md)** | End-to-end multi-agent task dependency DAG (`Blocked By` $\rightarrow$ `Unblocks`), 6 master unblockers, parallel swarm fan-out windows, and Milestones `M0`–`M7`. |
-| **[AGENTS.md](AGENTS.md)** | Contributors & multi-agent constitution, V&V Golden Rule (*"Never build something you cannot verify"*), 2D task classification (`tier:*` $\times$ `env:*`), and GitHub Issue claiming protocol. |
-| **[docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md)** | Frozen Rust & C-ABI (`zh_ffi.h`) interface contracts for `SimWorld::with_module_dispatch`, `Pattern 1–3` FFI bridges, and the Gate V2 Golden-Vector JSON schema. |
-| **[docs/RESEARCH.md](docs/RESEARCH.md)** | Technical reference for `fbraz3/GeneralsX` at `84a7a20` (48-singleton init sequence, 16-step `GameLogic::update()` loop, `m_sleepyUpdates` heap rules, and `XferCRC` pipeline). |
-| **[docs/CPP_TO_RUST_PORTING_PLAYBOOK.md](docs/CPP_TO_RUST_PORTING_PLAYBOOK.md)** | Cross-platform ABI matrix (Windows LLP64 vs. Linux/macOS LP64, `aarch64` unsigned `char`, case-sensitive Linux VFS, floating-point rules) and industry C++-to-Rust porting lessons. |
-| **[docs/RUST_CONVENTIONS.md](docs/RUST_CONVENTIONS.md)** | Mandatory 10-rule C++-to-Rust determinism translation guide and embedded worker cheat sheet. |
-| **[docs/AGENT_WORKFLOW_AND_CI.md](docs/AGENT_WORKFLOW_AND_CI.md)** | Tier 0 AST context slicer (~88% token reduction), 4-Tier routing matrix, 4-Gate V&V funnel, and zero-cost two-tier GitHub Actions CI architecture. |
-| **[docs/MODULE_MANIFEST.md](docs/MODULE_MANIFEST.md)** & **[docs/MODULE_MANIFEST.json](docs/MODULE_MANIFEST.json)** | Complete file-coverage manifest mapping all `833` C++ files (`11.46 MB`) into `463` atomic translation packets (`PKT-001`..`PKT-463`). |
-| **[packets/phase1/](packets/phase1/)** | Self-contained Phase 1 translation packets (`PKT-001_crc.md`, `PKT-002_RandomValue.md`, `PKT-003_ExperienceTracker.md`). |
-| **[LICENSE.md](LICENSE.md)** | GNU GPL-3.0-or-later license text, Electronic Arts Section 7 Additional Terms, and Notice of Modification. |
+| [docs/STATUS.md](docs/STATUS.md) | What works, how it is checked, and what is left. Start here. |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | Measured progress, with its history. |
+| [docs/MERGE_GATE.md](docs/MERGE_GATE.md) | The checks every push to `main` passes. |
+| [docs/ROI_PLAN.md](docs/ROI_PLAN.md) | How a simulation difference is found and fixed, and when Stage 1 is done. |
+| [docs/FULL_PORT_PLAN.md](docs/FULL_PORT_PLAN.md) | The six stages, from simulation to network. |
+| [docs/CLIENT_ARCHITECTURE_PLAN.md](docs/CLIENT_ARCHITECTURE_PLAN.md) | The client: assets, renderer, interface, audio, video and network. |
+| [PLAN.md](PLAN.md), [docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md) | The simulation's design. |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | Verified facts about the original engine. |
+| [docs/RUST_CONVENTIONS.md](docs/RUST_CONVENTIONS.md) | The C++-to-Rust determinism rules. |
+| [docs/CPP_TO_RUST_PORTING_PLAYBOOK.md](docs/CPP_TO_RUST_PORTING_PLAYBOOK.md) | Lessons from other C++-to-Rust ports, and cross-platform pitfalls. |
+| [docs/UNPORTED_INVENTORY.md](docs/UNPORTED_INVENTORY.md), [docs/PORT_MAP.md](docs/PORT_MAP.md) | What has no port yet, and coverage by packet. |
+| [AGENTS.md](AGENTS.md) | The rules for anyone, human or agent, working in this repository. |
+| [LICENSE.md](LICENSE.md) | GPL-3.0-or-later, Electronic Arts' Section 7 additional terms, and the notice of modification. |
 
----
-
-## 4. Quick Start: Bootstrap & Verification Suites
-
-Run the idempotent bootstrap script on macOS or Linux to configure `.githooks`, verify local toolchains (`git`, `gh`, `python3`, `cargo`, `cmake`, `ninja`), and execute the automated V&V self-test suites:
+## Building and testing
 
 ```bash
-./scripts/bootstrap_repo.sh
+./scripts/bootstrap_repo.sh                  # git hooks, tools, every script self-test, the linter and the tests
+cargo test --workspace                       # every test; the retail-data tests skip without the game
+ZH_REQUIRE_RETAIL=1 cargo test --workspace   # with the game installed: a missing install fails instead
 ```
 
-On Windows (or any platform with Python 3.10+), run the cross-platform manifest, Tier 0 context slicer, and Gate V1 determinism linter test suites directly:
-
-```bash
-python3 scripts/validate_manifest.py
-python3 scripts/test_prep_packet.py
-python3 scripts/test_lint_determinism.py
-python3 scripts/lint_determinism.py
-```
-
----
-
-## 5. Coordination & Project Tracking
-
-- **Execution Board & Work Packages:** Tracked via [GitHub Issues](https://github.com/chayuto/generals-rust/issues) and [Milestones (`Phase 0` – `Phase 7`)](https://github.com/chayuto/generals-rust/milestones), classified across complexity tiers (`tier:1a-lite`..`tier:3-architect`) and execution environments (`env:ephemeral-web`, `env:hybrid-ci`, `env:local-full`).
-- **Architecture RFCs & Phase Handoffs:** Maintained in [GitHub Discussions](https://github.com/chayuto/generals-rust/discussions).
+Open tasks are tracked as [GitHub issues](https://github.com/chayuto/generals-rust/issues)
+labelled `status:remaining`.

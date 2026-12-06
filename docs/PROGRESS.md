@@ -1,7 +1,7 @@
 # Progress toward the finished port
 
 Finished means the whole game in Rust, playable on macOS first, with no C++ (`OPEN_DECISIONS.md` items 10 and 12; Windows and Linux are a planned extension, deferred),
-reached in six stages (`FULL_PORT_PLAN.md`). The order of work is `ROI_PLAN.md`.
+reached in six stages (`FULL_PORT_PLAN.md`). What is left is in `STATUS.md`.
 
 ## Measured
 
@@ -15,23 +15,23 @@ adds a row to [`progress_history.csv`](progress_history.csv), one per commit.
 | Stage 1 C++ lines in ported packets | 298,163 of 358,029 (83%) | all needed ones |
 | Corpus games matching over their whole length | 24 of 24 | all |
 | Generated games matching over their whole length | 200 of 200 recorded | at least 200 recorded, all matching |
-| Game-state markers still open in the inventory | 7 (and 0 not yet examined) | 0, or out of reach of every game |
-| Rust lines in `crates/*/src` | 316,015 | - |
-| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`, `zh_audio`, `zh_video`, `zh_app`) | 88,120 | the client's C++ (221,386 lines) rewritten |
+| Game-state markers still open in the inventory | 6 (and 0 not yet examined) | 0, or out of reach of every game |
+| Rust lines in `crates/*/src` | 318,217 | - |
+| of which client (`zh_assets`, `zh_client_core`, `zh_net`, `zh_render`, `zh_audio`, `zh_video`, `zh_app`) | 89,280 | the client's C++ (221,386 lines) rewritten |
 
 Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from the census in `FULL_PORT_PLAN.md` §2, stage 2 not measured): 298,163 of 600,115 lines are in ported code (**50%**). The 301,952 left would take roughly 91M to 136M tokens at the rate seen so far (300 to 450 per line); the client (stages 3 to 5) is 73% of them.
 <!-- progress:end -->
 
 ## Stages
 
-| Stage | State | What finishes it |
+| Stage | State (2026-12-06) | What finishes it |
 |---|---|---|
-| 1. Simulation | Most code ported. Proving it now: the corpus matches, the generated games are being fixed. Saved games load with known defects: `gen_games.py saves` (2026-12-04) saves each generated game at 25, 50 and 75 percent, loads, saves again and plays on; of the 8 saves of g1_001 and g1_002 tried, 1 continues matching (the other 7 differ within 100 to 5,000 frames: a team's member order and AI group state after a load, see `ROI_PLAN.md`); the full run over about 195 games is not done. | `ROI_PLAN.md` "When Stage 1 is done" |
-| 2. Assets and client INI | Mostly done (2026-12-02): every retail client INI block parses (A2); `.str`, `.wnd`, visual `.map`, `.wak` and animated pointer readers read every retail file (A1); the bone catalogue matches C++ (A3). | every retail asset and client INI opens in Rust |
-| 3. Renderer | In progress (macOS, Metal through `wgpu`): a replay frame renders offscreen with terrain, textured models, player colours and the reference camera; terrain and model data match C++. Missing: live animation frames, turrets and attachments, water, roads, shadows, shroud, effects. | a replay plays back on screen | a replay plays back on screen |
-| 4. Interface and input | Working: every interface layout and control, input, command bar, radar, menus, skirmish setup, campaign and challenge screens, load/save/replay screens. | a solo skirmish runs end to end |
-| 5. Audio and video | Working: effects, voices, announcements and music; all 70 retail movies decode and play with sound. | sound, music and videos play |
-| 6. Network | Started: `zh_net` has the packet codec, command lists, transport and the lockstep connection layer (N1, N2), checked against the C++ code. | a LAN game with no C++ |
+| 1. Simulation | 24 recorded, 300 generated and 24 scripted-order games match over their whole length. Saves match on all 61 games tried. | saves on the rest of the generated games |
+| 2. Assets and client INI | Done: every retail archive, string table, layout, map, model, texture and client INI block reads, checked against the C++ parsers. | - |
+| 3. Renderer | Working on macOS (Metal): terrain, water, roads, models, shadows, particles, effects and fog of war, compared pixel by pixel with the reference. Missing: bridges, reflections, the LOD preset, mips; battle views not compared. | the missing pieces, and battle views compared |
+| 4. Interface and input | Working: menus, skirmish setup, command bar, radar, campaign and Generals Challenge, load/save/replay screens, victory and defeat; a skirmish plays by mouse and keyboard alone. | - |
+| 5. Audio and video | Working: effects, voices, announcements and music; all 70 retail movies decode and play with sound. | - |
+| 6. Network | Working: lockstep, LAN lobby, map transfer and dropped-player votes, tested between two copies over the real interface. | a game between two real machines |
 
 ## Rounds
 
@@ -55,6 +55,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 | 2026-12-04 | Generated-game differences: night and snow maps, terrain height cache, shared partition search flag, Spectre gunship science, selection AI groups, jet dead-airfield states, reinforcement team activation, guard scan timing, jammed missiles, team targets, capture script action, CreateObjectDie handover, sniped pilots | about 4M | 174 of 200 |
 | 2026-12-05 | All 200 generated games match: garrison fire-point range, KILL_GARRISONED, subdued passengers, rider disables, partial-clear shroud, worker construct order, defect goal, generic-script counts, live next-shot frame, snowy containers, parachute riders, last attacker handover; plus the Chinook combat drop, object-name transfer, group special powers, map preview markers, real-game README images | about 6M | 200 of 200 |
 | 2026-12-05 | All 300 generated games match (seed 1: 200, seed 2: 100); human-order games 24 of 24; six saves load and play on matching; sim/mod.rs split 14,100 to 5,000 lines; MockSimApi retired; every campaign and challenge mission plays in the app; LAN over the real interface; the interface played by mouse and keyboard (build, train, select, attack, garrison, capture, hack, sell, repair, rally, waypoints, powers); victory and defeat windows; W3D emitters; radar events and the announcer | about 8M | 200 of 200, 100 of 100 |
+| 2026-12-06 | Saves: 61 of 61 seed-1 games save at three checkpoints, load and play on matching (AI state objects, power, shots in flight, jet waypoints, mines, trains); the merge gate saves 17. Documents brought up to date | about 1.0M | 200 of 200 (and 100 of 100 seed 2) |
 
 ## Keeping this current
 
