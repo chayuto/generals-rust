@@ -94,7 +94,7 @@ The gate on 2026-12-06 ran the save fixes that brought saves to 61 of 61 games:
 - every workspace test passed (1,431);
 - all 24 recorded games matched;
 - all 17 save games passed;
-- the generated games ran against the seed 1 and seed 2 baselines.
+- seed 1 matched 200 of 200 and seed 2 matched 100 of 100, none earlier than before.
 
 Its script check failed: the jet waypoint fix had removed a "no port" comment, and the
 inventory still listed it. Run `unported_inventory.py --check` before the gate. After the
