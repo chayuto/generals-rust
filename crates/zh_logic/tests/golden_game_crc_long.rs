@@ -1036,14 +1036,20 @@ fn generated_games_save_and_continue() {
 
 /// The games the merge gate saves and plays on: short games of every faction and
 /// general, each saved at its three checkpoints, all of which play on matching.
-/// g1_035, g1_051, g1_086, g1_113, g1_123, g1_034, g1_057, g1_102 and g1_118 each found
-/// a save defect; g1_008 and g1_104 bring the Tank and Superweapon Generals. These seed-1
-/// games also pass and are left out for time
+/// g1_035, g1_051, g1_086, g1_113, g1_123, g1_034, g1_057, g1_102, g1_118, g1_134 and
+/// g1_175 each found a save defect; g1_134 also brings the Tank and Superweapon
+/// Generals and g1_175 a human player among eight. These seed-1 games also pass and
+/// are left out for time
 /// (2026-12-05): g1_031, g1_043, g1_059, g1_075, g1_077, g1_079, g1_091, g1_093,
 /// g1_096, g1_099, g1_103, g1_105, g1_106, g1_130, g1_144, g1_145, g1_151, g1_160,
-/// g1_165.
+/// g1_165;
+/// (2026-12-06) g1_008 and g1_104, gate games until then; games of 3 to 8 players:
+/// g1_010, g1_011, g1_013, g1_022, g1_032, g1_074, g1_082, g1_158, g1_016, g1_018,
+/// g1_036, g1_039, g1_048, g1_085, g1_107, g1_124, g1_141, g1_152; and these long games
+/// with air forces, whose jets' last commands named waypoints: g1_014, g1_025, g1_030,
+/// g1_097, g1_178.
 const GATE_SAVE_GAMES: &str =
-    "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028,g1_008,g1_035,g1_051,g1_086,g1_104,g1_113,g1_123,\
+    "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028,g1_175,g1_035,g1_051,g1_086,g1_134,g1_113,g1_123,\
      g1_034,g1_057,g1_102,g1_118";
 
 /// [`generated_games_save_and_continue`] over [`GATE_SAVE_GAMES`], failing on any
