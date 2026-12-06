@@ -406,8 +406,17 @@ fn parse_blend_tile_data(
             for y in 0..height - 1 {
                 let h = |dx, dy| f32::from(hm.get_height(x + dx, y + dy)) * MAP_HEIGHT_SCALE;
                 let (h1, h2, h3, h4) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
-                let min_z = h1.min(h2).min(h3).min(h4);
-                let max_z = h1.max(h2).max(h3).max(h4);
+                // As WorldHeightMap.cpp:2443-2450 compares them.
+                let mut min_z = h1;
+                let mut max_z = h1;
+                for h in [h2, h3, h4] {
+                    if min_z > h {
+                        min_z = h;
+                    }
+                    if max_z < h {
+                        max_z = h;
+                    }
+                }
                 if max_z - min_z > PATHFIND_CLIFF_SLOPE_LIMIT {
                     cell_cliff_state[(y * flip_state_width + (x >> 3)) as usize] |= 1 << (x & 7);
                 }

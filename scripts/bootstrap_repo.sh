@@ -78,6 +78,15 @@ python3 scripts/lint_determinism.py
 python3 scripts/port_map.py --check
 python3 scripts/unported_inventory.py --check
 if command -v cargo >/dev/null 2>&1 && [[ -f Cargo.toml ]]; then
+  # Gate V1 with types: clippy.toml's disallowed methods and types, on the crates whose
+  # results reach the game CRC. The client crates draw and play sound only.
+  if cargo clippy --version >/dev/null 2>&1; then
+    cargo clippy --quiet -p zh_common -p zh_logic -p zh_net -p zh_assets -p zh_sim --lib --bins -- \
+      -A clippy::all -D clippy::disallowed_methods -D clippy::disallowed_types
+    echo "  ✓ Gate V1 with types (clippy disallowed methods and types) passed"
+  else
+    echo "  ! clippy is not installed: Gate V1 with types skipped"
+  fi
   cargo test --workspace --quiet
   echo "  ✓ Gate V2-Golden (3,000 C++ Golden Test Vectors) passed via cargo test"
 fi

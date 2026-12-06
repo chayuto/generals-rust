@@ -475,12 +475,10 @@ pub trait ScriptWorld {
     /// `doSkirmishFireSpecialPowerAtMostCost` against `enemy`.
     fn fire_special_power_at_most_cost(
         &mut self,
-        _player: ScriptPlayer,
-        _power: &str,
-        _enemy: ScriptPlayer,
-    ) {
-        unimplemented!("no special powers in this world")
-    }
+        player: ScriptPlayer,
+        power: &str,
+        enemy: ScriptPlayer,
+    );
 
     // Objects.
     /// Every named object in the order of the game logic object list.
@@ -564,14 +562,10 @@ pub trait ScriptWorld {
     }
     /// The object is not held and not hidden by stealth, and `player` sees one
     /// of its cells clear (`evaluateNamedDiscovered`).
-    fn object_is_discovered(&self, _id: ObjectId, _player: ScriptPlayer) -> bool {
-        unimplemented!("no shroud in this world")
-    }
+    fn object_is_discovered(&self, id: ObjectId, player: ScriptPlayer) -> bool;
     /// The range search of the sighted conditions: a live, not hidden object of
     /// `player` that `wanted` accepts, within the vision range of `id`.
-    fn object_sights(&self, _id: ObjectId, _player: ScriptPlayer, _wanted: &Sighting<'_>) -> bool {
-        unimplemented!("no range search in this world")
-    }
+    fn object_sights(&self, id: ObjectId, player: ScriptPlayer, wanted: &Sighting<'_>) -> bool;
     /// One object as the state conditions see it.
     fn condition_object(&self, _id: ObjectId) -> Option<ConditionObject> {
         None

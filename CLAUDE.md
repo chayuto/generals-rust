@@ -17,6 +17,8 @@ Start from `docs/STATUS.md`: what works, how it is checked and what is left. The
 ```bash
 ./scripts/bootstrap_repo.sh                    # session start; also runs everything CI's Linux gate runs
 python3 scripts/lint_determinism.py            # Gate V1 linter (defaults to crates/; pass paths to narrow)
+cargo clippy -p zh_common -p zh_logic -p zh_net -p zh_assets -p zh_sim --lib --bins -- \
+  -A clippy::all -D clippy::disallowed_methods -D clippy::disallowed_types   # Gate V1 with types (clippy.toml)
 python3 scripts/port_map.py --check            # verify docs/PORT_MAP.md matches repo state (use --write to update)
 cargo check --workspace                        # Gate V1 typecheck
 cargo test --workspace                         # Gate V2-Golden: every golden-vector suite

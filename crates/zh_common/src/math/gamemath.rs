@@ -1164,7 +1164,9 @@ pub fn inverse_lerp_f32(a: f32, b: f32, v: f32) -> f32 {
 /// `WWMath::Div_Safe` under `USE_DETERMINISTIC_MATH` (`wwmath.h:1077-1084`).
 #[inline]
 pub fn div_safe_f32(dividend: f32, divisor: f32) -> f32 {
-    dividend / divisor.max(super::WWMATH_EPSILON)
+    // `max` is `(a > b) ? a : b` (BaseAlgorithm.h:59).
+    let epsilon = super::WWMATH_EPSILON;
+    dividend / if divisor > epsilon { divisor } else { epsilon }
 }
 
 /// A quotient as the reference build (ARM) stores it: a NaN made by the division

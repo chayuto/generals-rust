@@ -53,7 +53,8 @@ These catch most gate failures in minutes instead of hours:
   must be classified;
 - `python3 scripts/check_retail_skips.py`;
 - `python3 scripts/unported_inventory.py --check`, because removing a "not ported" comment
-  leaves a stale inventory row.
+  leaves a stale inventory row;
+- the clippy line of `bootstrap_repo.sh` (Gate V1 with types, `clippy.toml`).
 
 ## Rules while it runs
 

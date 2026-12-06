@@ -335,6 +335,12 @@ impl SimContext {
         self.world.modules.restore_payload(slot, generation, module);
         f(self);
         let taken = self.world.modules.take_payload(slot).ok();
+        if taken.is_none() {
+            // The module was freed during the call, so the lender keeps its state from
+            // before it. Counted like a refusal, so that a game that reaches it shows
+            // a gap (the 2026-12-06 review, finding 12).
+            self.note_refused_dispatch(Some("lendModule"), slot, std::panic::Location::caller());
+        }
         taken.map(|(module, _, _)| module)
     }
 

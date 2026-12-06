@@ -724,9 +724,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - client: comment: Left out because it is not game state: the debug window and particle editor hooks, debug messages, profiling, and `ScriptActions::update` and `ScriptC
 - not-needed: comment: The field-setting actions of [`PlayerStateChange`]; a world that keeps no such state has nothing to change (`true`), `false` would count the action as
 - not-needed: comment: The single-call state changes of [`ScriptStateChange`]; a world that keeps no such state has nothing to change (`true`), `false` would count the actio
-- not-needed: macro: unimplemented!
-- not-needed: macro: unimplemented!
-- not-needed: macro: unimplemented!
 
 ### `crates/zh_logic/src/scripts/script_orders.rs`
 

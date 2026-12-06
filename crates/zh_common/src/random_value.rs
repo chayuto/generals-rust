@@ -147,16 +147,13 @@ impl PrngState {
     }
 
     pub fn get_game_logic_random_seed_crc(&self) -> UnsignedInt {
+        // The reference hashes the words' memory, which is little-endian on its machine.
+        let mut bytes = [0u8; 4 * 6];
+        for (out, word) in bytes.chunks_exact_mut(4).zip(self.logic_seed) {
+            out.copy_from_slice(&word.to_le_bytes());
+        }
         let mut c = Crc::new();
-        c.compute_crc(
-            unsafe {
-                core::slice::from_raw_parts(
-                    self.logic_seed.as_ptr() as *const u8,
-                    core::mem::size_of_val(&self.logic_seed),
-                )
-            },
-            core::mem::size_of_val(&self.logic_seed) as Int,
-        );
+        c.compute_crc(&bytes, bytes.len() as Int);
         c.get()
     }
 

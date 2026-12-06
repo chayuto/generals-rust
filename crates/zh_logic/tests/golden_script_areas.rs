@@ -71,6 +71,22 @@ impl Scene {
 }
 
 impl ScriptWorld for Scene {
+    // The three methods with no default (the 2026-12-06 review, finding 12): this test
+    // world has no special powers, shroud or range search.
+    fn fire_special_power_at_most_cost(&mut self, _: ScriptPlayer, _: &str, _: ScriptPlayer) {
+        unimplemented!("no special powers in this world")
+    }
+    fn object_is_discovered(&self, _: ObjectId, _: ScriptPlayer) -> bool {
+        unimplemented!("no shroud in this world")
+    }
+    fn object_sights(
+        &self,
+        _: ObjectId,
+        _: ScriptPlayer,
+        _: &zh_logic::scripts::script_condition_state::Sighting<'_>,
+    ) -> bool {
+        unimplemented!("no range search in this world")
+    }
     fn frame(&self) -> UnsignedInt {
         self.frame
     }
