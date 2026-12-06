@@ -8,6 +8,9 @@
 //! unknown token and a retail file has no such block, so loading a file without it
 //! gives the reference's behaviour.
 //!
+//! One function, [`xfer_extra`], writes and reads the block as the mode of its `Xfer`
+//! says, so each field has one line for both. The block is at version 1 (see `VERSION`).
+//!
 //! Test: `crates/zh_logic/tests/save_round_trip.rs`.
 
 use std::collections::BTreeMap;
@@ -42,18 +45,37 @@ pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
 /// saves are released.
 const VERSION: XferVersion = 1;
 
-/// Runs `act` on the module of class `T` of the object in `slot`, if it has one
-/// (a body module is the object's body slot).
+/// The modules of the object in `slot`, its body module last.
+fn modules_of(sim: &SimContext, slot: ObjectSlot) -> Vec<ModuleSlot> {
+    let Some(object) = sim.world.objects.get(slot) else {
+        return Vec::new();
+    };
+    let behaviors = object.behaviors.iter().map(|&(ms, _)| ms);
+    behaviors.chain(object.body_slot).collect()
+}
+
+/// The module of class `T` of the object in `slot`, if it has one, as the arena holds
+/// it. The save reads modules this way: it must leave the game as it is, and a dispatch
+/// would also run the module's deferred operations and sync its sidecar.
+fn module_in<T: 'static>(sim: &mut SimContext, slot: ObjectSlot) -> Option<&mut T> {
+    let modules = modules_of(sim, slot);
+    let arena = &mut sim.world.modules;
+    let found = modules.into_iter().find(|&ms| {
+        let module = arena.payload_mut(ms).and_then(|m| (**m).as_any_mut());
+        module.is_some_and(|m| m.is::<T>())
+    })?;
+    (**arena.payload_mut(found)?).as_any_mut()?.downcast_mut::<T>()
+}
+
+/// Runs `act` on the module of class `T` of the object in `slot`, if it has one, through
+/// a dispatch, as the load sets modules.
 fn with_module<T: 'static, R>(
     sim: &mut SimContext,
     slot: ObjectSlot,
     act: impl FnOnce(&mut T) -> R,
 ) -> Option<R> {
-    let object = sim.world.objects.get(slot)?;
-    let mut modules: Vec<ModuleSlot> = object.behaviors.iter().map(|&(ms, _)| ms).collect();
-    modules.extend(object.body_slot);
     let mut act = Some(act);
-    modules.iter().find_map(|&ms| {
+    modules_of(sim, slot).into_iter().find_map(|ms| {
         sim.dispatch_hook(Some("withModule"), ms, |module, _, _| {
             let found = module.as_any_mut()?.downcast_mut::<T>()?;
             act.take().map(|act| act(found))
@@ -248,22 +270,19 @@ impl ObjectExtra {
             altitude: object.thing.altitude_cache(),
             ..Self::default()
         };
-        let died = with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE);
-        extra.died = Bool::from(died == Some(true));
-        let mut bytes = XferSave::new();
-        if let Some(read) = with_module::<AiUpdate, _>(sim, slot, |ai| ai.xfer_hidden(&mut bytes)) {
-            read?;
+        let died = module_in::<InactiveBody>(sim, slot).is_some_and(|b| b.die_called != FALSE);
+        extra.died = Bool::from(died);
+        if let Some(ai) = module_in::<AiUpdate>(sim, slot) {
+            let mut bytes = XferSave::new();
+            ai.xfer_hidden(&mut bytes)?;
             extra.ai = Some(bytes.into_bytes());
         }
-        extra.horde = with_module::<HordeUpdate, _>(sim, slot, |h| {
-            (h.last_horde_refresh_frame, h.true_horde_member)
-        });
-        extra.shell = with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
-            (p.extra_bonus_flags, p.has_detonated)
-        });
-        extra.steering = with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
-            (s.current_turn_anim.as_i32(), s.next_transition_frame)
-        });
+        let horde = module_in::<HordeUpdate>(sim, slot);
+        extra.horde = horde.map(|h| (h.last_horde_refresh_frame, h.true_horde_member));
+        let shell = module_in::<DumbProjectileBehavior>(sim, slot);
+        extra.shell = shell.map(|p| (p.extra_bonus_flags, p.has_detonated));
+        let steering = module_in::<AnimationSteeringUpdate>(sim, slot);
+        extra.steering = steering.map(|s| (s.current_turn_anim.as_i32(), s.next_transition_frame));
         Ok(extra)
     }
 
