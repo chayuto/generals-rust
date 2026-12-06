@@ -2867,8 +2867,13 @@ impl AiUpdate {
     /// What the reference's saves leave out of this module and a game goes on to use:
     /// the port's extra block (`gamelogic::save_extra`) holds it, either direction.
     pub fn xfer_hidden(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferError> {
-        let mut version: XferVersion = 10;
-        xfer.xfer_version(&mut version, 10)?;
+        // Version 1 since the port's own save chunks were reset (owner decision 13 in
+        // `docs/OPEN_DECISIONS.md`); bump it only once saves are released.
+        let mut version: XferVersion = 1;
+        xfer.xfer_version(&mut version, 1)?;
+        if version != 1 {
+            return Err(XferError::InvalidData);
+        }
         // What `AIUpdateInterface::xfer` leaves out (the path timestamp and the blocked
         // state are commented out there) and the path's point-on-path cache.
         xfer.xfer_unsigned_int(&mut self.path_timestamp)?;
@@ -2879,7 +2884,7 @@ impl AiUpdate {
         let mut cache = Bool::from(self.path.is_some());
         xfer.xfer_bool(&mut cache)?;
         match (cache != FALSE, self.path.as_mut()) {
-            (true, Some(path)) => path.xfer_cache(xfer, version >= 9)?,
+            (true, Some(path)) => path.xfer_cache(xfer)?,
             (false, None) => {}
             _ => return Err(XferError::InvalidData),
         }
@@ -2890,128 +2895,110 @@ impl AiUpdate {
             (false, None) => {}
             _ => return Err(XferError::InvalidData),
         }
-        if version >= 4 {
-            self.machine.attacks.xfer_guard_hidden(xfer)?;
+        self.machine.attacks.xfer_guard_hidden(xfer)?;
+        let mut guard = Bool::from(self.machine.guard.machine.is_some());
+        xfer.xfer_bool(&mut guard)?;
+        match (guard != FALSE, self.machine.guard.machine.as_mut()) {
+            (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
         }
-        if version >= 3 {
-            let mut guard = Bool::from(self.machine.guard.machine.is_some());
-            xfer.xfer_bool(&mut guard)?;
-            match (guard != FALSE, self.machine.guard.machine.as_mut()) {
-                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
-                (false, None) => {}
-                _ => return Err(XferError::InvalidData),
+        xfer.xfer_real(&mut self.bump_speed_limit)?;
+        xfer.xfer_bool(&mut self.is_moving_flag)?;
+        xfer.xfer_bool(&mut self.retry_path)?;
+        xfer.xfer_int(&mut self.whole_position.0)?;
+        xfer.xfer_int(&mut self.whole_position.1)?;
+        xfer.xfer_bool(&mut self.allowed_to_chase)?;
+        // The source of a jet's last command and of a hacker's pending one.
+        match &mut self.derived {
+            DerivedAi::Jet(jet) => {
+                hack_internet_ai_update::xfer_command_hidden(&mut jet.most_recent_command, xfer)?;
             }
+            DerivedAi::HackInternet(hacker) => {
+                if let Some(pending) = hacker.pending.as_mut() {
+                    hack_internet_ai_update::xfer_command_hidden(pending, xfer)?;
+                }
+            }
+            _ => {}
         }
-        if version >= 2 {
-            xfer.xfer_real(&mut self.bump_speed_limit)?;
-            xfer.xfer_bool(&mut self.is_moving_flag)?;
-            xfer.xfer_bool(&mut self.retry_path)?;
-            xfer.xfer_int(&mut self.whole_position.0)?;
-            xfer.xfer_int(&mut self.whole_position.1)?;
-            xfer.xfer_bool(&mut self.allowed_to_chase)?;
-        }
-        if version >= 5 {
-            // The source of a jet's last command and of a hacker's pending one.
+        // The state machines of the turrets and of a dozer's actions, which a retail
+        // save leaves out (its version 1 holds a dozer's task and nothing of the
+        // machines); the plain build's save holds them already.
+        if cfg!(feature = "retail-xfer-save") {
+            for turret in self.turrets.iter_mut().flatten() {
+                turret.xfer_with_machine_version(xfer, 2)?;
+            }
             match &mut self.derived {
-                DerivedAi::Jet(jet) => {
-                    hack_internet_ai_update::xfer_command_hidden(&mut jet.most_recent_command, xfer)?;
-                }
-                DerivedAi::HackInternet(hacker) => {
-                    if let Some(pending) = hacker.pending.as_mut() {
-                        hack_internet_ai_update::xfer_command_hidden(pending, xfer)?;
-                    }
-                }
+                DerivedAi::Dozer(dozer) => dozer.brain.xfer_primary(xfer, 2)?,
+                DerivedAi::Worker(worker) => worker.brain.xfer_primary(xfer, 2)?,
                 _ => {}
             }
-            // The state machines of the turrets and of a dozer's actions, which a retail
-            // save leaves out (its version 1 holds a dozer's task and nothing of the
-            // machines); the plain build's save holds them already.
-            if cfg!(feature = "retail-xfer-save") {
-                for turret in self.turrets.iter_mut().flatten() {
-                    turret.xfer_with_machine_version(xfer, 2)?;
-                }
-                match &mut self.derived {
-                    DerivedAi::Dozer(dozer) => dozer.brain.xfer_primary(xfer, 2)?,
-                    DerivedAi::Worker(worker) => worker.brain.xfer_primary(xfer, 2)?,
-                    _ => {}
-                }
-            }
-            // The members of the retaliate and tunnel network guard machines that a
-            // load makes again.
-            let mut retaliate = Bool::from(self.machine.guard_retaliate.machine.is_some());
-            xfer.xfer_bool(&mut retaliate)?;
-            match (retaliate != FALSE, self.machine.guard_retaliate.machine.as_mut()) {
-                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
-                (false, None) => {}
-                _ => return Err(XferError::InvalidData),
-            }
-            let mut tn_guard = Bool::from(self.machine.tn_guard.machine.is_some());
-            xfer.xfer_bool(&mut tn_guard)?;
-            match (tn_guard != FALSE, self.machine.tn_guard.machine.as_mut()) {
-                (true, Some(machine)) => machine.xfer_hidden(xfer)?,
-                (false, None) => {}
-                _ => return Err(XferError::InvalidData),
-            }
         }
-        if version >= 6 {
-            // `m_guardMode`, which the guard state gives its machine when it is entered.
-            xfer.xfer_int(&mut self.guard_mode)?;
-            // `DozerPrimaryIdleState`'s members, which the machine's `xfer` writes only
-            // while it is the current state; `m_idlePlayerNumber` outlives the state.
-            let brain = match &mut self.derived {
-                DerivedAi::Dozer(dozer) => Some(&mut dozer.brain),
-                DerivedAi::Worker(worker) => Some(&mut worker.brain),
-                _ => None,
-            };
-            if let Some(brain) = brain {
-                xfer.xfer_unsigned_int(&mut brain.idle.idle_too_long_timestamp)?;
-                xfer.xfer_int(&mut brain.idle.idle_player_number)?;
-                xfer.xfer_bool(&mut brain.idle.is_marked_as_idle)?;
-            }
+        // The members of the retaliate and tunnel network guard machines that a
+        // load makes again.
+        let mut retaliate = Bool::from(self.machine.guard_retaliate.machine.is_some());
+        xfer.xfer_bool(&mut retaliate)?;
+        match (retaliate != FALSE, self.machine.guard_retaliate.machine.as_mut()) {
+            (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
         }
-        if version >= 7 {
-            // `AIAttackMoveToState::m_commandSrc`, the source it gives back after an
-            // auto-acquired attack; its `xfer` leaves it out.
-            let state = &mut self.machine.moves.attack_move;
-            let mut source = state.command_source as Int;
-            xfer.xfer_int(&mut source)?;
-            state.command_source = match source {
-                0 => CommandSourceType::FromPlayer,
-                1 => CommandSourceType::FromScript,
-                2 => CommandSourceType::FromAi,
-                3 => CommandSourceType::FromDozer,
-                4 => CommandSourceType::DefaultSwitchWeapon,
-                _ => return Err(XferError::InvalidData),
-            };
+        let mut tn_guard = Bool::from(self.machine.tn_guard.machine.is_some());
+        xfer.xfer_bool(&mut tn_guard)?;
+        match (tn_guard != FALSE, self.machine.tn_guard.machine.as_mut()) {
+            (true, Some(machine)) => machine.xfer_hidden(xfer)?,
+            (false, None) => {}
+            _ => return Err(XferError::InvalidData),
         }
-        if version >= 8 {
-            // A jet's pause before takeoff is an `AIFaceState` whose `xfer` it does not
-            // call, so `m_canTurnInPlace` is lost and a loaded jet drove at the runway's
-            // end instead of turning to it. Its timer and afterburner flags, which only
-            // the retail layout saves (the port runs the retail update), and the circling
-            // state's airfield check.
-            let states = &mut self.machine.jet_states;
-            xfer.xfer_bool(&mut states.face_turns)?;
-            xfer.xfer_bool(&mut states.reset_timer)?;
-            xfer.xfer_bool(&mut states.afterburners)?;
-            xfer.xfer_int(&mut states.check_airfield)?;
+        // `m_guardMode`, which the guard state gives its machine when it is entered.
+        xfer.xfer_int(&mut self.guard_mode)?;
+        // `DozerPrimaryIdleState`'s members, which the machine's `xfer` writes only
+        // while it is the current state; `m_idlePlayerNumber` outlives the state.
+        let brain = match &mut self.derived {
+            DerivedAi::Dozer(dozer) => Some(&mut dozer.brain),
+            DerivedAi::Worker(worker) => Some(&mut worker.brain),
+            _ => None,
+        };
+        if let Some(brain) = brain {
+            xfer.xfer_unsigned_int(&mut brain.idle.idle_too_long_timestamp)?;
+            xfer.xfer_int(&mut brain.idle.idle_player_number)?;
+            xfer.xfer_bool(&mut brain.idle.is_marked_as_idle)?;
         }
-        if version >= 9 {
-            // `JetTakeoffOrLandingState::m_maxLift`, which its `xfer` (the base
-            // `AIFollowPathState`'s) leaves out: a jet loaded on the runway took off
-            // with no lift.
-            let states = &mut self.machine.jet_states;
-            xfer.xfer_real(&mut states.max_lift[0])?;
-            xfer.xfer_real(&mut states.max_lift[1])?;
-            self.machine.attacks.xfer_initial_approach_hidden(xfer)?;
-            if let DerivedAi::DeliverPayload(payload) = &mut self.derived {
-                payload.xfer_hidden(xfer)?;
-            }
+        // `AIAttackMoveToState::m_commandSrc`, the source it gives back after an
+        // auto-acquired attack; its `xfer` leaves it out.
+        let state = &mut self.machine.moves.attack_move;
+        let mut source = state.command_source as Int;
+        xfer.xfer_int(&mut source)?;
+        state.command_source = match source {
+            0 => CommandSourceType::FromPlayer,
+            1 => CommandSourceType::FromScript,
+            2 => CommandSourceType::FromAi,
+            3 => CommandSourceType::FromDozer,
+            4 => CommandSourceType::DefaultSwitchWeapon,
+            _ => return Err(XferError::InvalidData),
+        };
+        // A jet's pause before takeoff is an `AIFaceState` whose `xfer` it does not
+        // call, so `m_canTurnInPlace` is lost and a loaded jet drove at the runway's
+        // end instead of turning to it. Its timer and afterburner flags, which only
+        // the retail layout saves (the port runs the retail update), and the circling
+        // state's airfield check.
+        let states = &mut self.machine.jet_states;
+        xfer.xfer_bool(&mut states.face_turns)?;
+        xfer.xfer_bool(&mut states.reset_timer)?;
+        xfer.xfer_bool(&mut states.afterburners)?;
+        xfer.xfer_int(&mut states.check_airfield)?;
+        // `JetTakeoffOrLandingState::m_maxLift`, which its `xfer` (the base
+        // `AIFollowPathState`'s) leaves out: a jet loaded on the runway took off
+        // with no lift.
+        let states = &mut self.machine.jet_states;
+        xfer.xfer_real(&mut states.max_lift[0])?;
+        xfer.xfer_real(&mut states.max_lift[1])?;
+        self.machine.attacks.xfer_initial_approach_hidden(xfer)?;
+        if let DerivedAi::DeliverPayload(payload) = &mut self.derived {
+            payload.xfer_hidden(xfer)?;
         }
-        if version >= 10 {
-            // The movement state objects, current or not (`MoveStates::xfer_hidden`).
-            self.machine.moves.xfer_hidden(xfer)?;
-        }
+        // The movement state objects, current or not (`MoveStates::xfer_hidden`).
+        self.machine.moves.xfer_hidden(xfer)?;
         Ok(())
     }
 }
