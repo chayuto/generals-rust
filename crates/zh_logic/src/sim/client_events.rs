@@ -8,6 +8,8 @@
 //! (`Logic::drain_client_events` in `zh_app`), and then resets its cursors.
 //!
 //! The logic's own step never calls this: the golden suites read these logs after many frames.
+//! The headless drivers, which read none of them, drain them after every frame: `zh-sim`
+//! and the whole-game tests (`golden_game_crc_long.rs`).
 //! A log that feeds the CRC, the save or another frame (`sell_list`, `attack_priorities`,
 //! `completed_upgrades`, `pending_*`, `teams_entered_exited`, `objects_to_destroy`, ...) is not
 //! listed here and must never be added. `tests/client_events_drain.rs` holds that line.

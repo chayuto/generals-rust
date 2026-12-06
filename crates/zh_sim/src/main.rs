@@ -250,6 +250,9 @@ fn play(args: &Args) -> Result<Outcome, String> {
                 .step()
                 .map_err(|e| format!("frame {frame}: {e:?}"))?,
         };
+        // No client reads the event logs here: empty them each frame, so that they do
+        // not grow for the whole game (the 2026-12-06 review, finding 5).
+        session.state.sim.world.drain_client_events();
         let new = unported.report(&format!("frame {frame}"), &session.unported());
         reached |= new;
         // A checkpoint of the frame that first reached unported code is already

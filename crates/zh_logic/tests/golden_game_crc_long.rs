@@ -392,6 +392,9 @@ fn play(
                 }
             });
         }));
+        // Nothing here reads the client event logs: empty them each frame, as `zh-sim`
+        // does, so that a long game does not carry them all (review finding 5).
+        session.state.sim.world.drain_client_events();
         if stepped.is_err() {
             stopped = Some(format!("panic in frame {before_frame}"));
         }
