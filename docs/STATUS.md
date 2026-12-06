@@ -4,7 +4,7 @@ Last updated 2026-12-06. This page is the starting point for whoever picks the w
 covers what works on `main`, how that is checked, and what is left. Update it with each push
 that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 [progress_history.csv](progress_history.csv). The open tasks are also GitHub issues, labelled
-`status:remaining`.
+`status:remaining` (#102 to #109).
 
 ## What works
 
@@ -82,12 +82,14 @@ found so far, as hints for the next save that fails:
 
 ## What is left, in order of value
 
-1. **Saves on the rest of the generated games.** This is the last open Stage 1 condition.
-   Untried are mostly two-player games of 18,000 frames and longer, and 3- and 4-player games
-   of 27,000 frames and longer.
-2. **A third seed of generated games,** and more scripted human-order games, to find
+Each item is a GitHub issue labelled `status:remaining`.
+
+1. **Saves on the rest of the generated games** (#102). This is the last open Stage 1
+   condition. Untried are mostly two-player games of 18,000 frames and longer, and 3- and
+   4-player games of 27,000 frames and longer.
+2. **A third seed of generated games,** and more scripted human-order games (#103), to find
    divergences the first 300 don't reach. Seed 2 found one bug in 100 games.
-3. **Renderer gaps.**
+3. **Renderer gaps** (#107).
    - Bridges are not drawn. No corpus map has a bridge, so a reference recording on a bridge
      map is needed first.
    - Battle views are not compared.
@@ -97,9 +99,14 @@ found so far, as hints for the next save that fails:
      - terrain atlas mips;
      - the brightness of crates and buildings;
      - the map's `map.ini` water values in `zh_app`.
-4. **LAN between two real machines.** This needs a second Mac.
-5. **Windows and Linux client builds.** These are a planned extension, by owner decision. The
-   simulation already builds and tests on all three platforms in CI.
+4. **Campaign games against the reference** (#104). The 12 campaign-only game-state markers
+   wait for a check that reaches them.
+5. **The AI stand-in random draws** (#105, `OPEN_DECISIONS.md` item 3). Replace them, or prove
+   them identical.
+6. **LAN between two real machines** (#108). This needs a second Mac.
+7. **Windows and Linux client builds** (#109). These are a planned extension, by owner
+   decision. The simulation already builds and tests on all three platforms in CI.
+8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 
 ## Rules learned the hard way
 
