@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{Bool, FALSE, TRUE};
-use zh_common::types::{Int, ObjectId, UnsignedInt, UnsignedShort, XferVersion};
+use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 
 use crate::ai::ai_group::{AiGroup, AiGroups};
@@ -31,7 +31,7 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MOD
 use crate::player::team::TeamFactory;
 use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
-use crate::sim::{ObjectRecord, SimApi, SimContext, SimView};
+use crate::sim::{SimApi, SimContext, SimView};
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";
@@ -207,6 +207,128 @@ fn restore_production_conditions(
     Ok(())
 }
 
+/// What the block keeps of each object. Per object its id, then: the partition cell it was
+/// last filed in; the drawable's model condition, which the objects here keep for
+/// themselves; its angle, which its matrix gives only to the last bit; its cached heights
+/// above the terrain and above the terrain or water and which are valid
+/// (`Thing::m_cacheFlags`; a valid one outlives a change of the ground); and whether it is
+/// debris that has died already. Then, each after a flag that says whether the object has
+/// that module, what these modules' `xfer` leaves out:
+/// - `AiUpdate`: the hidden members (`AiUpdate::xfer_hidden`), as the size and the bytes.
+/// - `HordeUpdate`: `m_lastHordeRefreshFrame` and `m_trueHordeMember` (a loaded unit
+///   counted its horde again on its next update, and a true member's neighbours lost the
+///   rub-off).
+/// - `DumbProjectileBehavior`: `m_extraBonusFlags` and `m_hasDetonated` (a shell in
+///   flight when the game was saved hit with its launcher's bonuses lost).
+/// - `AnimationSteeringUpdate`: `m_currentTurnAnim` (-1 for none) and
+///   `m_nextTransitionFrame` (a vehicle loaded in a turn started the turn's animation
+///   again and held two turn states in its model condition).
+#[derive(Default)]
+struct ObjectExtra {
+    cell: Int,
+    model_condition: ModelConditionFlags,
+    angle: Real,
+    altitude: (Int, Real, Real),
+    /// `InactiveBody::m_dieCalled`, which has no `xfer`.
+    died: Bool,
+    ai: Option<Vec<u8>>,
+    horde: Option<(UnsignedInt, Bool)>,
+    shell: Option<(UnsignedInt, Bool)>,
+    steering: Option<(Int, UnsignedInt)>,
+}
+
+impl ObjectExtra {
+    fn read(sim: &mut SimContext, slot: ObjectSlot, id: ObjectId) -> Result<Self, XferError> {
+        let object = sim.world.objects.get(slot).ok_or(XferError::InvalidData)?;
+        let cell = sim.world.partition.object_center_cell(id);
+        let mut extra = Self {
+            cell: cell.map_or(-1, |c| c as Int),
+            model_condition: object.model_condition.clone(),
+            angle: object.thing.get_orientation(),
+            altitude: object.thing.altitude_cache(),
+            ..Self::default()
+        };
+        let died = with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE);
+        extra.died = Bool::from(died == Some(true));
+        let mut bytes = XferSave::new();
+        if let Some(read) = with_module::<AiUpdate, _>(sim, slot, |ai| ai.xfer_hidden(&mut bytes)) {
+            read?;
+            extra.ai = Some(bytes.into_bytes());
+        }
+        extra.horde = with_module::<HordeUpdate, _>(sim, slot, |h| {
+            (h.last_horde_refresh_frame, h.true_horde_member)
+        });
+        extra.shell = with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
+            (p.extra_bonus_flags, p.has_detonated)
+        });
+        extra.steering = with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
+            (s.current_turn_anim.as_i32(), s.next_transition_frame)
+        });
+        Ok(extra)
+    }
+
+    fn xfer(&mut self, x: &mut dyn Xfer) -> Result<(), XferError> {
+        x.xfer_int(&mut self.cell)?;
+        self.model_condition.xfer_named(x, &MODEL_CONDITION_NAMES)?;
+        x.xfer_real(&mut self.angle)?;
+        let (flags, terrain, water) = &mut self.altitude;
+        x.xfer_int(flags)?;
+        x.xfer_real(terrain)?;
+        x.xfer_real(water)?;
+        x.xfer_bool(&mut self.died)?;
+        xfer_option(x, &mut self.ai, xfer_blob)?;
+        xfer_option(x, &mut self.horde, |x, (frame, member)| {
+            x.xfer_unsigned_int(frame)?;
+            x.xfer_bool(member)
+        })?;
+        xfer_option(x, &mut self.shell, |x, (flags, detonated)| {
+            x.xfer_unsigned_int(flags)?;
+            x.xfer_bool(detonated)
+        })?;
+        xfer_option(x, &mut self.steering, |x, (turn, frame)| {
+            x.xfer_int(turn)?;
+            x.xfer_unsigned_int(frame)
+        })
+    }
+
+    fn apply(self, sim: &mut SimContext, id: ObjectId) -> Result<(), XferError> {
+        let cell = usize::try_from(self.cell).ok();
+        sim.world.partition.set_object_center_cell(id, cell);
+        let Some(slot) = sim.world.objects.slot_by_id(id) else {
+            return Ok(());
+        };
+        if let Some(object) = sim.world.objects.get_mut(slot) {
+            object.model_condition = self.model_condition;
+            object.thing.restore_cached_angle(self.angle);
+            object.thing.restore_altitude_cache(self.altitude);
+        }
+        if self.died != FALSE {
+            with_module::<InactiveBody, _>(sim, slot, |b| b.die_called = TRUE);
+        }
+        if let Some(bytes) = self.ai {
+            let mut inner = XferLoad::new(&bytes);
+            with_module::<AiUpdate, _>(sim, slot, |ai| ai.xfer_hidden(&mut inner)).transpose()?;
+        }
+        if let Some(state) = self.horde {
+            with_module::<HordeUpdate, _>(sim, slot, |h| {
+                (h.last_horde_refresh_frame, h.true_horde_member) = state;
+            });
+        }
+        if let Some(state) = self.shell {
+            with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
+                (p.extra_bonus_flags, p.has_detonated) = state;
+            });
+        }
+        if let Some((turn, frame)) = self.steering {
+            with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
+                s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
+                s.next_transition_frame = frame;
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Writes or reads the block, as the mode of `x` says. Saving, `team_extra` is what
 /// [`TeamExtra::of`] took of `teams`. Loading, it is `TeamExtra::default()`, and the
 /// call comes once every other block is loaded and the objects are post processed.
@@ -267,67 +389,24 @@ pub fn xfer_extra(
         }
     }
 
-    // The cell each object was last filed in.
-    xfer_objects(
-        sim,
-        x,
-        |sim, _, id| Ok(Some(sim.world.partition.object_center_cell(id).map_or(-1, |c| c as Int))),
-        |x, cell| x.xfer_int(cell),
-        |sim, id, cell| {
-            sim.world.partition.set_object_center_cell(id, usize::try_from(cell).ok());
-            Ok(())
-        },
-    )?;
-
-    // The drawable's model condition, which the objects here keep for themselves.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            let object = sim.world.objects.get(slot).ok_or(XferError::InvalidData)?;
-            Ok(Some(object.model_condition.clone()))
-        },
-        |x, flags: &mut ModelConditionFlags| flags.xfer_named(x, &MODEL_CONDITION_NAMES),
-        |sim, id, flags| {
-            if let Some(object) = object_mut(sim, id) {
-                object.model_condition = flags;
-            }
-            Ok(())
-        },
-    )?;
-
-    // Debris that has died already (`InactiveBody::m_dieCalled` has no `xfer`).
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            let died = with_module::<InactiveBody, _>(sim, slot, |b| b.die_called != FALSE);
-            Ok((died == Some(true)).then_some(()))
-        },
-        |_, ()| Ok(()),
-        |sim, id, ()| {
-            with_module_of::<InactiveBody, _>(sim, id, |b| b.die_called = TRUE);
-            Ok(())
-        },
-    )?;
-
-    // The hidden members of each AI module (`AiUpdate::xfer_hidden`): the size, then the
-    // bytes.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            let mut bytes = XferSave::new();
-            let found = with_module::<AiUpdate, _>(sim, slot, |ai| ai.xfer_hidden(&mut bytes));
-            found.transpose().map(|found| found.map(|()| bytes.into_bytes()))
-        },
-        xfer_blob,
-        |sim, id, bytes| {
-            let mut inner = XferLoad::new(&bytes);
-            let found = with_module_of::<AiUpdate, _>(sim, id, |ai| ai.xfer_hidden(&mut inner));
-            found.transpose().map(|_| ())
-        },
-    )?;
+    // What the block keeps of each object (`ObjectExtra`).
+    let mut objects = Vec::new();
+    if !loading {
+        let slots: Vec<_> = sim.world.objects.world_iter().collect();
+        for slot in slots {
+            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
+            objects.push((id, ObjectExtra::read(sim, slot, id)?));
+        }
+    }
+    xfer_list(x, &mut objects, |x, (id, object)| {
+        x.xfer_object_id(id)?;
+        object.xfer(x)
+    })?;
+    if loading {
+        for (id, object) in objects {
+            object.apply(sim, id)?;
+        }
+    }
 
     // The update heap's array: per module its object and its place in the object's list.
     let mut order = if loading { Vec::new() } else { update_order(sim) };
@@ -399,23 +478,6 @@ pub fn xfer_extra(
         return Err(XferError::InvalidData);
     }
 
-    // Each object's angle, which its matrix gives only to the last bit.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            let object = sim.world.objects.get(slot);
-            Ok(Some(object.map_or(0.0, |o| o.thing.get_orientation())))
-        },
-        |x, angle| x.xfer_real(angle),
-        |sim, id, angle| {
-            if let Some(object) = object_mut(sim, id) {
-                object.thing.restore_cached_angle(angle);
-            }
-            Ok(())
-        },
-    )?;
-
     // The next team and team prototype ids. `TeamFactory::loadPostProcess` sets them one
     // past the highest in use, which is lower than they were when the newest were gone.
     let TeamExtra { counters: (mut team, mut prototype), mut production } = team_extra;
@@ -450,29 +512,6 @@ pub fn xfer_extra(
         restore_production_conditions(sim, scripts, teams, production)?;
     }
 
-    // Each object's cached heights above the terrain and above the terrain or water and
-    // which are valid (`Thing::m_cacheFlags`); a valid one outlives a change of the
-    // ground.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            let object = sim.world.objects.get(slot);
-            Ok(Some(object.map_or((0, 0.0, 0.0), |o| o.thing.altitude_cache())))
-        },
-        |x, (flags, terrain, water)| {
-            x.xfer_int(flags)?;
-            x.xfer_real(terrain)?;
-            x.xfer_real(water)
-        },
-        |sim, id, cache| {
-            if let Some(object) = object_mut(sim, id) {
-                object.thing.restore_altitude_cache(cache);
-            }
-            Ok(())
-        },
-    )?;
-
     // The sequential scripts queued behind each chain's head, which
     // `ScriptEngine::xfer` leaves out (a team's looping script queues itself again
     // there, and a load without it ends the loop).
@@ -480,29 +519,6 @@ pub fn xfer_extra(
     let done = scripts.engine.xfer_sequential_tails(&mut chains, x);
     scripts.engine.sequential = chains;
     done?;
-
-    // `HordeUpdate::m_lastHordeRefreshFrame` and `m_trueHordeMember`, which its `xfer`
-    // leaves out: a loaded unit counted its horde again on its next update, and a true
-    // member's neighbours lost the rub-off.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            Ok(with_module::<HordeUpdate, _>(sim, slot, |h| {
-                (h.last_horde_refresh_frame, h.true_horde_member)
-            }))
-        },
-        |x, (frame, member)| {
-            x.xfer_unsigned_int(frame)?;
-            x.xfer_bool(member)
-        },
-        |sim, id, (frame, member)| {
-            with_module_of::<HordeUpdate, _>(sim, id, |h| {
-                (h.last_horde_refresh_frame, h.true_horde_member) = (frame, member);
-            });
-            Ok(())
-        },
-    )?;
 
     // The integer of each script condition's parameter, where conditions keep the next
     // frame worth asking (a loaded AI fired its superweapon late).
@@ -512,57 +528,10 @@ pub fn xfer_extra(
         return Err(XferError::InvalidData);
     }
 
-    // `DumbProjectileBehavior::m_extraBonusFlags` and `m_hasDetonated`, which its `xfer`
-    // leaves out: a shell in flight when the game was saved hit with its launcher's
-    // bonuses lost (a horde's or a veteran's shell did plain damage).
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            Ok(with_module::<DumbProjectileBehavior, _>(sim, slot, |p| {
-                (p.extra_bonus_flags, p.has_detonated)
-            }))
-        },
-        |x, (flags, detonated)| {
-            x.xfer_unsigned_int(flags)?;
-            x.xfer_bool(detonated)
-        },
-        |sim, id, (flags, detonated)| {
-            with_module_of::<DumbProjectileBehavior, _>(sim, id, |p| {
-                (p.extra_bonus_flags, p.has_detonated) = (flags, detonated);
-            });
-            Ok(())
-        },
-    )?;
     // `GameLogic::m_frameObjectsChangedTriggerAreas`, which `GameLogic::xfer` leaves out
     // (a guard in an area scans for enemies only while objects have changed areas
     // lately, so a loaded guard scanned where the saved one did not).
     x.xfer_unsigned_int(&mut sim.world.trigger_areas_changed_frame)?;
-
-    // `AnimationSteeringUpdate::m_currentTurnAnim` (-1 for none) and
-    // `m_nextTransitionFrame`, which its `xfer` leaves out: a vehicle loaded in a turn
-    // started the turn's animation again and held two turn states in its model
-    // condition.
-    xfer_objects(
-        sim,
-        x,
-        |sim, slot, _| {
-            Ok(with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
-                (s.current_turn_anim.as_i32(), s.next_transition_frame)
-            }))
-        },
-        |x, (turn, frame)| {
-            x.xfer_int(turn)?;
-            x.xfer_unsigned_int(frame)
-        },
-        |sim, id, (turn, frame)| {
-            with_module_of::<AnimationSteeringUpdate, _>(sim, id, |s| {
-                s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
-                s.next_transition_frame = frame;
-            });
-            Ok(())
-        },
-    )?;
 
     // Each player's power, which `Energy::xfer` leaves out.
     xfer_energy(sim, x)?;
@@ -602,6 +571,21 @@ fn xfer_list<T: Default>(
     Ok(())
 }
 
+/// A flag that says whether `value` is there, then what `each` transfers of it.
+fn xfer_option<T: Default>(
+    x: &mut dyn Xfer,
+    value: &mut Option<T>,
+    each: impl FnOnce(&mut dyn Xfer, &mut T) -> Result<(), XferError>,
+) -> Result<(), XferError> {
+    let mut present = Bool::from(value.is_some());
+    x.xfer_bool(&mut present)?;
+    if present == FALSE {
+        *value = None;
+        return Ok(());
+    }
+    each(x, value.get_or_insert_with(T::default))
+}
+
 /// The size, then the bytes.
 fn xfer_blob(x: &mut dyn Xfer, bytes: &mut Vec<u8>) -> Result<(), XferError> {
     let mut size = bytes.len() as UnsignedInt;
@@ -610,55 +594,6 @@ fn xfer_blob(x: &mut dyn Xfer, bytes: &mut Vec<u8>) -> Result<(), XferError> {
         *bytes = vec![0; size as usize];
     }
     x.xfer_user(bytes)
-}
-
-/// A list of objects: the count, then per object its id and what `each` transfers.
-/// Saving, it holds each object of the world for which `read` gives something; loading,
-/// `apply` gets each entry once all are read.
-fn xfer_objects<T: Default>(
-    sim: &mut SimContext,
-    x: &mut dyn Xfer,
-    mut read: impl FnMut(&mut SimContext, ObjectSlot, ObjectId) -> Result<Option<T>, XferError>,
-    mut each: impl FnMut(&mut dyn Xfer, &mut T) -> Result<(), XferError>,
-    mut apply: impl FnMut(&mut SimContext, ObjectId, T) -> Result<(), XferError>,
-) -> Result<(), XferError> {
-    let loading = x.mode() == XferMode::Load;
-    let mut entries = Vec::new();
-    if !loading {
-        let slots: Vec<_> = sim.world.objects.world_iter().collect();
-        for slot in slots {
-            let id = sim.world.objects.id_of(slot).ok_or(XferError::InvalidData)?;
-            if let Some(value) = read(sim, slot, id)? {
-                entries.push((id, value));
-            }
-        }
-    }
-    xfer_list(x, &mut entries, |x, (id, value)| {
-        x.xfer_object_id(id)?;
-        each(x, value)
-    })?;
-    if loading {
-        for (id, value) in entries {
-            apply(sim, id, value)?;
-        }
-    }
-    Ok(())
-}
-
-/// The object `id` names, if it is there.
-fn object_mut(sim: &mut SimContext, id: ObjectId) -> Option<&mut ObjectRecord> {
-    let slot = sim.world.objects.slot_by_id(id)?;
-    sim.world.objects.get_mut(slot)
-}
-
-/// [`with_module`] on the object `id` names, if it is there.
-fn with_module_of<T: 'static, R>(
-    sim: &mut SimContext,
-    id: ObjectId,
-    act: impl FnOnce(&mut T) -> R,
-) -> Option<R> {
-    let slot = sim.world.objects.slot_by_id(id)?;
-    with_module(sim, slot, act)
 }
 
 /// Puts back the update heap's array that [`update_order`] gave. The heap stands when
