@@ -262,14 +262,20 @@ impl SimWorld {
     #[track_caller]
     pub fn team_member_list(&self, team: &TeamId) -> Option<&Vec<ObjectSlot>> {
         let list = self.team_members.get(team)?;
+        // Every team's members, once per despawn: a member goes stale only when its object
+        // is despawned, so between despawns there is nothing new to find.
         #[cfg(debug_assertions)]
-        for &slot in list {
-            self.team_member_generations.assert_current(
-                (*team, slot),
-                &self.objects,
-                slot,
-                "team_members",
-            );
+        if self.team_member_generations.needs_check(&self.objects) {
+            for (team, members) in &self.team_members {
+                for &slot in members {
+                    self.team_member_generations.assert_current(
+                        (*team, slot),
+                        &self.objects,
+                        slot,
+                        "team_members",
+                    );
+                }
+            }
         }
         Some(list)
     }

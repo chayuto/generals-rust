@@ -90,6 +90,10 @@ impl HeldGeneration {
 pub struct HeldGenerations<K> {
     #[cfg(debug_assertions)]
     map: BTreeMap<K, u32>,
+    /// Debug builds: the arena's despawn count when every kept slot was last checked
+    /// ([`HeldGenerations::needs_check`]).
+    #[cfg(debug_assertions)]
+    checked_at: std::cell::Cell<Option<u64>>,
     #[cfg(not(debug_assertions))]
     _key: std::marker::PhantomData<K>,
 }
@@ -99,6 +103,8 @@ impl<K> Default for HeldGenerations<K> {
         Self {
             #[cfg(debug_assertions)]
             map: BTreeMap::new(),
+            #[cfg(debug_assertions)]
+            checked_at: std::cell::Cell::new(None),
             #[cfg(not(debug_assertions))]
             _key: std::marker::PhantomData,
         }
@@ -143,6 +149,20 @@ impl<K: Ord + Copy + std::fmt::Debug> HeldGenerations<K> {
         {
             let _ = drop;
         }
+    }
+
+    /// Debug builds: whether the kept slots need checking, that is whether `arena` despawned
+    /// anything since the last check. A kept slot goes stale only through a despawn, so
+    /// checking each use is wasted work in between; on a large team it made debug tests
+    /// quadratic. Marks the check as done.
+    #[cfg(debug_assertions)]
+    pub fn needs_check<T>(&self, arena: &ObjectArena<T>) -> bool {
+        let now = arena.despawn_count();
+        if self.checked_at.get() == Some(now) {
+            return false;
+        }
+        self.checked_at.set(Some(now));
+        true
     }
 
     /// Debug builds: panics unless `slot`, kept under `key`, still has the generation stored
@@ -774,6 +794,10 @@ pub struct ObjectArena<T> {
     world_head: Option<ObjectSlot>,
     world_tail: Option<ObjectSlot>,
     active_count: usize,
+    /// Debug builds: how many objects were despawned so far. A kept slot can only go stale
+    /// after a despawn, so a check of kept slots can skip the work while this is unchanged.
+    #[cfg(debug_assertions)]
+    despawns: u64,
 }
 
 impl<T> Default for ObjectArena<T> {
@@ -791,7 +815,15 @@ impl<T> ObjectArena<T> {
             world_head: None,
             world_tail: None,
             active_count: 0,
+            #[cfg(debug_assertions)]
+            despawns: 0,
         }
+    }
+
+    /// Debug builds: the number of despawns so far (see the field).
+    #[cfg(debug_assertions)]
+    pub fn despawn_count(&self) -> u64 {
+        self.despawns
     }
 
     #[inline]
@@ -994,6 +1026,10 @@ impl<T> ObjectArena<T> {
         self.nodes[idx].alive = false;
         self.nodes[idx].generation = self.nodes[idx].generation.wrapping_add(1);
         self.free_list.push(slot.0);
+        #[cfg(debug_assertions)]
+        {
+            self.despawns += 1;
+        }
         self.active_count -= 1;
         self.nodes[idx].data.take()
     }
