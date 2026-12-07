@@ -77,7 +77,7 @@ object's AI (`SimApi::ai_follow_waypoint_path`, `ai_set_path_extra_distance`) an
 pathfind layer closes and its object is destroyed, which takes the towers). Its particles,
 sounds, water velocity and shore effects are said to `ClientSink::on_wave_guide` and not
 drawn; the saved particle system ids of the wave front are 0. Unit tests:
-`crates/zh_logic/tests/wave_guide_sim.rs`. What remains in the `state` list is script
+`crates/zh_logic/tests/updates/wave_guide_sim.rs`. What remains in the `state` list is script
 seams, saved-game parts and descriptions, ranked above.
 
 Team create actions at game start (`TeamExecutesActionsOnCreate`, `MD_GLA05`) are

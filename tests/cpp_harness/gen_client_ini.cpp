@@ -6,7 +6,7 @@
 //   argv[1]: digest JSON. ZH_DIR: game directory (default $HOME/Games/generalszh).
 //   ORACLE_DUMP: optional file for the lines (do not commit).
 // Build: python3 scripts/build_oracle.py tests/cpp_harness/gen_client_ini.cpp -o <bin>
-// The line format is mirrored by crates/zh_logic/tests/golden_client_ini.rs.
+// The line format is mirrored by crates/zh_logic/tests/data/golden_client_ini.rs.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>

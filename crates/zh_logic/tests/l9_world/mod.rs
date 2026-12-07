@@ -100,8 +100,7 @@ impl AiUpdateFacet for Ai {
     }
 }
 
-#[path = "../support/resident_ai.rs"]
-mod resident_ai;
+use crate::resident_ai;
 
 impl resident_ai::TestAi for Ai {
     fn object_created(sim: &mut dyn SimApi, ctx: ModuleContext) {

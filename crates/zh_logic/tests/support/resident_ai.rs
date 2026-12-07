@@ -9,7 +9,9 @@
 //! A resident module gets `onObjectCreated` as [`AiCall::ObjectCreated`], not
 //! through `BehaviorModule::on_object_created`.
 //!
-//! Include it with `#[path = "support/resident_ai.rs"] mod resident_ai;`.
+//! A grouped test binary declares it once in its `main.rs`
+//! (`#[path = "../support/resident_ai.rs"] mod resident_ai;`) and a suite reaches it with
+//! `use crate::resident_ai;`.
 
 #![allow(dead_code)]
 

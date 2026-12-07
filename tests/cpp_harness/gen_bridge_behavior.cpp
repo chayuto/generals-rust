@@ -2,7 +2,7 @@
 // reference modules, `addLandmarkBridgeToLogic`, `updateBridgeDamageStates` and the
 // pathfind layer, under scripted damage, healing, scaffolding and death.
 //
-// The Rust side is `crates/zh_logic/tests/golden_bridge_behavior.rs`: it builds the
+// The Rust side is `crates/zh_logic/tests/updates/golden_bridge_behavior.rs`: it builds the
 // same world from the `ini` string in the output and replays the `case` and `op`
 // rows, comparing every `at` row. One row per line, floats as bits.
 //

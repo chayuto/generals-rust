@@ -3,7 +3,7 @@
 // (upgrades, AI player, resource gathering, tunnel tracker, squads, relation maps,
 // score keeper), over varied player states on the unmodified reference. Each vector
 // is the state, the save bytes, the CRC, and the save bytes again after loading
-// them into a cleared player (crates/zh_logic/tests/golden_player_xfer.rs).
+// them into a cleared player (crates/zh_logic/tests/world/golden_player_xfer.rs).
 //
 //   python3 scripts/build_oracle.py tests/cpp_harness/gen_player_xfer.cpp -o /tmp/gen
 //   (also with --opt O0 and with --opt O2 --sanitize)

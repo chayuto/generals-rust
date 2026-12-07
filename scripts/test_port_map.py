@@ -88,6 +88,14 @@ def create_fixture_repo(root: Path) -> None:
     (root / "crates/zh_common/tests/golden_pkt002.rs").write_text(
         '#[test]\n#[ignore = "pending"]\nfn wip() {}\n', encoding="utf-8"
     )
+    # A suite inside a grouped test binary (`tests/<group>/main.rs` + one module each).
+    (root / "crates/zh_common/tests/grouped").mkdir(parents=True, exist_ok=True)
+    (root / "crates/zh_common/tests/grouped/main.rs").write_text(
+        "mod golden_pkt003;\n", encoding="utf-8"
+    )
+    (root / "crates/zh_common/tests/grouped/golden_pkt003.rs").write_text(
+        "#[test]\nfn pass() {}\n", encoding="utf-8"
+    )
 
 
 class PortMapTests(unittest.TestCase):
@@ -114,6 +122,7 @@ class PortMapTests(unittest.TestCase):
             self.assertIn("| `docs/golden_vectors/PKT-999.json` | 777 | yes |", first)
             self.assertIn("| `zh_common` | `crates/zh_common/tests/golden_pkt001.rs` | `active` |", first)
             self.assertIn("| `zh_common` | `crates/zh_common/tests/golden_pkt002.rs` | `seeded (ignored)` |", first)
+            self.assertIn("| `zh_common` | `crates/zh_common/tests/grouped/golden_pkt003.rs` | `active` |", first)
 
             # Write and check pass
             self.assertEqual(port_map.main(["--root", str(root), "--write"]), 0)

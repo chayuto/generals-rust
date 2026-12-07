@@ -1,5 +1,5 @@
 // Golden vectors for PlayerList / Team / TeamPrototype / TeamFactory at game start
-// (crates/zh_logic/tests/golden_players_teams.rs), over the unmodified reference
+// (crates/zh_logic/tests/world/golden_players_teams.rs), over the unmodified reference
 // library. The output is a script of rows: rows without a leading '=' are inputs
 // the Rust test applies, '=' rows are observations it must reproduce.
 //

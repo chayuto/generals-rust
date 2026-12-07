@@ -82,7 +82,12 @@ def inspect_golden_tests(repo_root: Path) -> List[Dict[str, str]]:
         tests_dir = crate_dir / "tests"
         if not tests_dir.is_dir():
             continue
-        for t in sorted(tests_dir.glob("golden_*.rs"), key=lambda x: x.name):
+        # A suite is a top-level file or a module of a grouped test binary
+        # (`tests/<group>/golden_*.rs`).
+        for t in sorted(
+            tests_dir.rglob("golden_*.rs"),
+            key=lambda x: x.relative_to(tests_dir).as_posix(),
+        ):
             text = t.read_text(encoding="utf-8")
             status = "seeded (ignored)" if IGNORED_TEST_RE.search(text) else "active"
             rows.append(
@@ -175,7 +180,7 @@ def render_port_map(repo_root: Path) -> str:
         f"- **Reference Repo:** `{manifest['reference_repo']}` @ `{manifest['reference_commit']}`",
         f"- **Manifest Packets:** `{tot_all}` total (`{tot_impl}` implemented, `{tot_data}` data only, `{tot_seed}` seeded skeletons, `{tot_unp}` unported)",
         f"- **Golden Vector Oracles:** `{len(oracles)}` JSON suites (`docs/golden_vectors/`)",
-        f"- **Golden Test Suites:** `{len(suites)}` Rust suites (`crates/*/tests/golden_*.rs`)",
+        f"- **Golden Test Suites:** `{len(suites)}` Rust suites (`crates/*/tests/**/golden_*.rs`)",
         "",
         "## Phase Summary",
         "",

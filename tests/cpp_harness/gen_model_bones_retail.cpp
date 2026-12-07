@@ -6,7 +6,7 @@
 //   argv[1]: digest JSON. ZH_DIR: game directory (default $HOME/Games/generalszh).
 //   ORACLE_DUMP: optional file for the lines (do not commit).
 // Build: python3 scripts/build_oracle.py tests/cpp_harness/gen_model_bones_retail.cpp -o <bin>
-// The line format is mirrored by crates/zh_logic/tests/golden_model_bones_retail.rs.
+// The line format is mirrored by crates/zh_logic/tests/data/golden_model_bones_retail.rs.
 //
 // What the fields hold, per template with a model draw module (`<t>` is the template name, `<m>` the
 // index among its model draw modules):
