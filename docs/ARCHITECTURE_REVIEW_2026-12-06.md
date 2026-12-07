@@ -383,7 +383,7 @@ Pushed on 2026-12-07 in `48bfdb0a`, after a full gate run:
   module freed during a `lend_module` call is counted under `lendModule`, so a game that
   reaches it shows a gap. `ScriptWorld` has no `unimplemented!` defaults. Still open from
   finding 12: the `DerivedAi` panics, `zh_ffi/build.rs` needing Python, `static mut
-  GLOBAL_PRNG`, and the size of the golden vectors.
+  GLOBAL_PRNG`, and the size of the golden vectors. All four are settled below (2026-12-08).
 
 Pushed on 2026-12-07 in `ecc6b1d2` and `10043ba9`, after a full gate run:
 - **Finding 5, short term.** `zh-sim` and the whole-game tests drain the client event
@@ -445,6 +445,27 @@ Pushed on 2026-12-07 in `ce04b884` to `c893d31b`, after a full gate run:
 - **Finding 11** stays as the review recommends: the window-free UI files move to
   `zh_client_core` when they are next changed. `CLIENT_ARCHITECTURE_PLAN.md` §5 says
   where they live now.
+
+Settled on 2026-12-08, the last of finding 12 and the rule for finding 11:
+- **`static mut GLOBAL_PRNG`.** The C ABI's generator and the `call-sites` draw log are
+  `Mutex` statics, so `random_value.rs` has no `unsafe` left. Only `zh_ffi` calls the free
+  functions; the simulation owns its own `PrngState`. The two functions marked
+  `track_caller` lock directly, because a closure would end the caller chain.
+- **`DerivedAi` panics: kept, by design.** Each is the downcast of an AI module to its
+  derived type, where the C++ uses a `static_cast`. Reaching one means a module factory
+  bug, not bad input, so failing loudly is right.
+- **`zh_ffi/build.rs` needs Python: kept, by design.** Its doc comment gives the reason (a
+  committed copy went stale and conflicted). The README lists `python3` as a
+  prerequisite.
+- **Golden vector size: kept.** The files are about 497 MB on disk but pack to about
+  97 MB in git, because the JSON compresses well. Git LFS would charge bandwidth for every
+  clone of a public repository and gains little. `.gitattributes` marks
+  `docs/golden_vectors/` as generated, so GitHub folds them in diffs and leaves them out
+  of the language statistics.
+- **Finding 11.** Of the 24 window-free files in `zh_app`, 13 depend on nothing in
+  `zh_app` that needs a window and can move as they are; the other 11 first need parts of
+  `view`, `app`, `shell`, `text_ui`, `control_bar_ui`, `general_ui` or `render` split out.
+  New window-free UI code goes into `zh_client_core` (`CLIENT_ARCHITECTURE_PLAN.md` §5).
 
 ## What each finding costs to fix (added 2026-12-06)
 

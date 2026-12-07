@@ -6,3 +6,7 @@
 *.rep binary
 *.REP binary
 *.bin binary
+
+# Golden vectors are written by the C++ harnesses in tests/cpp_harness: fold them in
+# GitHub diffs and keep them out of the language statistics.
+docs/golden_vectors/** linguist-generated=true

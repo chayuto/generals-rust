@@ -137,6 +137,11 @@ the arena while it runs, so it can change the whole world without shared mutable
 
 ## Building and testing
 
+Needs a stable Rust toolchain and `python3`: the `zh_ffi` build script and the
+repository's checks run Python. The crates have no dependencies outside the workspace,
+apart from the client's window, GPU, font and audio crates (`winit`, `wgpu`,
+`fontdue`, `cpal`, `symphonia`), each pinned exactly.
+
 ```bash
 ./scripts/bootstrap_repo.sh                  # git hooks, tools, every script self-test, the linter and the tests
 cargo test --workspace                       # every test; the retail-data tests skip without the game

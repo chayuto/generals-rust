@@ -141,7 +141,7 @@ flowchart LR
 
 ## 5. Stage 4: Interface, ControlBar, Menus & Input (`zh_client_core` + `zh_app`)
 
-Putting `GameWindowManager`, all 11 gadgets, `ControlBar`, `InGameUI`, `Shell`, and `MessageStream` translators inside `zh_client_core` (**0 external crates**) was meant to make ~95% of UI code unit-testable without opening a window. As built, about 10,900 lines of window-free UI and host logic sit in `zh_app` instead (2026-12-06 review, finding 11):
+Putting `GameWindowManager`, all 11 gadgets, `ControlBar`, `InGameUI`, `Shell`, and `MessageStream` translators inside `zh_client_core` (**0 external crates**) was meant to make ~95% of UI code unit-testable without opening a window. As built, about 10,900 lines of window-free UI and host logic sit in `zh_app` instead (2026-12-06 review, finding 11). New window-free UI code goes into `zh_client_core`, and the existing files move there when they are next changed. 13 of them (`bar_host`, `campaign`, `campaign_menus`, `lan_menus`, `lan_net`, `map_cache`, `map_preview`, `message_box`, `pacer`, `replay_menu`, `save_menus`, `skirmish`, `slots`) depend on nothing windowed in `zh_app` and can move as they are:
 
 | Slice | Crate | Scope (C++ Counterparts) | Est. Workers | Verification Oracle |
 |---|---|---|---:|---|
