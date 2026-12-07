@@ -1,7 +1,7 @@
 //! `PKT-430`: `AITNGuard` (`AITNGuard.h`, `AITNGuard.cpp`) with the
 //! `AITunnelNetworkGuardState` of `AIStates.cpp` that owns its machine.
 //! Reference: `tests/cpp_harness/gen_s18_tn_guard_states.cpp`, run by
-//! `tests/golden_s14_attack_states.rs` (AI save bytes and checksum included),
+//! `tests/ai/golden_s14_attack_states.rs` (AI save bytes and checksum included),
 //! and the stock engine's checkpoints of `chosen_spots.rep`
 //! (`tests/golden_game_crc_long.rs`). Unverified: a crate to pick up, loading a
 //! save.

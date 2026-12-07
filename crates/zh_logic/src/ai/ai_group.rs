@@ -3,7 +3,7 @@
 //!
 //! Golden vectors: `docs/golden_vectors/PKT-423.json`
 //! (`tests/cpp_harness/gen_pkt423_ai_group.cpp`),
-//! `crates/zh_logic/tests/golden_pkt423_ai_group.rs`.
+//! `crates/zh_logic/tests/ai/golden_pkt423_ai_group.rs`.
 //!
 //! The groups live in [`AiGroups`] (`SimWorld::ai_groups`); an object names its
 //! group in `ObjectRecord::ai_group` (`Object::m_group`). Orders reach a member

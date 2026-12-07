@@ -6,7 +6,7 @@
 //! run is counted in [`StartReport`].
 //!
 //! Packet doc: `packets/phase7/PKT-440_GameLogic.md`.
-//! Golden test: `crates/zh_logic/tests/golden_game_start.rs`
+//! Golden test: `crates/zh_logic/tests/world/golden_game_start.rs`
 //! (`docs/golden_vectors/GameStart.json`, recorded from the running reference engine by
 //! `tests/cpp_harness/gen_game_start.py`).
 

@@ -2,7 +2,7 @@
 //! (`SmartBombTargetHomingUpdate.h`, `SmartBombTargetHomingUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-366_SmartBombTargetHomingUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 //!
 //! `set_target_position` is called by the delivery of `DeliverPayloadAIUpdate` (`SimContext`).
 //! Neither the target nor the received flag is part of the C++ snapshot.

@@ -2,7 +2,7 @@
 //! `Core/GameEngine/Source/GameLogic/Map/TerrainLogic.cpp`): `Bridge` geometry
 //! and the bridge list queries.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s2_pathfind_map.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s2_pathfind_map.rs`.
 //!
 //! Creating the bridge and tower objects is the caller's job: the ids are given
 //! to [`Bridge::new`] and [`Bridge::set_tower`].

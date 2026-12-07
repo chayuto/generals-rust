@@ -3,7 +3,7 @@
 //! states ([`waypoint`]) the attack states ([`attack`]) and the hunt, attack
 //! area and squad states ([`hunt`]). Packet
 //! doc: `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s8_ai_orders.rs`.
+//! `tests/pathfind/golden_s8_ai_orders.rs`.
 //!
 //! The dock state is [`crate::ai::ai_dock`] and the guard state
 //! [`crate::ai::ai_guard`]. The rappel state is [`rappel`].

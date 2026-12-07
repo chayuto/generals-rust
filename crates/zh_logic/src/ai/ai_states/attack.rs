@@ -1,7 +1,7 @@
 //! `PKT-429`: the attack states of `AIStates.cpp`: `AIAttackState` with its
 //! `AttackStateMachine` of pursue, approach, aim and fire. Packet doc:
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s14_attack_states.rs`.
+//! `tests/ai/golden_s14_attack_states.rs`.
 //!
 //! `AIAttackState` sits in the AI's own machine, in the attack-move sub
 //! machine and in the machine of the hunt, attack area and squad states

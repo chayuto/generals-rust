@@ -3,7 +3,7 @@
 //! (`zh_common`); the parts that need the world are here.
 //!
 //! Golden vectors: `docs/golden_vectors/PKT-423.json`, shared with the groups
-//! (`crates/zh_logic/tests/golden_pkt423_ai_group.rs`).
+//! (`crates/zh_logic/tests/ai/golden_pkt423_ai_group.rs`).
 //!
 //! `m_objectsCached` is not kept: the queries return their list. So `xfer` cannot
 //! make the retail load check that the cache is empty. `Squad::crc` is empty.

@@ -1,6 +1,6 @@
 //! The seams the unit AI port is built on (`docs/AI_PORT_PLAN.md`, slice S0).
 //! The frame step that drives them is [`crate::gamelogic::frame`]; the trace test
-//! is `tests/golden_s0_frame_driver.rs`.
+//! is `tests/world/golden_s0_frame_driver.rs`.
 //!
 //! # A module that is called back while it runs
 //!

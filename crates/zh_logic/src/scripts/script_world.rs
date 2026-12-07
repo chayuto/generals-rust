@@ -1,7 +1,7 @@
 //! The running game behind the script engine: the [`ScriptWorld`] over the sim,
 //! the players and the teams, and what `ScriptEngine` is told between frames.
 //! `PKT-433`; the reference reaches all of it through its singletons.
-//! Golden test: `tests/golden_script_world.rs`.
+//! Golden test: `tests/scripts/golden_script_world.rs`.
 //!
 //! Anything the adapter cannot do is counted by name in [`GameScripts::unported`].
 //! Conditions and actions the engine does not port are counted by the engine

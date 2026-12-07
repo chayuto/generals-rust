@@ -2,7 +2,7 @@
 //! `HijackerUpdate.cpp`). Hiding and showing the drawable is client state and is not here.
 //!
 //! Packet: `packets/phase5/PKT-335_HijackerUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_hijacker_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_hijacker_update.rs`.
 
 use std::any::Any;
 

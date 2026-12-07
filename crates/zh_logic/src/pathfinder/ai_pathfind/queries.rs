@@ -2,7 +2,7 @@
 //! stand on or pass a cell, walking the cells along a line, the quick zone test
 //! and the straight aircraft path.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s3_path.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s3_path.rs`.
 
 use zh_common::math::gamemath::real_to_int_floor;
 use zh_common::math::{Coord2D, Coord3D, ICoord2D};

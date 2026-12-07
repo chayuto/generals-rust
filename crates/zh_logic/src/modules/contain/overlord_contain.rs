@@ -2,7 +2,7 @@
 //! for its contents.
 //!
 //! Packet: `packets/phase5/PKT-284_OverlordContain.md`. Golden suite:
-//! `crates/zh_logic/tests/golden_overlord_contain.rs`.
+//! `crates/zh_logic/tests/updates/golden_overlord_contain.rs`.
 //!
 //! While redirection is on and the first rider has a contain module, the contain and exit
 //! interfaces forward to that module. Not ported: pips, control bar display and the selection

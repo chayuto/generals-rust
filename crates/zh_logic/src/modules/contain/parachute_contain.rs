@@ -1,7 +1,7 @@
 //! `PKT-285`: `ParachuteContain` (`ParachuteContain.h`, `ParachuteContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-285_ParachuteContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 //!
 //! Drawable-only work (hiding the closed chute, the sway instance matrices and the opening
 //! sound) is not modelled.

@@ -4,7 +4,7 @@
 //! `ALLOW_SURRENDER`, and `DUMP_PERF_STATS` all disabled).
 //!
 //! Reference packet: `packets/phase7/PKT-444_MessageStream.md`
-//! Golden vectors: `crates/zh_logic/tests/golden_pkt444_messagestream.rs` (`docs/golden_vectors/PKT-444.json`)
+//! Golden vectors: `crates/zh_logic/tests/data/golden_pkt444_messagestream.rs` (`docs/golden_vectors/PKT-444.json`)
 
 #![allow(unused_variables, dead_code)]
 

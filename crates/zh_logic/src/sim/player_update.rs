@@ -5,7 +5,7 @@
 //!
 //! Golden vectors: `docs/golden_vectors/PlayerUpdate.json`
 //! (`tests/cpp_harness/gen_player_update.cpp`,
-//! `crates/zh_logic/tests/golden_player_update.rs`).
+//! `crates/zh_logic/tests/world/golden_player_update.rs`).
 
 use zh_common::types::{Bool, Int, UnsignedInt, FALSE};
 

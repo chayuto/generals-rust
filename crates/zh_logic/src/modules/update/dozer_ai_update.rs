@@ -3,7 +3,7 @@
 //! behaviour, orders and `xfer`.
 //!
 //! Packet doc: `packets/phase5/PKT-321_DozerAIUpdate.md`. Golden tests:
-//! `crates/zh_logic/tests/golden_s16_dozer_worker.rs` (construction) and
+//! `crates/zh_logic/tests/ai/golden_s16_dozer_worker.rs` (construction) and
 //! `golden_s16_dozer_worker_frames.rs` (frames and orders); `dozer_build_sim.rs`.
 //!
 //! The module is an `AIUpdateInterface` with a [`DozerBrain`], which a
@@ -18,7 +18,7 @@
 //! (`pending_structures_produced`); `AcademyStats::recordProduction` here.
 //!
 //! Not here: loading a save, building sounds, the idle worker list, messages. The
-//! construction radar event is raised (`tests/radar_events_sim.rs`). The repair of bridges (`createBridgeScaffolding`, the tower
+//! construction radar event is raised (`tests/updates/radar_events_sim.rs`). The repair of bridges (`createBridgeScaffolding`, the tower
 //! choice of `findGoodBuildOrRepairPositionAndTarget`, the scaffold wait of the
 //! repair state) is out of reach: its only entries are `privateRepair` and the
 //! bored dozer's search, which `ActionManager::canRepairObject` ("repairing

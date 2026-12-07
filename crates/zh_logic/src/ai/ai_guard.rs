@@ -1,7 +1,7 @@
 //! `PKT-424`: `AIGuard` (`AIGuard.h`, `AIGuard.cpp`) with the `AIGuardState` of
 //! `AIStates.cpp` that owns its machine. Packet doc:
 //! `packets/phase6/PKT-424_AIGuard.md`. Golden test:
-//! `guard_states_match_the_reference` in `tests/golden_s14_attack_states.rs`.
+//! `guard_states_match_the_reference` in `tests/ai/golden_s14_attack_states.rs`.
 //!
 //! The guard machine is plain data inside the AI module, like the machines of
 //! [`super::ai_states::hunt`]. Its attack states are [`attack`] with

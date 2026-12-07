@@ -4,9 +4,9 @@
 //! (`..._USE_COMMANDBUTTON_ABILITY...`).
 //! Reference: `GameLogic/Object/Object.cpp`, `GameLogic/AI/AIGroup.cpp`. Packets
 //! `PKT-390` and `PKT-423`.
-//! Tests: `tests/golden_script_named_orders.rs` (at an object or a position),
-//! `tests/golden_script_orders.rs` (stop, hack and fire weapon),
-//! `tests/command_button_order.rs` (upgrade), `tests/golden_game_frames.rs`.
+//! Tests: `tests/scripts/golden_script_named_orders.rs` (at an object or a position),
+//! `tests/scripts/golden_script_orders.rs` (stop, hack and fire weapon),
+//! `tests/ai/command_button_order.rs` (upgrade), `tests/golden_game_frames.rs`.
 
 use crate::ai::ai_group::{member_ids, send_order, GroupId};
 use crate::ai::seams::ai_seams;

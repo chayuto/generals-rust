@@ -2,7 +2,7 @@
 //! (`FirestormDynamicGeometryInfoUpdate.h`, `FirestormDynamicGeometryInfoUpdate.cpp`):
 //! a growing firestorm that burns what it covers.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_firestorm_geometry.rs`.
+//! Golden test: `crates/zh_logic/tests/data/golden_firestorm_geometry.rs`.
 //!
 //! The particle systems are client side. Their sixteen saved IDs are carried and never
 //! assigned here, which is what headless retail does with no particle templates loaded.

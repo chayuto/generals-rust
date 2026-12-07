@@ -2,7 +2,7 @@
 //! `m_enteredOrExitedFrame`). Reference: `GameLogic/Object/Object.cpp`
 //! (`setTriggerAreaFlagsForChangeInPosition`, `updateTriggerAreaFlags`,
 //! `didEnter`, `didExit`, `isInside`). Packet `PKT-432` (the script conditions
-//! that read it). Golden test: `tests/golden_script_areas.rs`.
+//! that read it). Golden test: `tests/scripts/golden_script_areas.rs`.
 //!
 //! A trigger area is known by its index in the map's list, which does not change
 //! after loading. Kept quirks: leaving is tested at the position before the

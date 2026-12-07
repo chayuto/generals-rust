@@ -2,7 +2,7 @@
 //! (`DeletionUpdate.h`, `DeletionUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-316_DeletionUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 //!
 //! The `RTS_DEBUG && CRISS_CROSS_GEOMETRY` developer branch is not ported.
 

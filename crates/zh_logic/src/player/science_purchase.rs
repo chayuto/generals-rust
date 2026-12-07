@@ -3,7 +3,7 @@
 //!
 //! Golden vectors: `docs/golden_vectors/SciencePurchase.json`
 //! (`tests/cpp_harness/gen_science_purchase.cpp`,
-//! `crates/zh_logic/tests/golden_science_purchase.rs`).
+//! `crates/zh_logic/tests/world/golden_science_purchase.rs`).
 //!
 //! `TheControlBar` calls are the client's.
 

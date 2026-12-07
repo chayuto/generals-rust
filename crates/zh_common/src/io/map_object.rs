@@ -4,7 +4,7 @@
 //! are client data and are left out. `TheMapObjectListPtr` is a `Vec` in file
 //! order, and the thing template is looked up by [`MapObject::name`].
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s1_terrain.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s1_terrain.rs`.
 
 use crate::core::dict::Dict;
 use crate::core::name_key_generator::NameKeyGenerator;

@@ -1,11 +1,11 @@
 //! `PKT-429`: `AIRappelState`, a unit sliding down a rope to the ground or onto a
 //! building, which it clears of up to two enemies and enters. Packet doc:
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s11_container_states.rs`.
+//! `tests/pathfind/golden_s11_container_states.rs`.
 //!
 //! `CombatDropKillFX` is client only and left out. The score and experience the
 //! rappeller gets for the enemies it kills inside (`scoreTheKill`) are held by
-//! `tests/rappel_kill_scoring_sim.rs`, not by the vectors, whose sides are not
+//! `tests/updates/rappel_kill_scoring_sim.rs`, not by the vectors, whose sides are not
 //! playable. Not held by the vectors: a drop to or from a bridge, and
 //! stealthed enemies inside.
 

@@ -2,7 +2,7 @@
 //! blocks and bridges, `findPath`, the ground path for a wide group, and the
 //! path request queue.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s5_search.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s5_search.rs`.
 
 use zh_common::math::{Coord3D, ICoord2D};
 use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, FALSE};

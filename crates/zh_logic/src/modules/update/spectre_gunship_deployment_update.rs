@@ -3,7 +3,7 @@
 //! `SpectreGunshipDeploymentUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-370_SpectreGunshipDeploymentUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt336_370_306_304_leaves.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt336_370_306_304_leaves.rs`.
 //!
 //! Where the reference would dereference null (no special power module for the
 //! template, no gunship template, no target position, a gunship without a

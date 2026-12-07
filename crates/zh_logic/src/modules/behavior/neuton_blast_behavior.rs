@@ -2,7 +2,7 @@
 //! (`NeutronBlastBehavior.h`, `NeutonBlastBehavior.cpp`; the manifest keeps the file spelling).
 //!
 //! Packet: `packets/phase5/PKT-281_NeutonBlastBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c4.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c4.rs`.
 //!
 //! Not modelled: the off-map scan filter and the client terrain decal.
 

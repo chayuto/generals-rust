@@ -1,6 +1,6 @@
 //! `PKT-401`: `ActionManager` (`Common/RTS/ActionManager.cpp`). Packet doc:
 //! `packets/phase6/PKT-401_ActionManager.md`. Golden test:
-//! `tests/golden_s19_action_manager.rs` (direct vectors over pairs of objects).
+//! `tests/ai/golden_s19_action_manager.rs` (direct vectors over pairs of objects).
 //!
 //! Ported elsewhere: `canDoSpecialPowerAtLocation` without the source requirements, in
 //! `ai::command_button_target::can_do_special_power_at_location` (the form a command button asks).

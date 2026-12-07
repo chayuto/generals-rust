@@ -2,7 +2,7 @@
 //! falls back to, towards the nearest cell a unit can stop on and from a
 //! blocked unit back onto its old path.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s6_other_searches.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s6_other_searches.rs`.
 
 use zh_common::math::{Coord3D, ICoord2D};
 use zh_common::types::{Int, ObjectId, Real};

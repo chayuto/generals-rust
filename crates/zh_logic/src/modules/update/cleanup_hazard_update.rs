@@ -2,7 +2,7 @@
 //! (`CleanupHazardUpdate.h`, `CleanupHazardUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-313_CleanupHazardUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_cleanup_hazard_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_cleanup_hazard_update.rs`.
 //!
 //! `m_weaponTemplate` is not saved. Without a weapon in the configured slot the C++
 //! dereferences null once it has a target; this port never reports such a target in range.

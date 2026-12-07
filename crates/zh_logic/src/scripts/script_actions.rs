@@ -1,7 +1,7 @@
 //! `PKT-431`: `ScriptActions`, the actions that need only the engine's state and
 //! single calls of [`ScriptWorld`]. Reference:
 //! `GameLogic/ScriptEngine/ScriptActions.cpp`. Golden test:
-//! `tests/golden_script_engine.rs`.
+//! `tests/scripts/golden_script_engine.rs`.
 //!
 //! The actions `ScriptEngine::executeActions` carries out itself are in
 //! `script_engine.rs`. [`PORTED_ACTIONS`] lists both; any other type goes to

@@ -3,7 +3,7 @@
 //! `LaserRadiusUpdate` it keeps a copy of (`LaserUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-347_ParticleUplinkCannonUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_particle_uplink_cannon_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_particle_uplink_cannon_update.rs`.
 //!
 //! The beams are client drawables. Only whether one exists reaches the logic, so a beam
 //! that exists is kept as the id 1; particle system ids stay 0. Sounds are the client's.

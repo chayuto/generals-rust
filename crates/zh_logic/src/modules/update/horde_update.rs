@@ -3,7 +3,7 @@
 //! `AIUpdateInterface::evaluateMoraleBonus` family it calls.
 //!
 //! Packet: `packets/phase5/PKT-336_HordeUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt336_370_306_304_leaves.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt336_370_306_304_leaves.rs`.
 //!
 //! `joinOrLeaveHorde` has no caller in the reference and is not ported.
 

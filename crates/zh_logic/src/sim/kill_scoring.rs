@@ -2,7 +2,7 @@
 //! `addSkillPointsForKill`, `addSkillPoints`, `setRankLevel` and `doBountyForKill`
 //! (`Player.cpp`).
 //!
-//! Test: `crates/zh_logic/tests/golden_kill_scoring.rs`.
+//! Test: `crates/zh_logic/tests/data/golden_kill_scoring.rs`.
 //!
 //! `TheControlBar`, `TheEva` and the floating cash text are the client's. The rank
 //! level limit of a mission (`getRankLevelLimit`) is `SimWorld::rank_level_limit`.

@@ -3,7 +3,7 @@
 //! The types are in [`super::ini_terrain_road`].
 //!
 //! No packet document; the oracle is `tests/cpp_harness/gen_game_data_load.cpp` and the
-//! golden test `crates/zh_logic/tests/golden_game_data_load.rs`.
+//! golden test `crates/zh_logic/tests/data/golden_game_data_load.rs`.
 
 use super::ini_terrain_road::{TerrainRoadCollection, TerrainRoadType, MAX_BRIDGE_BODY_FX};
 use super::{IniError, IniReader, SEPS_DEFAULT};

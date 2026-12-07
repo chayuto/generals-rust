@@ -1,7 +1,7 @@
 //! Condition and action numbers, and the templates `ScriptEngine::init` registers
 //! for them (internal name and parameter types). Part of `PKT-433`
 //! (`ScriptEngine.cpp`, `Scripts.h`); checked row by row against the reference by
-//! `tests/golden_script_engine.rs`.
+//! `tests/scripts/golden_script_engine.rs`.
 
 use zh_common::types::Int;
 

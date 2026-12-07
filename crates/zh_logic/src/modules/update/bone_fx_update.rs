@@ -2,7 +2,7 @@
 //! `BoneFXUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-310_BoneFXUpdate.md` (not generated).
-//! Golden test: `crates/zh_logic/tests/golden_bone_fx_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_bone_fx_update.rs`.
 //!
 //! Particle systems are the client's: their frames are drawn from the client
 //! stream and saved, but no system is made, so the saved list of ids stays empty.

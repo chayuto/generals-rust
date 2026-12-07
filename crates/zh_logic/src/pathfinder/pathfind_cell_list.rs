@@ -1,7 +1,7 @@
 //! `PKT-415`: Open/closed intrusive cell list header (`PathfindCellList.h` / `.cpp`).
 //!
 //! Reference C++ packet: `packets/phase6/PKT-413_PathfindCell.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt413_pathfind_cell.rs`
+//! Golden Vector test: `crates/zh_logic/tests/pathfind/golden_pkt413_pathfind_cell.rs`
 
 #![allow(unused_variables, dead_code)]
 

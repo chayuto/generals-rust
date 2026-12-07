@@ -3,7 +3,7 @@
 //! timed blasts that damage and topple, and rings that scorch.
 //!
 //! Packet: `packets/phase5/PKT-344_NeutronMissileSlowDeathUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_s17_neutron_missile.rs`.
+//! Golden test: `crates/zh_logic/tests/ai/golden_s17_neutron_missile.rs`.
 //!
 //! Left out because nothing in the simulation reads them: the scrub of a shrub's
 //! shadow and the debug circles of the radii. The scorch mark is only recorded.

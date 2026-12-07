@@ -1,5 +1,5 @@
 //! `Object::xfer`, saving (packet `PKT-440` writes the list it belongs to; golden test
-//! `crates/zh_logic/tests/golden_save_game.rs`).
+//! `crates/zh_logic/tests/world/golden_save_game.rs`).
 //!
 //! The port keeps no client, so the object's drawable id is an input. A module that
 //! has no port, or cannot save, is listed with its error: an object with one is not

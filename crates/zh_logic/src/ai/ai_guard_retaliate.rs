@@ -1,7 +1,7 @@
 //! `PKT-425`: `AIGuardRetaliate` (`AIGuardRetaliate.h`, `AIGuardRetaliate.cpp`)
 //! with the `AIGuardRetaliateState` of `AIStates.cpp` that owns its machine.
 //! Reference: `tests/cpp_harness/gen_s18_retaliate_states.cpp`, run by
-//! `tests/golden_s14_attack_states.rs` (AI save bytes and checksum included).
+//! `tests/ai/golden_s14_attack_states.rs` (AI save bytes and checksum included).
 //! Unverified: a unit that enters or hijacks, a crate to pick up, a nemesis that
 //! is gone before the first state, loading a save, the `retail-crc` links.
 //!

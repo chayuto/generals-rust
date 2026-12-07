@@ -3,7 +3,7 @@
 //! (`GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp`).
 //!
 //! Reference C++ packet: `packets/phase7/PKT-442_GlobalData.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt442_global_data.rs` (`docs/golden_vectors/PKT-442.json`)
+//! Golden Vector test: `crates/zh_logic/tests/data/golden_pkt442_global_data.rs` (`docs/golden_vectors/PKT-442.json`)
 
 #![allow(unused_variables, dead_code, unused_imports)]
 

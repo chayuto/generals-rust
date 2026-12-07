@@ -1,7 +1,7 @@
 //! `PKT-264`: `CaveContain` (`CaveContain.h`, `CaveContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-264_CaveContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt264_cave.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt264_cave.rs`.
 //!
 //! Every cave with the same index shares the tracker `CaveSystem` keeps for it; the module's
 //! own `OpenContain` list stays empty. Passengers entering or leaving move all those caves

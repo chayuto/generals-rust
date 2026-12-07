@@ -2,7 +2,7 @@
 //! (`RebuildHoleBehavior.h`, `RebuildHoleBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-293_RebuildHoleBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_rebuild_hole_behavior.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_rebuild_hole_behavior.rs`.
 
 use std::any::Any;
 

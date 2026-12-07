@@ -2,7 +2,7 @@
 //! (`AssistedTargetingUpdate.h`, `AssistedTargetingUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-304_AssistedTargetingUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt336_370_306_304_leaves.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt336_370_306_304_leaves.rs`.
 //!
 //! The caller is the assistance request weapon firing makes (`weapon_actions.rs`);
 //! it reaches this module through `SimApi::request_assist_from`.

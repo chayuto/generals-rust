@@ -1,6 +1,6 @@
 //! Saving a running game: which snapshot of the world each block of the file is
 //! written from (`GameState::init`, packet `PKT-007`; golden test
-//! `crates/zh_logic/tests/golden_save_game.rs`). The file framing and the blocks of
+//! `crates/zh_logic/tests/world/golden_save_game.rs`). The file framing and the blocks of
 //! `GameState`, `CampaignManager` and `GameStateMap` are in `zh_common::xfer`.
 //!
 //! The file this writes lacks the `UNWRITTEN_BLOCKS` (they have no port), some

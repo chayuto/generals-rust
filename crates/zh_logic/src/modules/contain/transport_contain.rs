@@ -1,7 +1,7 @@
 //! `PKT-299`: `TransportContain` (`TransportContain.h`, `TransportContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-299_TransportContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 //!
 //! Not modelled: the combat-bike
 //! weapon reload transfer for salvager heroes.

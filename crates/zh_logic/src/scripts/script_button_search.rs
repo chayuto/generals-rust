@@ -4,7 +4,7 @@
 //! waypoint path (`doNamedUseCommandButtonAbilityUsingWaypointPath`).
 //! Reference: `GameLogic/ScriptEngine/ScriptActions.cpp`, packet `PKT-431`; the
 //! partition filters in `GameLogic/Object/PartitionManager.cpp`.
-//! Test: `tests/golden_script_named_orders.rs`.
+//! Test: `tests/scripts/golden_script_named_orders.rs`.
 
 use crate::ai::ai_group::{center, member_ids};
 use crate::ai::command_button_order::{do_command_button, group_do_command_button_at, ButtonAim};

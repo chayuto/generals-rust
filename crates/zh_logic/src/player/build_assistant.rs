@@ -13,7 +13,7 @@
 //! A recorded human dozer order is not checked for legality: it passed on the
 //! machine that issued it.
 //!
-//! Golden tests: `crates/zh_logic/tests/golden_ai_new_map.rs` and
+//! Golden tests: `crates/zh_logic/tests/ai/golden_ai_new_map.rs` and
 //! `golden_game_start.rs`, recorded from the running reference engine;
 //! `orders_construct.rs` for the dozer's order.
 

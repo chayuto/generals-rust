@@ -9,7 +9,7 @@
 //! (`crates/zh_client_core`); logic queries go through `findBestInfo`.
 //!
 //! This is device code with no packet. Golden test:
-//! `crates/zh_logic/tests/golden_model_bones.rs`.
+//! `crates/zh_logic/tests/data/golden_model_bones.rs`.
 
 use zh_common::ini::{IniError, IniReader, SEPS_DEFAULT};
 use zh_common::types::{Int, NameKeyType, Real, UnsignedInt};

@@ -2,7 +2,7 @@
 //! (`MinefieldBehavior.h`, `MinefieldBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-279_MinefieldBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt272_279_minefield.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt272_279_minefield.rs`.
 //!
 //! The module damages its own owner, and its `onDamage` and `onDie` run from inside
 //! that damage. It lends itself to the arena around every such call (`lend_self`).

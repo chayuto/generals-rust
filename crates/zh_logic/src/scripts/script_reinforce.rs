@@ -2,7 +2,7 @@
 //! reinforcement origin, loaded into its transports and sent to a waypoint. A child
 //! of `script_world.rs`.
 //! Reference: `GameLogic/ScriptEngine/ScriptActions.cpp`. Packet `PKT-431`.
-//! Golden test: `tests/golden_script_reinforce.rs`.
+//! Golden test: `tests/scripts/golden_script_reinforce.rs`.
 
 use super::*;
 use crate::ai::ai_group::{group_move_to_position, send_order};

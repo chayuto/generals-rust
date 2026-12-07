@@ -1,7 +1,7 @@
 //! `PKT-362`: `RailroadBehavior`, the trains.
 //!
 //! Packet: `packets/phase5/PKT-362_RailroadGuideAIUpdate.md`; golden test:
-//! `crates/zh_logic/tests/golden_pkt362_railroad.rs`.
+//! `crates/zh_logic/tests/modules_pkt/golden_pkt362_railroad.rs`.
 //!
 //! `RailroadBehavior` extends `PhysicsBehavior`, so the module wraps one and takes
 //! its construction, save layout and physics state from it. It replaces `update`

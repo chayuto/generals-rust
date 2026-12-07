@@ -2,7 +2,7 @@
 //! `SlowDeathBehavior` that spirals, sheds its blades, hits the ground and blows up.
 //!
 //! Packet: `packets/phase5/PKT-334_HelicopterSlowDeathUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt334_267_382_346_misc.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt334_267_382_346_misc.rs`.
 //!
 //! Client only and not modelled: the ambient and death sounds, the ejected pilot's voice
 //! lines and the attached particle system (`AttachParticle*` is parsed and unused).

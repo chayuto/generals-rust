@@ -2,7 +2,7 @@
 //!
 //! Source: `GameLogic/Object/PartitionManager.cpp` and `Common/DiscreteCircle.cpp`.
 //! Scope note: `docs/PARTITION_SCOPE.md` (stage 4a).
-//! Golden test: `crates/zh_logic/tests/golden_partition_shroud.rs`
+//! Golden test: `crates/zh_logic/tests/world/golden_partition_shroud.rs`
 //! (harness `tests/cpp_harness/gen_partition_shroud.cpp`).
 //!
 //! The grid knows players only as indices. The reveal and cover calls take a

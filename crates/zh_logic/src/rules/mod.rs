@@ -6,8 +6,8 @@
 //!
 //! Reference C++ bundles: `packets/phase3/WP3_2a_RulesEnums_Bundle.md`,
 //! `docs/golden_vectors/WP3_2b_TechTree.json`
-//! Golden Vector tests: `crates/zh_logic/tests/golden_wp3_2a_rules.rs`,
-//! `crates/zh_logic/tests/golden_wp3_2b_tech_tree.rs`
+//! Golden Vector tests: `crates/zh_logic/tests/data/golden_wp3_2a_rules.rs`,
+//! `crates/zh_logic/tests/data/golden_wp3_2b_tech_tree.rs`
 
 use zh_common::types::Int;
 

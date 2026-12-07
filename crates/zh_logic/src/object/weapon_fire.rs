@@ -9,7 +9,7 @@
 //! [`crate::ai::seams::AiSeams::begin_assault`]. Firing from the weapon set is in
 //! [`super::weapon_actions`].
 //!
-//! Golden test: `crates/zh_logic/tests/golden_wp55_fire.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp55_fire.rs`.
 
 use crate::sim::container_of;
 use zh_common::math::{real_to_int_floor, Coord3D, Matrix3D};

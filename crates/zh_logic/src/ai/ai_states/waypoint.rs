@@ -3,7 +3,7 @@
 //! `AIWanderState`, `AIWanderInPlaceState`, `AIPanicState` and
 //! `AIMoveAwayFromRepulsorsState`. Packet doc:
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s11_waypoint_states.rs`.
+//! `tests/pathfind/golden_s11_waypoint_states.rs`.
 //!
 //! `AIAttackFollowWaypointPathState` (both) follows the path as the base state
 //! does, over the attack-move sub machine of

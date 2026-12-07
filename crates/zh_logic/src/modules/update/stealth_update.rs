@@ -2,7 +2,7 @@
 //! (`StealthUpdate.h`, `StealthUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-374_StealthUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt374_373_stealth.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt374_373_stealth.rs`.
 //!
 //! Left out because they are client only and reach neither saved state nor the logic
 //! PRNG: drawable opacity and stealth look, the second material pass hint, the stealth

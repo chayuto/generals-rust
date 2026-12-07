@@ -1,5 +1,5 @@
 //! Which objects are on the radar, in the order `Radar` keeps them (`PKT-406`;
-//! golden test `crates/zh_logic/tests/golden_save_game.rs`). The lists are saved in
+//! golden test `crates/zh_logic/tests/world/golden_save_game.rs`). The lists are saved in
 //! `CHUNK_Radar` and are not part of the game CRC.
 //!
 //! `Object` adds itself when it is built and again when its team changes; the local
@@ -8,11 +8,11 @@
 //! are next read, which leaves the same lists.
 //!
 //! A car bomb conversion and a disguise change link the object again
-//! ([`SimApi::radar_readd_object`], `tests/academy_records_sim.rs`).
+//! ([`SimApi::radar_readd_object`], `tests/updates/academy_records_sim.rs`).
 //!
 //! The events the simulation raises ([`RadarEventCall`], `SimApi::radar_event`) go
 //! into the same `Radar`, whose event list the save holds in `CHUNK_Radar`;
-//! `tests/radar_events_sim.rs` holds them. The radar's messages, sounds and EVA
+//! `tests/updates/radar_events_sim.rs` holds them. The radar's messages, sounds and EVA
 //! lines (`tryUnderAttackEvent`) are the client's.
 //!
 //! Not ported: the re-adds of a map boundary change and a script's own indicator

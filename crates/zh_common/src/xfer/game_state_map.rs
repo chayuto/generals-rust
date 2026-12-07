@@ -1,6 +1,6 @@
 //! `CHUNK_GameStateMap` (`GameStateMap.cpp`, packet `PKT-008`,
 //! `packets/phase2/PKT-008_GameStateMap.md`; golden tests
-//! `crates/zh_logic/tests/golden_save_game.rs` and `golden_load_game.rs`): the map's
+//! `crates/zh_logic/tests/world/golden_save_game.rs` and `golden_load_game.rs`): the map's
 //! names, the game mode, the whole map file and the two id counters.
 //!
 //! Not ported: what loading then does with them (unpacking the map into the save

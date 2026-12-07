@@ -2,10 +2,10 @@
 //! (`OverchargeBehavior.h`, `OverchargeBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-283_OverchargeBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c1.rs`.
 //!
 //! Not modelled: the "overcharge exhausted" message shown to the local player (its radar
-//! event is raised, see `tests/radar_events_sim.rs`).
+//! event is raised, see `tests/updates/radar_events_sim.rs`).
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::combat::damage::DamageInfo;

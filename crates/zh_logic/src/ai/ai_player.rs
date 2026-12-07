@@ -12,7 +12,7 @@
 //! `checkReadyTeams`, `checkQueuedTeams`, `queueUnits`, `selectTeamToBuild`,
 //! `startTraining`) are in `ai_team_queue.rs` and `science_purchase.rs`.
 //!
-//! Golden tests: `crates/zh_logic/tests/golden_ai_new_map.rs`
+//! Golden tests: `crates/zh_logic/tests/ai/golden_ai_new_map.rs`
 //! (`docs/golden_vectors/AiNewMap.json`, recorded from the running reference engine
 //! by `tests/cpp_harness/gen_ai_new_map.py`), `golden_game_start.rs` and, for the
 //! update, `golden_game_frames.rs`.

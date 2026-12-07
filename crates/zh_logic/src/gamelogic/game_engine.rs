@@ -6,7 +6,7 @@
 //! without a trace. A failing block is recorded and reading resumes at the next block
 //! header in column 0 (the C++ would abort the load instead).
 //!
-//! Golden test: `crates/zh_logic/tests/golden_game_data_load.rs`
+//! Golden test: `crates/zh_logic/tests/data/golden_game_data_load.rs`
 //! (`docs/golden_vectors/GameDataLoad.json`).
 
 use std::collections::{BTreeMap, BTreeSet};

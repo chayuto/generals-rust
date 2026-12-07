@@ -1,6 +1,6 @@
 //! `PKT-431`: the dispatch of the movement, guard and stop actions: the names
 //! are resolved here, in the order of the reference's `do...` functions.
-//! Golden test: `tests/golden_script_orders.rs`.
+//! Golden test: `tests/scripts/golden_script_orders.rs`.
 
 use super::script_engine::{parm, ButtonOrder, ButtonSearch, ScriptAim, ScriptEngine, ScriptWorld};
 use super::script_types::action_type as at;

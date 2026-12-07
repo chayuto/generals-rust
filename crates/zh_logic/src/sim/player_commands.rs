@@ -3,7 +3,7 @@
 //! `ActiveBody::attemptDamage` (`PKT-165`).
 //!
 //! Golden vectors: `docs/golden_vectors/L10_Dispatch.json`
-//! (`crates/zh_logic/tests/golden_l10_dispatch.rs`).
+//! (`crates/zh_logic/tests/world/golden_l10_dispatch.rs`).
 //!
 //! Declares and implements `PlayerCommandApi`, this topic's part of `SimApi`.
 

@@ -2,7 +2,7 @@
 //! (`Core/GameEngine/Include/Common/MapReaderWriterInfo.h`). The stream
 //! interfaces of that header are `ChunkInputStream` in [`super::data_chunk`].
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s1_terrain.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s1_terrain.rs`.
 
 use crate::types::Int;
 

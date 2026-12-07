@@ -1,7 +1,7 @@
 //! `PKT-280`: `MobNexusContain` (`MobNexusContain.h`, `MobNexusContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-280_MobNexusContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 //!
 //! `ExitBone` repositioning is the transport's.
 

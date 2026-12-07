@@ -3,7 +3,7 @@
 //! `Object::doCommandButtonUsingWaypoints`.
 //! Reference: `GameClient/GUI/ControlBar/ControlBar.cpp`, `GameLogic/AI/AIGroup.cpp`,
 //! `GameLogic/Object/Object.cpp`, `Common/RTS/ActionManager.cpp`.
-//! Test: `tests/golden_script_named_orders.rs`.
+//! Test: `tests/scripts/golden_script_named_orders.rs`.
 
 use crate::ai::ai_group::{member_ids, special_power_source, GroupId};
 use crate::arena::ObjectSlot;

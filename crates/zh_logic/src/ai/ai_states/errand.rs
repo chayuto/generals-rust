@@ -1,7 +1,7 @@
 //! `PKT-429`: `AIFaceState` (object and position), `AIWaitState`,
 //! `AIMoveAndEvacuateState` (both ids) and `AIMoveAndDeleteState` of
 //! `AIStates.cpp`. Packet doc: `packets/phase6/PKT-429_AIStates.md`. Golden
-//! test: `tests/golden_s11_container_states.rs`.
+//! test: `tests/pathfind/golden_s11_container_states.rs`.
 //!
 //! `AIMoveAndEvacuateState` also marks the owner's team active; teams are the
 //! `TeamFactory`'s, which the simulation does not hold, so the activation is queued

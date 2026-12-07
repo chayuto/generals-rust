@@ -2,7 +2,7 @@
 //! `DemoTrapUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-318_DemoTrapUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_demo_trap_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_demo_trap_update.rs`.
 
 use std::any::Any;
 

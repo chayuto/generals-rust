@@ -1,7 +1,7 @@
 //! `PKT-340`: `MissileAIUpdate`: a missile from launch to detonation.
 //!
 //! Packet doc: `packets/phase5/PKT-340_MissileAIUpdate.md`. Golden test:
-//! `tests/golden_s17_missile_ai.rs`.
+//! `tests/ai/golden_s17_missile_ai.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::Missile`] that is also
 //! its object's `ProjectileUpdateInterface`. It stays in the arena while it runs,

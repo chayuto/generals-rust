@@ -3,10 +3,10 @@
 //!
 //! Without a pathfinder (`SimWorld::pathfinder` is `None`) these do nothing.
 //!
-//! Golden test of the map itself: `crates/zh_logic/tests/golden_s2_pathfind_map.rs`;
+//! Golden test of the map itself: `crates/zh_logic/tests/pathfind/golden_s2_pathfind_map.rs`;
 //! of the reservations and destination searches:
-//! `crates/zh_logic/tests/golden_s4_reservations.rs`. How the sim feeds them is
-//! tested in `crates/zh_logic/tests/pathfind_reservations_sim.rs`.
+//! `crates/zh_logic/tests/pathfind/golden_s4_reservations.rs`. How the sim feeds them is
+//! tested in `crates/zh_logic/tests/pathfind/pathfind_reservations_sim.rs`.
 //!
 //! Declares and implements `PathfindMapView` / `PathfindMapApi`, this topic's part of `SimView` / `SimApi`.
 

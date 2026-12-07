@@ -3,7 +3,7 @@
 //! (`Player::changeBattlePlan` and the object bonus helpers).
 //!
 //! Packet: `packets/phase5/PKT-309_BattlePlanUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt341_350_309_support.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt341_350_309_support.rs`.
 //!
 //! Client work is not emitted: unpack/pack/idle/announcement sounds, the message label,
 //! and the drawable's animation loop duration (the radar event is raised). `createVisionObject` has

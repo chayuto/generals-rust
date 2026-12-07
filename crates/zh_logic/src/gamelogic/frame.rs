@@ -1,6 +1,6 @@
 //! One logic frame: `GameLogic::update` (`GameLogic.cpp`) with `AI::update`
 //! (`AI.cpp`), in the reference order. Slice S0 of `docs/AI_PORT_PLAN.md`; the
-//! trace test is `tests/golden_s0_frame_driver.rs`.
+//! trace test is `tests/world/golden_s0_frame_driver.rs`.
 //!
 //! What is not ported is a method of [`FrameSeams`], called where the reference
 //! calls it. Left out because it is not world state: the replay CRC message, the

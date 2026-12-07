@@ -5,7 +5,7 @@
 //! [`ModuleRegistry::is_ported`] stays false and no instance is created. Field names
 //! match exactly, as `findFieldParse` does (`strcmp`).
 //!
-//! Golden test: `crates/zh_logic/tests/golden_logic_module_data.rs`, over the reference
+//! Golden test: `crates/zh_logic/tests/data/golden_logic_module_data.rs`, over the reference
 //! parsers (`tests/cpp_harness/gen_logic_module_data.cpp`).
 
 use zh_common::core::name_key_generator::NameKeyGenerator;

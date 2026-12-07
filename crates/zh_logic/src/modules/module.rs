@@ -4,7 +4,7 @@
 //! `GeneralsMD/Code/GameEngine/Include/GameLogic/Module/BehaviorModule.h`).
 //!
 //! Reference C++ packets: `packets/phase5/PKT-163_Module.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt164_module_factory.rs`
+//! Golden Vector test: `crates/zh_logic/tests/data/golden_pkt164_module_factory.rs`
 
 use crate::combat::firing_tracker::FiringTracker;
 use crate::combat::WhichTurretType;

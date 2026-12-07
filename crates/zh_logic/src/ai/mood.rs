@@ -8,7 +8,7 @@
 //! keeps a [`MoodState`], describes itself in a [`MoodUnit`] and calls in here.
 //! `evaluateMoraleBonus` of the same class is
 //! `modules::update::horde_update::evaluate_morale_bonus`.
-//! Golden test: `tests/golden_s12_targeting.rs`
+//! Golden test: `tests/ai/golden_s12_targeting.rs`
 //! (harness `tests/cpp_harness/gen_s12_targeting.cpp`).
 
 use zh_common::types::{Bool, Int, ObjectId, UnsignedInt, FALSE, TRUE};

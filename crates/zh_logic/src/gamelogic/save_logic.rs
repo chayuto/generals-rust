@@ -1,5 +1,5 @@
 //! `CHUNK_GameLogic` (`GameLogic::xfer`, packet `PKT-440`; golden test
-//! `crates/zh_logic/tests/golden_save_game.rs`).
+//! `crates/zh_logic/tests/world/golden_save_game.rs`).
 //!
 //! The block holds a header (version, frame, object table of contents and object
 //! count), each object behind its table id, and a tail. The objects are written by

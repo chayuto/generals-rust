@@ -1,7 +1,7 @@
 //! `PKT-388`: `WeaponBonusUpdate`
 //! (`WeaponBonusUpdate.h`, `WeaponBonusUpdate.cpp`).
 //!
-//! Golden test: `crates/zh_logic/tests/golden_pkt388.rs`.
+//! Golden test: `crates/zh_logic/tests/data/golden_pkt388.rs`.
 //!
 //! Without a `BonusConditionType` the reference shifts by -1, which is undefined; here
 //! nothing is granted.

@@ -3,7 +3,7 @@
 //! it is client state and is not here.
 //!
 //! Packet: `packets/phase5/PKT-325_EnemyNearUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_enemy_near_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_enemy_near_update.rs`.
 
 use std::any::Any;
 

@@ -2,7 +2,7 @@
 //! projectile flying a Bezier arc.
 //!
 //! Packet: `packets/phase5/PKT-267_DumbProjectileBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt334_267_382_346_misc.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt334_267_382_346_misc.rs`.
 //!
 //! The weapon side of it (`positionProjectileForLaunch`, `shouldProjectileCollideWith`,
 //! `handleProjectileDetonation`) lives in [`crate::object::weapon_fire`]. Hiding the

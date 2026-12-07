@@ -2,7 +2,7 @@
 //! (`HeightDieUpdate.h`, `HeightDieUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-333_HeightDieUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_c.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_c.rs`.
 //!
 //! Destroying attached particle systems is client work; only the flag recording
 //! it is kept.

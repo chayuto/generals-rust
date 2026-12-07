@@ -6,14 +6,14 @@
 //! of `GameLogic/ScriptEngine/ScriptEngine.cpp`. Part of PKT-421 (`AI`, no packet
 //! document yet), slice S12 of `docs/AI_PORT_PLAN.md`; the rest of the class is
 //! not here.
-//! Golden test: `tests/golden_s12_targeting.rs`
+//! Golden test: `tests/ai/golden_s12_targeting.rs`
 //! (harness `tests/cpp_harness/gen_s12_targeting.cpp`).
 //!
 //! What these functions ask of other systems goes through [`TargetingSeams`], which the
 //! game answers with `SimTargeting`.
 //!
 //! [`AiData`] is the whole of `TAiData` with `AI::parseAiDataDefinition` and
-//! `TAiData::crc`, checked by `tests/golden_game_data_load.rs`
+//! `TAiData::crc`, checked by `tests/data/golden_game_data_load.rs`
 //! (harness `tests/cpp_harness/gen_game_data_load.cpp`).
 
 use std::collections::BTreeMap;

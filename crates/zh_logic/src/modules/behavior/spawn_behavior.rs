@@ -2,7 +2,7 @@
 //! (`SpawnBehavior.h`, `SpawnBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-296_SpawnBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt296_365_spawn_slaved.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt296_365_spawn_slaved.rs`.
 //!
 //! The selection mirroring of `computeAggregateStates` (select the whole group
 //! when one member is selected) is client behaviour: the selection it makes

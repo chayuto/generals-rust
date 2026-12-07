@@ -1,7 +1,7 @@
 //! `PKT-320`: the abstract `DockUpdate` base (`DockUpdate.h`, `DockUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-320_DockUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt320_381_378_363_docks.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt320_381_378_363_docks.rs`.
 //!
 //! The reference reads the dock, enter, exit and waiting positions from model bones.
 //! This port loads no models, so it behaves as the reference does for a model that

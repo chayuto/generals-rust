@@ -3,7 +3,7 @@
 //! The reference links nodes by pointer. Here they live in the path's list and
 //! link by index; a path never removes a node.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s3_path.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s3_path.rs`.
 
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{Int, Real};

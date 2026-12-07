@@ -1,7 +1,7 @@
 //! `PKT-381`: `SupplyWarehouseDockUpdate`.
 //!
 //! Packet: `packets/phase5/PKT-381_SupplyWarehouseDockUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt320_381_378_363_docks.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt320_381_378_363_docks.rs`.
 //!
 //! `Drawable::updateDrawableSupplyStatus` (`onObjectCreated`, `loadPostProcess`,
 //! `setCashValue`, `action`) only changes how the model looks, so it is left out.

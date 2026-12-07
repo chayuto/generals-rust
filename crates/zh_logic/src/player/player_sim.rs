@@ -3,7 +3,7 @@
 //!
 //! Golden vectors: `docs/golden_vectors/PlayerHoldings.json`
 //! (`tests/cpp_harness/gen_player_holdings.cpp`,
-//! `crates/zh_logic/tests/golden_player_holdings.rs`).
+//! `crates/zh_logic/tests/world/golden_player_holdings.rs`).
 
 use zh_common::types::{Bool, Int, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
 

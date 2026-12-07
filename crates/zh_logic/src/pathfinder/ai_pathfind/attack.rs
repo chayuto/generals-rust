@@ -1,6 +1,6 @@
 //! `findAttackPath` (`PKT-411`): a path to a cell a unit can fire from.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s6_other_searches.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s6_other_searches.rs`.
 
 use zh_common::math::{gm_sqrtf, Coord3D};
 use zh_common::types::{Int, ObjectId, Real};

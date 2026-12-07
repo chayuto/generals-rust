@@ -2,7 +2,7 @@
 //! (`CommandButtonHuntUpdate.h`, `CommandButtonHuntUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-314_CommandButtonHuntUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt368_314_ability.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt368_314_ability.rs`.
 //!
 //! A script hands the module a command button; it then finds targets and gives
 //! the button's order to its owner until someone else commands the unit.

@@ -2,7 +2,7 @@
 //! (`Object::fireCurrentWeapon`, `preFireCurrentWeapon`), reloading all of them, and the
 //! assistance request a shot makes.
 //!
-//! Packet PKT-399. Golden test: `crates/zh_logic/tests/golden_s13_weapon_firing.rs`.
+//! Packet PKT-399. Golden test: `crates/zh_logic/tests/ai/golden_s13_weapon_firing.rs`.
 //!
 //! A weapon in a set is worked on as a copy that is written back, so that the simulation can
 //! be borrowed while it fires. Callbacks during the shot see the stored weapon as it was.

@@ -3,7 +3,7 @@
 //! the frame update, orders and `xfer`.
 //!
 //! Packet doc: `packets/phase5/PKT-312_ChinookAIUpdate.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::Chinook`], which holds
 //! a [`SupplyTruckAi`]. Its states have the ids of [`state_id`]; their members
@@ -13,7 +13,7 @@
 //! `RopeStart` and `RopeEnd` bones of the drawable's pristine state; without
 //! them it fails on entering, as the reference does headless. The rope
 //! drawables are the client's ([`crate::sim::ClientSink::on_rope_create`]); the
-//! state keeps their ids for the save. Guard test: `tests/chinook_drop_sim.rs`.
+//! state keeps their ids for the save. Guard test: `tests/updates/chinook_drop_sim.rs`.
 //!
 //! Left out: the rotor wash (client random stream and particles).
 //! `getBuildingToNotPathAround` is left to its seam. Healing at an airfield:

@@ -9,7 +9,7 @@
 //! - [`TerrainLogic::set_active_boundary`] changes the boundary only; the
 //!   caller redoes the partition, radar, shroud and camera.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s1_terrain.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s1_terrain.rs`.
 
 use crate::ai::seams::{MapTerrain, WaypointInfo};
 use crate::object::thing::{make_align_to_normal_matrix, ThingTerrainAccess};

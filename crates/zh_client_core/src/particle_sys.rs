@@ -6,7 +6,7 @@
 //! `ParticleSystemManagerDummy`; this is the real manager's logic with the drawing removed.
 //!
 //! * Oracle: `tests/cpp_harness/gen_particle_sim.cpp` (`docs/golden_vectors/ParticleSim.json`).
-//! * Golden test: `crates/zh_logic/tests/golden_particle_sim.rs` (skips without retail data).
+//! * Golden test: `crates/zh_client_core/tests/golden_particle_sim.rs` (skips without retail data).
 //!
 //! Every random draw uses the client stream (`GameClientRandomValue*`), in the order of the
 //! C++. `PRESERVE_RETAIL_PARTICLES` and `ENABLE_TERRAIN_CONFORMING_PARTICLES` are 1 in the

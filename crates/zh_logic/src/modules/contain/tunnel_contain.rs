@@ -2,7 +2,7 @@
 //! `TunnelTracker` (`TunnelTracker.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-300_TunnelContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt300_tunnel.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt300_tunnel.rs`.
 //!
 //! The tracker operations here also serve `CaveContain`, selected by [`TrackerKey`].
 //!
@@ -12,7 +12,7 @@
 //! out and not ported. `TunnelContain::scatterToNearbyPosition` has no caller.
 //!
 //! Not modelled: `Object::setSafeOcclusionFrame` (client occlusion). The academy count of
-//! units that entered a tunnel network is kept (`tests/academy_records_sim.rs`).
+//! units that entered a tunnel network is kept (`tests/updates/academy_records_sim.rs`).
 
 use crate::sim::container_of;
 use crate::arena::{ModuleContext, ObjectSlot};

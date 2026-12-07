@@ -7,7 +7,7 @@
 //! bones or models) has none.
 //!
 //! This is device code with no packet. Golden test:
-//! `crates/zh_logic/tests/golden_model_bones.rs`.
+//! `crates/zh_logic/tests/data/golden_model_bones.rs`.
 
 use std::collections::BTreeMap;
 

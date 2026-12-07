@@ -2,7 +2,7 @@
 //! (`PhysicsUpdate.h`, `PhysicsUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-348_PhysicsUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt348_physics.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt348_physics.rs`.
 //!
 //! The members of the C++ module live in [`PhysicsState`] on the owner's
 //! `ObjectRecord`, as `Object::m_physics` reaches them. Other code calls into the

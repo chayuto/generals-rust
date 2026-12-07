@@ -2,7 +2,7 @@
 //! (`AutoFindHealingUpdate.h`, `AutoFindHealingUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-306_AutoFindHealingUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt336_370_306_304_leaves.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt336_370_306_304_leaves.rs`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

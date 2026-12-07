@@ -2,7 +2,7 @@
 //! (`CountermeasuresBehavior.h`, `CountermeasuresBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-266_CountermeasuresBehavior.md`.
-//! Golden test: `tests/golden_countermeasures_behavior.rs`.
+//! Golden test: `tests/updates/golden_countermeasures_behavior.rs`.
 //!
 //! `m_reloadFrame` is neither set by the constructor nor saved; the reference's allocator
 //! zeroes it.

@@ -1,7 +1,7 @@
 //! The terrain of a map: the logic height map, `TerrainLogic` with its bridges,
 //! and the loader for the map file chunks they read.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s1_terrain.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s1_terrain.rs`.
 
 pub mod bridge;
 pub mod bridge_load;

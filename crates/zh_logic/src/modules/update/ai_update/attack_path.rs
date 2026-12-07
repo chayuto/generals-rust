@@ -2,7 +2,7 @@
 //! request, with what `Pathfinder::findAttackPath` asks of the attacker's weapon
 //! and `isAttackViewBlockedByObstacle` over the sim.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s6_attack_path.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s6_attack_path.rs`.
 
 use zh_common::ini::LOGICFRAMES_PER_SECOND;
 use zh_common::math::Coord3D;

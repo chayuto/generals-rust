@@ -2,7 +2,7 @@
 //! (`StructureToppleUpdate.h`, `StructureToppleUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-377_StructureToppleUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt383_377_305_topple.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt383_377_305_topple.rs`.
 //!
 //! The burst delay comes from the *client* PRNG stream, as in the reference, so it
 //! decides when logic-PRNG draws and OCLs happen. The reference never fills

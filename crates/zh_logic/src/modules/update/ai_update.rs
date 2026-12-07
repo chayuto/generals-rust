@@ -1,7 +1,7 @@
 //! `PKT-301`: `AIUpdateInterface` (`AIUpdate.h`, `AIUpdate.cpp`): module data,
 //! orders, the frame update, locomotor choice and drive, and `xfer`. Packet doc:
 //! `packets/phase5/PKT-301_AIUpdate.md`. Golden test:
-//! `tests/golden_s8_ai_orders.rs`.
+//! `tests/pathfind/golden_s8_ai_orders.rs`.
 //!
 //! The module is resident (see [`crate::ai`]): everything that acts is a function
 //! of `(sim, ctx)` that borrows the module through [`ai`] for one statement.
@@ -13,7 +13,7 @@
 //!
 //! Path requests, `computePath` and the drive along the path are in
 //! `ai_update/path_follow.rs`, asking allies aside in `allies.rs`, blocking and
-//! collisions in `collision.rs` (S9; golden test `tests/golden_s9_path_follow.rs`).
+//! collisions in `collision.rs` (S9; golden test `tests/pathfind/golden_s9_path_follow.rs`).
 //!
 //! Turrets: [`turrets`]. Mood targets are in `ai_update/mood_target.rs`, the derived AI
 //! classes beside it (see [`DerivedAi`]), groups and command buttons in `ai/`.

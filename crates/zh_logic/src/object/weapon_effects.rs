@@ -1,7 +1,7 @@
 //! What a fired weapon does (`Weapon.cpp`): `WeaponTemplate::fireWeaponTemplate`,
 //! `dealDamageInternal`, the historic bonus and the delayed damage queue of `WeaponStore`.
 //!
-//! Packet PKT-399. Golden test: `crates/zh_logic/tests/golden_pkt399_weapon_effects.rs`.
+//! Packet PKT-399. Golden test: `crates/zh_logic/tests/data/golden_pkt399_weapon_effects.rs`.
 //!
 //! Client work (fire FX, recoil, the laser beam) goes to the `ClientSink`. The sneaky
 //! targeting offset of `JetAIUpdate` and the records of bridges are asked of

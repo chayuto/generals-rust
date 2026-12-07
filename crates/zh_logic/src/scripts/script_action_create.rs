@@ -1,6 +1,6 @@
 //! `PKT-431`: the actions that create one object: `createUnitOnTeamAt` and
 //! `doCreateObject`. Reinforcement teams are in `script_reinforce.rs`.
-//! Golden test: `tests/golden_script_create.rs`.
+//! Golden test: `tests/scripts/golden_script_create.rs`.
 
 use super::script_engine::{parm, ScriptEngine, ScriptWorld};
 use super::script_types::action_type as at;

@@ -2,7 +2,7 @@
 //! (`ProjectileStreamUpdate.h`, `ProjectileStreamUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-355_ProjectileStreamUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_b.rs`.
 //!
 //! `add_projectile` is called by the weapon's projectile stream creation
 //! (`SimContext`'s projectile launch). `set_position` and `get_all_points` are

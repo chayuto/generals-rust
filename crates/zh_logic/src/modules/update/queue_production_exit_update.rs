@@ -2,7 +2,7 @@
 //! (`QueueProductionExitUpdate.h`/`.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-357_QueueProductionExitUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt315_379_357_367_exits.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt315_379_357_367_exits.rs`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot, ThingTemplateId};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

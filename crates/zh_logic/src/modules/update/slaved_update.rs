@@ -2,7 +2,7 @@
 //! (`SlavedUpdate.h`, `SlavedUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-365_SlavedUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt296_365_spawn_slaved.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt296_365_spawn_slaved.rs`.
 //!
 //! The welding particle system and its sound are client work: they are reported
 //! to `ClientSink::on_welding_sparks`.

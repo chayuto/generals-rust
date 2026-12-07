@@ -3,7 +3,7 @@
 //! (`GameClient/Terrain/TerrainRoads.cpp`). Bridges: [`super::ini_terrain_bridge`].
 //!
 //! No packet document; the oracle is `tests/cpp_harness/gen_game_data_load.cpp` and the
-//! golden test `crates/zh_logic/tests/golden_game_data_load.rs`.
+//! golden test `crates/zh_logic/tests/data/golden_game_data_load.rs`.
 //!
 //! A key outside a field table is skipped, as the reference build does (`DEBUG_CRASH`
 //! only), and appended to `ignored`.

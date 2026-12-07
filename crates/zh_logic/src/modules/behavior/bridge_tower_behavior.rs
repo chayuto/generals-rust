@@ -1,7 +1,7 @@
 //! `PKT-262`: `BridgeTowerBehavior` (`BridgeTowerBehavior.h`, `BridgeTowerBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-262_BridgeTowerBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c3.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c3.rs`.
 //!
 //! The bridge answers for its towers through [`BridgeFacet`](crate::modules::module::BridgeFacet),
 //! which `BridgeBehavior` implements. `SimContext::add_landmark_bridge` makes the towers

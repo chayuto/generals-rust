@@ -1,7 +1,7 @@
 //! `PKT-292`: `RailedTransportContain` (`RailedTransportContain.h`, `RailedTransportContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-292_RailedTransportContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c1.rs`.
 //!
 //! The dock update is `railed_transport_dock_update.rs`; its open flag is read and written through
 //! `SimView::dock_is_open` / `SimApi::set_dock_open`.

@@ -2,7 +2,7 @@
 //! (`ProneUpdate.h`, `ProneUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-356_ProneUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 //!
 //! `go_prone` is the target of `AIUpdateInterface::privateGoProne`, reached from `SimApi::ai_go_prone`.
 

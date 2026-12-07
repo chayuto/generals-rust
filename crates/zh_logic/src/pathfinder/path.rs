@@ -5,7 +5,7 @@
 //! `Path::xfer` writes an uninitialized word before the blocked flag; this port
 //! writes zero there.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s3_path.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s3_path.rs`.
 
 use zh_common::math::{gm_fabsf, gm_sqrtf, Coord2D, Coord3D};
 use zh_common::types::{Bool, Int, Real, UnsignedInt, XferVersion};

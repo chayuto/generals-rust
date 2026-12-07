@@ -1,7 +1,7 @@
 //! `PKT-329`: `FireWeaponUpdate`, which fires its weapon at its owner's position whenever ready.
 //!
 //! Packet: `packets/phase5/PKT-329_FireWeaponUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp55_fire.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp55_fire.rs`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

@@ -1,6 +1,6 @@
 //! Loading a saved game into a started one (`GameState::loadGame` and
 //! `xferSaveData` in `XFER_LOAD`, packet `PKT-007`; golden test
-//! `crates/zh_logic/tests/golden_load_game.rs`).
+//! `crates/zh_logic/tests/world/golden_load_game.rs`).
 //!
 //! The client blocks are not loaded (the port keeps no client state in the
 //! simulation; [`load_game`] goes on without them) and `CHUNK_GameLogic` only in

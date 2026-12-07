@@ -1,6 +1,6 @@
 //! `CHUNK_GameLogic` loading (`GameLogic::xfer`, `Object::xfer` and
 //! `GameLogic::loadPostProcess`, packet `PKT-440`; golden test
-//! `crates/zh_logic/tests/golden_load_game.rs`).
+//! `crates/zh_logic/tests/world/golden_load_game.rs`).
 //!
 //! Every object is made as a new one on the neutral team and then loaded over.
 //! What was loaded is checked by saving each object again ([`verify_objects`]):

@@ -2,7 +2,7 @@
 //! (`PropagandaTowerBehavior.h`, `PropagandaTowerBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-291_PropagandaTowerBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c3.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c3.rs`.
 //!
 //! An `UpgradeRequired` that names no upgrade crashes the reference; here it counts as not
 //! owned.

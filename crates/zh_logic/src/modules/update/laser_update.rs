@@ -4,7 +4,7 @@
 //! `LaserRadiusUpdate`, also lives in `ParticleUplinkCannonUpdate`, which sizes its
 //! damage from it.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_laser_radius.rs`.
+//! Golden test: `crates/zh_logic/tests/data/golden_laser_radius.rs`.
 
 use zh_common::types::{Bool, Int, Real, UnsignedInt, FALSE, TRUE};
 use zh_common::xfer::{Xfer, XferError};

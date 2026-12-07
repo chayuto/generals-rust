@@ -2,7 +2,7 @@
 //! (`StickyBombUpdate.h`, `StickyBombUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-375_StickyBombUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_sticky_bomb_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_sticky_bomb_update.rs`.
 //!
 //! The creation and ping sounds are client audio and are not modelled.
 

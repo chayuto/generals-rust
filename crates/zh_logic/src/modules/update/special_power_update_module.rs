@@ -2,7 +2,7 @@
 //! (`SpecialPowerUpdateModule.h`, `SpecialPowerUpdateModule.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-369_SpecialPowerUpdateModule.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_c.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_c.rs`.
 //!
 //! The reference class is an abstract base, so it is not registered as a module.
 //! These are the parts its subclasses inherit. A subclass passes its own

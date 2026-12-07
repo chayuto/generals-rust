@@ -1,7 +1,7 @@
 //! `PKT-044`: `GameLogic::logicMessageDispatcher` (`GameLogicDispatch.cpp`), in part.
 //!
 //! Golden vectors: `docs/golden_vectors/PKT-044.json`
-//! (`tests/cpp_harness/gen_pkt044_dispatch.cpp`), `crates/zh_logic/tests/golden_pkt044_dispatch.rs`.
+//! (`tests/cpp_harness/gen_pkt044_dispatch.cpp`), `crates/zh_common/tests/golden_pkt044_dispatch.rs`.
 //!
 //! Handled here: the current selection and the ten hotkey squads. Decoded here and
 //! handed to [`CommandTarget`]: rally points, production, upgrades, selling, sciences,

@@ -2,7 +2,7 @@
 //! (`ProductionUpdate.h`, `ProductionUpdate.cpp`): the build queue of a factory.
 //!
 //! Packet: `packets/phase5/PKT-354_ProductionUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt354_production.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt354_production.rs`.
 //!
 //! Not modelled, none of which reaches saved state or the logic PRNG: the voice sounds and
 //! `ControlBar::markUIDirty`. The "upgrade complete" radar event of the local player is

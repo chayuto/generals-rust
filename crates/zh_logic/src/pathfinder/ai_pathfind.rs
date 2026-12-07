@@ -4,7 +4,7 @@
 //! `Pathfinder::crc`. Searches, queries and unit reservations are in the
 //! submodules.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s2_pathfind_map.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s2_pathfind_map.rs`.
 //!
 //! The game is passed in: terrain per call, objects as [`Footprint`] values.
 //! The frame number stands for `TheGameLogic->getFrame()`.

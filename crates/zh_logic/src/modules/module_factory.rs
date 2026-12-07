@@ -1,7 +1,7 @@
 //! `PKT-164`: Module class registry (`ModuleFactory.h`, `ModuleFactory.cpp`) and `ModuleDataStore`.
 //!
 //! Reference C++ packet: `packets/phase5/PKT-164_ModuleFactory.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt164_module_factory.rs`
+//! Golden Vector test: `crates/zh_logic/tests/data/golden_pkt164_module_factory.rs`
 
 use std::collections::{BTreeMap, BTreeSet};
 

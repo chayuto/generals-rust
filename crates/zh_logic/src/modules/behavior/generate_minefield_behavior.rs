@@ -2,7 +2,7 @@
 //! (`GenerateMinefieldBehavior.h`, `GenerateMinefieldBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-272_GenerateMinefieldBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt272_279_minefield.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt272_279_minefield.rs`.
 //!
 //! As in C++, a box or ring with no room between its mines (a zero footprint) never
 //! finishes placing them.

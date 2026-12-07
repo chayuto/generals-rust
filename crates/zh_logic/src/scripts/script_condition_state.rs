@@ -1,7 +1,7 @@
 //! `PKT-432`: the `ScriptConditions` that read the state of single objects:
 //! attackers, status bits, containers, completed waypoint paths and garrisons.
 //! Reference: `GameLogic/ScriptEngine/ScriptConditions.cpp`. Golden test:
-//! `tests/golden_script_conditions.rs`.
+//! `tests/scripts/golden_script_conditions.rs`.
 
 use zh_common::types::{Int, ObjectId, UnsignedInt, UnsignedShort};
 

@@ -2,7 +2,7 @@
 //! (`ParkingPlaceBehavior.h`, `ParkingPlaceBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-286_ParkingPlaceBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt286_parking_place.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt286_parking_place.rs`.
 //!
 //! `JetAIUpdate`'s two answers come from [`AiUpdateFacet::jet_ai`] and the
 //! move orders go to the AI seams. `ProductionUpdate` holds at most `DOOR_COUNT_MAX` doors

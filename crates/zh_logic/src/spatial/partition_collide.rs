@@ -1,7 +1,7 @@
 //! `PartitionManager` collision detection: the shape tests and the contact list.
 //!
 //! Source: `GameLogic/Object/PartitionManager.cpp`.
-//! Golden test: `crates/zh_logic/tests/golden_partition_collide.rs`
+//! Golden test: `crates/zh_logic/tests/world/golden_partition_collide.rs`
 //! (harness `tests/cpp_harness/gen_partition_collide.cpp`).
 //!
 //! `PartitionGrid::update` gathers the contacts; [`process_contacts`] is

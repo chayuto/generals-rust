@@ -2,7 +2,7 @@
 //! (`BunkerBusterBehavior.h`, `BunkerBusterBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-263_BunkerBusterBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c3.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c3.rs`.
 //!
 //! Not modelled: the seismic simulation (`DO_SEISMIC_SIMULATIONS` is off in the reference build).
 

@@ -2,7 +2,7 @@
 //! of a mass (an avalanche) that slide downhill once one is damaged.
 //!
 //! Packet: `packets/phase5/PKT-382_TensileFormationUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt334_267_382_346_misc.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt334_267_382_346_misc.rs`.
 //!
 //! The crack sound is client audio and is not modelled.
 

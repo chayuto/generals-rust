@@ -1,6 +1,6 @@
 //! `PKT-405` `PlayerList` (`PlayerList.cpp`): the sixteen players, game start, update order.
 //!
-//! Golden test: `tests/golden_players_teams.rs`.
+//! Golden test: `tests/world/golden_players_teams.rs`.
 
 use zh_common::types::{
     Int, NameKeyType, Relationship, TeamId, UnsignedInt, UnsignedShort, XferVersion,

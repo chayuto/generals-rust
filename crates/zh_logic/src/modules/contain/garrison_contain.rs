@@ -1,7 +1,7 @@
 //! `PKT-271`: `GarrisonContain` (`GarrisonContain.h`, `GarrisonContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-271_GarrisonContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 //!
 //! Unported subsystems this module touches:
 //! - Client effects: the `GarrisonGun` muzzle drawables and occlusion frames are not modelled,

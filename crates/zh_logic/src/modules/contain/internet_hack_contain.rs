@@ -2,7 +2,7 @@
 //! that orders its passengers to hack the internet.
 //!
 //! Packet: `packets/phase5/PKT-277_InternetHackContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;

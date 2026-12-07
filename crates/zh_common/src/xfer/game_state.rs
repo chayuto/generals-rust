@@ -1,6 +1,6 @@
 //! The saved-game file and the blocks `GameState` itself writes (`GameState.cpp`,
 //! packet `PKT-007`, `packets/phase2/PKT-007_GameState.md`; golden test
-//! `crates/zh_logic/tests/golden_save_game.rs`).
+//! `crates/zh_logic/tests/world/golden_save_game.rs`).
 //!
 //! A file is a run of blocks, each an ascii token, a 32-bit size and the payload,
 //! closed by the token `SG_EOF`. The order is the order `GameState::init` registers

@@ -1,7 +1,7 @@
 //! `PKT-432`: `ScriptConditions`, the conditions that need only counts and
 //! states [`ScriptWorld`] can report. Reference:
 //! `GameLogic/ScriptEngine/ScriptConditions.cpp`. Golden test:
-//! `tests/golden_script_engine.rs`.
+//! `tests/scripts/golden_script_engine.rs`.
 //!
 //! [`PORTED_CONDITIONS`] lists what is evaluated here or by the engine; any
 //! other type returns `None` and goes to the host as unported. The reference's

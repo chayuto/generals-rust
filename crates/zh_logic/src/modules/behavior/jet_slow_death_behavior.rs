@@ -1,7 +1,7 @@
 //! `PKT-278`: `JetSlowDeathBehavior` (`JetSlowDeathBehavior.h`, `.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-278_JetSlowDeathBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 //!
 //! The looping death sound is client audio and is not modelled.
 

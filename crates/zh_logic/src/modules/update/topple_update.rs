@@ -2,7 +2,7 @@
 //! (`ToppleUpdate.h`, `ToppleUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-383_ToppleUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt383_377_305_topple.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt383_377_305_topple.rs`.
 //!
 //! Client-only calls of the reference are not modelled: `SwayClientUpdate::stopSway`
 //! and `Drawable::setShadowsEnabled`. An unknown `StumpName` makes no stump, where

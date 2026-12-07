@@ -2,7 +2,7 @@
 //! (`PilotFindVehicleUpdate.h`, `PilotFindVehicleUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-349_PilotFindVehicleUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pilot_find_vehicle_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_pilot_find_vehicle_update.rs`.
 
 use std::any::Any;
 

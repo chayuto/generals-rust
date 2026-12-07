@@ -2,7 +2,7 @@
 //! (`BaseRegenerateUpdate.h`, `BaseRenerateUpdate.cpp`; the manifest keeps the file spellings).
 //!
 //! Packet: `packets/phase5/PKT-308_BaseRenerateUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::combat::damage::DamageInfo;

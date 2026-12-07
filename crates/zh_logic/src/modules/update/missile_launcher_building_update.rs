@@ -2,7 +2,7 @@
 //! (`MissileLauncherBuildingUpdate.h`, `MissileLauncherBuildingUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-341_MissileLauncherBuildingUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt341_350_309_support.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt341_350_309_support.rs`.
 //!
 //! The open-door audio loop and the drawable's animation loop duration are client state
 //! and are not emitted.

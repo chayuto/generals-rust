@@ -2,7 +2,7 @@
 //! (`AutoDepositUpdate.h`, `AutoDepositUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-305_AutoDepositUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt383_377_305_topple.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt383_377_305_topple.rs`.
 //!
 //! The floating "+$n" text is client-only: the world records its position and
 //! amount. Its jitter draws from the client PRNG, which `StructureToppleUpdate`

@@ -1,7 +1,7 @@
 //! The movement, guard and stop orders of the script actions, given to the
 //! running game. A child of `script_world.rs`.
 //! Reference: `GameLogic/ScriptEngine/ScriptActions.cpp`. Packet `PKT-431`.
-//! Golden test: `tests/golden_script_orders.rs`.
+//! Golden test: `tests/scripts/golden_script_orders.rs`.
 
 use super::*;
 use crate::ai::ai_group::{

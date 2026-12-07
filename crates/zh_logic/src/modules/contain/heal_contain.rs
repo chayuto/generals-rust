@@ -1,7 +1,7 @@
 //! `PKT-274`: `HealContain` (`HealContain.h`, `HealContain.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-274_HealContain.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::combat::damage::DamageInfo;

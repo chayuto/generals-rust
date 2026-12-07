@@ -2,7 +2,7 @@
 //! (`LifetimeUpdate.h`, `LifetimeUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-339_LifetimeUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

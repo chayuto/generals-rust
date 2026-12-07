@@ -1,7 +1,7 @@
 //! `PKT-428`: `AIStateMachine` (`AIStateMachine.h`, the machine part of
 //! `AIStates.cpp`) with the `StateMachine` base it relies on. Packet doc:
 //! `packets/phase6/PKT-428_AIStateMachine.md`. Golden test:
-//! `tests/golden_s8_ai_orders.rs`.
+//! `tests/pathfind/golden_s8_ai_orders.rs`.
 //!
 //! This is [`zh_common::core::state_machine::StateMachine`] again, in the form a
 //! resident module needs (see [`crate::ai`]): the machine is plain data inside the

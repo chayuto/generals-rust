@@ -3,7 +3,7 @@
 //! ([`movement`]), of the machine of the hunt, attack-area and attack-team
 //! states ([`crate::ai::ai_states::hunt`]) and of the guard machine
 //! ([`ai_guard`]). Packet doc: `packets/phase6/PKT-429_AIStates.md`. Golden
-//! test: `tests/golden_s10_movement_states.rs`.
+//! test: `tests/pathfind/golden_s10_movement_states.rs`.
 
 use crate::ai::ai_guard;
 use crate::ai::ai_tn_guard;

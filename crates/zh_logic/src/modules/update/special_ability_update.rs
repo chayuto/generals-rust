@@ -2,7 +2,7 @@
 //! (`SpecialAbilityUpdate.h`, `SpecialAbilityUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-368_SpecialAbilityUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt368_314_ability.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt368_314_ability.rs`.
 //!
 //! A unit's targeted ability: approach, face, unpack, prepare, trigger, pack.
 //! The module orders `AIUpdateInterface` through

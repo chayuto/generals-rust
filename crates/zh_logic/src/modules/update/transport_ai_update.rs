@@ -2,7 +2,7 @@
 //! also reach the passengers allowed to fire.
 //!
 //! Packet doc: `packets/phase5/PKT-384_TransportAIUpdate.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::Transport`], which
 //! adds no members. `getAiFreeToExit` answers as the base does.

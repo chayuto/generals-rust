@@ -3,7 +3,7 @@
 //! orders, `xfer` and the module data.
 //!
 //! Packet doc: `packets/phase5/PKT-389_WorkerAIUpdate.md`. Golden tests:
-//! `crates/zh_logic/tests/golden_s16_dozer_worker.rs` (construction) and
+//! `crates/zh_logic/tests/ai/golden_s16_dozer_worker.rs` (construction) and
 //! `golden_s16_dozer_worker_frames.rs` (frames and orders).
 //!
 //! The module is an `AIUpdateInterface` with a [`DozerBrain`], whose behaviour is

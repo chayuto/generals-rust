@@ -1,6 +1,6 @@
 //! `PKT-410` `Team`, `TeamPrototype`, `TeamFactory` and the relation maps (`Team.cpp`).
 //!
-//! Golden test: `tests/golden_players_teams.rs`.
+//! Golden test: `tests/world/golden_players_teams.rs`.
 //!
 //! Instance and member lists are intrusive lists in the original: new entries go
 //! to the front. Script, AI and object behaviour is reached through

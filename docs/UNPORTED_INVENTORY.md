@@ -495,7 +495,7 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_logic/src/modules/behavior/overcharge_behavior.rs`
 
-- client: comment: Not modelled: the "overcharge exhausted" message shown to the local player (its radar event is raised, see `tests/radar_events_sim.rs`).
+- client: comment: Not modelled: the "overcharge exhausted" message shown to the local player (its radar event is raised, see `tests/updates/radar_events_sim.rs`).
 
 ### `crates/zh_logic/src/modules/behavior/poisoned_behavior.rs`
 

@@ -2,7 +2,7 @@
 //! (`FloatUpdate.h`, `FloatUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-331_FloatUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_a.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_a.rs`.
 //!
 //! Not modelled: the client-only drawable bobbing (instance matrix).
 //! Where there is no water, C++ reads an uninitialised `waterZ`; this port starts it at zero.

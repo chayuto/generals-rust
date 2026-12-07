@@ -7,7 +7,7 @@
 //!   `getMaxCellHeight`, `isCliffCell`, and `getClipHeight` of the header.
 //! - `W3DTerrainVisual.cpp`: `getRawMapHeight`, `setRawMapHeight`.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s1_terrain.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s1_terrain.rs`.
 
 use crate::spatial::terrain::CliffMap;
 use zh_common::io::data_chunk::{DataChunkError, DataChunkInfo, DataChunkInput};

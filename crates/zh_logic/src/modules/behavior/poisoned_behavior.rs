@@ -2,7 +2,7 @@
 //! (`PoisonedBehavior.h`, `PoisonedBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-287_PoisonedBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c1.rs`.
 //!
 //! Not modelled: the drawable's poisoned tint (client only).
 

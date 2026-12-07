@@ -2,7 +2,7 @@
 //! the pulse that disables vehicles and structures and drops aircraft, and the leaflet
 //! bomb that disables enemies.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_emp_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_emp_update.rs`.
 //!
 //! Left out because nothing in the simulation reads them: the tints, the drawable's
 //! scale and the particle systems. The logic draws that place the disable sparks are

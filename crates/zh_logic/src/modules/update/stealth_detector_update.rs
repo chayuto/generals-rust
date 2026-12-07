@@ -2,7 +2,7 @@
 //! (`StealthDetectorUpdate.h`, `StealthDetectorUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-373_StealthDetectorUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt374_373_stealth.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt374_373_stealth.rs`.
 //!
 //! Left out because they are client only and reach neither saved state nor the logic
 //! PRNG: the messages, EVA and sounds on a discovery (its radar events are raised), the drawable hint,

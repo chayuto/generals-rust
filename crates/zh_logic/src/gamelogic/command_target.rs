@@ -5,7 +5,7 @@
 //!
 //! Golden vectors: `docs/golden_vectors/PKT-423.json` runs commands through the
 //! unmodified dispatcher with real selections
-//! (`crates/zh_logic/tests/golden_pkt423_ai_group.rs`).
+//! (`crates/zh_logic/tests/ai/golden_pkt423_ai_group.rs`).
 //!
 //! The selections and hotkey squads are `Player` members; they are held in
 //! `SimWorld::player_squads`, which [`deselect_object`] also changes. What

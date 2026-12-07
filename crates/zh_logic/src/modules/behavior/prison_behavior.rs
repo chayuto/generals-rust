@@ -1,7 +1,7 @@
 //! `PKT-289`: `PrisonBehavior` (`PrisonBehavior.h`, `PrisonBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-289_PrisonBehavior.md`.
-//! Test: `crates/zh_logic/tests/golden_wp53_b.rs` (contract tests only: the class is compiled
+//! Test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs` (contract tests only: the class is compiled
 //! out of the reference library behind `ALLOW_SURRENDER`, so there are no golden vectors).
 //!
 //! Registered only by [`super::register_surrender_behavior_modules`]. Prisoner drawables are

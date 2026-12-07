@@ -2,7 +2,7 @@
 //! `AIStates.cpp`, each with its `AIAttackThenIdleStateMachine` of attack, crate
 //! pickup and idle. Packet doc: `packets/phase6/PKT-429_AIStates.md`. Golden
 //! test: `hunt_states_match_the_reference` in
-//! `tests/golden_s14_attack_states.rs`.
+//! `tests/ai/golden_s14_attack_states.rs`.
 //!
 //! Only one of the three states is entered at a time and each builds its
 //! machine anew, so one set of objects serves them all. Crate pickup is the

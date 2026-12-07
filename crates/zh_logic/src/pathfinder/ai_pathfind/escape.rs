@@ -2,7 +2,7 @@
 //! away from what repels it, and `getMoveAwayFromPath`, off another unit's
 //! path.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s6_other_searches.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s6_other_searches.rs`.
 
 use zh_common::math::{Coord2D, Coord3D, Region2D};
 use zh_common::types::{Int, Real};

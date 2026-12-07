@@ -1,7 +1,7 @@
 //! `PKT-261`: `BridgeScaffoldBehavior` (`BridgeScaffoldBehavior.h`, `BridgeScaffoldBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-261_BridgeScaffoldBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c1.rs`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

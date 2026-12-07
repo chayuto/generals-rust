@@ -2,7 +2,7 @@
 //! neighbour checks, the ground A* search, building a path from the cells it
 //! leaves and the cost-only search.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s5_search.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s5_search.rs`.
 //!
 //! The reference build is `RETAIL_COMPATIBLE_PATHFINDING`: until a search would
 //! crash it runs the old list code, then `PathfindMode::use_fixed_pathfinding`

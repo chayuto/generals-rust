@@ -1,7 +1,7 @@
 //! What the script area and skirmish conditions read from the world
 //! (`scripts/script_area.rs`). Reference:
 //! `GameLogic/ScriptEngine/ScriptConditions.cpp`. Packet `PKT-432`. Golden
-//! test of the decisions: `tests/golden_script_areas.rs`.
+//! test of the decisions: `tests/scripts/golden_script_areas.rs`.
 
 use super::*;
 use crate::player::seams::PlayerIndex;

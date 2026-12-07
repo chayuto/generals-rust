@@ -2,7 +2,7 @@
 //! never entered into the contain list.
 //!
 //! Packet: `packets/phase5/PKT-275_HelixContain.md`. Golden suite:
-//! `crates/zh_logic/tests/golden_wp53_c2.rs`.
+//! `crates/zh_logic/tests/modules_wp5/golden_wp53_c2.rs`.
 //!
 //! `impl_contain_module!` has no hook for `addToContain`, `addToContainList`,
 //! `removeFromContain`, `isEnclosingContainerFor` or `isSpecialOverlordStyleContainer`, so

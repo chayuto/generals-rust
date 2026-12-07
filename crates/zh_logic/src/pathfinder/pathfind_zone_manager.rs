@@ -2,7 +2,7 @@
 //!
 //! Seeded for `WP-6.2` (`PKT-418` + `PKT-420`).
 //! Reference C++ packet: `packets/phase6/PKT-418_PathfindZoneManager.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt418_zone_manager.rs`
+//! Golden Vector test: `crates/zh_logic/tests/pathfind/golden_pkt418_zone_manager.rs`
 //! (`docs/golden_vectors/PKT-418.json`)
 
 #![allow(unused_variables, dead_code)]

@@ -3,7 +3,7 @@
 //! `FireOCLAfterWeaponCooldownUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-326_FireOCLAfterWeaponCooldownUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_fire_ocl_after_weapon_cooldown_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_fire_ocl_after_weapon_cooldown_update.rs`.
 //!
 //! The module has an upgrade mux but no upgrade interface, so it is never upgraded: only the
 //! mux's conditions are read, against the player's and the object's completed upgrades.

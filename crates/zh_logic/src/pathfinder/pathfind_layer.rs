@@ -1,7 +1,7 @@
 //! `PKT-417`: `PathfindLayer`, a bridge or the wall as a rectangle of cells over
 //! the ground grid (`PathfindLayer.cpp`).
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s2_pathfind_map.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s2_pathfind_map.rs`.
 //!
 //! The layer's cells live in the pathfinder's grid after the ground cells, so
 //! they share its info pool. `Bridge*` is the deck shape copied at `init`.

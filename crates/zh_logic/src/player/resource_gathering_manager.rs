@@ -3,7 +3,7 @@
 //! `Player::supply_warehouses` and `supply_centers`; `Player` saves them and adds
 //! to and removes from them. Packet doc:
 //! `packets/phase6/PKT-407_ResourceGatheringManager.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 
 use crate::arena::ObjectSlot;
 use crate::player::action_manager::can_transfer_supplies_at;

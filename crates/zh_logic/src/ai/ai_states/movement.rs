@@ -2,7 +2,7 @@
 //! `AIMoveToState`, `AIMoveOutOfTheWayState`, `AIMoveAndTightenState`,
 //! `AIFollowPathState` (both ids) and `AIAttackMoveToState` with its sub
 //! machine. Packet doc: `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s10_movement_states.rs`.
+//! `tests/pathfind/golden_s10_movement_states.rs`.
 //!
 //! A state object lives as long as its machine, so what one stay in a state
 //! leaves behind is there at the next one. The sounds of `startMoveSound` are

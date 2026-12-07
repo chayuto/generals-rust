@@ -6,7 +6,7 @@
 //! calls for a block header it has already consumed; it returns `Ok(false)` for a block
 //! kind that is not a client block.
 //!
-//! Corpus test: `crates/zh_assets/tests/client_ini_corpus.rs` (skipped without the retail
+//! Corpus test: `crates/zh_logic/tests/data/client_ini_corpus.rs` (skipped without the retail
 //! archives). Value oracle: `docs/golden_vectors/ClientIni.json`.
 
 #[macro_use]

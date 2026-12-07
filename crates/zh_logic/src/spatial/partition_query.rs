@@ -4,7 +4,7 @@
 //! `FASTER_GCO` form, `iterateObjectsInRange`, `iterateAllObjects`, the four
 //! distance procedures) and `GameLogic/Object/SimpleObjectIterator.cpp`.
 //! Scope note: `docs/PARTITION_SCOPE.md`.
-//! Golden test: `crates/zh_logic/tests/golden_partition_query.rs`
+//! Golden test: `crates/zh_logic/tests/world/golden_partition_query.rs`
 //! (harness `tests/cpp_harness/gen_partition_query.cpp`).
 //!
 //! # What a search sees

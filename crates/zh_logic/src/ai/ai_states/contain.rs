@@ -1,7 +1,7 @@
 //! `PKT-429`: the states of `AIStates.cpp` that board and leave a container:
 //! `AIEnterState`, `AIExitState` and `AIExitInstantlyState`. Packet doc:
 //! `packets/phase6/PKT-429_AIStates.md`. Golden test:
-//! `tests/golden_s11_container_states.rs`.
+//! `tests/pathfind/golden_s11_container_states.rs`.
 //!
 //! `ActionManager` is asked through [`ai_may_act_on`].
 

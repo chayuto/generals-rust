@@ -4,7 +4,7 @@
 //! Creating the objects (`ObjectCreationNugget::create`) is in `ocl_runtime.rs`.
 //!
 //! No packet document; the oracle is `tests/cpp_harness/gen_game_data_load.cpp` and the
-//! golden test `tests/golden_game_data_load.rs`.
+//! golden test `tests/data/golden_game_data_load.rs`.
 //!
 //! A key outside a field table is skipped, as the reference build does (`DEBUG_CRASH`
 //! only), and appended to `ignored`. With the `retail-crc` feature `ObjectNames` and

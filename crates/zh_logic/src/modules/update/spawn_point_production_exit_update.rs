@@ -2,7 +2,7 @@
 //! `SpawnPointProductionExitUpdate` (`SpawnPointProductionExitUpdate.h`/`.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-367_SpawnPointProductionExitUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt315_379_357_367_exits.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt315_379_357_367_exits.rs`.
 //!
 //! The spawn points are the model bones `name01`..`name10`. Without them the exit
 //! has no spawn points, which is what the reference does for such a drawable.

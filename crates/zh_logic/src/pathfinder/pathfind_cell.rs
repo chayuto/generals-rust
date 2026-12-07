@@ -4,7 +4,7 @@
 //! `Core/GameEngine/Source/GameLogic/AI/Pathfinder/PathfindCell.cpp`).
 //!
 //! Reference C++ packet: `packets/phase6/PKT-413_PathfindCell.md`
-//! Golden Vector test: `crates/zh_logic/tests/golden_pkt413_pathfind_cell.rs`
+//! Golden Vector test: `crates/zh_logic/tests/pathfind/golden_pkt413_pathfind_cell.rs`
 //! (`docs/golden_vectors/PKT-413.json`)
 
 #![allow(unused_variables, dead_code)]

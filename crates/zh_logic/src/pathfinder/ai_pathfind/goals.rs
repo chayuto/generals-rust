@@ -2,7 +2,7 @@
 //! and heads for, the searches that move a destination to a free cell, and
 //! telling idle allies to get out of the way.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_s4_reservations.rs`.
+//! Golden test: `crates/zh_logic/tests/pathfind/golden_s4_reservations.rs`.
 
 use zh_common::math::gamemath::real_to_int_floor;
 use zh_common::math::{Coord3D, ICoord2D, Region3D};

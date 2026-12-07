@@ -2,7 +2,7 @@
 //! (`Upgrade.cpp`), and `m_ai` and `m_tunnelSystem`, which the sim keeps outside
 //! [`Player`].
 //!
-//! Golden test: `tests/golden_player_xfer.rs`.
+//! Golden test: `tests/world/golden_player_xfer.rs`.
 
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 //! `PKT-380`: `SupplyTruckAIUpdate`: the module data, the supply truck state
 //! machine, the frame update, orders, `xfer` and the `SupplyTruckAIInterface`.
 //! Packet doc: `packets/phase5/PKT-380_SupplyTruckAIUpdate.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 //!
 //! The module is an `AIUpdateInterface` with a [`SupplyTruckAi`]
 //! ([`DerivedAi::SupplyTruck`]). The dock states are [`crate::ai::ai_dock`]. The

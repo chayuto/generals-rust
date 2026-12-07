@@ -2,7 +2,7 @@
 //! the aircraft carrier.
 //!
 //! Packet: `packets/phase5/PKT-270_FlightDeckBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_s17_flight_deck.rs`.
+//! Golden test: `crates/zh_logic/tests/ai/golden_s17_flight_deck.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::FlightDeck`]. It stays in
 //! the arena while it runs, so callers of its parking interface reach it through

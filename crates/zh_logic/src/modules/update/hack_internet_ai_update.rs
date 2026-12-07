@@ -2,7 +2,7 @@
 //! and the one order held back until the packing is over.
 //!
 //! Packet doc: `packets/phase5/PKT-332_HackInternetAIUpdate.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::HackInternet`]. Its
 //! machine is the AI's own with three more states

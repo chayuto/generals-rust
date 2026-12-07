@@ -1,7 +1,7 @@
 //! The turrets of an AI module (`m_turretAI`): their construction, the calls the
 //! AI update, the attack states and the weapon code make on them, and what a
 //! [`TurretAI`] asks of the game. Packets `PKT-145` and the weapon half of
-//! `PKT-301`; golden test `tests/golden_s14_attack_states.rs`.
+//! `PKT-301`; golden test `tests/ai/golden_s14_attack_states.rs`.
 //!
 //! A turret runs on a copy while the module keeps the other, and the two are
 //! swapped around every call that can come back to this turret

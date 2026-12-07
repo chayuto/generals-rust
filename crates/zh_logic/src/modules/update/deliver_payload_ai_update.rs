@@ -3,7 +3,7 @@
 //! head off map, clean up), the dive, the payload drop, save and checksum.
 //!
 //! Packet doc: `packets/phase5/PKT-317_DeliverPayloadAIUpdate.md`. Golden test:
-//! `tests/golden_s18_deliver_payload.rs`.
+//! `tests/ai/golden_s18_deliver_payload.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::DeliverPayload`].
 //!

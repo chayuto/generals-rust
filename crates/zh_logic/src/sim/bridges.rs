@@ -2,7 +2,7 @@
 //! `addBridgeToLogic`, `addLandmarkBridgeToLogic` with the towers of
 //! `Bridge(Object*)` and `Bridge::createTower`, and `updateBridgeDamageStates`.
 //!
-//! Golden test: `crates/zh_logic/tests/golden_bridge_behavior.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_bridge_behavior.rs`.
 //!
 //! Declares and implements `BridgeView` / `BridgeApi`, this topic's part of `SimView` / `SimApi`.
 

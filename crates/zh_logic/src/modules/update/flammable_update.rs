@@ -2,7 +2,7 @@
 //! (`FlammableUpdate.h`, `FlammableUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-330_FlammableUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt330_327_fire.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt330_327_fire.rs`.
 //!
 //! The burning sound is client audio: its name is parsed and nothing is played.
 

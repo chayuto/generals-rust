@@ -2,7 +2,7 @@
 //! (`RadiusDecalUpdate.h`, `RadiusDecalUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-359_RadiusDecalUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp54_c.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp54_c.rs`.
 //!
 //! The decal itself is drawing only: `RadiusDecal::xferRadiusDecal` writes
 //! nothing, so only its effect on the wake frame is kept. `create_radius_decal`

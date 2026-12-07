@@ -2,7 +2,7 @@
 //!
 //! Source: `GameLogic/Object/PartitionManager.cpp` and `GameLogic/PartitionManager.h`.
 //! Scope note: `docs/PARTITION_SCOPE.md`.
-//! Golden test: `crates/zh_logic/tests/golden_partition_grid.rs`
+//! Golden test: `crates/zh_logic/tests/world/golden_partition_grid.rs`
 //! (harness `tests/cpp_harness/gen_partition_grid.cpp`).
 //!
 //! Ported: `init`, `registerObject`, `unRegisterObject`, `makeDirty`, the filing

@@ -1,7 +1,7 @@
 //! `PKT-258`: `BattleBusSlowDeathBehavior` (`BattleBusSlowDeathBehavior.h`, `.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-258_BattleBusSlowDeathBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_b.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_b.rs`.
 
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext};
 use crate::combat::damage::DamageInfo;

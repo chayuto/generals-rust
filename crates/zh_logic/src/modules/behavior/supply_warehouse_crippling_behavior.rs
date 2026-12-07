@@ -2,7 +2,7 @@
 //! (`SupplyWarehouseCripplingBehavior.h`, `SupplyWarehouseCripplingBehavior.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-297_SupplyWarehouseCripplingBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_wp53_c1.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_wp5/golden_wp53_c1.rs`.
 //!
 //! The dock update it cripples is `supply_warehouse_dock_update.rs`; the call goes
 //! through `SimApi::set_dock_crippled`.

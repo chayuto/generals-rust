@@ -1,7 +1,7 @@
 //! `PKT-378`: `SupplyCenterDockUpdate`.
 //!
 //! Packet: `packets/phase5/PKT-378_SupplyCenterDockUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt320_381_378_363_docks.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt320_381_378_363_docks.rs`.
 //!
 
 use super::dock_update::{

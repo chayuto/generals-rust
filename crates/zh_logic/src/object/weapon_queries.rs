@@ -1,7 +1,7 @@
 //! The questions a weapon answers before it fires (`Weapon.cpp`): attack range, approach
 //! position, terrain line of sight, target pitch and the damage estimate.
 //!
-//! Packet PKT-399. Golden test: `crates/zh_logic/tests/golden_s13_weapon_firing.rs`.
+//! Packet PKT-399. Golden test: `crates/zh_logic/tests/ai/golden_s13_weapon_firing.rs`.
 //!
 //! Questions only the pathfinder and the terrain can answer go through [`crate::ai::seams::AiSeams`]: bridge
 //! records and the destination adjustment of aircraft. Line of sight is asked of the terrain.

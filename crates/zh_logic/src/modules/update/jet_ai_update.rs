@@ -1,6 +1,6 @@
 //! `PKT-337`: `JetAIUpdate`, the parts of a jet's life at its airfield.
 //! Packet: `packets/phase5/PKT-337_JetAIUpdate.md`. Golden test:
-//! `crates/zh_logic/tests/golden_s17_jet_ai.rs`.
+//! `crates/zh_logic/tests/ai/golden_s17_jet_ai.rs`.
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::Jet`]; its machine is
 //! a `JetAIStateMachine` ([`JetStates`] on the base machine).

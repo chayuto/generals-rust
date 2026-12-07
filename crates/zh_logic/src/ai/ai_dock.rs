@@ -1,7 +1,7 @@
 //! `PKT-422`: `AIDock.cpp` (`AIDockMachine` and its eight states) with the
 //! `AIDockState` of `AIStates.cpp` that runs it. Packet doc:
 //! `packets/phase6/PKT-422_AIDock.md`. Golden test:
-//! `tests/golden_s15_supply_gather.rs`.
+//! `tests/ai/golden_s15_supply_gather.rs`.
 //!
 //! The reference halts the machine before it deletes it, so no state of a dock
 //! machine is ever left with `EXIT_RESET` and the machine's goal move is never

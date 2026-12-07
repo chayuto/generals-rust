@@ -1,6 +1,6 @@
 //! `PKT-433`: `ScriptEngine`, which runs mission and computer player scripts.
 //! Reference: `GameLogic/ScriptEngine/ScriptEngine.cpp` and `ScriptEngine.h`.
-//! Golden test: `tests/golden_script_engine.rs`.
+//! Golden test: `tests/scripts/golden_script_engine.rs`.
 //!
 //! The engine owns the script lists of `TheSidesList` and everything `xfer`
 //! saves. It reaches players, teams and objects through [`ScriptWorld`]. What

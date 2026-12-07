@@ -1,7 +1,7 @@
 //! `PKT-132`: General's rank progression store (`RankInfo.h` / `RankInfo.cpp`).
 //!
 //! Reference C++ packet: `WP-3.2b` (`docs/golden_vectors/WP3_2b_TechTree.json`)
-//! Golden Vector test: `crates/zh_logic/tests/golden_wp3_2b_tech_tree.rs`
+//! Golden Vector test: `crates/zh_logic/tests/data/golden_wp3_2b_tech_tree.rs`
 
 use crate::rules::science::{ScienceStore, ScienceTextLookup, ScienceVec};
 use zh_common::core::name_key_generator::NameKeyGenerator;

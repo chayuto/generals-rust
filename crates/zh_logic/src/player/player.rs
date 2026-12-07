@@ -1,6 +1,6 @@
 //! `PKT-404` `Player` (`Player.cpp`), partial: what exists at game start and in saves.
 //!
-//! Golden test: `tests/golden_players_teams.rs`.
+//! Golden test: `tests/world/golden_players_teams.rs`.
 //!
 //! AI, build list processing, resource gathering, tunnels, academy statistics,
 //! upgrades and object bonuses live behind

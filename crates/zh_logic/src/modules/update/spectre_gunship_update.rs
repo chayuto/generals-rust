@@ -2,7 +2,7 @@
 //! (`SpectreGunshipUpdate.h`, `SpectreGunshipUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-371_SpectreGunshipUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_spectre_gunship_update.rs`.
+//! Golden test: `crates/zh_logic/tests/updates/golden_spectre_gunship_update.rs`.
 //!
 //! The radius decals, the sounds and the strafing particles are the client's. A call
 //! that would dereference null in the reference (no special power module, no target

@@ -4,8 +4,8 @@
 //!
 //! Source: `AIUpdate.cpp`, `Team.cpp`, `Pathfinder::isViewBlockedByObstacle`.
 //! Part of PKT-301 (`AIUpdate`). The mood and search logic is [`crate::ai::mood`]
-//! (`tests/golden_s12_targeting.rs`).
-//! No vector of its own for the world's answers; behaviour: `tests/attack_sim.rs`.
+//! (`tests/ai/golden_s12_targeting.rs`).
+//! No vector of its own for the world's answers; behaviour: `tests/ai/attack_sim.rs`.
 
 use zh_common::types::{Bool, Int, ObjectId, Real, FALSE};
 

@@ -4,7 +4,7 @@
 //! stood on a fallen deck and puts up the repair scaffold.
 //!
 //! Packet: `packets/phase5/PKT-260_BridgeBehavior.md`.
-//! Golden test: `crates/zh_logic/tests/golden_bridge_behavior.rs`. Sounds and the
+//! Golden test: `crates/zh_logic/tests/updates/golden_bridge_behavior.rs`. Sounds and the
 //! radar refresh are client work and are left out.
 
 use crate::arena::{ModuleContext, ObjectSlot};

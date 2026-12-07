@@ -3,7 +3,7 @@
 //! `Core/GameEngine/Source/GameLogic/Map/SidesList.cpp`).
 //!
 //! Reference packet: `packets/phase4/PKT-154_SidesList.md`
-//! Golden vectors: `crates/zh_logic/tests/golden_pkt154_sides_list.rs` (`docs/golden_vectors/PKT-154.json`)
+//! Golden vectors: `crates/zh_logic/tests/data/golden_pkt154_sides_list.rs` (`docs/golden_vectors/PKT-154.json`)
 
 #![allow(unused_variables, dead_code)]
 

@@ -2,7 +2,7 @@
 //! (`FireSpreadUpdate.h`, `FireSpreadUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-327_FireSpreadUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt330_327_fire.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt330_327_fire.rs`.
 
 use crate::arena::{FacetMask, ModuleContext};
 use crate::modules::behavior::behavior_module::{xfer_module_version, UpdateScheduleTracker};

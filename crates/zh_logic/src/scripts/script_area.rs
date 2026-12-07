@@ -3,7 +3,7 @@
 //! `GameLogic/ScriptEngine/ScriptConditions.cpp`, `Team::allInside` and its
 //! siblings in `Common/RTS/Team.cpp`, and
 //! `ScriptEngine::getQualifiedTriggerAreaByName`. Golden test:
-//! `tests/golden_script_areas.rs`.
+//! `tests/scripts/golden_script_areas.rs`.
 //!
 //! The world reports facts ([`AreaUnit`] and friends); the decisions, the cached
 //! answers and the reference's quirks are here.

@@ -2,7 +2,7 @@
 //! the nuke silo's missile, which climbs, turns over its target and comes down on it.
 //!
 //! Packet: `packets/phase5/PKT-345_NeutronMissileUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_s17_neutron_missile.rs`.
+//! Golden test: `crates/zh_logic/tests/ai/golden_s17_neutron_missile.rs`.
 //!
 //! Left out because nothing in the simulation reads them: the delivery decal (its
 //! `xfer` writes nothing), the drawable's hiding and jitter matrix (the jitter's two

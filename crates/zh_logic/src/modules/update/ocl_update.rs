@@ -2,7 +2,7 @@
 //! on a random timer (supply drop zones, civilian spawners).
 //!
 //! Packet: `packets/phase5/PKT-346_OCLUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt334_267_382_346_misc.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt334_267_382_346_misc.rs`.
 
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::{

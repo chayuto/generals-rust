@@ -2,7 +2,7 @@
 //! (`PointDefenseLaserUpdate.h`, `PointDefenseLaserUpdate.cpp`).
 //!
 //! Packet: `packets/phase5/PKT-350_PointDefenseLaserUpdate.md`.
-//! Golden test: `crates/zh_logic/tests/golden_pkt341_350_309_support.rs`.
+//! Golden test: `crates/zh_logic/tests/modules_pkt/golden_pkt341_350_309_support.rs`.
 //!
 //! Without a weapon template the C++ dereferences null; this port finds no target.
 
