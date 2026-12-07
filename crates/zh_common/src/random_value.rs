@@ -299,6 +299,7 @@ impl PrngState {
 pub mod draw_log {
     use core::panic::Location;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
 
     /// One draw. For a real draw `lo`, `hi` and `result` are the `f32` bits.
     #[derive(Debug, Clone, Copy)]
@@ -311,8 +312,8 @@ pub mod draw_log {
     }
 
     static ON: AtomicBool = AtomicBool::new(false);
-    // The simulation is single threaded, as with `GLOBAL_PRNG`.
-    static mut LOG: Vec<Draw> = Vec::new();
+    // A debug log of the `call-sites` builds, not simulation state.
+    static LOG: Mutex<Vec<Draw>> = Mutex::new(Vec::new()); // determinism-ok: debug log, not sim state
 
     pub fn enable() {
         ON.store(true, Ordering::Relaxed);
@@ -323,99 +324,108 @@ pub mod draw_log {
     pub fn note(real: bool, lo: u32, hi: u32, result: u32) {
         if ON.load(Ordering::Relaxed) {
             let draw = Draw { real, lo, hi, result, place: Location::caller() };
-            unsafe { (*core::ptr::addr_of_mut!(LOG)).push(draw) };
+            LOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(draw);
         }
     }
 
     /// The draws noted since the last `take`.
     pub fn take() -> Vec<Draw> {
-        unsafe { core::mem::take(&mut *core::ptr::addr_of_mut!(LOG)) }
+        core::mem::take(&mut *LOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 }
 
-static mut GLOBAL_PRNG: PrngState = PrngState::new();
+/// The process-wide generator behind the free functions below, which only the C ABI in
+/// `zh_ffi` calls (the C++ `GetGameLogicRandomValue` family). The simulation itself owns its
+/// `PrngState` and never touches this one. A lock costs nothing measurable here, since the
+/// engine calls in from one thread, and keeps the module free of `unsafe`.
+static GLOBAL_PRNG: std::sync::Mutex<PrngState> = // determinism-ok: C ABI global, not sim state
+    std::sync::Mutex::new(PrngState::new());
+
+fn with_global<R>(f: impl FnOnce(&mut PrngState) -> R) -> R {
+    f(&mut GLOBAL_PRNG.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
 
 pub fn init_random_time() {
-    unsafe {
-        *core::ptr::addr_of_mut!(GLOBAL_PRNG) = PrngState::new();
-    }
+    with_global(|prng| *prng = PrngState::new());
 }
 
 pub fn init_random(seed: UnsignedInt) {
-    unsafe {
-        (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).init_random_with_seed(seed);
-    }
+    with_global(|prng| prng.init_random_with_seed(seed));
 }
 
 pub fn get_game_logic_random_seed() -> UnsignedInt {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).get_game_logic_random_seed() }
+    with_global(|prng| prng.get_game_logic_random_seed())
 }
 
 pub fn get_game_logic_random_seed_crc() -> UnsignedInt {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).get_game_logic_random_seed_crc() }
+    with_global(|prng| prng.get_game_logic_random_seed_crc())
 }
 
 #[cfg_attr(feature = "call-sites", track_caller)]
 pub fn get_game_logic_random_value(lo: Int, hi: Int) -> Int {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_logic_random_value(lo, hi) }
+    // Not through `with_global`: a closure would end the `track_caller` chain.
+    GLOBAL_PRNG
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_game_logic_random_value(lo, hi)
 }
 
 #[cfg_attr(feature = "call-sites", track_caller)]
 pub fn get_game_logic_random_value_real(lo: Real, hi: Real) -> Real {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_logic_random_value_real(lo, hi) }
+    // Not through `with_global`: a closure would end the `track_caller` chain.
+    GLOBAL_PRNG
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_game_logic_random_value_real(lo, hi)
 }
 
 pub fn get_game_logic_random_value_unchanged(lo: Int, hi: Int) -> Int {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).get_game_logic_random_value_unchanged(lo, hi) }
+    with_global(|prng| prng.get_game_logic_random_value_unchanged(lo, hi))
 }
 
 pub fn get_game_logic_random_value_real_unchanged(lo: Real, hi: Real) -> Real {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).get_game_logic_random_value_real_unchanged(lo, hi) }
+    with_global(|prng| prng.get_game_logic_random_value_real_unchanged(lo, hi))
 }
 
 pub fn get_game_client_random_value(lo: Int, hi: Int) -> Int {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_client_random_value(lo, hi) }
+    with_global(|prng| prng.get_game_client_random_value(lo, hi))
 }
 
 pub fn get_game_client_random_value_real(lo: Real, hi: Real) -> Real {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_client_random_value_real(lo, hi) }
+    with_global(|prng| prng.get_game_client_random_value_real(lo, hi))
 }
 
 pub fn get_game_audio_random_value(lo: Int, hi: Int) -> Int {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_audio_random_value(lo, hi) }
+    with_global(|prng| prng.get_game_audio_random_value(lo, hi))
 }
 
 pub fn get_game_audio_random_value_real(lo: Real, hi: Real) -> Real {
-    unsafe { (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).get_game_audio_random_value_real(lo, hi) }
+    with_global(|prng| prng.get_game_audio_random_value_real(lo, hi))
 }
 
 pub fn get_logic_state_words() -> [UnsignedInt; 6] {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).logic_seed }
+    with_global(|prng| prng.logic_seed)
 }
 
 pub fn set_logic_state_words(words: [UnsignedInt; 6], base_seed: UnsignedInt) {
-    unsafe {
-        (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).logic_seed = words;
-        (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).logic_base_seed = base_seed;
-    }
+    with_global(|prng| {
+        prng.logic_seed = words;
+        prng.logic_base_seed = base_seed;
+    });
 }
 
 pub fn get_client_state_words() -> [UnsignedInt; 6] {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).client_seed }
+    with_global(|prng| prng.client_seed)
 }
 
 pub fn set_client_state_words(words: [UnsignedInt; 6]) {
-    unsafe {
-        (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).client_seed = words;
-    }
+    with_global(|prng| prng.client_seed = words);
 }
 
 pub fn get_audio_state_words() -> [UnsignedInt; 6] {
-    unsafe { (*core::ptr::addr_of!(GLOBAL_PRNG)).audio_seed }
+    with_global(|prng| prng.audio_seed)
 }
 
 pub fn set_audio_state_words(words: [UnsignedInt; 6]) {
-    unsafe {
-        (*core::ptr::addr_of_mut!(GLOBAL_PRNG)).audio_seed = words;
-    }
+    with_global(|prng| prng.audio_seed = words);
 }
