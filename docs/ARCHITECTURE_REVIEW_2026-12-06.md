@@ -406,6 +406,16 @@ Pushed on 2026-12-07 in `b1aa9857` to `37461770`, after a full gate run:
   object list. A save reads module payloads from the arena (`module_in`) instead of
   dispatching, so it no longer drains deferred operations.
 
+Pushed on 2026-12-07 in `2fa40e65` to `fc5e72e8`, after a full gate run:
+- **Finding 4.** `SimView` and `SimApi` are unions, by supertraits with blanket impls, of
+  30 topic sub-traits declared in 16 topic files under `sim/` (`AiOrderApi`, `CombatView`,
+  `ContainApi`, ...; `core_access.rs` is new). `sim/mod.rs` went from 5,069 to 1,588 lines
+  and holds no trait body or forwarder. 457 forwarders are gone; 152 remain in their topic
+  files, where the inherent method has another name or other callers. Code that calls the
+  methods on a concrete `SimContext` imports `sim::prelude::*`. `gen_engine_sim.py` reads
+  the sub-traits, and `zh_ffi/build.rs` watches the whole `sim/` folder. Some doc comments
+  still link to `SimApi::x`.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time

@@ -100,10 +100,11 @@ sys.exit(1 if earlier or len(new) < len(base) else 0)
 
 ## The last run
 
-The gate on 2026-12-07 ran the save chunks at version 1 (`37461770`). It had the same
-results as the three runs before it: the resident test AI (`10043ba9`), the typed Gate V1
-(`48bfdb0a`), and the fixes that count every refused call (`2afbe770`), which was the first
-run in which the recorded games and the save games fail on a hidden gap:
+The gate on 2026-12-07 ran the split of `SimView` and `SimApi` into topic sub-traits
+(`fc5e72e8`). It had the same results as the four runs before it, which covered the save
+chunks at version 1 (`37461770`), the resident test AI (`10043ba9`), the typed Gate V1
+(`48bfdb0a`), and the fixes that count every refused call (`2afbe770`). That last one was
+the first run in which the recorded games and the save games fail on a hidden gap:
 - every script check and every workspace test passed (1,433);
 - all 24 recorded games matched, with no gap;
 - all 17 save games passed, with no gap;
