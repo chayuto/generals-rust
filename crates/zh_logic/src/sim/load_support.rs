@@ -8,6 +8,7 @@ use crate::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use crate::pathfinder::ai_pathfind::{Footprint, PathWorld};
 use crate::rules::kind_of::KindOfType;
 use crate::sim::SimContext;
+use crate::sim::prelude::*;
 
 /// The wall pieces of the started map, which are on it for the pathfinder's first
 /// `newMap` and are destroyed before the saved objects load.

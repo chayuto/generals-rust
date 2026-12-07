@@ -36,9 +36,10 @@ use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::special_power::SpecialPowerTemplate;
 use crate::rules::special_power_types::SpecialPowerType;
 use crate::rules::upgrade::{UpgradePlayerAccess, UpgradeType};
-use crate::sim::{SimContext, SimView};
+use crate::sim::SimContext;
 use crate::spatial::sides_list::BuildListInfo;
 use crate::terrain::terrain_logic::Waypoint;
+use crate::sim::prelude::*;
 
 /// `GuardMode::GUARDMODE_NORMAL` (`GameCommon.h:178`).
 const GUARDMODE_NORMAL: Int = 0;

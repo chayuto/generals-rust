@@ -31,7 +31,7 @@ use zh_logic::player::squad::{self, Squad};
 use zh_logic::rules::combat_types::{LocomotorSurfaceTypeMask, WeaponSetType};
 use zh_logic::rules::command_set::{CommandButton, CommandButtonType};
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{AttackAbility, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, AttackAbility, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-423.json");
 

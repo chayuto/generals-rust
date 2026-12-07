@@ -1,7 +1,6 @@
 //! Veterancy, experience, upgrade and science methods of `SimContext`.
 //!
-//! Moved out of `sim/mod.rs` without change. The `SimView` / `SimApi` impls there forward to these
-//! methods under the same names; a method of the same name on the type wins over the trait one.
+//! Declares and implements `VeterancyView` / `VeterancyApi`, this topic's part of `SimView` / `SimApi`.
 
 use super::{ObjectExpParent, SimContext};
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleSlot, ObjectSlot};
@@ -14,6 +13,7 @@ use crate::rules::upgrade::{UpgradeMaskType, UpgradeType};
 use zh_common::types::{
     Bool, Int, ObjectId, Real, Relationship, TeamId, VeterancyLevel, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 impl SimContext {
     /// `Player::addUpgrade(.., UPGRADE_STATUS_COMPLETE)` and `Player::onUpgradeCompleted`:
@@ -177,21 +177,57 @@ impl SimContext {
             self.complete_player_upgrade(player_idx, upgrade_name, &upgrade_mask);
         }
     }
+}
 
-    pub(super) fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool {
+/// The `SimView` queries about veterancy, experience, upgrades and sciences.
+pub trait VeterancyView {
+    fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool;
+    fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool;
+    /// `getControllingPlayer()->getCompletedUpgradeMask()`.
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType;
+    fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel;
+    fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool;
+    /// `Player::hasUpgradeInProduction`.
+    fn player_has_upgrade_in_production(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool;
+}
+
+/// The `SimApi` calls about veterancy, experience, upgrades and sciences.
+pub trait VeterancyApi {
+    /// `ExperienceTracker::addExperiencePoints`, following the experience sink.
+    fn add_experience_points(&mut self, owner: ObjectSlot, gain: Int);
+    /// `Player::addSkillPoints` on the team's player; the world also totals what was
+    /// awarded.
+    fn add_skill_points(&mut self, team_id: TeamId, points: Int);
+    fn grant_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str, record_stats: Bool);
+    fn set_veterancy_level(
+        &mut self,
+        owner: ObjectSlot,
+        level: VeterancyLevel,
+        min_only: Bool,
+        provide_feedback: Bool,
+    );
+    fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool;
+    fn remove_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str);
+    fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real);
+    fn add_experience_scalar(&mut self, owner: ObjectSlot, delta: Real);
+    fn update_upgrade_modules(&mut self, owner: ObjectSlot);
+    fn dispatch_attempt_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType);
+    fn dispatch_reset_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType);
+    /// `ExperienceTracker::setExperienceAndLevel` without feedback.
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int);
+    /// The mask of the template in the `static` of `AutoDepositUpdate`'s
+    /// `getUpgradedSupplyBoost`: the first call looks `name` up, later calls ignore it.
+    fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType>;
+}
+
+impl VeterancyView for SimContext {
+    fn player_has_science(&self, team_id: TeamId, science: ScienceType) -> Bool {
         Bool::from(
             self.player_of_team(team_id)
                 .is_some_and(|p| p.has_science(science)),
         )
     }
-
-    pub(super) fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
-        self.controlling_player(team_id)
-            .and_then(|p| self.world.players.player(p))
-            .map_or_else(UpgradeMaskType::new, |p| p.upgrades_completed.clone())
-    }
-
-    pub(super) fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
+    fn player_has_upgrade(&self, team_id: TeamId, mask: &UpgradeMaskType) -> Bool {
         if self
             .controlling_player(team_id)
             .and_then(|p| self.world.players.player(p))
@@ -202,8 +238,12 @@ impl SimContext {
             FALSE
         }
     }
-
-    pub(super) fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel {
+    fn player_completed_upgrades(&self, team_id: TeamId) -> UpgradeMaskType {
+        self.controlling_player(team_id)
+            .and_then(|p| self.world.players.player(p))
+            .map_or_else(UpgradeMaskType::new, |p| p.upgrades_completed.clone())
+    }
+    fn object_veterancy_level(&self, owner: ObjectSlot) -> VeterancyLevel {
         self.world
             .objects
             .get(owner)
@@ -211,15 +251,13 @@ impl SimContext {
                 o.experience_tracker.get_veterancy_level()
             })
     }
-
-    pub(super) fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {
+    fn object_has_upgrade(&self, owner: ObjectSlot, mask: &UpgradeMaskType) -> Bool {
         self.world
             .objects
             .get(owner)
             .map_or(FALSE, |o| o.upgrades_completed.test_for_any(mask))
     }
-
-    pub(super) fn player_has_upgrade_in_production(
+    fn player_has_upgrade_in_production(
         &self,
         team_id: TeamId,
         mask: &UpgradeMaskType,
@@ -230,15 +268,19 @@ impl SimContext {
                 .is_some_and(|p| p.upgrades_in_progress.test_for_all(mask) != FALSE),
         )
     }
+}
 
-    pub(super) fn add_skill_points(&mut self, team_id: TeamId, points: Int) {
+impl VeterancyApi for SimContext {
+    fn add_experience_points(&mut self, owner: ObjectSlot, gain: Int) {
+        self.add_experience_to(owner, gain);
+    }
+    fn add_skill_points(&mut self, team_id: TeamId, points: Int) {
         let player = self.player_index_for_team(team_id);
         let total = self.world.skill_points_awarded.entry(player).or_insert(0);
         *total = total.wrapping_add(points);
         self.add_player_skill_points(player, points);
     }
-
-    pub(super) fn grant_upgrade(
+    fn grant_upgrade(
         &mut self,
         owner: ObjectSlot,
         upgrade_name: &str,
@@ -283,8 +325,7 @@ impl SimContext {
                 .push((team_id, upgrade_name.to_owned()));
         }
     }
-
-    pub(super) fn set_veterancy_level(
+    fn set_veterancy_level(
         &mut self,
         owner: ObjectSlot,
         level: VeterancyLevel,
@@ -324,8 +365,7 @@ impl SimContext {
             self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
         }
     }
-
-    pub(super) fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool {
+    fn grant_player_science(&mut self, team_id: TeamId, science: ScienceType) -> Bool {
         // `Player::grantScience`.
         if !self.rules.science_store.is_science_grantable(science) {
             return FALSE;
@@ -343,8 +383,7 @@ impl SimContext {
         }
         Bool::from(added)
     }
-
-    pub(super) fn remove_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str) {
+    fn remove_upgrade(&mut self, owner: ObjectSlot, upgrade_name: &str) {
         let Some((upgrade_key, upgrade_mask)) = self
             .rules
             .upgrade_center
@@ -382,20 +421,17 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
+    fn set_experience_scalar(&mut self, owner: ObjectSlot, scalar: Real) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.experience_tracker.experience_scalar = scalar;
         }
     }
-
-    pub(super) fn add_experience_scalar(&mut self, owner: ObjectSlot, delta: Real) {
+    fn add_experience_scalar(&mut self, owner: ObjectSlot, delta: Real) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.experience_tracker.experience_scalar += delta;
         }
     }
-
-    pub(super) fn update_upgrade_modules(&mut self, owner: ObjectSlot) {
+    fn update_upgrade_modules(&mut self, owner: ObjectSlot) {
         let Some((team_id, obj_mask, under_const, destroyed)) =
             self.world.objects.get(owner).map(|o| {
                 (
@@ -424,8 +460,7 @@ impl SimContext {
         mask_to_check.clear_and_set(&empty_mask, &obj_mask);
         self.dispatch_attempt_upgrade(owner, &mask_to_check);
     }
-
-    pub(super) fn dispatch_attempt_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
+    fn dispatch_attempt_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
                 .iter()
@@ -443,8 +478,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn dispatch_reset_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
+    fn dispatch_reset_upgrade(&mut self, owner: ObjectSlot, mask: &UpgradeMaskType) {
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
                 .iter()
@@ -460,8 +494,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
+    fn set_experience_and_level(&mut self, owner: ObjectSlot, experience: Int) {
         let Some(tmpl_ov) = self
             .world
             .objects
@@ -487,8 +520,7 @@ impl SimContext {
             self.veterancy_level_changed(owner, old_lvl, new_lvl, fb);
         }
     }
-
-    pub(super) fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType> {
+    fn auto_deposit_boost_upgrade(&mut self, name: &str) -> Option<UpgradeMaskType> {
         if self.world.auto_deposit_boost_upgrade.is_none() {
             let mask = self
                 .rules

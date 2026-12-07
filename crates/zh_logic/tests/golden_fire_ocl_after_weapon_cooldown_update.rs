@@ -18,7 +18,7 @@ use zh_logic::modules::update::fire_ocl_after_weapon_cooldown_update::FireOclAft
 use zh_logic::modules::update::lifetime_update::LifetimeUpdate;
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::object::weapon_set::{WeaponLockType, WeaponSlotType};
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-326.json");
 

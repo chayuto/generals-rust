@@ -21,7 +21,7 @@ use zh_common::io::file::OsDiskFileHost;
 use zh_common::types::{FALSE, TRUE};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::start_new_game;
-use zh_logic::sim::{SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 #[allow(dead_code)]
 #[path = "game_start_support/mod.rs"]
@@ -103,7 +103,7 @@ fn repulsors_follow_the_ai_data() {
     let mut sim = SimContext::new();
     for value in [FALSE, TRUE] {
         sim.rules.ai_data.enable_repulsors = value;
-        assert_eq!(SimView::ai_enable_repulsors(&sim), value);
+        assert_eq!(AiOrderView::ai_enable_repulsors(&sim), value);
     }
 }
 

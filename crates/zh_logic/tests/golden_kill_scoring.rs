@@ -11,7 +11,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 struct NoText;
 

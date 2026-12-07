@@ -14,7 +14,7 @@ use zh_logic::scripts::script_types::condition_type as ct;
 use zh_logic::scripts::{
     Condition, GameScripts, Parameter, ParameterType, ScriptGame, ScriptTemplateRegistry,
 };
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Object Bodied

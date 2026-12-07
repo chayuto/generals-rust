@@ -1,9 +1,8 @@
 //! Special power, special ability and stealth methods of `SimContext`.
 //!
-//! Moved out of `sim/mod.rs` without change. The `SimView` / `SimApi` impls there forward to these
-//! methods under the same names; a method of the same name on the type wins over the trait one.
+//! Declares and implements `SpecialPowerView` / `SpecialPowerApi`, this topic's part of `SimView` / `SimApi`.
 
-use super::{PowerUser, SimApi, SimContext, SimView, PRIVATE_STATUS_OFF_MAP};
+use super::{PowerUser, SimApi, SimContext, PRIVATE_STATUS_OFF_MAP};
 use crate::arena::{
     DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot,
     ThingTemplateId,
@@ -19,6 +18,8 @@ use crate::rules::special_power_types::SpecialPowerType;
 use crate::rules::AcademyClassificationType;
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, ObjectId, Real, Relationship, TeamId, UnsignedInt, FALSE, TRUE};
+use crate::modules::StealthParams;
+use crate::sim::prelude::*;
 
 impl SimContext {
     /// `ScriptActions::doNamedSetBoobytrapped` for one victim: a charge of `template` on the
@@ -172,8 +173,180 @@ impl SimContext {
             }
         }
     }
+}
 
-    pub(super) fn find_special_ability_update(
+/// The `SimView` queries about special powers, special abilities and stealth.
+pub trait SpecialPowerView {
+    /// `Object::findSpecialAbilityUpdate`. Reads module data, so it also finds a running module.
+    fn find_special_ability_update(&self, owner: ObjectSlot, power_type: SpecialPowerType) -> Option<ModuleSlot>;
+    /// `SpecialPowerUpdateInterface::isActive`.
+    fn special_ability_is_active(&self, module: ModuleSlot) -> Bool;
+    /// `(getSpecialObjectCount, getSpecialObjectMax, findSpecialObjectWithProducerID)`.
+    fn special_ability_charges(&self, module: ModuleSlot, producer: ObjectId) -> Option<(UnsignedInt, UnsignedInt, bool)>;
+    /// `StealthUpdate::isTemporaryGrant` of the owner.
+    fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool;
+    fn find_special_power_module(
+        &self,
+        owner: ObjectSlot,
+        template_id: UnsignedInt,
+    ) -> Option<ModuleSlot>;
+    fn special_power_uses_delay(&self) -> Bool;
+    /// `getStealth()` and its accessors. `None` without a `StealthUpdate`, or while it runs.
+    fn stealth_params(&self, owner: ObjectSlot) -> Option<StealthParams>;
+    /// `SpecialPowerModuleInterface::getPercentReady` for a reader that must not
+    /// change anything. The reference starts the player's timer of a shared power
+    /// when it is read for the first time, which the world does on the changing
+    /// path; this answers what that read would return, with no timer started.
+    fn special_power_percent_ready_peek(&self, module: ModuleSlot) -> Real;
+    /// The ready frame of a shared power's player timer; `now` when none was started.
+    fn shared_special_power_ready_frame_peek(
+        &self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt;
+    /// `Object::findSpecialPowerModuleInterface`.
+    fn find_special_power_module_of_type(
+        &self,
+        owner: ObjectSlot,
+        power: SpecialPowerType,
+    ) -> Option<ModuleSlot>;
+}
+
+/// The `SimApi` calls about special powers, special abilities and stealth.
+pub trait SpecialPowerApi {
+    /// Runs `f` on the special power module in `module`.
+    fn with_special_power_module(
+        &mut self,
+        module: ModuleSlot,
+        f: &mut dyn FnMut(&mut dyn SpecialPowerFacet, &mut dyn SimApi, ModuleContext),
+    );
+    /// `initiateIntentToDoSpecialPower` on the update module in `update`; `None`
+    /// when that module has no `SpecialPowerUpdateInterface` here.
+    fn initiate_special_power_update(
+        &mut self,
+        update: ModuleSlot,
+        caller: SpecialPowerCaller<'_>,
+        template_id: UnsignedInt,
+        target_obj: Option<ObjectSlot>,
+        target_pos: Option<&Coord3D>,
+        command_options: UnsignedInt,
+    ) -> Option<Bool>;
+    /// `AcademyStats::recordSpecialPowerUsed` on the controlling player.
+    fn record_special_power_used(
+        &mut self,
+        owner: ObjectSlot,
+        classification: AcademyClassificationType,
+    );
+    /// `AcademyStats::recordFirestormCreated` of the team's player.
+    fn record_firestorm_created(&mut self, team_id: TeamId);
+    /// `StickyBombUpdate::initStickyBomb` of the charge.
+    fn sticky_bomb_init(&mut self, charge: ObjectSlot, target: ObjectSlot, bomber: ObjectSlot);
+    /// `StickyBombUpdate::detonate`; `FALSE` without the module.
+    fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool;
+    /// `RebuildHoleBehavior::transferBombs`: the sticky bomb mines on `from` move to `to`.
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId);
+    /// `Object::checkAndDetonateBoobyTrap`.
+    fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool;
+    /// `Object::doSpecialPowerAtObject`.
+    fn do_special_power_at_object(&mut self, owner: ObjectSlot, template_id: UnsignedInt, target: ObjectSlot, command_options: UnsignedInt, forced: Bool);
+    /// `startPowerRecharge` of the owner's special power module.
+    fn special_power_start_recharge(&mut self, owner: ObjectSlot, template_id: UnsignedInt);
+    /// `markSpecialPowerTriggered(nullptr)` of the owner's special power module.
+    fn special_power_mark_triggered(&mut self, owner: ObjectSlot, template_id: UnsignedInt);
+    fn on_special_power_creation(&mut self, owner: ObjectSlot);
+    fn set_special_model_condition_state(
+        &mut self,
+        owner: ObjectSlot,
+        flag: ModelConditionFlagType,
+        frames: UnsignedInt,
+    );
+    fn trigger_damage_fx(
+        &mut self,
+        damage_fx_name: &str,
+        damage_type: DamageType,
+        damage_amount: Real,
+        source: ObjectId,
+        victim: ObjectSlot,
+    );
+    fn trigger_smc_helper(&mut self, owner: ObjectSlot, duration: UnsignedInt);
+    fn grant_stealth(&mut self, owner: ObjectSlot);
+    /// `getOrStartSpecialPowerReadyFrame` of the controlling player: the first
+    /// read of a shared power starts its timer.
+    fn shared_special_power_ready_frame(
+        &mut self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt;
+    /// `(isReady(), getReadyFrame())` of the owner's special power module.
+    fn special_power_module_ready(
+        &mut self,
+        owner: ObjectSlot,
+        template_id: UnsignedInt,
+    ) -> Option<(Bool, UnsignedInt)>;
+    /// `StealthUpdate::receiveGrant(TRUE, frames)`; nothing without a `StealthUpdate`.
+    fn receive_temporary_stealth_grant(&mut self, owner: ObjectSlot, frames: UnsignedInt);
+    fn sabotage_power(&mut self, team_id: TeamId, frames: UnsignedInt);
+    fn pause_special_power(
+        &mut self,
+        owner: ObjectSlot,
+        template_id: UnsignedInt,
+        pause: Bool,
+    );
+    fn unpause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt);
+    fn reset_special_power_timer(&mut self, owner: ObjectSlot, template_id: UnsignedInt);
+    fn express_shared_special_power_ready_frame(
+        &mut self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+        frame: UnsignedInt,
+    );
+    fn reset_shared_special_power_ready_frame(
+        &mut self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt;
+    fn notify_special_power_triggered(
+        &mut self,
+        team_id: TeamId,
+        power_name: &str,
+        obj_id: ObjectId,
+    );
+    fn notify_special_power_complete(&mut self, obj_id: ObjectId, sp_type: SpecialPowerType);
+    fn update_public_timer(
+        &mut self,
+        owner: ObjectSlot,
+        template_id: UnsignedInt,
+        ready_frame: UnsignedInt,
+        add: Bool,
+    );
+    /// `findSpecialPowerCompletionDie` and its `notifyScriptEngine`. `FALSE` if there is none.
+    fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool;
+    fn trigger_dam_break(&mut self, owner: ObjectSlot);
+    fn trigger_special_ability(
+        &mut self,
+        owner: ObjectSlot,
+        target: Option<ObjectSlot>,
+        loc: Option<&Coord3D>,
+    );
+    /// `CleanupAreaPower`: the owner's `CleanupHazardUpdate` cleans around `loc`.
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real);
+    fn trigger_baikonur_launch(&mut self, owner: ObjectSlot);
+    fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId);
+    fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt);
+    /// `StealthUpdate::receiveGrant`.
+    fn receive_stealth_grant(&mut self, owner: ObjectSlot, active: Bool, frames: UnsignedInt);
+    /// `AcademyStats::recordVehicleDisguised` on the controlling player.
+    fn record_vehicle_disguised(&mut self, owner: ObjectSlot);
+    /// The owner's `StealthUpdate::allowedToStealth(owner)`; `FALSE` without one.
+    fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool;
+    /// `StealthUpdate::disguiseAsObject`.
+    fn stealth_disguise_as_object(&mut self, owner: ObjectSlot, target: Option<ObjectSlot>);
+    /// `setSDEnabled` on the owner's first `StealthDetectorUpdate`.
+    fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool);
+}
+
+impl SpecialPowerView for SimContext {
+    fn find_special_ability_update(
         &self,
         owner: ObjectSlot,
         power_type: SpecialPowerType,
@@ -190,16 +363,14 @@ impl SimContext {
                     .is_some_and(|d| d.power_type(self.rules()) == power_type)
             })
     }
-
-    pub(super) fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
+    fn special_ability_is_active(&self, module: ModuleSlot) -> Bool {
         self.world
             .modules
             .payload(module)
             .and_then(|m| m.as_special_power_update())
             .map_or(FALSE, |f| f.is_active())
     }
-
-    pub(super) fn special_ability_charges(
+    fn special_ability_charges(
         &self,
         module: ModuleSlot,
         producer: ObjectId,
@@ -225,8 +396,7 @@ impl SimContext {
             .is_some();
         Some((update.special_object_count(), max, placed))
     }
-
-    pub(super) fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool {
+    fn stealth_is_temporary_grant(&self, owner: ObjectSlot) -> Bool {
         self.world
             .objects
             .get(owner)
@@ -236,8 +406,7 @@ impl SimContext {
             .and_then(|st| st.stealth_params())
             .map_or(FALSE, |p| p.temporary_grant)
     }
-
-    pub(super) fn find_special_power_module(
+    fn find_special_power_module(
         &self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -267,8 +436,32 @@ impl SimContext {
         }
         None
     }
-
-    pub(super) fn find_special_power_module_of_type(
+    fn special_power_uses_delay(&self) -> Bool {
+        self.world.special_power_uses_delay
+    }
+    fn stealth_params(&self, owner: ObjectSlot) -> Option<StealthParams> {
+        let ss = self.world.objects.get(owner)?.stealth_slot?;
+        self.world.modules.payload(ss)?.as_stealth()?.stealth_params()
+    }
+    fn special_power_percent_ready_peek(&self, module: ModuleSlot) -> Real {
+        let ctx = self.world.modules.meta(module).context(module);
+        self.world
+            .modules
+            .payload(module)
+            .and_then(|m| m.as_special_power())
+            .map_or(0.0, |sp| sp.percent_ready_peek(self, ctx))
+    }
+    fn shared_special_power_ready_frame_peek(
+        &self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt {
+        let now = self.world.frame;
+        self.player_of_team(team_id)
+            .and_then(|p| p.special_power_timer_ready_frame(template_id))
+            .unwrap_or(now)
+    }
+    fn find_special_power_module_of_type(
         &self,
         owner: ObjectSlot,
         power: SpecialPowerType,
@@ -283,8 +476,49 @@ impl SimContext {
                 .is_some_and(|sp| sp.has_special_power(self, ctx, power) != FALSE)
         })
     }
+}
 
-    pub(super) fn record_special_power_used(
+impl SpecialPowerApi for SimContext {
+    fn with_special_power_module(
+        &mut self,
+        module: ModuleSlot,
+        f: &mut dyn FnMut(&mut dyn SpecialPowerFacet, &mut dyn SimApi, ModuleContext),
+    ) {
+        let _ = self.dispatch_hook(Some("withSpecialPowerModule"), module, |m, sim, ctx| {
+            if let Some(spm) = m.as_special_power_mut() {
+                f(spm, sim, ctx);
+            }
+        });
+    }
+    fn initiate_special_power_update(
+        &mut self,
+        update: ModuleSlot,
+        caller: SpecialPowerCaller<'_>,
+        template_id: UnsignedInt,
+        target_obj: Option<ObjectSlot>,
+        target_pos: Option<&Coord3D>,
+        command_options: UnsignedInt,
+    ) -> Option<Bool> {
+        self.dispatch_hook(Some("doesPassScienceTest"), update, |m, sim, ctx| {
+            m.as_special_power_update_mut().map(|spu| {
+                if spu.does_pass_science_test(sim, ctx) == FALSE {
+                    return FALSE;
+                }
+                spu.initiate_intent_to_do_special_power(
+                    sim,
+                    ctx,
+                    caller,
+                    template_id,
+                    target_obj,
+                    target_pos,
+                    command_options,
+                )
+            })
+        })
+        .ok()
+        .flatten()
+    }
+    fn record_special_power_used(
         &mut self,
         owner: ObjectSlot,
         classification: AcademyClassificationType,
@@ -296,14 +530,12 @@ impl SimContext {
             academy.record_special_power_used(classification);
         }
     }
-
-    pub(super) fn record_firestorm_created(&mut self, team_id: TeamId) {
+    fn record_firestorm_created(&mut self, team_id: TeamId) {
         if let Some(academy) = self.academy(team_id) {
             academy.record_firestorm_created();
         }
     }
-
-    pub(super) fn sticky_bomb_init(
+    fn sticky_bomb_init(
         &mut self,
         charge: ObjectSlot,
         target: ObjectSlot,
@@ -320,8 +552,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
+    fn sticky_bomb_detonate(&mut self, charge: ObjectSlot) -> Bool {
         for ms in self.behavior_slots(charge) {
             let found = self.dispatch_hook(Some("detonate"), ms, |m, sim, ctx| {
                 m.as_sticky_bomb_mut()
@@ -334,8 +565,7 @@ impl SimContext {
         }
         FALSE
     }
-
-    pub(super) fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
+    fn transfer_sticky_bombs(&mut self, from: ObjectId, to: ObjectId) {
         for slot in self.world_object_slots() {
             if self.object_is_kind_of(slot, KindOfType::Mine) == FALSE {
                 continue;
@@ -352,8 +582,13 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn special_power_start_recharge(
+    fn check_and_detonate_booby_trap(&mut self, owner: ObjectSlot, victim: ObjectSlot) -> Bool {
+        self.detonate_booby_trap(owner, Some(victim))
+    }
+    fn do_special_power_at_object(&mut self, owner: ObjectSlot, template_id: UnsignedInt, target: ObjectSlot, command_options: UnsignedInt, forced: Bool) {
+        self.special_power_at_object(owner, template_id, target, command_options, forced);
+    }
+    fn special_power_start_recharge(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -366,8 +601,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn special_power_mark_triggered(
+    fn special_power_mark_triggered(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -380,8 +614,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn on_special_power_creation(&mut self, owner: ObjectSlot) {
+    fn on_special_power_creation(&mut self, owner: ObjectSlot) {
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
                 .iter()
@@ -397,8 +630,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn set_special_model_condition_state(
+    fn set_special_model_condition_state(
         &mut self,
         owner: ObjectSlot,
         flag: ModelConditionFlagType,
@@ -413,8 +645,7 @@ impl SimContext {
         }
         self.trigger_smc_helper(owner, until);
     }
-
-    pub(super) fn trigger_damage_fx(
+    fn trigger_damage_fx(
         &mut self,
         damage_fx_name: &str,
         damage_type: DamageType,
@@ -435,8 +666,7 @@ impl SimContext {
             victim_id,
         ));
     }
-
-    pub(super) fn trigger_smc_helper(&mut self, owner: ObjectSlot, when: UnsignedInt) {
+    fn trigger_smc_helper(&mut self, owner: ObjectSlot, when: UnsignedInt) {
         let Some(hs) = self
             .world
             .objects
@@ -451,15 +681,23 @@ impl SimContext {
             }
         });
     }
-
-    pub(super) fn grant_stealth(&mut self, owner: ObjectSlot) {
+    fn grant_stealth(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             self.world.stealth_granted.insert(id);
         }
         self.set_status(owner, ObjectStatusType::CanStealth);
     }
-
-    pub(super) fn special_power_module_ready(
+    fn shared_special_power_ready_frame(
+        &mut self,
+        team_id: TeamId,
+        template_id: UnsignedInt,
+    ) -> UnsignedInt {
+        let now = self.world.frame;
+        self.player_of_team_mut(team_id).map_or(now, |p| {
+            p.get_or_start_special_power_ready_frame(template_id, now)
+        })
+    }
+    fn special_power_module_ready(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -472,19 +710,10 @@ impl SimContext {
         .ok()
         .flatten()
     }
-
-    pub(super) fn shared_special_power_ready_frame(
-        &mut self,
-        team_id: TeamId,
-        template_id: UnsignedInt,
-    ) -> UnsignedInt {
-        let now = self.world.frame;
-        self.player_of_team_mut(team_id).map_or(now, |p| {
-            p.get_or_start_special_power_ready_frame(template_id, now)
-        })
+    fn receive_temporary_stealth_grant(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
+        self.receive_stealth_grant(owner, TRUE, frames);
     }
-
-    pub(super) fn sabotage_power(&mut self, team_id: TeamId, frames: UnsignedInt) {
+    fn sabotage_power(&mut self, team_id: TeamId, frames: UnsignedInt) {
         let until = self.world.frame.wrapping_add(frames);
         if let Some(p) = self.controlling_player(team_id) {
             if let Some(player) = self.world.players.player_mut(p) {
@@ -494,8 +723,7 @@ impl SimContext {
             self.on_power_brown_out_change(p, TRUE);
         }
     }
-
-    pub(super) fn pause_special_power(
+    fn pause_special_power(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -517,8 +745,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn unpause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
+    fn unpause_special_power(&mut self, owner: ObjectSlot, template_id: UnsignedInt) {
         let now = self.world.frame;
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
@@ -570,8 +797,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn reset_special_power_timer(
+    fn reset_special_power_timer(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -612,8 +838,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn express_shared_special_power_ready_frame(
+    fn express_shared_special_power_ready_frame(
         &mut self,
         team_id: TeamId,
         template_id: UnsignedInt,
@@ -623,8 +848,7 @@ impl SimContext {
             p.express_special_power_ready_frame(template_id, frame);
         }
     }
-
-    pub(super) fn reset_shared_special_power_ready_frame(
+    fn reset_shared_special_power_ready_frame(
         &mut self,
         team_id: TeamId,
         template_id: UnsignedInt,
@@ -640,8 +864,7 @@ impl SimContext {
         }
         self.shared_special_power_ready_frame(team_id, template_id)
     }
-
-    pub(super) fn notify_special_power_triggered(
+    fn notify_special_power_triggered(
         &mut self,
         team_id: TeamId,
         power_name: &str,
@@ -651,8 +874,7 @@ impl SimContext {
             .special_power_triggered_events
             .push((team_id, power_name.to_owned(), obj_id));
     }
-
-    pub(super) fn notify_special_power_complete(
+    fn notify_special_power_complete(
         &mut self,
         obj_id: ObjectId,
         sp_type: SpecialPowerType,
@@ -661,8 +883,7 @@ impl SimContext {
             .special_power_completed_events
             .push((obj_id, sp_type));
     }
-
-    pub(super) fn update_public_timer(
+    fn update_public_timer(
         &mut self,
         owner: ObjectSlot,
         template_id: UnsignedInt,
@@ -675,8 +896,7 @@ impl SimContext {
                 .push((obj_id, template_id, ready_frame, add));
         }
     }
-
-    pub(super) fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool {
+    fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool {
         let die = self.world.objects.get(owner).and_then(|o| {
             o.behaviors
                 .iter()
@@ -697,14 +917,12 @@ impl SimContext {
         });
         TRUE
     }
-
-    pub(super) fn trigger_dam_break(&mut self, owner: ObjectSlot) {
+    fn trigger_dam_break(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             self.world.dam_break_events.push(id);
         }
     }
-
-    pub(super) fn trigger_special_ability(
+    fn trigger_special_ability(
         &mut self,
         owner: ObjectSlot,
         target: Option<ObjectSlot>,
@@ -716,8 +934,7 @@ impl SimContext {
             .special_ability_events
             .push((owner_id, target_id, loc.copied()));
     }
-
-    pub(super) fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
+    fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
         let Some(id) = self.world.objects.id_of(owner) else {
             return;
         };
@@ -741,14 +958,12 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {
+    fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             self.world.baikonur_launch_events.push(id);
         }
     }
-
-    pub(super) fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
+    fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
         let slots: Vec<ModuleSlot> = self.world.objects.get(owner).map_or_else(Vec::new, |o| {
             o.behaviors
                 .iter()
@@ -764,8 +979,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
+    fn mark_stealth_detected(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         let Some(obj) = self.world.objects.get(owner) else {
             return;
         };
@@ -780,8 +994,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn receive_stealth_grant(
+    fn receive_stealth_grant(
         &mut self,
         owner: ObjectSlot,
         active: Bool,
@@ -804,8 +1017,7 @@ impl SimContext {
             }
         });
     }
-
-    pub(super) fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
+    fn record_vehicle_disguised(&mut self, owner: ObjectSlot) {
         let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
             return;
         };
@@ -813,8 +1025,7 @@ impl SimContext {
             academy.record_vehicle_disguised();
         }
     }
-
-    pub(super) fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool {
+    fn stealth_allowed_to_stealth(&mut self, owner: ObjectSlot) -> Bool {
         let Some(ss) = self.world.objects.get(owner).and_then(|o| o.stealth_slot) else {
             return FALSE;
         };
@@ -824,8 +1035,7 @@ impl SimContext {
         })
         .unwrap_or(FALSE)
     }
-
-    pub(super) fn stealth_disguise_as_object(
+    fn stealth_disguise_as_object(
         &mut self,
         owner: ObjectSlot,
         target: Option<ObjectSlot>,
@@ -839,8 +1049,7 @@ impl SimContext {
             }
         });
     }
-
-    pub(super) fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
+    fn set_stealth_detector_enabled(&mut self, owner: ObjectSlot, enabled: Bool) {
         for ms in self.behavior_slots(owner) {
             let found = self.dispatch_hook(Some("setSdEnabled"), ms, |m, sim, ctx| {
                 m.as_stealth_detector_mut()
@@ -851,46 +1060,5 @@ impl SimContext {
                 break;
             }
         }
-    }
-
-    pub(super) fn with_special_power_module(
-        &mut self,
-        module: ModuleSlot,
-        f: &mut dyn FnMut(&mut dyn SpecialPowerFacet, &mut dyn SimApi, ModuleContext),
-    ) {
-        let _ = self.dispatch_hook(Some("withSpecialPowerModule"), module, |m, sim, ctx| {
-            if let Some(spm) = m.as_special_power_mut() {
-                f(spm, sim, ctx);
-            }
-        });
-    }
-
-    pub(super) fn initiate_special_power_update(
-        &mut self,
-        update: ModuleSlot,
-        caller: SpecialPowerCaller<'_>,
-        template_id: UnsignedInt,
-        target_obj: Option<ObjectSlot>,
-        target_pos: Option<&Coord3D>,
-        command_options: UnsignedInt,
-    ) -> Option<Bool> {
-        self.dispatch_hook(Some("doesPassScienceTest"), update, |m, sim, ctx| {
-            m.as_special_power_update_mut().map(|spu| {
-                if spu.does_pass_science_test(sim, ctx) == FALSE {
-                    return FALSE;
-                }
-                spu.initiate_intent_to_do_special_power(
-                    sim,
-                    ctx,
-                    caller,
-                    template_id,
-                    target_obj,
-                    target_pos,
-                    command_options,
-                )
-            })
-        })
-        .ok()
-        .flatten()
     }
 }

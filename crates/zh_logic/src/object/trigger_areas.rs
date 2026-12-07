@@ -15,8 +15,9 @@ use zh_common::xfer::{Xfer, XferError};
 
 use crate::arena::ObjectSlot;
 use crate::rules::kind_of::KindOfType;
-use crate::sim::{SimContext, SimView};
+use crate::sim::SimContext;
 use crate::spatial::PolygonTrigger;
+use crate::sim::prelude::*;
 
 /// `Object::MAX_TRIGGER_AREA_INFOS`.
 pub const MAX_TRIGGER_AREA_INFOS: usize = 5;

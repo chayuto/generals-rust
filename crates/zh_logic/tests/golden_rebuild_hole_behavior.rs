@@ -14,7 +14,7 @@ use zh_logic::combat::damage::DamageInfo;
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-293.json");
 

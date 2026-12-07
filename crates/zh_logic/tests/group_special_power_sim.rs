@@ -12,7 +12,7 @@ use zh_logic::arena::{ModuleSlot, ObjectSlot};
 use zh_logic::modules::update::particle_uplink_cannon_update::{
     ParticleUplinkCannonUpdate, STATUS_FIRING,
 };
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const POWERS: &str = "\
 SpecialPower T_Launch

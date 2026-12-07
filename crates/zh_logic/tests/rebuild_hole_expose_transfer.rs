@@ -10,7 +10,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::rules::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const OBJECTS: &str = "\
 Object T_Hole

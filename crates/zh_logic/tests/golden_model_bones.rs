@@ -20,7 +20,7 @@ use zh_logic::object::model_draw::{ModelDrawModuleData, ModelDrawSpec};
 use zh_logic::object::weapon_fire::launch_transform;
 use zh_logic::object::weapon_set::WeaponSlotType;
 use zh_logic::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const NIGHT: i32 = ModelConditionFlagType::Night.as_i32();
 const SNOW: i32 = ModelConditionFlagType::Snow.as_i32();

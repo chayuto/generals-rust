@@ -27,7 +27,7 @@ use crate::scripts::victory_conditions::{
 };
 use crate::rules::kind_of::KindOfType;
 use crate::scripts::script_engine::ScriptEngine;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
 use std::collections::BTreeMap;
 use zh_common::io::recorder::{
     ReplayCommand, MSG_BEGIN_NETWORK_MESSAGES, MSG_END_NETWORK_MESSAGES, MSG_LOGIC_CRC,
@@ -37,6 +37,7 @@ use zh_common::runtime::game_logic_dispatch::{self as dispatcher, CommandTarget}
 use zh_common::types::{Bool, Int, NameKeyType, ObjectId, Relationship, UnsignedShort, FALSE};
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::sim::BeaconEvent;
+use crate::sim::prelude::*;
 
 pub const MSG_DO_WEAPON: Int = 1037;
 pub const MSG_DO_WEAPON_AT_LOCATION: Int = 1038;
@@ -440,7 +441,7 @@ impl SimCommands<'_> {
         };
         let at = msg.arg(0).as_location();
         let mut pos = Coord3D::new(at[0], at[1], at[2]);
-        let extent = SimView::terrain_extent(sim);
+        let extent = CoreView::terrain_extent(sim);
         if extent.contains_within_coord2d(&zh_common::math::Coord2D { x: pos.x, y: pos.y }) == FALSE {
             pos = crate::spatial::terrain::find_closest_edge_point(&*sim.terrain, &extent, &pos);
         }
@@ -553,7 +554,7 @@ impl SimCommands<'_> {
             };
             if owner == player {
                 // The owner is telling it to go away.
-                SimApi::destroy_object(self.sim, slot);
+                LifecycleApi::destroy_object(self.sim, slot);
             } else if player == self.sim.world.players.local_player() {
                 self.sim.world.hidden_beacons.insert(object_id(id));
             }
@@ -812,7 +813,7 @@ impl CommandTarget for SimCommands<'_> {
         let Some(slot) = self.sim.find_object(object_id(object)) else {
             return;
         };
-        let Some(locomotor) = SimApi::new_locomotor(self.sim, "BasicHumanLocomotor") else {
+        let Some(locomotor) = AiOrderApi::new_locomotor(self.sim, "BasicHumanLocomotor") else {
             return;
         };
         let surfaces = locomotor.get_legal_surfaces();

@@ -9,7 +9,7 @@ use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::{TeamId, FALSE, TRUE};
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::modules::update::ai_update::{AiUpdate, LocoGoalType};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Object T_Tank

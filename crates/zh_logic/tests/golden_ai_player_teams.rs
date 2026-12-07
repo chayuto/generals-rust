@@ -48,7 +48,7 @@ use zh_logic::scripts::{
     script_template_registry, Condition, GameScripts, OrCondition, Parameter, ParameterType,
     Script, ScriptAction, ScriptGame, ScriptList, ScriptTemplateRegistry,
 };
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::spatial::sides_list::{BuildListInfo, SidesList};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/AiPlayerTeams.json");

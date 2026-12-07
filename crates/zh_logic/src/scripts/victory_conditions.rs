@@ -24,7 +24,8 @@ use crate::player::team::{flush_pending_team_member_moves, TeamFactory};
 use crate::rules::combat_types::{DamageType, DeathType};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::player_template::PlayerTemplateStore;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
+use crate::sim::prelude::*;
 
 pub const VICTORY_NOBUILDINGS: Int = 1;
 pub const VICTORY_NOUNITS: Int = 2;
@@ -102,10 +103,10 @@ fn evacuate_team(sim: &mut SimContext, team: TeamId) {
     let holding: Vec<ObjectSlot> = members(sim, team)
         .iter()
         .copied()
-        .filter(|&slot| is_present(sim, slot) && SimView::contain_count(sim, slot) > 0)
+        .filter(|&slot| is_present(sim, slot) && ContainView::contain_count(sim, slot) > 0)
         .collect();
     for slot in holding {
-        SimApi::contain_remove_all(sim, slot, FALSE);
+        ContainApi::contain_remove_all(sim, slot, FALSE);
     }
 }
 
@@ -131,7 +132,7 @@ pub(crate) fn delete_team(
         })
         .collect();
     for slot in doomed {
-        SimApi::destroy_object(sim, slot);
+        LifecycleApi::destroy_object(sim, slot);
     }
 }
 
@@ -181,7 +182,7 @@ pub(crate) fn kill_team(
         };
         match neutral {
             Some(neutral) if is_kind(sim, slot, KindOfType::TechBuilding) => {
-                SimApi::set_object_team(sim, slot, neutral);
+                PlayerTeamApi::set_object_team(sim, slot, neutral);
             }
             _ => kill_object(sim, slot, DamageType::Unresistable, DeathType::Normal),
         }
@@ -224,9 +225,9 @@ fn set_object_team(sim: &mut SimContext, teams: &mut TeamFactory, id: ObjectId, 
         return;
     };
     let mut team = team;
-    if SimView::player_is_active(sim, team) == FALSE {
-        let neutral = SimView::neutral_team_id(sim);
-        team = SimView::player_default_team(sim, neutral);
+    if PlayerTeamView::player_is_active(sim, team) == FALSE {
+        let neutral = PlayerTeamView::neutral_team_id(sim);
+        team = PlayerTeamView::player_default_team(sim, neutral);
     }
     sim.set_object_team_same_player(slot, team);
     sim.update_upgrade_modules(slot);

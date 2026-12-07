@@ -20,7 +20,8 @@ use crate::rules::object_status_types::OBJECT_STATUS_NAMES;
 use crate::rules::special_power_types::{
     SpecialPowerType, SPECIALPOWER_COUNT, SPECIAL_POWER_NAMES,
 };
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
+use crate::sim::prelude::*;
 
 /// `Object::xfer`'s `currentVersion` (Zero Hour).
 const VERSION: XferVersion = 9;

@@ -17,7 +17,7 @@ use zh_logic::object::model_bones::ModelBoneCatalog;
 use zh_logic::player::player_list::PlayerList;
 use zh_logic::pathfinder::PathfindLayerEnum;
 use zh_logic::player::team::TeamFactory;
-use zh_logic::sim::{SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 /// `(game directory, user data directory)`, when both exist.
 pub fn retail_dirs() -> Option<(String, String)> {

@@ -43,6 +43,7 @@ use zh_logic::rules::model_state::MODELCONDITION_COUNT;
 use zh_logic::rules::object_status_types::OBJECT_STATUS_COUNT;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const COMMITTED: &str = include_str!("../../../docs/golden_vectors/JOINS2_Modules.json");
 const FULL_VECTORS: usize = 7;

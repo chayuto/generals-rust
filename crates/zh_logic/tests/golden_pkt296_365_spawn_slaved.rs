@@ -36,6 +36,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{AttackAbility, RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT296_365_SpawnSlaved.json");
 

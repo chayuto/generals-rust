@@ -14,13 +14,14 @@ use crate::rules::command_button::{
     MAX_COMMANDS_PER_SET,
 };
 use crate::rules::special_power_types::SpecialPowerType;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
 use crate::player::build_assistant::{is_location_legal_to_build, LegalBuildCode, PlacementQuery};
 use crate::spatial::partition_shroud::CellShroudStatus;
 use crate::object::thing::ThingTerrainAccess;
 use crate::player::seams::AiKind;
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{UnsignedInt, FALSE};
+use crate::sim::prelude::*;
 
 /// `NEED_TARGET_POS`.
 const NEED_TARGET_POS: u32 = 0x0000_0020;

@@ -20,6 +20,7 @@ use zh_logic::modules::module::{BehaviorModule, CollideFacet};
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld, PRIVATE_STATUS_OFF_MAP};
+use zh_logic::sim::prelude::*;
 
 const DOC: &str = include_str!("../../../docs/golden_vectors/PARTITION_WIRING.json");
 

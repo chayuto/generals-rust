@@ -22,7 +22,7 @@ use zh_logic::player::build_assistant::{
 };
 use zh_logic::player::seams::AiKind;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const ATTACKERS: TeamId = TeamId(1);
 const DEFENDERS: TeamId = TeamId(2);

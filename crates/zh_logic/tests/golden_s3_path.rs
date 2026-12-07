@@ -14,6 +14,7 @@ use zh_logic::pathfinder::{
     CheckMovementInfo, Footprint, Path, PathAgent, PathQuery, PathUnit, PathUnits,
     PathfindLayerEnum, Pathfinder, TallBuilding, TallBuildings, TerrainSight, ViewParty,
 };
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S3_Path.json");
 
@@ -836,7 +837,7 @@ fn sim_asks_the_map_about_movement_surfaces() {
     use zh_common::random_value::PrngState;
     use zh_common::types::TeamId;
     use zh_logic::combat::locomotor::{Locomotor, LocomotorTemplate};
-    use zh_logic::sim::{SimApi, SimContext, SimView};
+    use zh_logic::sim::SimContext;
 
     let mut sim = SimContext::new();
     let ini = "Object Rider\n  KindOf = VEHICLE\n  Geometry = CYLINDER\n  \
@@ -898,7 +899,7 @@ fn locomotion_and_the_ai_ask_the_map_before_the_seams() {
     use zh_logic::combat::locomotor::{LocomotorSeams, LocomotorTemplate, LocomotorWorld};
     use zh_logic::combat::locomotor_set::LocomotorSetType;
     use zh_logic::modules::update::ai_update::choose_good_locomotor;
-    use zh_logic::sim::{SimApi, SimContext, SimView};
+    use zh_logic::sim::SimContext;
 
     struct Refuse;
     impl LocomotorSeams for Refuse {

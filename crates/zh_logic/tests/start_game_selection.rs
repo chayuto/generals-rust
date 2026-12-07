@@ -9,7 +9,7 @@ use zh_common::types::{ObjectId, TeamId};
 use zh_logic::gamelogic::command_target::select_at_start;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::gamelogic::game_logic::find_and_select_command_centers;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Object Center

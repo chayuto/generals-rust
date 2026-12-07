@@ -8,7 +8,7 @@ use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::TeamId;
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::combat::locomotor_set::LocomotorSetType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 

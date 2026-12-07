@@ -13,7 +13,8 @@ use zh_common::xfer::game_state::CampaignState;
 use zh_common::xfer::{Snapshot, Xfer, XferError};
 
 use crate::gamelogic::save_object::{save_object, ObjectSaveEnv};
-use crate::sim::{SimApi, SimContext};
+use crate::sim::SimContext;
+use crate::sim::prelude::*;
 
 /// `GameLogic::xfer`'s `currentVersion`.
 const VERSION: XferVersion = if cfg!(feature = "retail-xfer-save") {

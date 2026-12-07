@@ -14,6 +14,7 @@ use zh_common::types::{ObjectId, TeamId, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError, XferMode};
 
 pub use zh_common::runtime::game_logic_dispatch::{PlayerSquads, Squad};
+use crate::sim::prelude::*;
 
 /// `Object::isSelectable`. The object's own flag is its template's `SELECTABLE`
 /// until `setSelectable` (a map property) sets it.
@@ -117,7 +118,6 @@ pub fn xfer_squad(squad: &mut Squad, xfer: &mut dyn Xfer) -> Result<(), XferErro
 #[cfg(test)]
 mod selectable_tests {
     use super::*;
-    use crate::sim::SimApi;
     use zh_common::ini::{IniLoadType, IniReader};
 
     /// A map's `objectSelectable` replaces the template's `SELECTABLE` both ways.

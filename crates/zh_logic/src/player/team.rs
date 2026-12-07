@@ -26,8 +26,9 @@ use crate::player::seams::{PlayerEnv, PlayerIndex, PlayerWorld};
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::scripts::scripts::Script;
-use crate::sim::{SimContext, SimView, SimWorld};
+use crate::sim::{SimContext, SimWorld};
 use crate::spatial::sides_list::SidesList;
+use crate::sim::prelude::*;
 
 pub type TeamPrototypeId = UnsignedInt;
 
@@ -1679,7 +1680,6 @@ mod activation_tests {
 
     use super::*;
     use crate::gamelogic::game_engine::GameDataLoader;
-    use crate::sim::SimApi;
     use zh_common::ini::IniLoadType;
     use zh_common::math::{Coord3D, Region3D};
 
@@ -1711,7 +1711,7 @@ mod activation_tests {
         let slot = sim.spawn_object(template, built, Coord3D::new(100.0, 100.0, 0.0), 0.0);
         assert!(!teams.team_mut(built).expect("team").active);
 
-        SimApi::activate_object_team(&mut sim, slot);
+        PlayerTeamApi::activate_object_team(&mut sim, slot);
         flush_pending_team_member_moves(&mut sim, &mut teams);
 
         let team = teams.team_mut(built).expect("team");
@@ -1721,7 +1721,7 @@ mod activation_tests {
 
         // `setActive` of an active team leaves `m_created` alone.
         teams.team_mut(built).expect("team").created = false;
-        SimApi::activate_object_team(&mut sim, slot);
+        PlayerTeamApi::activate_object_team(&mut sim, slot);
         flush_pending_team_member_moves(&mut sim, &mut teams);
         assert!(!teams.team_mut(built).expect("team").created);
     }

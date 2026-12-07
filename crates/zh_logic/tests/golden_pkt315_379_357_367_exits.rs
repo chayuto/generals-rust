@@ -29,6 +29,7 @@ use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 // -----------------------------------------------------------------------------
 // Stand-in AI and stealth modules

@@ -9,7 +9,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::pathfinder::PathfindLayerEnum;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 fn world() -> (SimContext, Vec<ObjectSlot>) {
     let mut sim = SimContext::new();

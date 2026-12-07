@@ -26,7 +26,7 @@ use zh_common::xfer::{XferCrc, XferSave};
 use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::modules::update::projectile_stream_update::ProjectileStreamUpdate;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimApi, SimContext, SimWorld};
 
 const TEAM_A: TeamId = TeamId(2);
 

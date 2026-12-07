@@ -66,7 +66,7 @@ class SwapCandidatesTest(unittest.TestCase):
         self.assertEqual(self.program.reached("FromMacro")[0], {"rules"})
 
     def test_the_real_traits_list_their_reference_returns(self) -> None:
-        every, references = sc.trait_methods(sc.gen_engine_sim.TRAITS_SOURCE.read_text())
+        every, references = sc.trait_methods(sc.gen_engine_sim.read_sim_files())
         self.assertGreater(len(every), 400)
         self.assertLessEqual({"object", "object_mut", "rules", "module_data", "client"}, references)
         self.assertNotIn("frame", references)

@@ -34,7 +34,7 @@ use zh_logic::player::build_assistant::LegalBuildCode;
 use zh_logic::rules::command_button::GuiCommandType;
 use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_render::Renderer;
 
 /// `ZH_HUMAN_OUT=DIR` keeps a PNG of the frame at a few steps (for a person to look at); without
@@ -1593,7 +1593,6 @@ fn a_person_captures_a_building_with_infantry_with_the_mouse() {
     // 15000 ms, so a fresh Ranger can capture only after 450 frames.
     assert!(
         frames_until(&mut p, 600, |sim| {
-            use zh_logic::sim::SimView;
             let Some(slot) = sim.world.objects.slot_by_id(capturer) else {
                 return false;
             };

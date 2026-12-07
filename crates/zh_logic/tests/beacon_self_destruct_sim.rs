@@ -22,7 +22,7 @@ use zh_logic::player::player_list::PlayerList;
 use zh_logic::player::seams::PlayerEnv;
 use zh_logic::player::team::TeamFactory;
 use zh_logic::scripts::ScriptEngine;
-use zh_logic::sim::{BeaconEvent, SimApi, SimContext};
+use zh_logic::sim::{prelude::*, BeaconEvent, SimContext};
 use zh_logic::spatial::sides_list::SidesList;
 
 const INI: &str = "\

@@ -26,7 +26,7 @@ use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::special_power_types::SpecialPowerType;
 use zh_logic::scheduler::SleepyUpdatePhase;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext, SimView};
 
 struct DummyBehavior(NameKeyType);
 

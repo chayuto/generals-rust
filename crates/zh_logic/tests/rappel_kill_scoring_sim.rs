@@ -10,7 +10,7 @@ use zh_common::types::{Int, Relationship, TeamId, TRUE};
 use zh_logic::ai::ai_states::rappel::kill_enemies_in_container;
 use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::science::ScienceTextLookup;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const RAPPELLERS: TeamId = TeamId(1);
 const DEFENDERS: TeamId = TeamId(2);

@@ -13,7 +13,7 @@ use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::damage::{BoneFXDamage, DamageModule, TransitionDamageFX};
 use zh_logic::modules::destroy::DestroyModule;
 use zh_logic::rules::combat_types::DamageType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 fn bytes_crc(bytes: &[u8]) -> u32 {
     let mut c = Crc::new();

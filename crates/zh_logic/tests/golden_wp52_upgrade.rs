@@ -23,7 +23,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::upgrade::UpgradeMaskType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const WP52_UPGRADE_JSON: &str = include_str!("../../../docs/golden_vectors/WP52_Upgrade.json");
 

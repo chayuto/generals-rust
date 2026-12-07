@@ -205,6 +205,7 @@ mod resident_ai;
 
 use zh_logic::arena::ModuleContext;
 use zh_logic::modules::update::ai_update::{AiCall, AiCallEntry};
+use zh_logic::sim::prelude::*;
 
 impl resident_ai::TestAi for StubAiBehavior {
     fn call(sim: &mut dyn SimApi, ctx: ModuleContext, call: &AiCall) {

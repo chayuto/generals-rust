@@ -590,6 +590,7 @@
 | `zh_logic` | `crates/zh_logic/src/sim/client_events.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/combat.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/containers.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/core_access.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/hidden_gaps.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/kill_scoring.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/load_support.rs` | `implemented` |

@@ -22,7 +22,7 @@ use zh_logic::gamelogic::game_logic::start_new_game;
 use zh_logic::modules::update::ai_update::AiUpdate;
 use zh_logic::modules::CommandSourceType;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 /// How far from where it stands each unit is sent, towards the map's middle,
 /// unless the environment says otherwise.

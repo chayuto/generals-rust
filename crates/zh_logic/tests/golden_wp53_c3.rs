@@ -38,6 +38,7 @@ use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusTyp
 use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 // -----------------------------------------------------------------------------
 // Minimal JSON reader. Numbers keep their source text so comparisons are exact.

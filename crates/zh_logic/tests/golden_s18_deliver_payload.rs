@@ -30,7 +30,7 @@ use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::OBJECT_STATUS_COUNT;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S18_DeliverPayload.json");

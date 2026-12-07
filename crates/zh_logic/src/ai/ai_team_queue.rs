@@ -34,8 +34,9 @@ use crate::rules::object_status_types::ObjectStatusType;
 use crate::scripts::script_engine::ScriptTeamId;
 use crate::scripts::script_world::FramePlayers;
 use crate::scripts::{script_template_registry, ScriptGame};
-use crate::sim::{SimApi, SimContext, SimView, PRIVATE_STATUS_OFF_MAP};
+use crate::sim::{SimContext, PRIVATE_STATUS_OFF_MAP};
 use crate::spatial::partition_query::DistanceCalculationType;
+use crate::sim::prelude::*;
 
 const FRAMES_PER_SECOND: Int = 30;
 const SUPPLY_CENTER_CLOSE_DIST: Real = 20.0 * 10.0;

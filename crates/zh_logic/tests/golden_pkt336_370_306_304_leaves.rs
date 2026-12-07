@@ -43,6 +43,7 @@ use zh_logic::sim::{
     PRIVATE_STATUS_EFFECTIVELY_DEAD,
 };
 use zh_logic::spatial::terrain::{find_closest_edge_point, find_farthest_edge_point};
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT336_370_306_304_Leaves.json");
 

@@ -13,7 +13,7 @@ use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::module::BehaviorModule;
 use zh_logic::modules::update::bone_fx_update::{BoneEffect, BoneFXUpdate};
 use zh_logic::rules::combat_types::DamageType;
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/BoneFXUpdate.json");
 

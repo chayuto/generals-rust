@@ -32,6 +32,7 @@ use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::RulesRegistry;
 use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/S13_WeaponFiring.json");
 

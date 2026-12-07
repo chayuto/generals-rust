@@ -16,7 +16,7 @@ use zh_logic::gamelogic::global_data::WeaponBonusConditionType;
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::WeaponStatus;
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/FIXES_ObjectWeapon.json");
 const TEAM_A: TeamId = TeamId(1);

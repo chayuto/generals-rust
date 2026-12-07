@@ -13,7 +13,7 @@ use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::gamelogic::global_data::BodyDamageType;
 use zh_logic::modules::contain::garrison_contain::attempt_best_fire_point_position;
 use zh_logic::object::weapon_queries;
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GARRISON_FIRE_POINTS.json");
 const NEUTRAL: TeamId = TeamId(1);

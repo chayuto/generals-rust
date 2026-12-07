@@ -22,7 +22,7 @@ use zh_logic::pathfinder::pathfind_cell::CellType as PathfindCellType;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
-use zh_logic::sim::{FlatTerrain, SimApi, SimContext, SimView, PRIVATE_STATUS_OFF_MAP};
+use zh_logic::sim::{prelude::*, FlatTerrain, SimContext, PRIVATE_STATUS_OFF_MAP};
 
 const NEUTRAL: TeamId = TeamId(1);
 const TEAM_A: TeamId = TeamId(2);

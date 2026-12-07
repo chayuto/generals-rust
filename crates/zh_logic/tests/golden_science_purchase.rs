@@ -20,7 +20,7 @@ use zh_logic::rules::rank_info::RankInfoStore;
 use zh_logic::rules::science::{ScienceTextLookup, ScienceType, SCIENCE_INVALID};
 use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scripts::script_engine::ScriptEngine;
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::spatial::sides_list::SidesList;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SciencePurchase.json");

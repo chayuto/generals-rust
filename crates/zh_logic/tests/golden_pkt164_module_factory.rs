@@ -33,6 +33,7 @@ use zh_logic::object::weapon::WeaponStore;
 use zh_logic::rules::science::ScienceStore;
 use zh_logic::scheduler::{SleepyUpdatePhase, UpdateModuleScheduleState};
 use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::prelude::*;
 
 const PKT_164_JSON: &str = include_str!("../../../docs/golden_vectors/PKT-164.json");
 
@@ -955,7 +956,7 @@ fn test_sim_context_reentrancy_sidecar_and_cascading_destroy() {
     let tag_child = sim.rules.name_keys.name_to_key("TestChildTag");
     let mod_key = sim.rules.name_keys.name_to_key("TestModule");
 
-    let tank = <SimContext as SimApi>::spawn_object(
+    let tank = <SimContext as LifecycleApi>::spawn_object(
         &mut sim,
         Default::default(),
         TeamId(1),
@@ -1022,14 +1023,14 @@ fn test_sim_context_reentrancy_sidecar_and_cascading_destroy() {
     sim.process_destroy_list();
 
     // Cascading destroy_object inside on_delete + ObjectArena generation ABA guard.
-    let child = <SimContext as SimApi>::spawn_object(
+    let child = <SimContext as LifecycleApi>::spawn_object(
         &mut sim,
         Default::default(),
         TeamId(1),
         Coord3D::default(),
         0.0,
     );
-    let parent = <SimContext as SimApi>::spawn_object(
+    let parent = <SimContext as LifecycleApi>::spawn_object(
         &mut sim,
         Default::default(),
         TeamId(1),
@@ -1093,7 +1094,7 @@ fn test_sim_context_reentrancy_sidecar_and_cascading_destroy() {
     assert!(!sim.world.objects.is_slot_current(child, child_gen));
     assert!(sim.world.objects.slot_by_id(child_id).is_none());
 
-    let respawned = <SimContext as SimApi>::spawn_object(
+    let respawned = <SimContext as LifecycleApi>::spawn_object(
         &mut sim,
         Default::default(),
         TeamId(1),

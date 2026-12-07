@@ -751,11 +751,14 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - not-needed: comment: Known differences: - the reference interns a team or player name when a script looks it up (`NameKeyGenerator::nameToKey`); the lookups here do not; -
 - not-needed: comment: Where `runScript` calls wait for the engine; `None` where no engine runs them, which counts them as unported.
 
+### `crates/zh_logic/src/sim/ai_orders.rs`
+
+- not-needed: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
+
 ### `crates/zh_logic/src/sim/mod.rs`
 
 - not-needed: comment: Flat zero-altitude terrain stub implementing [`ThingTerrainAccess`] for unit/headless tests.
 - state/out-of-reach: comment: `Object::setTeam` writes the new team's name and `setTemporaryTeam` (the brainwash of `PropagandaCenterBehavior`, which has no port) does not, so `Non
-- not-needed: comment: `getAI()->getCurLocomotor()`, from the AI module or the stand-in record.
 
 ### `crates/zh_logic/src/sim/players_teams.rs`
 

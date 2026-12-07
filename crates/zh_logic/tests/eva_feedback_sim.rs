@@ -14,7 +14,7 @@ use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::modules::collide::crate_collide::sabotage_steal_cash;
 use zh_logic::player::radar::RadarEventType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{RadarFeedback, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RadarFeedback, SimContext};
 
 const INI: &str = "\
 Upgrade Upgrade_Test

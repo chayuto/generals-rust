@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use zh_common::types::{Int, ObjectId, Real, UnsignedByte, UnsignedInt};
 use zh_logic::gamelogic::global_data::GlobalData;
-use zh_logic::sim::{ObjectShroud, SimContext, SimView};
+use zh_logic::sim::{prelude::*, ObjectShroud, SimContext};
 use zh_logic::spatial::partition_manager::CellShroudStatus;
 
 /// `LOGICFRAMES_PER_SECOND`.

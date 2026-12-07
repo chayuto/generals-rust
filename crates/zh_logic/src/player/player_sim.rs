@@ -13,7 +13,8 @@ use crate::gamelogic::global_data::PlayerType;
 use crate::player::player::Player;
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
-use crate::sim::{SimApi, SimContext, SimView, SimWorld};
+use crate::sim::{SimContext, SimWorld};
+use crate::sim::prelude::*;
 
 /// Holds what an [`Energy`] call reports. Every such call reports once, as its
 /// last step, so acting on it afterwards keeps the reference order.

@@ -1,10 +1,9 @@
 //! Object spawn, destroy, capture, status and transform methods of `SimContext`.
 //!
-//! Moved out of `sim/mod.rs` without change. The `SimView` / `SimApi` impls there forward to these
-//! methods under the same names; a method of the same name on the type wins over the trait one.
+//! Declares and implements `LifecycleView` / `LifecycleApi`, this topic's part of `SimView` / `SimApi`.
 
 use super::{
-    weapon_set_model_condition, ObjectRecord, SimApi, SimContext, SimView, CONSTRUCTION_COMPLETE,
+    weapon_set_model_condition, ObjectRecord, SimApi, SimContext, CONSTRUCTION_COMPLETE,
     TRANSFORM_THRESHOLD,
 };
 use crate::arena::{
@@ -29,6 +28,7 @@ use zh_common::math::{Coord3D, Matrix3D};
 use zh_common::types::{
     Bool, Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, UpdateSleepTime, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 impl SimContext {
     /// The bit change of `Object::setStatus`. A change of `UnderConstruction`
@@ -577,84 +577,6 @@ impl SimContext {
         self.adjust_power_on_disabled_edge(owner, becoming_disabled);
     }
 
-    pub(super) fn is_in_range_bounding_2d(
-        &self,
-        owner: ObjectSlot,
-        target: ObjectSlot,
-        radius: Real,
-    ) -> Bool {
-        Bool::from(
-            self.search_partition_from_object(
-                owner,
-                radius,
-                DistanceCalculationType::FromBoundingSphere2d,
-            )
-            .contains(&target),
-        )
-    }
-
-    pub(super) fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return TRUE;
-        };
-        if let Some(&neutral) = self.world.team_is_neutral.get(&obj.team_id) {
-            return neutral;
-        }
-        Bool::from(obj.team_id.0 <= 0)
-    }
-
-    pub(super) fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return FALSE;
-        };
-        obj.thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .map_or(FALSE, |t| t.is_kind_of(kindof))
-    }
-
-    pub(super) fn object_is_kind_of_multi(
-        &self,
-        owner: ObjectSlot,
-        must_be_set: &KindOfMaskType,
-        must_be_clear: &KindOfMaskType,
-    ) -> Bool {
-        let Some(obj) = self.world.objects.get(owner) else {
-            return FALSE;
-        };
-        obj.thing
-            .template_override()
-            .get_final(&self.rules.thing_factory)
-            .map_or(FALSE, |t| t.is_kind_of_multi(must_be_set, must_be_clear))
-    }
-
-    pub(super) fn object_is_trainable(&self, owner: ObjectSlot) -> Bool {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(FALSE, |o| o.experience_tracker.is_trainable())
-    }
-
-    pub(super) fn object_has_reserved_space(&self, airfield: ObjectSlot, id: ObjectId) -> Bool {
-        let found = self.world.objects.get(airfield).is_some_and(|o| {
-            o.behaviors.iter().any(|&(ms, _)| {
-                self.world
-                    .modules
-                    .payload(ms)
-                    .and_then(|p| p.as_parking_place())
-                    .is_some_and(|p| p.has_reserved_space(id) != FALSE)
-            })
-        });
-        Bool::from(found)
-    }
-
-    pub(super) fn object_construction_percent(&self, owner: ObjectSlot) -> Real {
-        self.world
-            .objects
-            .get(owner)
-            .map_or(CONSTRUCTION_COMPLETE, |o| o.construction_percent)
-    }
-
     /// The end of `Object::onDie` (C++ `Object.cpp` ~4817): a building a rebuild hole
     /// was reconstructing has died, so the hole (its producer) starts over, and every
     /// unit attacking the building attacks the hole instead.
@@ -683,8 +605,212 @@ impl SimContext {
             }
         }
     }
+}
 
-    pub(super) fn spawn_object(
+/// The `SimView` queries about object spawn, destruction, capture, status and transform.
+pub trait LifecycleView {
+    /// Whether `iterateObjectsInRange(owner, radius, FROM_BOUNDINGSPHERE_2D)` yields `target`.
+    fn is_in_range_bounding_2d(&self, owner: ObjectSlot, target: ObjectSlot, radius: Real) -> Bool;
+    fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool;
+    fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool;
+    fn object_is_kind_of_multi(
+        &self,
+        owner: ObjectSlot,
+        must_be_set: &KindOfMaskType,
+        must_be_clear: &KindOfMaskType,
+    ) -> Bool;
+    fn object_is_trainable(&self, owner: ObjectSlot) -> Bool;
+    /// Value reads of one object field, which an engine adapter can answer
+    /// (`object()` returns a Rust record). `None` when there is no such object.
+    fn object_transform(&self, owner: ObjectSlot) -> Option<Matrix3D>;
+    fn object_orientation(&self, owner: ObjectSlot) -> Option<Real>;
+    fn object_layer(&self, owner: ObjectSlot) -> Option<PathfindLayerEnum>;
+    /// `ParkingPlaceBehaviorInterface::hasReservedSpace` on any module of `airfield`.
+    fn object_has_reserved_space(&self, airfield: ObjectSlot, id: ObjectId) -> Bool;
+    /// `Object::getConstructionPercent`.
+    fn object_construction_percent(&self, owner: ObjectSlot) -> Real;
+}
+
+/// The `SimApi` calls about object spawn, destruction, capture, status and transform.
+pub trait LifecycleApi {
+    fn spawn_object(
+        &mut self,
+        tmpl: ThingTemplateId,
+        team: TeamId,
+        pos: Coord3D,
+        angle: Real,
+    ) -> ObjectSlot;
+    fn destroy_object(&mut self, slot: ObjectSlot);
+    /// `GameLogic::destroyObject` for an object whose container is the module running
+    /// now, which cannot be reached through the sim: `leave` takes the object out of that
+    /// container where `Object::onDestroy` would, after it is marked destroyed and
+    /// before its modules are deleted.
+    fn destroy_object_leaving(
+        &mut self,
+        slot: ObjectSlot,
+        leave: &mut dyn FnMut(&mut dyn SimApi),
+    );
+    fn notify_object_killed(&mut self, victim: ObjectSlot, killer: ObjectId, dmg: &DamageInfo);
+    fn set_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType);
+    fn set_disabled_until(
+        &mut self,
+        owner: ObjectSlot,
+        disabled_type: DisabledType,
+        till_frame: UnsignedInt,
+    );
+    fn clear_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType) -> Bool;
+    /// `ScriptEngine::notifyOfObjectCreationOrDestruction` for a change the sim
+    /// does not see as one: the unit-count conditions re-evaluate after it.
+    fn notify_object_count_changed(&mut self);
+    fn set_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType);
+    fn clear_model_condition_state(&mut self, owner: ObjectSlot, flag: ModelConditionFlagType);
+    fn clear_and_set_model_condition_flags(
+        &mut self,
+        owner: ObjectSlot,
+        clear: &ModelConditionFlags,
+        set: &ModelConditionFlags,
+    );
+    fn clear_special_model_condition_states(&mut self, owner: ObjectSlot);
+    fn set_status(&mut self, owner: ObjectSlot, status: ObjectStatusType);
+    fn clear_status(&mut self, owner: ObjectSlot, status: ObjectStatusType);
+    fn defect_object(
+        &mut self,
+        owner: ObjectSlot,
+        new_team: TeamId,
+        detection_frames: UnsignedInt,
+        with_fx: Bool,
+    );
+    fn set_command_set(&mut self, owner: ObjectSlot, command_set: &str);
+    fn create_crate_at(
+        &mut self,
+        crate_tmpl_name: &str,
+        killer: Option<ObjectSlot>,
+        victim: ObjectSlot,
+    );
+    fn replace_object(&mut self, owner: ObjectSlot, new_tmpl_name: &str) -> Option<ObjectSlot>;
+    fn convert_to_car_bomb(&mut self, target: ObjectSlot, crate_owner: ObjectSlot);
+    fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot);
+    fn notify_rebuild_hole_exposed(
+        &mut self,
+        dead_obj: ObjectSlot,
+        hole_obj: ObjectSlot,
+        hole_max_health: Real,
+    );
+    fn update_sub_objects(&mut self, owner: ObjectSlot, shown: &[String], hidden: &[String]);
+    fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId);
+    fn set_geometry_info(&mut self, owner: ObjectSlot, geom: &GeometryInfo);
+    fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D);
+    fn set_object_orientation(&mut self, owner: ObjectSlot, angle: Real);
+    /// `Object::setTransformMatrix`.
+    fn set_object_transform_matrix(&mut self, owner: ObjectSlot, mtx: &Matrix3D);
+    fn set_object_layer(&mut self, owner: ObjectSlot, layer: PathfindLayerEnum);
+    fn start_rebuild_hole(
+        &mut self,
+        hole: ObjectSlot,
+        rebuild_tmpl: ThingTemplateId,
+        spawner_id: ObjectId,
+    );
+    /// `DozerAIInterface::construct` with `isRebuild` set.
+    fn rebuild_hole_construct(
+        &mut self,
+        worker: ObjectSlot,
+        what: ThingTemplateId,
+        pos: &Coord3D,
+        angle: Real,
+        team: TeamId,
+    ) -> Option<ObjectSlot>;
+    fn set_object_construction_percent(&mut self, owner: ObjectSlot, percent: Real);
+    /// `Object::getTemplate`.
+    fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId>;
+    /// `BoneFXUpdate::stopAllBoneFX`; the call is also recorded.
+    fn stop_all_bone_fx(&mut self, owner: ObjectSlot);
+}
+
+impl LifecycleView for SimContext {
+    fn is_in_range_bounding_2d(
+        &self,
+        owner: ObjectSlot,
+        target: ObjectSlot,
+        radius: Real,
+    ) -> Bool {
+        Bool::from(
+            self.search_partition_from_object(
+                owner,
+                radius,
+                DistanceCalculationType::FromBoundingSphere2d,
+            )
+            .contains(&target),
+        )
+    }
+    fn is_neutral_controlled(&self, owner: ObjectSlot) -> Bool {
+        let Some(obj) = self.world.objects.get(owner) else {
+            return TRUE;
+        };
+        if let Some(&neutral) = self.world.team_is_neutral.get(&obj.team_id) {
+            return neutral;
+        }
+        Bool::from(obj.team_id.0 <= 0)
+    }
+    fn object_is_kind_of(&self, owner: ObjectSlot, kindof: KindOfType) -> Bool {
+        let Some(obj) = self.world.objects.get(owner) else {
+            return FALSE;
+        };
+        obj.thing
+            .template_override()
+            .get_final(&self.rules.thing_factory)
+            .map_or(FALSE, |t| t.is_kind_of(kindof))
+    }
+    fn object_is_kind_of_multi(
+        &self,
+        owner: ObjectSlot,
+        must_be_set: &KindOfMaskType,
+        must_be_clear: &KindOfMaskType,
+    ) -> Bool {
+        let Some(obj) = self.world.objects.get(owner) else {
+            return FALSE;
+        };
+        obj.thing
+            .template_override()
+            .get_final(&self.rules.thing_factory)
+            .map_or(FALSE, |t| t.is_kind_of_multi(must_be_set, must_be_clear))
+    }
+    fn object_is_trainable(&self, owner: ObjectSlot) -> Bool {
+        self.world
+            .objects
+            .get(owner)
+            .map_or(FALSE, |o| o.experience_tracker.is_trainable())
+    }
+    fn object_transform(&self, owner: ObjectSlot) -> Option<Matrix3D> {
+        self.world.objects.get(owner).map(|o| *o.thing.get_transform_matrix())
+    }
+    fn object_orientation(&self, owner: ObjectSlot) -> Option<Real> {
+        self.world.objects.get(owner).map(|o| o.thing.get_orientation())
+    }
+    fn object_layer(&self, owner: ObjectSlot) -> Option<PathfindLayerEnum> {
+        self.world.objects.get(owner).map(|o| o.layer)
+    }
+    fn object_has_reserved_space(&self, airfield: ObjectSlot, id: ObjectId) -> Bool {
+        let found = self.world.objects.get(airfield).is_some_and(|o| {
+            o.behaviors.iter().any(|&(ms, _)| {
+                self.world
+                    .modules
+                    .payload(ms)
+                    .and_then(|p| p.as_parking_place())
+                    .is_some_and(|p| p.has_reserved_space(id) != FALSE)
+            })
+        });
+        Bool::from(found)
+    }
+    fn object_construction_percent(&self, owner: ObjectSlot) -> Real {
+        self.world
+            .objects
+            .get(owner)
+            .map_or(CONSTRUCTION_COMPLETE, |o| o.construction_percent)
+    }
+}
+
+impl LifecycleApi for SimContext {
+    fn spawn_object(
         &mut self,
         tmpl: ThingTemplateId,
         team: TeamId,
@@ -693,16 +819,17 @@ impl SimContext {
     ) -> ObjectSlot {
         self.spawn_object_with_status(tmpl, team, pos, angle, ObjectStatusMaskType::new())
     }
-
-    pub(super) fn destroy_object_leaving(
+    fn destroy_object(&mut self, slot: ObjectSlot) {
+        self.destroy_object_now(slot);
+    }
+    fn destroy_object_leaving(
         &mut self,
         slot: ObjectSlot,
         leave: &mut dyn FnMut(&mut dyn SimApi),
     ) {
         self.destroy_object_now_leaving(slot, Some(leave));
     }
-
-    pub(super) fn notify_object_killed(
+    fn notify_object_killed(
         &mut self,
         victim: ObjectSlot,
         killer: ObjectId,
@@ -718,8 +845,11 @@ impl SimContext {
             self.score_the_kill(killer_slot, victim);
         }
     }
-
-    pub(super) fn set_disabled_until(
+    fn set_disabled(&mut self, owner: ObjectSlot, disabled_type: DisabledType) {
+        // `FOREVER` (`GameCommon.h`).
+        self.set_disabled_until(owner, disabled_type, 0x3fff_ffff);
+    }
+    fn set_disabled_until(
         &mut self,
         owner: ObjectSlot,
         disabled_type: DisabledType,
@@ -773,8 +903,7 @@ impl SimContext {
             self.on_disabled_edge(owner, TRUE);
         }
     }
-
-    pub(super) fn clear_disabled(
+    fn clear_disabled(
         &mut self,
         owner: ObjectSlot,
         disabled_type: DisabledType,
@@ -831,8 +960,10 @@ impl SimContext {
         }
         TRUE
     }
-
-    pub(super) fn set_model_condition_state(
+    fn notify_object_count_changed(&mut self) {
+        self.world.object_count_changed_frame = self.world.frame;
+    }
+    fn set_model_condition_state(
         &mut self,
         owner: ObjectSlot,
         flag: ModelConditionFlagType,
@@ -841,8 +972,7 @@ impl SimContext {
             obj.set_model_condition_state(flag);
         }
     }
-
-    pub(super) fn clear_model_condition_state(
+    fn clear_model_condition_state(
         &mut self,
         owner: ObjectSlot,
         flag: ModelConditionFlagType,
@@ -851,8 +981,7 @@ impl SimContext {
             obj.clear_model_condition_state(flag);
         }
     }
-
-    pub(super) fn clear_and_set_model_condition_flags(
+    fn clear_and_set_model_condition_flags(
         &mut self,
         owner: ObjectSlot,
         clear: &ModelConditionFlags,
@@ -862,22 +991,22 @@ impl SimContext {
             obj.clear_and_set_model_condition_flags(clear, set);
         }
     }
-
-    pub(super) fn clear_special_model_condition_states(&mut self, owner: ObjectSlot) {
+    fn clear_special_model_condition_states(&mut self, owner: ObjectSlot) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.clear_special_model_condition_states();
         }
     }
-
-    pub(super) fn set_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
+    fn set_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
         self.change_status(owner, status, 1);
         if status == ObjectStatusType::Repulsor {
             let until = self.world.frame.saturating_add(2 * 30);
             self.trigger_repulsor(owner, until);
         }
     }
-
-    pub(super) fn defect_object(
+    fn clear_status(&mut self, owner: ObjectSlot, status: ObjectStatusType) {
+        self.change_status(owner, status, 0);
+    }
+    fn defect_object(
         &mut self,
         owner: ObjectSlot,
         new_team: TeamId,
@@ -944,14 +1073,12 @@ impl SimContext {
         }
         self.defect_parked_and_mines(owner, new_team, detection_frames);
     }
-
-    pub(super) fn set_command_set(&mut self, owner: ObjectSlot, command_set: &str) {
+    fn set_command_set(&mut self, owner: ObjectSlot, command_set: &str) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.command_set_override = command_set.to_owned();
         }
     }
-
-    pub(super) fn create_crate_at(
+    fn create_crate_at(
         &mut self,
         crate_tmpl_name: &str,
         killer: Option<ObjectSlot>,
@@ -967,8 +1094,7 @@ impl SimContext {
             .crate_spawns
             .push((crate_tmpl_name.to_owned(), victim_id, killer_id));
     }
-
-    pub(super) fn replace_object(
+    fn replace_object(
         &mut self,
         owner: ObjectSlot,
         new_tmpl_name: &str,
@@ -991,8 +1117,7 @@ impl SimContext {
         self.dispatch_on_build_complete(new_slot);
         Some(new_slot)
     }
-
-    pub(super) fn convert_to_car_bomb(&mut self, target: ObjectSlot, crate_owner: ObjectSlot) {
+    fn convert_to_car_bomb(&mut self, target: ObjectSlot, crate_owner: ObjectSlot) {
         let Some((new_team, owner_id)) = self
             .world
             .objects
@@ -1011,8 +1136,7 @@ impl SimContext {
         self.defect_object(target, new_team, 0, FALSE);
         self.world.car_bombed_objects.push((target_id, owner_id));
     }
-
-    pub(super) fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot) {
+    fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot) {
         let Some((new_team, hijacker_id)) =
             self.world.objects.get(hijacker).map(|o| (o.team_id, o.id))
         else {
@@ -1033,8 +1157,7 @@ impl SimContext {
         self.set_status(target, ObjectStatusType::Hijacked);
         self.world.hijacked_objects.push((target_id, hijacker_id));
     }
-
-    pub(super) fn notify_rebuild_hole_exposed(
+    fn notify_rebuild_hole_exposed(
         &mut self,
         dead_obj: ObjectSlot,
         hole_obj: ObjectSlot,
@@ -1062,8 +1185,7 @@ impl SimContext {
             self.start_rebuild_hole(hole_obj, dead_tmpl, dead_id);
         }
     }
-
-    pub(super) fn update_sub_objects(
+    fn update_sub_objects(
         &mut self,
         owner: ObjectSlot,
         shown: &[String],
@@ -1080,8 +1202,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
+    fn capture_object(&mut self, owner: ObjectSlot, new_team: TeamId) {
         // `Object::setTeam` names the new team as the original one.
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.original_team_name = None;
@@ -1142,8 +1263,7 @@ impl SimContext {
         let new_player = self.player_index_for_team(new_team);
         self.sell_captured_building(owner, old_player, new_player);
     }
-
-    pub(super) fn set_geometry_info(&mut self, owner: ObjectSlot, geom: &GeometryInfo) {
+    fn set_geometry_info(&mut self, owner: ObjectSlot, geom: &GeometryInfo) {
         let Some(obj) = self.world.objects.get_mut(owner) else {
             return;
         };
@@ -1155,8 +1275,7 @@ impl SimContext {
             self.world.partition.register(id);
         }
     }
-
-    pub(super) fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D) {
+    fn set_object_position(&mut self, owner: ObjectSlot, pos: &Coord3D) {
         let Some(obj) = self.world.objects.get_mut(owner) else {
             return;
         };
@@ -1171,8 +1290,7 @@ impl SimContext {
         );
         self.react_to_transform_change(owner, &old_pos, old_angle);
     }
-
-    pub(super) fn set_object_orientation(&mut self, owner: ObjectSlot, angle: Real) {
+    fn set_object_orientation(&mut self, owner: ObjectSlot, angle: Real) {
         let Some(obj) = self.world.objects.get_mut(owner) else {
             return;
         };
@@ -1187,8 +1305,22 @@ impl SimContext {
         );
         self.react_to_transform_change(owner, &old_pos, old_angle);
     }
-
-    pub(super) fn set_object_layer(&mut self, owner: ObjectSlot, layer: PathfindLayerEnum) {
+    fn set_object_transform_matrix(&mut self, owner: ObjectSlot, mtx: &Matrix3D) {
+        let Some(obj) = self.world.objects.get_mut(owner) else {
+            return;
+        };
+        let old_pos = *obj.thing.get_position();
+        let old_angle = obj.thing.get_orientation();
+        let mut dummy = crate::object::thing::NoopTransformReactor;
+        obj.thing.set_transform_matrix(mtx, &mut dummy);
+        let pos = *obj.thing.get_position();
+        // `Object::reactToTransformChange` deletes an object at a NaN position.
+        if pos.x.is_nan() || pos.y.is_nan() || pos.z.is_nan() {
+            self.destroy_object_now(owner);
+        }
+        self.react_to_transform_change(owner, &old_pos, old_angle);
+    }
+    fn set_object_layer(&mut self, owner: ObjectSlot, layer: PathfindLayerEnum) {
         if self
             .world
             .objects
@@ -1217,24 +1349,7 @@ impl SimContext {
             self.update_pathfind_position(owner);
         }
     }
-
-    pub(super) fn set_object_transform_matrix(&mut self, owner: ObjectSlot, mtx: &Matrix3D) {
-        let Some(obj) = self.world.objects.get_mut(owner) else {
-            return;
-        };
-        let old_pos = *obj.thing.get_position();
-        let old_angle = obj.thing.get_orientation();
-        let mut dummy = crate::object::thing::NoopTransformReactor;
-        obj.thing.set_transform_matrix(mtx, &mut dummy);
-        let pos = *obj.thing.get_position();
-        // `Object::reactToTransformChange` deletes an object at a NaN position.
-        if pos.x.is_nan() || pos.y.is_nan() || pos.z.is_nan() {
-            self.destroy_object_now(owner);
-        }
-        self.react_to_transform_change(owner, &old_pos, old_angle);
-    }
-
-    pub(super) fn start_rebuild_hole(
+    fn start_rebuild_hole(
         &mut self,
         hole: ObjectSlot,
         rebuild_tmpl: ThingTemplateId,
@@ -1254,8 +1369,7 @@ impl SimContext {
             }
         });
     }
-
-    pub(super) fn rebuild_hole_construct(
+    fn rebuild_hole_construct(
         &mut self,
         worker: ObjectSlot,
         what: ThingTemplateId,
@@ -1265,8 +1379,12 @@ impl SimContext {
     ) -> Option<ObjectSlot> {
         crate::player::build_assistant::dozer_construct(self, worker, what, pos, angle, team, true)
     }
-
-    pub(super) fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId> {
+    fn set_object_construction_percent(&mut self, owner: ObjectSlot, percent: Real) {
+        if let Some(obj) = self.world.objects.get_mut(owner) {
+            obj.construction_percent = percent;
+        }
+    }
+    fn object_template_id(&self, owner: ObjectSlot) -> Option<ThingTemplateId> {
         self.world
             .objects
             .get(owner)?
@@ -1274,14 +1392,7 @@ impl SimContext {
             .template_override()
             .get_non_overloaded_key()
     }
-
-    pub(super) fn set_object_construction_percent(&mut self, owner: ObjectSlot, percent: Real) {
-        if let Some(obj) = self.world.objects.get_mut(owner) {
-            obj.construction_percent = percent;
-        }
-    }
-
-    pub(super) fn stop_all_bone_fx(&mut self, owner: ObjectSlot) {
+    fn stop_all_bone_fx(&mut self, owner: ObjectSlot) {
         let key = self.rules.name_keys.name_to_key("BoneFXUpdate");
         let has_module = self.has_module_by_name_key(owner, key);
         if let (true, Some(id)) = (has_module, self.world.objects.id_of(owner)) {

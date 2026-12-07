@@ -15,6 +15,7 @@ use zh_logic::terrain::{
     highest_layer, line_in_region, nearest_layer, Bridge, BridgeGeometry, BridgeWorld, DeckObject,
     ElevatedLayers, TerrainLogic,
 };
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S2_PathfindMap.json");
 
@@ -844,7 +845,7 @@ fn sim_footprint_calls_change_the_map() {
     use zh_common::ini::{IniLoadType, IniReader};
     use zh_common::types::TeamId;
     use zh_logic::pathfinder::{CellType, PathfindEffects};
-    use zh_logic::sim::{SimApi, SimContext, SimView};
+    use zh_logic::sim::SimContext;
     use zh_logic::terrain::TerrainEffects;
 
     let mut sim = SimContext::new();

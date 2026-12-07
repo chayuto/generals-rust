@@ -14,7 +14,7 @@ use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::WeaponSetType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S16_DozerWorker.json");
 

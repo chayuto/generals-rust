@@ -1,6 +1,7 @@
 //! Generates the engine-backed `SimView`/`SimApi` implementation into `OUT_DIR`.
 //!
-//! Both traits require every method, so the adapter has to name all of them. A
+//! Both traits are unions of per-topic sub-traits declared across `zh_logic/src/sim/`, and
+//! each sub-trait requires every method, so the adapter has to name all of them. A
 //! committed copy went stale on every new trait method and conflicted whenever two
 //! branches regenerated it; building it here costs neither. `lib.rs` `include!`s the
 //! result. Needs `python3` (or `python`), as the rest of the repository's tooling does.
@@ -15,9 +16,11 @@ fn main() {
     let out =
         PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("engine_sim_generated.rs");
     println!("cargo:rerun-if-changed={}", script.display());
+    // The unions are in `sim/mod.rs` and the sub-traits in the topic files beside it; a
+    // directory is watched whole.
     println!(
         "cargo:rerun-if-changed={}",
-        root.join("crates/zh_logic/src/sim/mod.rs").display()
+        root.join("crates/zh_logic/src/sim").display()
     );
     println!("cargo:rerun-if-changed=build.rs");
 

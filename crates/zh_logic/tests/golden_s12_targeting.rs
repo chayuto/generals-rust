@@ -33,6 +33,7 @@ use zh_logic::sim::{
     AttackAbility, RulesRegistry, SimApi, SimContext, SimView, SimWorld,
     PRIVATE_STATUS_EFFECTIVELY_DEAD, PRIVATE_STATUS_OFF_MAP,
 };
+use zh_logic::sim::prelude::*;
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/S12_Targeting.json");
 

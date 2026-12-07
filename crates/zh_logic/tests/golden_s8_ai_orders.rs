@@ -31,7 +31,7 @@ use zh_logic::modules::CommandSourceType;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::combat_types::LocomotorSurfaceTypeMask;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S8_AiOrders.json");
 

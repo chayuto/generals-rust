@@ -235,15 +235,15 @@ class Program:
         return methods, dispatched
 
 
-def trait_methods(source: str) -> tuple[frozenset[str], frozenset[str]]:
-    """All method names, and those returning a reference."""
+def trait_methods(files: dict[str, str]) -> tuple[frozenset[str], frozenset[str]]:
+    """All method names, and those returning a reference. `files` maps each `sim/` file
+    name to its text (`gen_engine_sim.read_sim_files()`)."""
     every: set[str] = set()
     references: set[str] = set()
-    for trait in gen_engine_sim.TRAITS:
-        for name, signature, _ in gen_engine_sim.methods(gen_engine_sim.trait_body(source, trait)):
-            every.add(name)
-            if "->" in signature and "&" in signature.rsplit("->", 1)[1]:
-                references.add(name)
+    for name, signature, _ in gen_engine_sim.all_methods(files):
+        every.add(name)
+        if "->" in signature and "&" in signature.rsplit("->", 1)[1]:
+            references.add(name)
     return frozenset(every), frozenset(references)
 
 
@@ -321,12 +321,12 @@ def analyse(program: Program, references: frozenset[str], counts: dict) -> tuple
 
 
 def load() -> tuple[Program, frozenset[str]]:
-    every, references = trait_methods(gen_engine_sim.TRAITS_SOURCE.read_text())
+    every, references = trait_methods(gen_engine_sim.read_sim_files())
     sources = {
         str(p.relative_to(REPO_ROOT)): p.read_text()
         for p in sorted(SOURCE_ROOT.rglob("*.rs"))
         # The traits and their one in-Rust implementation are what we look through to.
-        if p != gen_engine_sim.TRAITS_SOURCE
+        if p != gen_engine_sim.SIM_DIR / "mod.rs"
     }
     return Program(sources, every), references
 

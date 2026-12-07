@@ -18,7 +18,7 @@ use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::player::action_manager::{self as am, CanEnterType};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S19_ActionManager.json");

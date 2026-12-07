@@ -14,7 +14,7 @@ use zh_logic::modules::update::power_plant_update::PowerPlantUpdate;
 use zh_logic::modules::update::radar_update::RadarUpdate;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::scheduler::UPDATE_SLEEP_FOREVER;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 // `None` leaves the field out, giving the default.
 const TIMES: [Option<&str>; 7] = [

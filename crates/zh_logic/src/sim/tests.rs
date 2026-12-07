@@ -1,5 +1,6 @@
 use super::*;
 use zh_common::math::geometry::GeometryType;
+use zh_common::math::Region3D;
 
 #[test]
 fn find_position_around_ignores_dirty_objects_after_partition_update() {
@@ -30,7 +31,7 @@ fn find_position_around_ignores_dirty_objects_after_partition_update() {
         0.0,
         ObjectStatusMaskType::new(),
     );
-    SimApi::set_geometry_info(&mut sim, early, &geom);
+    LifecycleApi::set_geometry_info(&mut sim, early, &geom);
     assert!(!sim.world.partition.updated_since_last_reset());
     assert_eq!(sim.find_position_around(&center_a, &opts), None);
 
@@ -44,7 +45,7 @@ fn find_position_around_ignores_dirty_objects_after_partition_update() {
         0.0,
         ObjectStatusMaskType::new(),
     );
-    SimApi::set_geometry_info(&mut sim, late, &geom);
+    LifecycleApi::set_geometry_info(&mut sim, late, &geom);
     assert_eq!(sim.find_position_around(&center_b, &opts), Some(center_b));
 
     sim.update_partition();
@@ -77,7 +78,7 @@ fn find_position_around_is_blocked_by_destroyed_object() {
     status.set(ObjectStatusType::Destroyed.as_i32(), 1);
     let hulk =
         sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), center, 0.0, status);
-    SimApi::set_geometry_info(&mut sim, hulk, &geom);
+    LifecycleApi::set_geometry_info(&mut sim, hulk, &geom);
     sim.update_partition();
     assert!(sim.world.objects.get(hulk).is_some_and(ObjectRecord::is_destroyed));
     assert_eq!(sim.find_position_around(&center, &opts), None);
@@ -117,9 +118,9 @@ fn find_position_around_is_blocked_by_a_rider_still_in_the_partition() {
         );
         let rider =
             sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), center, 0.0, status);
-        SimApi::set_geometry_info(&mut sim, rider, &geom);
-        SimApi::set_contained_by(&mut sim, rider, Some(chute));
-        SimApi::set_in_partition(&mut sim, rider, registered);
+        LifecycleApi::set_geometry_info(&mut sim, rider, &geom);
+        ContainApi::set_contained_by(&mut sim, rider, Some(chute));
+        PartitionApi::set_in_partition(&mut sim, rider, registered);
         sim.update_partition();
         assert_eq!(
             sim.find_position_around(&center, &opts).is_none(),

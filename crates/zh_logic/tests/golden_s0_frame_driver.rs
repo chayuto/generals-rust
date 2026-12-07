@@ -33,6 +33,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::{DisabledMaskType, DisabledType};
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S0_FrameDriver.json");
 

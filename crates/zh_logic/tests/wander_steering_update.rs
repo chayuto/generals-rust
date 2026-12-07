@@ -18,7 +18,7 @@ use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::modules::update::animation_steering_update::AnimationSteeringUpdate;
 use zh_logic::modules::update::physics_update::{TURN_NEGATIVE, TURN_NONE, TURN_POSITIVE};
 use zh_logic::rules::model_state::ModelConditionFlagType as Mc;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Object T_Wanderer

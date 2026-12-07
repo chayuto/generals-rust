@@ -11,8 +11,9 @@ use crate::object::weapon_effects;
 use crate::arena::ObjectSlot;
 use crate::economy::MAX_PLAYER_COUNT;
 use crate::rules::disabled_types::{DisabledType, DISABLED_COUNT};
-use crate::sim::{SimApi, SimContext};
+use crate::sim::SimContext;
 use zh_common::types::{Bool, Int, ObjectId, FALSE};
+use crate::sim::prelude::*;
 
 /// The unported parts of the frame, in call order. Each default does nothing.
 pub trait FrameSeams {

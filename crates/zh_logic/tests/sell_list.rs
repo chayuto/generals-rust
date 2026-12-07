@@ -9,7 +9,7 @@ use zh_common::types::{Real, TeamId, FALSE, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::player::build_assistant::{sell_object, update_sell_list};
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 

@@ -14,7 +14,7 @@ use zh_logic::combat::damage::DamageInfo;
 use zh_logic::economy::MAX_PLAYER_COUNT;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
-use zh_logic::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, ObjectRecord, SimContext, SimWorld};
 use zh_logic::spatial::partition_grid::PartitionGrid;
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/PARTITION_OBJECT_SHROUD.json");

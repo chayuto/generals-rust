@@ -23,7 +23,7 @@ use zh_logic::modules::update::dozer_ai_update::{is_task_pending, new_task, DOZE
 use zh_logic::rules::combat_types::{DamageType, WeaponSetType};
 use zh_logic::rules::{KindOfMaskType, KindOfType, ObjectStatusType};
 use zh_logic::object::object_script_status_bits::OBJECT_STATUS_SCRIPT_UNSELLABLE;
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-390_lifecycle.txt");
 

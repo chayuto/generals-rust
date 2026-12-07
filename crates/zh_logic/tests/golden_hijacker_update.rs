@@ -11,7 +11,7 @@ use zh_common::types::{ObjectId, Relationship, TeamId, VeterancyLevel, TRUE};
 use zh_common::xfer::{XferCrc, XferSave};
 use zh_logic::arena::{ModuleSlot, ObjectSlot};
 use zh_logic::modules::update::hijacker_update::HijackerUpdate;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-335.json");
 

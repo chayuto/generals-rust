@@ -9,7 +9,7 @@ use zh_common::types::TeamId;
 use zh_logic::ai::ai_group::{add, create_group};
 use zh_logic::ai::command_button_order::group_do_command_button;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Upgrade Upgrade_Test

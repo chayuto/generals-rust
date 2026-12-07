@@ -14,13 +14,14 @@ use crate::ai::command_button_target::{
 use crate::arena::ObjectSlot;
 use crate::rules::command_button::{CommandButtonId, MAX_COMMANDS_PER_SET};
 use crate::rules::kind_of::KindOfType;
-use crate::sim::{SimView, PRIVATE_STATUS_OFF_MAP};
+use crate::sim::PRIVATE_STATUS_OFF_MAP;
 use crate::spatial::partition_query::DistanceCalculationType;
 use zh_common::math::Coord3D;
 use zh_common::types::{Int, ObjectId, Real, Relationship, FALSE};
 
 use super::LiveWorld;
 use crate::scripts::script_engine::{ButtonOrder, ButtonSearch, ScriptTeamId, ScriptWorld};
+use crate::sim::prelude::*;
 
 /// `REALLY_FAR`.
 const REALLY_FAR: Real = 1_000_000.0;

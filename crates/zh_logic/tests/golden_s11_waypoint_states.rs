@@ -38,7 +38,7 @@ use zh_logic::pathfinder::Path;
 use zh_logic::player::seams::AiKind;
 use zh_logic::rules::model_state::MODELCONDITION_COUNT;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S11_WaypointStates.json");

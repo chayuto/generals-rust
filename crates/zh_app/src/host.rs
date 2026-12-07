@@ -24,7 +24,6 @@ use zh_client_core::place_xlat::{PendingBuild, PlaceHost};
 use zh_logic::modules::module::CanMakeType;
 use zh_logic::player::build_assistant::{is_location_legal_to_build, legal_options, LegalBuildCode, PlacementQuery};
 use zh_logic::arena::ThingTemplateId;
-use zh_logic::sim::SimView;
 use zh_client_core::select_xlat::{kind_bit, DrawableView, KindMask, ObjectView, SelectionHost, SquadMember};
 use zh_client_core::xlat::{ClientHost, UiHint};
 use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
@@ -35,6 +34,7 @@ use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::sim::{ObjectRecord, SimContext};
 
 use crate::view::TacticalView;
+use zh_logic::sim::prelude::*;
 
 /// How many kinds a `KindOfMaskType` has.
 const KIND_COUNT: i32 = 117;

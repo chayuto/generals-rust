@@ -47,10 +47,7 @@ use zh_logic::rules::model_state::{
 use zh_logic::rules::object_status_types::{
     ObjectStatusMaskType, ObjectStatusType, OBJECT_STATUS_COUNT,
 };
-use zh_logic::sim::{
-    AttackAbility, FindPositionOptions, FlatTerrain, SimApi, SimContext, SimView,
-    FPF_IGNORE_ALL_OBJECTS,
-};
+use zh_logic::sim::{prelude::*, AttackAbility, FindPositionOptions, FlatTerrain, SimContext, FPF_IGNORE_ALL_OBJECTS};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S16_DozerWorkerFrames.json");
 

@@ -7,11 +7,13 @@
 //! of the reservations and destination searches:
 //! `crates/zh_logic/tests/golden_s4_reservations.rs`. How the sim feeds them is
 //! tested in `crates/zh_logic/tests/pathfind_reservations_sim.rs`.
+//!
+//! Declares and implements `PathfindMapView` / `PathfindMapApi`, this topic's part of `SimView` / `SimApi`.
 
 use zh_common::math::{Coord3D, ICoord2D, Region3D};
 use zh_common::types::{Int, ObjectId, Real, Relationship, FALSE};
 
-use super::{partition_object, SimApi, SimContext};
+use super::{partition_object, SimContext};
 use crate::spatial::partition_query::{DistanceCalculationType, QueryCenter};
 use crate::arena::ObjectSlot;
 use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};
@@ -27,6 +29,9 @@ use crate::pathfinder::pathfind_constants::{PathfindLayerEnum, PATHFIND_CELL_SIZ
 use crate::rules::combat_types::{DamageType, DeathType, LocomotorSurfaceTypeMask};
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
+use crate::ai::seams::PathServices;
+use zh_common::types::{Bool, TRUE};
+use crate::sim::prelude::*;
 
 impl PathWorld for SimContext {
     fn find_object(&self, id: ObjectId) -> Option<Footprint> {
@@ -754,5 +759,111 @@ impl SimContext {
                 != FALSE,
             significantly_above_terrain: self.object_is_significantly_above_terrain(slot) != FALSE,
         })
+    }
+}
+
+/// The `SimView` queries about the pathfind map.
+pub trait PathfindMapView {
+    /// `Pathfinder::isAttackViewBlockedByObstacle`; never without a pathfind map.
+    fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool;
+    /// `Pathfinder::adjustTargetDestination` for an aircraft that adjusts its
+    /// destination: moves `dest` to a free cell for which `in_range` holds.
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D);
+    /// What `isAttackViewBlockedByObstacle` reads from an attacker or a victim.
+    fn view_party(&self, owner: ObjectSlot) -> Option<crate::pathfinder::ViewParty>;
+    /// `TheAI->pathfinder()`; `None` until `new_pathfind_map` has run.
+    fn pathfinder(&self) -> Option<&crate::pathfinder::Pathfinder>;
+    fn get_layer_for_destination(&self, pos: &Coord3D) -> PathfindLayerEnum;
+    fn get_layer_height(&self, x: Real, y: Real, layer: PathfindLayerEnum) -> Real;
+    /// `Pathfinder::snapPosition`: moves `pos` onto the owner's footprint grid.
+    fn pathfinder_snap_position(&self, owner: ObjectSlot, pos: &mut Coord3D);
+    /// What the pathfinder reads from a unit.
+    fn ai_path_view(&self, owner: ObjectSlot) -> Option<crate::pathfinder::AdjustUnit>;
+    /// The units the pathfinder looks up.
+    fn path_units(&self) -> &dyn crate::pathfinder::PathUnits;
+    /// The buildings aircraft go around.
+    fn tall_buildings(&self) -> &dyn crate::pathfinder::TallBuildings;
+}
+
+/// The `SimApi` calls about the pathfind map.
+pub trait PathfindMapApi {
+    /// `Pathfinder::updatePos` for the unit where it stands.
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot);
+    /// `Pathfinder::removeGoal` on the pathfind map.
+    fn pathfinder_remove_goal(&mut self, owner: ObjectSlot);
+    /// `Pathfinder::snapClosestGoalPosition` on the pathfind map.
+    fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D);
+    /// `Pathfinder::adjustToLandingDestination`; `dest` is left without a map.
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D);
+    /// `TheAI->pathfinder()` out of the sim, for a search that reads the rest of
+    /// the world while it changes the map. Hand it back with
+    /// [`SimApi::put_pathfinder`].
+    fn take_pathfinder(&mut self) -> Option<Box<crate::pathfinder::Pathfinder>>;
+    fn put_pathfinder(&mut self, pathfinder: Box<crate::pathfinder::Pathfinder>);
+    /// `TheAI->pathfinder()`.
+    fn paths(&mut self) -> &mut dyn PathServices;
+    /// What `ActiveBody::setCorrectDamageState` tells the pathfinder about a
+    /// structure that became rubble: remove it and add it again.
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot);
+}
+
+impl PathfindMapView for SimContext {
+    fn attack_view_blocked(&self, owner: ObjectSlot, from: &Coord3D, victim: Option<ObjectSlot>, to: &Coord3D) -> bool {
+        self.attack_view_blocked_by_obstacle(owner, from, victim, to)
+    }
+    fn adjust_aircraft_target(&self, source: ObjectSlot, in_range: &mut dyn FnMut(&Coord3D) -> Bool, dest: &mut Coord3D) {
+        self.adjust_aircraft_target_on_map(source, in_range, dest);
+    }
+    fn view_party(&self, owner: ObjectSlot) -> Option<crate::pathfinder::ViewParty> {
+        self.view_party_of(owner)
+    }
+    fn pathfinder(&self) -> Option<&crate::pathfinder::Pathfinder> {
+        self.world.pathfinder.as_deref()
+    }
+    fn get_layer_for_destination(&self, pos: &Coord3D) -> PathfindLayerEnum {
+        self.terrain.get_layer_for_destination(pos)
+    }
+    fn get_layer_height(&self, x: Real, y: Real, layer: PathfindLayerEnum) -> Real {
+        self.terrain.get_layer_height(x, y, layer, None, TRUE)
+    }
+    fn pathfinder_snap_position(&self, owner: ObjectSlot, pos: &mut Coord3D) {
+        let (cell_x, cell_y, center) = self.pathfind_goal_cell(owner, pos);
+        self.adjust_coord_to_cell(cell_x, cell_y, center, pos, PathfindLayerEnum::Ground);
+    }
+    fn ai_path_view(&self, owner: ObjectSlot) -> Option<crate::pathfinder::AdjustUnit> {
+        self.adjust_unit(owner)
+    }
+    fn path_units(&self) -> &dyn crate::pathfinder::PathUnits {
+        self
+    }
+    fn tall_buildings(&self) -> &dyn crate::pathfinder::TallBuildings {
+        self
+    }
+}
+
+impl PathfindMapApi for SimContext {
+    fn pathfinder_update_pos(&mut self, owner: ObjectSlot) {
+        self.update_pathfind_position(owner);
+    }
+    fn pathfinder_remove_goal(&mut self, owner: ObjectSlot) {
+        self.remove_goal_on_map(owner);
+    }
+    fn pathfinder_snap_closest_goal_position(&mut self, owner: ObjectSlot, pos: &mut Coord3D) {
+        self.snap_closest_goal_on_map(owner, pos);
+    }
+    fn pathfinder_adjust_to_landing_destination(&mut self, owner: ObjectSlot, dest: &mut Coord3D) {
+        self.adjust_to_landing_destination_on_map(owner, dest);
+    }
+    fn take_pathfinder(&mut self) -> Option<Box<crate::pathfinder::Pathfinder>> {
+        self.world.pathfinder.take()
+    }
+    fn put_pathfinder(&mut self, pathfinder: Box<crate::pathfinder::Pathfinder>) {
+        self.world.pathfinder = Some(pathfinder);
+    }
+    fn paths(&mut self) -> &mut dyn PathServices {
+        self.paths.as_mut()
+    }
+    fn pathfinder_reclassify_rubble(&mut self, owner: ObjectSlot) {
+        self.reclassify_rubble_on_pathfind_map(owner);
     }
 }

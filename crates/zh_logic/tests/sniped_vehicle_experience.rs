@@ -14,7 +14,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::TeamId;
 use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::DisabledType;
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 

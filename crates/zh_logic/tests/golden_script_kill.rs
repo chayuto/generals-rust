@@ -15,7 +15,7 @@ use zh_logic::player::seams::PlayerEnv;
 use zh_logic::player::team::TeamFactory;
 use zh_logic::scripts::script_types::action_type as at;
 use zh_logic::scripts::{GameScripts, Parameter, ParameterType, ScriptAction, ScriptGame};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::spatial::sides_list::SidesList;
 use zh_logic::terrain::TerrainLogic;
 

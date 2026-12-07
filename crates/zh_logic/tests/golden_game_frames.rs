@@ -32,7 +32,6 @@ use zh_logic::ai::ai_group;
 use zh_logic::arena::{FacetMask, ObjectSlot};
 use zh_logic::modules::CommandSourceType;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::SimView;
 use zh_logic::gamelogic::command_target::{dispatch_game_command, CommandGame};
 use zh_logic::gamelogic::game_engine::{mount_game_archives, GameDataLoader};
 use zh_logic::gamelogic::game_logic::{GameStart, ReplayGameRules};
@@ -50,6 +49,7 @@ mod support;
 mod crc_support;
 
 use support::{dump, options_parms, percent_decode, replay_parms, retail_dirs};
+use zh_logic::sim::prelude::*;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GameFrames.json");
 const LONG: &str = include_str!("../../../docs/golden_vectors/GameFramesLong.json");

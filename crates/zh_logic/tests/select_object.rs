@@ -8,7 +8,7 @@
 use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::Coord3D;
 use zh_common::types::{TeamId, FALSE, TRUE};
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 fn world() -> SimContext {
     let mut rules = RulesRegistry::new();

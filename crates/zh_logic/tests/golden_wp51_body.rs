@@ -25,6 +25,7 @@ use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::prelude::*;
 
 const WP51_BODY_JSON: &str = include_str!("../../../docs/golden_vectors/WP51_Body.json");
 

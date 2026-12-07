@@ -18,7 +18,7 @@ use zh_logic::player::player_list::PlayerList;
 use zh_logic::player::seams::PlayerEnv;
 use zh_logic::player::team::{sync_team_to_sim_world, TeamFactory};
 use zh_logic::rules::upgrade::UpgradeMaskType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::spatial::sides_list::SidesList;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/SPAWN_UPGRADES.json");

@@ -14,7 +14,7 @@ use zh_logic::modules::update::ai_update::{self, AiCall, AiCommandParms, AiComma
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
-use zh_logic::sim::{FlatTerrain, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, FlatTerrain, SimContext};
 
 /// Flat ground, with a wall of cliffs across x = 100..120 below y = 150.
 struct Wall;

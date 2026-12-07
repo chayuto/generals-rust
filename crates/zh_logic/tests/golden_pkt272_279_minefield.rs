@@ -30,6 +30,7 @@ use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
 use zh_logic::spatial::terrain::CliffMap;
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT272_279_Minefield.json");
 const UPGRADES: [&str; 4] = [

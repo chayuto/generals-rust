@@ -24,8 +24,9 @@ use crate::arena::{FacetMask, ModuleDataId, ObjectSlot};
 use crate::combat::firing_tracker::FiringTracker;
 use crate::rules::kind_of::KindOfType;
 use crate::scheduler::SleepyUpdatePhase;
-use crate::sim::{SimApi, SimContext};
+use crate::sim::SimContext;
 use zh_common::types::{UpdateSleepTime, FALSE};
+use crate::sim::prelude::*;
 
 /// Attaches built-in object helper modules onto `obj_slot` in exact C++ `Object::Object` order
 /// prior to INI behavior instantiation (`WP-5.1-A`).

@@ -20,7 +20,7 @@ use zh_logic::gamelogic::message_stream::GameMessageType;
 use zh_logic::player::build_assistant::LegalBuildCode;
 use zh_logic::rules::command_button::GuiCommandType;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const REPLAY: &str = "macos_2p_vanilla_map.rep";
 const DT: f32 = 1.0 / 30.0;
@@ -1622,7 +1622,7 @@ fn the_promotions_window_and_shortcut_bar_draw_over_the_frame() {
 #[test]
 fn a_radar_event_the_logic_raised_is_drawn_with_its_message_and_the_space_bar_looks_at_it() {
     use zh_client_core::radar::{RadarReaction, UnderAttackReaction};
-    use zh_logic::sim::{RadarEventCall, SimApi};
+    use zh_logic::sim::RadarEventCall;
     let Some(renderer) = zh_render::Renderer::new() else {
         eprintln!("skipped: no GPU adapter");
         return;

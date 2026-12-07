@@ -34,7 +34,8 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MOD
 use crate::player::team::TeamFactory;
 use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
+use crate::sim::prelude::*;
 
 /// The token of the block.
 pub const EXTRA_BLOCK: &str = "CHUNK_ZhExtra";

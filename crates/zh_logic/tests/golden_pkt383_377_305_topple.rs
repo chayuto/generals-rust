@@ -21,7 +21,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::UPDATE_SLEEP_FOREVER;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const TEAM_A: TeamId = TeamId(1);
 const TEAM_B: TeamId = TeamId(2);

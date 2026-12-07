@@ -20,6 +20,7 @@ use crate::object::ocl_runtime::INVALID_ANGLE;
 use crate::rules::command_button::COMMAND_FIRED_BY_SCRIPT;
 use crate::rules::special_power::SpecialPowerTemplate;
 use crate::rules::special_power_type::SpecialPowerType;
+use crate::sim::prelude::*;
 
 impl LiveWorld<'_> {
     /// `doSkirmishFireSpecialPowerAtMostCost`, once the enemy is known: each team

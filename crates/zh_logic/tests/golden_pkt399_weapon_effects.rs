@@ -28,7 +28,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::kind_of::{KindOfMaskType, KindOfType};
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{ClientSink, RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, ClientSink, RulesRegistry, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/PKT399_WeaponEffects.json");
 

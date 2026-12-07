@@ -34,7 +34,7 @@ use zh_logic::object::thing_template::BuildableStatus;
 use zh_logic::rules::command_button::{CommandButtonId, GuiCommandType, MAX_COMMANDS_PER_SET};
 use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{ObjectRecord, SimContext, SimView};
+use zh_logic::sim::{prelude::*, ObjectRecord, SimContext};
 
 use crate::host::{kind_mask, PendingPlace, UiState};
 

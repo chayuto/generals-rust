@@ -16,7 +16,7 @@ use zh_logic::object::thing::{make_align_to_normal_matrix, ThingTerrainAccess};
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::model_state::ModelConditionFlagType as Flag;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const MSG_CREATE_SELECTED_GROUP: i32 = 1001;
 const MSG_QUEUE_UPGRADE: i32 = 1045;

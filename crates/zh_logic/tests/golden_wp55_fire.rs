@@ -16,7 +16,7 @@ use zh_logic::object::weapon_set::WeaponSlotType;
 use zh_logic::pathfinder::PathfindLayerEnum;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
-use zh_logic::sim::{FlatTerrain, RulesRegistry, SimApi, SimContext};
+use zh_logic::sim::{prelude::*, FlatTerrain, RulesRegistry, SimContext};
 
 const WEAPON_NAMES: [&str; 8] = [
     "WF_STATE", "WF_SET0", "WF_SET1", "WF_SET2", "WF_MOD", "WF_CONT0", "WF_CONT1", "WF_REACT",

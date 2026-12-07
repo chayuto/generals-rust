@@ -13,7 +13,7 @@ use zh_logic::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use zh_logic::rules::disabled_types::{DisabledType, DISABLED_COUNT};
 use zh_logic::rules::kind_of::{KindOfMaskType, KindOfType};
 use zh_logic::rules::science::{ScienceTextLookup, ScienceType};
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/PlayerHoldings.json");
 

@@ -30,7 +30,7 @@ use zh_logic::scripts::{
     script_template_registry, OrCondition, Parameter, Script, ScriptAction, ScriptEngine,
     ScriptGame, ScriptList, ScriptWorld,
 };
-use zh_logic::sim::{SimApi, SimView};
+use zh_logic::sim::prelude::*;
 
 // The start comparison uses all of it; this one only part.
 #[allow(dead_code)]

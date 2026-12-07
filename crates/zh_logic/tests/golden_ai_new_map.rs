@@ -34,7 +34,7 @@ use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::player::build_assistant::{move_away_box, move_away_destination, BuildContext, PI};
 use zh_logic::player::player_list::PlayerList;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::spatial::sides_list::BuildListInfo;
 
 #[path = "game_start_support/mod.rs"]

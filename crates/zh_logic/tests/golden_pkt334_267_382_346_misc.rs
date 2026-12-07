@@ -38,6 +38,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const TEAM_NEUTRAL: TeamId = TeamId(3);
 /// Teams by player index.

@@ -24,7 +24,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-371.json");
 

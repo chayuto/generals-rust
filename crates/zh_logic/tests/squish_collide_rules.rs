@@ -8,7 +8,7 @@ use zh_common::types::{Bool, Relationship, TeamId, FALSE, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::modules::update::physics_update::physics_mut;
 use zh_logic::modules::update::special_ability_update::SpecialAbilityUpdate;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 #[path = "support/resident_ai.rs"]
 mod resident_ai;

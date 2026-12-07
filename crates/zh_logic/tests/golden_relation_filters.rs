@@ -11,7 +11,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::ai::ai::allow_not_stealthed;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/RELATION_FILTERS.json");
 const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];

@@ -15,7 +15,7 @@ use zh_common::types::{ObjectId, Real};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::kind_of::KindOfType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_render::OverlayQuad;
 
 use zh_client_core::placement_ghost::Ghost;

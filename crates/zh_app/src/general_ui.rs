@@ -38,7 +38,7 @@ use zh_client_core::window_script::create_layout;
 use zh_common::types::{Int, ObjectId};
 use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_render::OverlayQuad;
 
 use crate::bar_host::{power_ready, BarHost};

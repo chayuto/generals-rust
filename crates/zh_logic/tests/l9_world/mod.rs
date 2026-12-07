@@ -20,6 +20,7 @@ use zh_logic::modules::update::ai_update::{AiCallEntry, AiCommandParms, AiComman
 use zh_logic::modules::{BehaviorModule, ModuleData, ModuleType};
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::prelude::*;
 
 /// A, B, neutral.
 pub const TEAMS: [TeamId; 3] = [TeamId(1), TeamId(2), TeamId(3)];

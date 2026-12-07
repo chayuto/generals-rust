@@ -50,6 +50,7 @@ use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusTyp
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::modules::update::physics_update::{physics, ALLOW_TO_FALL};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 // -----------------------------------------------------------------------------
 // Minimal JSON reader. Numbers keep their source text so comparisons are exact.

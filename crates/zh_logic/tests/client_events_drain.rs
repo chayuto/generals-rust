@@ -3,7 +3,7 @@
 
 use zh_common::math::Coord3D;
 use zh_common::types::{ObjectId, Real};
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 
 fn fill(sim: &mut SimContext, n: usize) {
     for i in 0..n {

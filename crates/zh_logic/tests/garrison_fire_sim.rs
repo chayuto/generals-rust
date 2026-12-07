@@ -13,7 +13,7 @@ use zh_logic::modules::update::ai_update::{self, AiCall, AiCommandParms, AiComma
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::weapon::{WeaponTemplate, NO_MAX_SHOTS_LIMIT};
 use zh_logic::object::weapon_set::{able_to_use_weapon_against_target, CanAttackResult};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const ATTACKERS: TeamId = TeamId(1);
 const DEFENDERS: TeamId = TeamId(2);

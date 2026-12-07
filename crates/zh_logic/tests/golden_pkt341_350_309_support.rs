@@ -38,6 +38,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 // Neutral, A and B are players 0, 1 and 2.
 const TEAMS: [TeamId; 3] = [TeamId(3), TeamId(1), TeamId(2)];

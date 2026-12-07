@@ -30,6 +30,7 @@ use zh_logic::sim::{
     RulesRegistry, SimApi, SimContext, SimView, SimWorld, PRIVATE_STATUS_CAPTURED,
     PRIVATE_STATUS_OFF_MAP,
 };
+use zh_logic::sim::prelude::*;
 
 const NAMES: [&str; 17] = [
     "P348_Base",

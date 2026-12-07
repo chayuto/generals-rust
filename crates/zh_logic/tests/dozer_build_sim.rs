@@ -17,7 +17,7 @@ use zh_logic::modules::update::dozer_ai_update::{DozerBrain, DOZER_TASK_INVALID}
 use zh_logic::modules::CommandSourceType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 const BUILD_FRAMES: Real = 90.0;

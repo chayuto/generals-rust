@@ -4,6 +4,8 @@
 //!
 //! Golden vectors: `docs/golden_vectors/L10_Dispatch.json`
 //! (`crates/zh_logic/tests/golden_l10_dispatch.rs`).
+//!
+//! Declares and implements `PlayerCommandApi`, this topic's part of `SimApi`.
 
 use super::*;
 use crate::ai::ai_group::{self, NO_MAX_SHOTS_LIMIT};
@@ -172,5 +174,17 @@ impl SimContext {
             .into_iter()
             .filter_map(|(id, _)| objects.slot_by_id(id))
             .collect()
+    }
+}
+
+/// The `SimApi` calls about player commands.
+pub trait PlayerCommandApi {
+    /// The retaliation end of `ActiveBody::attemptDamage`.
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId);
+}
+
+impl PlayerCommandApi for SimContext {
+    fn retaliate_after_damage(&mut self, victim: ObjectSlot, source: ObjectId) {
+        self.retaliate_for(victim, source);
     }
 }

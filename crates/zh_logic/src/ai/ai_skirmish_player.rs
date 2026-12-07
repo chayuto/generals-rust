@@ -30,8 +30,9 @@ use crate::player::seams::PlayerIndex;
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{SimContext, SimView};
+use crate::sim::SimContext;
 use crate::spatial::sides_list::BuildListInfo;
+use crate::sim::prelude::*;
 
 /// The members `AISkirmishPlayer::xfer` adds.
 #[derive(Debug, Clone, Default, PartialEq)]

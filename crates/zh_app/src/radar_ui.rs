@@ -29,7 +29,7 @@ use zh_common::math::{Coord3D, ICoord2D, RGBColor, Region3D};
 use zh_common::types::Real;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::player::radar::RadarPriorityType;
-use zh_logic::sim::{RadarFeedback, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RadarFeedback, SimContext};
 use zh_logic::spatial::partition_shroud::CellShroudStatus;
 use zh_render::{Image, OverlayQuad};
 
@@ -970,7 +970,6 @@ End
         // `Object::isHero` is true for a container with a hero inside (`Object.cpp:2127`), and
         // `W3DRadar::drawIcons` marks the container's own radar object.
         use zh_common::types::TeamId;
-        use zh_logic::sim::SimApi;
         let mut sim = sim_with_rules();
         let mine = TeamId(2);
         sim.world.team_players.insert(mine, 1);
@@ -1008,7 +1007,6 @@ End
     #[test]
     fn the_radar_marks_the_local_players_heroes_with_the_reticle() {
         use zh_common::types::TeamId;
-        use zh_logic::sim::SimApi;
         let mut sim = sim_with_rules();
         let (mine, theirs) = (TeamId(2), TeamId(3));
         for (team, player) in [(mine, 1), (theirs, 2)] {

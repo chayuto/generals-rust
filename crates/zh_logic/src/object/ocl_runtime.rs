@@ -26,7 +26,7 @@ use crate::rules::combat_types::{DamageType, DeathType};
 use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use crate::sim::{
-    FindPositionOptions, SimApi, SimContext, SimView, FPF_USE_HIGHEST_LAYER,
+    FindPositionOptions, SimApi, SimContext, FPF_USE_HIGHEST_LAYER,
     PRIVATE_STATUS_OFF_MAP,
 };
 use crate::terrain::terrain_logic::TerrainShape;
@@ -34,6 +34,7 @@ use zh_common::math::{gm_atan2f, gm_cosf, gm_sinf, gm_sqrtf, Coord3D, Matrix3D, 
 use zh_common::types::{
     Bool, Int, ObjectId, Real, TeamId, UnsignedInt, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 /// `INVALID_ANGLE` from `Common/GameType.h`.
 pub const INVALID_ANGLE: Real = -100.0;
@@ -379,7 +380,7 @@ fn deliver_payload(
     target_pos: Coord3D,
     data: &DeliverPayloadData,
 ) {
-    let Some(ctx) = SimView::ai_context(sim, transport) else {
+    let Some(ctx) = AiOrderView::ai_context(sim, transport) else {
         return;
     };
     let delivers = sim

@@ -3,12 +3,14 @@
 //! `Bridge(Object*)` and `Bridge::createTower`, and `updateBridgeDamageStates`.
 //!
 //! Golden test: `crates/zh_logic/tests/golden_bridge_behavior.rs`.
+//!
+//! Declares and implements `BridgeView` / `BridgeApi`, this topic's part of `SimView` / `SimApi`.
 
 use std::f32::consts::PI;
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{Bool, ObjectId, Real, FALSE, TRUE};
 
-use super::{SimApi, SimContext};
+use super::SimContext;
 use crate::arena::{ModuleSidecar, ModuleSlot, ObjectSlot};
 use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};
 use crate::gamelogic::global_data::BodyDamageType;
@@ -17,6 +19,7 @@ use crate::modules::module::{BehaviorModule, BridgeScaffoldFacet, BridgeTowerTyp
 use crate::pathfinder::pathfind_constants::PathfindLayerEnum;
 use crate::rules::combat_types::{DamageType, DeathType};
 use crate::terrain::bridge::{Bridge, BridgeGeometry, BridgeList, BridgeWorld, DeckObject};
+use crate::sim::prelude::*;
 
 /// `PATHFIND_CELL_SIZE_F / 2`: the tower offset used when a tower has no template.
 const TOWER_OFFSET: Real = 5.0;
@@ -360,5 +363,60 @@ impl BridgeWorld for BridgeSnapshot<'_> {
 
     fn kill_by_fall(&mut self, id: ObjectId) {
         self.fallers.push(id);
+    }
+}
+
+/// The `SimView` queries about bridges.
+pub trait BridgeView {
+    /// `TerrainLogic::getBridgeAttackPoints`; `None` without a record of the bridge.
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]>;
+    /// `TheTerrainLogic->findBridgeAt`.
+    fn find_bridge_at(&self, pos: &Coord3D) -> Option<crate::terrain::Bridge>;
+    /// `BridgeScaffoldBehaviorInterface::getCurrentMotion`; `None` without one.
+    fn bridge_scaffold_motion(&self, owner: ObjectSlot) -> Option<ScaffoldTargetMotion>;
+}
+
+/// The `SimApi` calls about bridges.
+pub trait BridgeApi {
+    fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool);
+    /// `TheTerrainLogic->updateBridgeDamageStates`.
+    fn update_bridge_damage_states(&mut self);
+    /// `Pathfinder::changeBridgeState`.
+    fn change_bridge_state(&mut self, layer: PathfindLayerEnum, repaired: Bool);
+    /// `TerrainLogic::deleteBridge` of the bridge whose object is `bridge_object`: it
+    /// leaves the list, its pathfind layer is closed and its object is destroyed (the
+    /// towers go with it).
+    fn delete_bridge(&mut self, bridge_object: ObjectId);
+    /// The terrain bridge at `pos` takes back its object and tower ids after a load.
+    fn restore_bridge_record(&mut self, pos: &Coord3D, id: ObjectId, towers: [ObjectId; 4]);
+}
+
+impl BridgeView for SimContext {
+    fn bridge_attack_points_of(&self, bridge_id: ObjectId) -> Option<[Coord3D; 2]> {
+        self.bridge_list()?.attack_points(bridge_id)
+    }
+    fn find_bridge_at(&self, pos: &Coord3D) -> Option<crate::terrain::Bridge> {
+        self.bridge_list()?.find_at(pos).cloned()
+    }
+    fn bridge_scaffold_motion(&self, owner: ObjectSlot) -> Option<ScaffoldTargetMotion> {
+        self.bridge_scaffold_motion_of(owner)
+    }
+}
+
+impl BridgeApi for SimContext {
+    fn set_bridge_passable(&mut self, bridge_id: ObjectId, passable: Bool) {
+        self.world.bridge_passable.insert(bridge_id, passable);
+    }
+    fn update_bridge_damage_states(&mut self) {
+        self.update_all_bridge_damage_states();
+    }
+    fn change_bridge_state(&mut self, layer: PathfindLayerEnum, repaired: Bool) {
+        self.change_bridge_layer(layer, repaired != FALSE);
+    }
+    fn delete_bridge(&mut self, bridge_object: ObjectId) {
+        self.delete_bridge_of(bridge_object);
+    }
+    fn restore_bridge_record(&mut self, pos: &Coord3D, id: ObjectId, towers: [ObjectId; 4]) {
+        self.restore_bridge_links(pos, id, towers);
     }
 }

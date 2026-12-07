@@ -9,7 +9,7 @@ use zh_common::types::{Relationship, TeamId, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::player::action_manager as am;
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GARRISON_RELATIONS.json");
 /// Three default teams, then a second team for each of the three players.

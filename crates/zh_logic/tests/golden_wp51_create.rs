@@ -17,7 +17,7 @@ use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
 use zh_logic::rules::science::{ScienceTextLookup, ScienceType, SCIENCE_INVALID};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const WP51_CREATE_JSON: &str = include_str!("../../../docs/golden_vectors/WP51_Create.json");
 

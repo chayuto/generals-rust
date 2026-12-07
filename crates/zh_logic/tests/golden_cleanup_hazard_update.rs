@@ -14,7 +14,7 @@ use zh_logic::modules::update::cleanup_hazard_update::CleanupHazardUpdate;
 use zh_logic::modules::CommandSourceType;
 use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::WeaponSetType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-313.json");
 

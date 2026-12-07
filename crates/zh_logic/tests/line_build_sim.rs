@@ -26,7 +26,7 @@ use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::player::build_assistant::build_object_line_now;
 use zh_logic::rules::command_set::{CommandButton, CommandButtonType};
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::TerrainLogic;
 
 /// Flat, open ground 300 across.

@@ -46,7 +46,7 @@ use zh_logic::scripts::script_types::{action_type as at, condition_type as ct};
 use zh_logic::scripts::{
     script_template_registry, Condition, GameScripts, ScriptAction, ScriptGame,
 };
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::spatial::sides_list::{BuildListInfo, SidesList};
 use zh_logic::terrain::{Bridge, BridgeGeometry, TerrainLogic};
 
@@ -1184,7 +1184,7 @@ fn matches_cpp_oracle_rows() {
     let hole_id = f.sim.world.objects.id_of(hole).unwrap();
     let base_def_tmpl = f.sim.rules.thing_factory.find_template_id("BaseDef").unwrap();
     let old_spawner = ObjectId(777);
-    SimApi::start_rebuild_hole(&mut f.sim, hole, base_def_tmpl, old_spawner);
+    LifecycleApi::start_rebuild_hole(&mut f.sim, hole, base_def_tmpl, old_spawner);
 
     let mut bl_hole = BuildListInfo::new();
     bl_hole.template_name = "BaseDef".into();

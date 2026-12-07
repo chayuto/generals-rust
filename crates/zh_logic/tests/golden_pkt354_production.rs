@@ -39,6 +39,7 @@ use zh_logic::rules::science::ScienceTextLookup;
 use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const TEAM: TeamId = TeamId(1);
 const OTHER_TEAM: TeamId = TeamId(2);

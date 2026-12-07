@@ -35,6 +35,7 @@ use zh_logic::sim::{
     ActionQuery, ClientSink, RulesRegistry, SimApi, SimContext, SimView, SimWorld,
     PRIVATE_STATUS_EFFECTIVELY_DEAD,
 };
+use zh_logic::sim::prelude::*;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT368_314_Ability.json");
 

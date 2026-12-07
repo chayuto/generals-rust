@@ -52,7 +52,7 @@ use zh_logic::rules::model_state::{
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::pathfinder::Path;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S15_SupplyGather.json");

@@ -19,7 +19,7 @@ use zh_logic::modules::update::railroad_train;
 use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT362_Railroad.json");
 

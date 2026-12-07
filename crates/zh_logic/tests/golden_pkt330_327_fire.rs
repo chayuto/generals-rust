@@ -19,7 +19,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/PKT330_327_Fire.json");
 const SECTIONS: [&str; 4] = ["modules", "objects", "ocl", "rng"];

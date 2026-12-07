@@ -11,7 +11,7 @@ use zh_common::math::{Coord3D, Matrix3D};
 use zh_common::types::{TeamId, FALSE, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 const TEAM: TeamId = TeamId(2);
 

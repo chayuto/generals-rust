@@ -14,7 +14,7 @@ use zh_common::types::{Int, Relationship, TeamId, FALSE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const TEAM: TeamId = TeamId(2);
 

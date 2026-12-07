@@ -56,7 +56,7 @@ use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::model_state::MODELCONDITION_COUNT;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S14_AttackStates.json");
 /// The same with turreted units (`tests/cpp_harness/gen_s14_turrets.cpp`), where

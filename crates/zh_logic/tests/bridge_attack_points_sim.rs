@@ -7,7 +7,7 @@
 use zh_common::math::Coord3D;
 use zh_common::types::ObjectId;
 use zh_logic::ai::seams::bridge_attack_points;
-use zh_logic::sim::{SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::{Bridge, BridgeGeometry, TerrainLogic};
 
 fn world() -> SimContext {

@@ -9,7 +9,7 @@ use zh_common::types::{Int, Relationship, TeamId, UpdateSleepTime};
 use zh_common::xfer::{XferCrc, XferLoad, XferSave};
 use zh_logic::arena::{ModuleSlot, ObjectSlot};
 
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 fn golden() -> &'static str {
     include_str!("../../../docs/golden_vectors/FirestormDynamicGeometryInfoUpdate.json")

@@ -27,6 +27,7 @@ use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
 use zh_logic::scheduler::SleepyUpdatePhase;
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld, TunnelTrackerState};
+use zh_logic::sim::prelude::*;
 
 // -----------------------------------------------------------------------------
 // Stand-in for the unported AIUpdateInterface (construction draws only)

@@ -12,7 +12,7 @@ use zh_logic::combat::damage::DamageInfo;
 use zh_logic::gamelogic::game_engine::StartupStores;
 use zh_logic::player::team::TeamFactory;
 use zh_logic::scripts::{GameScripts, ScriptGame};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const OBJECTS: &str = "\
 Object T_Hole

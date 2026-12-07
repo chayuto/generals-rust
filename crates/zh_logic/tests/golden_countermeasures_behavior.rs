@@ -18,7 +18,7 @@ use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::modules::update::physics_update::PhysicsBehavior;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-266.json");
 

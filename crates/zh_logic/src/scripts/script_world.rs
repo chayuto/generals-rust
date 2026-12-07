@@ -78,7 +78,7 @@ use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::{ScienceType, SCIENCE_INVALID};
 use crate::rules::upgrade::{UpgradeCenter, UpgradeMaskType};
-use crate::sim::{ObjectRecord, SimApi, SimContext, SimView, SimWorld};
+use crate::sim::{ObjectRecord, SimContext, SimWorld};
 use crate::spatial::sides_list::SidesList;
 use crate::spatial::DistanceCalculationType;
 
@@ -440,6 +440,7 @@ mod orders;
 #[path = "script_reinforce.rs"]
 mod reinforce;
 pub use orders::MoveOrder;
+use crate::sim::prelude::*;
 
 impl Drop for LiveWorld<'_> {
     fn drop(&mut self) {
@@ -756,7 +757,7 @@ impl LiveWorld<'_> {
     /// color in the reference's table and is not made here.
     fn radar_event_at(&mut self, pos: Coord3D, kind: Int) {
         use crate::player::radar::RadarEventType;
-        use crate::sim::{RadarEventCall, SimApi};
+        use crate::sim::RadarEventCall;
         if let Some(kind) = RadarEventType::from_i32(kind).filter(|k| *k != RadarEventType::Invalid)
         {
             self.sim.radar_event(RadarEventCall::Create { pos, kind });
@@ -1605,9 +1606,9 @@ impl ScriptWorld for LiveWorld<'_> {
         };
         let mut team = team_id(team);
         // A dead player's team is redirected to the neutral default team.
-        if SimView::player_is_active(self.sim, team) == FALSE {
-            let neutral = SimView::neutral_team_id(self.sim);
-            team = SimView::player_default_team(self.sim, neutral);
+        if PlayerTeamView::player_is_active(self.sim, team) == FALSE {
+            let neutral = PlayerTeamView::neutral_team_id(self.sim);
+            team = PlayerTeamView::player_default_team(self.sim, neutral);
         }
         self.sim.set_object_team_same_player(slot, team);
         self.sim.update_upgrade_modules(slot);

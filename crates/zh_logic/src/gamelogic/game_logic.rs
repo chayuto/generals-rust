@@ -60,11 +60,12 @@ use crate::scripts::scripts::{ScriptList, ScriptTemplateRegistry};
 use crate::scripts::victory_conditions::VICTORY_NOBUILDINGS;
 use crate::scripts::script_engine::ScriptTeamId;
 use crate::scripts::{script_template_registry, GameScripts, ScriptGame};
-use crate::sim::{FindPositionOptions, SimApi, SimContext, SimView};
+use crate::sim::{FindPositionOptions, SimContext};
 use crate::spatial::sides_list::{
     SidesList, SidesScriptList, WellKnownSidesKeys, PLAYERS_NAMES_FOR_SCRIPTS_VERSION_2,
 };
 use crate::terrain::TerrainLogic;
+use crate::sim::prelude::*;
 
 /// `MAX_SLOTS` of `GameInfo.h`.
 const MAX_SLOTS: usize = 8;

@@ -19,7 +19,7 @@ use zh_logic::arena::{ModuleSlot, ObjectSlot};
 use zh_logic::economy::energy::Energy;
 use zh_logic::rules::command_set::{CommandButton, CommandButtonType};
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PlayerState.json");
 

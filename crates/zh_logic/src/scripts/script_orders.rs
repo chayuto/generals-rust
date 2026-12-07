@@ -23,6 +23,7 @@ use crate::modules::update::ai_update::DerivedAi;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
+use crate::sim::prelude::*;
 
 /// `REALLY_FAR`.
 const REALLY_FAR: Real = 1_000_000.0;

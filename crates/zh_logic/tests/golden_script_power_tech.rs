@@ -20,7 +20,7 @@ use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusTyp
 use zh_logic::rules::science::ScienceType;
 use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scripts::{Condition, GameScripts, Parameter, ParameterType, ScriptGame};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::spatial::sides_list::SidesList;
 use zh_logic::spatial::PolygonTrigger;
 use zh_logic::terrain::TerrainLogic;

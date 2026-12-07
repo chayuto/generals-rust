@@ -12,7 +12,7 @@ use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::object::weapon::{Weapon, WeaponTemplate};
 use zh_logic::object::weapon_queries::compute_approach_target;
 use zh_logic::object::weapon_set::WeaponSlotType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 fn extent() -> Region3D {
     Region3D {

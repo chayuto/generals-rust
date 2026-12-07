@@ -20,7 +20,7 @@ use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::pathfinder::Pathfinder;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::terrain::bridge::point_inside_area_2d;
 use zh_logic::terrain::TerrainLogic;
 

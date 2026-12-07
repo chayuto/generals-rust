@@ -19,9 +19,10 @@ use crate::rules::command_button::{
     CommandButtonId, GuiCommandType, COMMAND_FIRED_BY_SCRIPT, COMMAND_OPTION_NEED_OBJECT_TARGET,
 };
 use crate::rules::upgrade::UpgradeType;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
 use zh_common::math::Coord3D;
 use zh_common::types::{ObjectId, Relationship, FALSE};
+use crate::sim::prelude::*;
 
 /// `NEED_TARGET_POS`.
 const NEED_TARGET_POS: u32 = 0x0000_0020;

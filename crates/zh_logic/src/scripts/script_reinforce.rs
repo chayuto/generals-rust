@@ -14,6 +14,7 @@ use crate::rules::disabled_types::DisabledType;
 use crate::rules::kind_of::KindOfType;
 use zh_common::math::partition_solver::{PartitionSolver, SolutionType};
 use zh_common::types::Real;
+use crate::sim::prelude::*;
 
 /// A slot count of 0 in the partition: "lots".
 const UNLIMITED_SLOTS: u32 = 0x007f_ffff;
@@ -135,7 +136,7 @@ impl LiveWorld<'_> {
                     if let Some(dp) = delivering {
                         // The first transport's module is told once for every
                         // transport; the others are told nothing.
-                        if let Some(ctx) = SimView::ai_context(self.sim, dp) {
+                        if let Some(ctx) = AiOrderView::ai_context(self.sim, dp) {
                             deliver_payload_via_module_data(self.sim, ctx, destination);
                         }
                         continue;

@@ -35,6 +35,7 @@ use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusTyp
 use zh_logic::rules::upgrade::UpgradeMaskType;
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, PRIVATE_STATUS_OFF_MAP};
+use zh_logic::sim::prelude::*;
 
 // -----------------------------------------------------------------------------
 // Minimal Deterministic JSON Parser for `docs/golden_vectors/WP53_A.json`

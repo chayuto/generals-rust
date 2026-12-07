@@ -17,7 +17,7 @@ use zh_logic::rules::combat_types::DamageType;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
 use zh_logic::scripts::script_types::action_type as at;
 use zh_logic::scripts::{GameScripts, Parameter, ParameterType, ScriptAction, ScriptGame};
-use zh_logic::sim::{RadarEventCall, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RadarEventCall, SimContext};
 
 const INI: &str = "\
 Object Unit

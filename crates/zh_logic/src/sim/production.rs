@@ -1,8 +1,10 @@
 //! What `ProductionUpdate` (`PKT-354`) calls outside its own module: `BuildAssistant`,
 //! the `Player` build and upgrade checks, money, and the creation of the finished unit.
 //! The player is reached through one of its teams.
+//!
+//! Declares and implements `ProductionView` / `ProductionApi`, this topic's part of `SimView` / `SimApi`.
 
-use super::{SimApi, SimContext, SimView};
+use super::{SimApi, SimContext};
 use crate::player::player_snapshots::UPGRADE_STATUS_IN_PRODUCTION;
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleSlot, ObjectSlot, ThingTemplateId};
 use crate::economy::academy_stats::{academy_kind_bits, AcademyObjectInfo, AcademyStats};
@@ -27,6 +29,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::{
     Bool, Int, NameKeyType, Real, TeamId, UnsignedInt, UnsignedShort, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 /// The `Player` as the build cost, time and prerequisite code sees it.
 struct PlayerView<'a> {
@@ -878,5 +881,121 @@ impl SimContext {
             kind_mask,
             is_tunnel_contain,
         }
+    }
+}
+
+/// The `SimView` queries about production.
+pub trait ProductionView {
+    /// `BuildAssistant::canMakeUnit`.
+    fn production_can_make_unit(&self, builder: ObjectSlot, tmpl: ThingTemplateId, own: Option<&dyn ProductionFacet>) -> CanMakeType;
+    /// `ThingTemplate::calcCostToBuild`.
+    fn unit_cost_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Int;
+    /// `ThingTemplate::calcTimeToBuild`.
+    fn unit_time_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Int;
+    /// `Player::allowedToBuild`.
+    fn player_allowed_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Bool;
+    /// `Object::canProduceUpgrade`.
+    fn can_produce_upgrade(&self, owner: ObjectSlot, upgrade: NameKeyType) -> Bool;
+    /// `Object::affectedByUpgrade`.
+    fn affected_by_upgrade(&self, owner: ObjectSlot, upgrade: NameKeyType) -> Bool;
+    /// Whether a parking place wants a door at queue time, and whether it is full.
+    fn parking_door_requirement(&self, owner: ObjectSlot, tmpl: ThingTemplateId) -> (Bool, Bool);
+    /// Whether `Object::getObjectExitInterface` finds one.
+    fn object_has_exit_interface(&self, owner: ObjectSlot) -> Bool;
+}
+
+/// The `SimApi` calls about production.
+pub trait ProductionApi {
+    /// `Player::addUpgrade` with `UPGRADE_STATUS_IN_PRODUCTION`.
+    fn player_add_upgrade_in_production(&mut self, team_id: TeamId, upgrade: NameKeyType);
+    /// `Player::removeUpgrade`.
+    fn player_remove_upgrade(&mut self, team_id: TeamId, upgrade: NameKeyType);
+    /// A factory finished researching an upgrade.
+    fn complete_production_upgrade(&mut self, owner: ObjectSlot, upgrade: NameKeyType);
+    /// `ExitInterface::reserveDoorForExit`.
+    fn reserve_exit_door(&mut self, owner: ObjectSlot, tmpl: ThingTemplateId) -> ExitDoorType;
+    /// `ExitInterface::unreserveDoorForExit`.
+    fn unreserve_exit_door(&mut self, owner: ObjectSlot, door: ExitDoorType);
+    /// `ThingFactory::newObject`.
+    fn factory_new_object(&mut self, tmpl: ThingTemplateId, team_id: TeamId) -> ObjectSlot;
+    /// `Player::onUnitCreated`.
+    fn production_unit_created(&mut self, factory: ObjectSlot, unit: ObjectSlot);
+    /// `AcademyStats::recordProduction`.
+    fn record_unit_production(&mut self, factory: ObjectSlot, unit: ObjectSlot);
+    /// `ProductionUpdateInterface::setHoldDoorOpen` of `owner`.
+    fn production_set_hold_door_open(&mut self, owner: ObjectSlot, door: ExitDoorType, hold: Bool);
+    /// `AcademyStats::recordProduction` of a structure a dozer finished, on the
+    /// structure's controlling player.
+    fn record_structure_production(&mut self, structure: ObjectSlot);
+    /// `ThingFactory::newObject(findTemplate(name), team)`, build variations included.
+    fn new_object_from_template(&mut self, name: &str, team: TeamId) -> Option<ObjectSlot>;
+    /// `Player::onUnitCreated` of the unit's controlling player.
+    fn on_unit_created(&mut self, factory: ObjectSlot, unit: ObjectSlot);
+}
+
+impl ProductionView for SimContext {
+    fn production_can_make_unit(&self, builder: ObjectSlot, tmpl: ThingTemplateId, own: Option<&dyn ProductionFacet>) -> CanMakeType {
+        self.can_make_unit_for(builder, tmpl, own)
+    }
+    fn unit_cost_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Int {
+        self.unit_cost_for(team_id, tmpl)
+    }
+    fn unit_time_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Int {
+        self.unit_time_for(team_id, tmpl)
+    }
+    fn player_allowed_to_build(&self, team_id: TeamId, tmpl: ThingTemplateId) -> Bool {
+        self.allowed_to_build_for(team_id, tmpl)
+    }
+    fn can_produce_upgrade(&self, owner: ObjectSlot, upgrade: NameKeyType) -> Bool {
+        self.can_produce_upgrade_for(owner, upgrade)
+    }
+    fn affected_by_upgrade(&self, owner: ObjectSlot, upgrade: NameKeyType) -> Bool {
+        self.affected_by_upgrade_for(owner, upgrade)
+    }
+    fn parking_door_requirement(&self, owner: ObjectSlot, tmpl: ThingTemplateId) -> (Bool, Bool) {
+        self.parking_requirement_for(owner, tmpl)
+    }
+    fn object_has_exit_interface(&self, owner: ObjectSlot) -> Bool {
+        self.has_exit_interface(owner)
+    }
+}
+
+impl ProductionApi for SimContext {
+    fn player_add_upgrade_in_production(&mut self, team_id: TeamId, upgrade: NameKeyType) {
+        self.add_upgrade_in_production(team_id, upgrade);
+    }
+    fn player_remove_upgrade(&mut self, team_id: TeamId, upgrade: NameKeyType) {
+        self.remove_player_upgrade_of(team_id, upgrade);
+    }
+    fn complete_production_upgrade(&mut self, owner: ObjectSlot, upgrade: NameKeyType) {
+        self.complete_upgrade_of(owner, upgrade);
+    }
+    fn reserve_exit_door(&mut self, owner: ObjectSlot, tmpl: ThingTemplateId) -> ExitDoorType {
+        self.reserve_exit_door_of(owner, tmpl)
+    }
+    fn unreserve_exit_door(&mut self, owner: ObjectSlot, door: ExitDoorType) {
+        self.unreserve_exit_door_of(owner, door);
+    }
+    fn factory_new_object(&mut self, tmpl: ThingTemplateId, team_id: TeamId) -> ObjectSlot {
+        self.factory_new_object_of(tmpl, team_id)
+    }
+    fn production_unit_created(&mut self, factory: ObjectSlot, unit: ObjectSlot) {
+        self.unit_created(Some(factory), unit);
+    }
+    fn record_unit_production(&mut self, factory: ObjectSlot, unit: ObjectSlot) {
+        self.record_production_of(factory, unit);
+    }
+    fn production_set_hold_door_open(&mut self, owner: ObjectSlot, door: ExitDoorType, hold: Bool) {
+        self.hold_production_door(owner, door, hold);
+    }
+    fn record_structure_production(&mut self, structure: ObjectSlot) {
+        self.record_production_of(structure, structure);
+    }
+    fn new_object_from_template(&mut self, name: &str, team: TeamId) -> Option<ObjectSlot> {
+        let tmpl = self.rules.thing_factory.find_template_id(name)?;
+        Some(self.factory_new_object_of(tmpl, team))
+    }
+    fn on_unit_created(&mut self, factory: ObjectSlot, unit: ObjectSlot) {
+        self.unit_created(Some(factory), unit);
     }
 }

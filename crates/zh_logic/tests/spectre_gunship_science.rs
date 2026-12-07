@@ -12,7 +12,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::{Bool, TeamId, FALSE, TRUE};
 use zh_logic::arena::{ModuleSlot, ObjectSlot};
 use zh_logic::rules::science::{ScienceTextLookup, ScienceType};
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext};
 
 struct SciText;
 

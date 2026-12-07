@@ -15,7 +15,7 @@ use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::modules::update::pilot_find_vehicle_update::PilotFindVehicleUpdate;
 use zh_logic::player::seams::AiKind;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-349.json");
 

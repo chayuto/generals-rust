@@ -9,7 +9,7 @@ use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::{Int, TeamId};
 use zh_logic::arena::ObjectSlot;
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 const PLAYER: Int = 1;

@@ -12,7 +12,7 @@ use zh_common::xfer::{Snapshot, XferCrc, XferLoad, XferSave};
 use zh_logic::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use zh_logic::modules::update::spy_vision_update::SpyVisionUpdate;
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 use zh_logic::spatial::partition_grid::PartitionGrid;
 
 const JSON: &str = include_str!("../../../docs/golden_vectors/SHROUD_UPDATES.json");

@@ -50,7 +50,7 @@ use zh_common::math::{Coord3D, RGBColor};
 use zh_common::types::{Int, ObjectId, Real, UnsignedInt, FALSE};
 use zh_logic::object::model_bones::draw_specs;
 use zh_logic::object::model_draw::{ModelDrawSpec, StateId};
-use zh_logic::sim::{ClientSink, ObjectRecord, ObjectShroud, SimContext, SimView};
+use zh_logic::sim::{prelude::*, ClientSink, ObjectRecord, ObjectShroud, SimContext};
 
 use crate::fx_nuggets::{do_fx_obj, do_fx_pos, FxContext, FxHost, FxObject, TracerRequest};
 use crate::scorch::Scorches;
@@ -1027,7 +1027,6 @@ mod tests {
     }
 
     fn sim_with_fx(n: usize) -> SimContext {
-        use zh_logic::sim::SimApi;
         let mut sim = SimContext::default();
         for _ in 0..n {
             sim.trigger_fx_list("FX_A", &Coord3D::new(1.0, 2.0, 0.0));
@@ -1058,7 +1057,6 @@ mod tests {
 
     #[test]
     fn effects_after_the_logic_logs_are_drained_are_played() {
-        use zh_logic::sim::SimApi;
         let (mut effects, mut sim) = effects_and_sim(3);
         step(&mut effects, &sim);
         sim.world.drain_client_events();

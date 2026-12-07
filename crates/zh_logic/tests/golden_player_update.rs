@@ -18,7 +18,7 @@ use zh_logic::gamelogic::command_target::{
 };
 use zh_logic::gamelogic::frame::{run_frame, update_players, NoFrameSeams};
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, SimContext, SimWorld};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/PlayerUpdate.json");
 

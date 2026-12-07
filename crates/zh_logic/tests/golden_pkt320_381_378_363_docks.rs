@@ -26,6 +26,7 @@ use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::scheduler::{SleepyUpdatePhase, UPDATE_SLEEP_FOREVER};
 use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::prelude::*;
 
 const TEAMS: [TeamId; 2] = [TeamId(1), TeamId(2)];
 const ANGLES: [Real; 4] = [0.0, 1.570_796_4, 0.7, -2.3];

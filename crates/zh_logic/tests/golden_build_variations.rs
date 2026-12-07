@@ -7,7 +7,7 @@ use zh_common::ini::IniLoadType;
 use zh_common::math::Coord3D;
 use zh_common::types::TeamId;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/BUILD_VARIATIONS.json");
 

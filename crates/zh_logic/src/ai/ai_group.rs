@@ -32,13 +32,14 @@ use crate::rules::model_state::ModelConditionFlagType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::science::SCIENCE_INVALID;
 use crate::rules::upgrade::UpgradeType;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::{SimApi, SimContext};
 use crate::spatial::partition_query::iterator_merge_sort;
 use zh_common::math::{gm_cosf, gm_sinf, reference_div_f32, Coord2D, Coord3D, Region3D};
 use zh_common::types::{
     Bool, Int, NameKeyType, ObjectId, Real, UnsignedInt, XferVersion, FALSE, TRUE,
 };
 use zh_common::xfer::{Xfer, XferError};
+use crate::sim::prelude::*;
 
 /// `AIGroup::m_id`, unique while a game runs.
 pub type GroupId = UnsignedInt;

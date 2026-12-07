@@ -60,7 +60,7 @@ use zh_common::types::{NameKeyType, TeamId};
 use zh_logic::arena::{FacetMask, ModuleDataId};
 use zh_logic::modules::BehaviorModule;
 use zh_logic::scheduler::SleepyUpdatePhase;
-use zh_logic::sim::{reentry_is_accounted, SimApi};
+use zh_logic::sim::{prelude::*, reentry_is_accounted};
 
 struct Named(NameKeyType);
 
@@ -84,7 +84,7 @@ fn refusals_while_executing(name: &str) -> Vec<((String, String, String), u64)> 
     let mut sim = SimContext::new();
     let key = sim.rules.name_keys.name_to_key(name);
     let tag = sim.rules.name_keys.name_to_key("ModuleTag_01");
-    let owner = <SimContext as SimApi>::spawn_object(
+    let owner = <SimContext as LifecycleApi>::spawn_object(
         &mut sim,
         Default::default(),
         TeamId(1),

@@ -45,11 +45,12 @@ use crate::rules::kind_of::KindOfType;
 use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use crate::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
 use crate::scripts::GameScripts;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
 use crate::spatial::partition_collide::{geom_collides_with_geom, CollideInfo};
 use crate::spatial::partition_query::{DistanceCalculationType, QueryCenter};
 use crate::spatial::partition_shroud::CellShroudStatus;
 use crate::terrain::terrain_logic::TerrainShape;
+use crate::sim::prelude::*;
 
 /// `MAP_XY_FACTOR` and `PATHFIND_CELL_SIZE_F`.
 const MAP_XY_FACTOR: Real = 10.0;

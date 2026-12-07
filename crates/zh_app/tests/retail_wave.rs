@@ -12,7 +12,7 @@ use zh_common::core::dict::DictValue;
 use zh_common::io::archive_file_system::ArchiveFilter;
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimApi, SimView};
+use zh_logic::sim::prelude::*;
 
 const DT: f32 = 1.0 / 30.0;
 

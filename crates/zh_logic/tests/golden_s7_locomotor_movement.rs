@@ -20,7 +20,7 @@ use zh_logic::rules::combat_types::LocomotorSurfaceTypeMask;
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 fn float(tok: &str) -> Real {
     Real::from_bits(u32::from_str_radix(tok, 16).expect("float bits"))

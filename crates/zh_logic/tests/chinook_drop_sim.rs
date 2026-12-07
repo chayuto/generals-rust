@@ -19,7 +19,7 @@ use zh_logic::modules::update::chinook_ai_update::{
 };
 use zh_logic::modules::CommandSourceType;
 use zh_logic::rules::disabled_types::DisabledType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 const HEIGHT: f32 = 60.0;

@@ -15,7 +15,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::ObjectId;
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
 use zh_logic::rules::kind_of::KindOfType;
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::spatial::partition_shroud::CellShroudStatus;
 
 const REPLAY: &str = "macos_2p_vanilla_map.rep";

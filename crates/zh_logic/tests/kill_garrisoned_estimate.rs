@@ -10,7 +10,7 @@ use zh_common::types::{TeamId, TRUE};
 use zh_logic::arena::ObjectSlot;
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::rules::combat_types::DamageType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const TEAM: TeamId = TeamId(1);
 

@@ -20,7 +20,7 @@ use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::object::weapon_fire;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::object_status_types::OBJECT_STATUS_COUNT;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 use zh_logic::terrain::TerrainLogic;
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S17_MissileAI.json");

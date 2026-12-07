@@ -13,7 +13,7 @@ use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
 use zh_logic::modules::update::ai_update::{self, AiCall, AiCommandParms, AiCommandType, AiUpdate};
 use zh_logic::modules::CommandSourceType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const HIJACKERS: TeamId = TeamId(1);
 const DRIVERS: TeamId = TeamId(2);

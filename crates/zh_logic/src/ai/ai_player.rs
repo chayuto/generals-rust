@@ -45,9 +45,10 @@ use crate::player::build_assistant::{
 use crate::player::seams::{AiKind, PlayerIndex};
 use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
-use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::SimContext;
 use crate::spatial::partition_query::DistanceCalculationType;
 use crate::spatial::sides_list::BuildListInfo;
+use crate::sim::prelude::*;
 
 /// `MAX_STRUCTURES_TO_REPAIR`.
 pub const MAX_STRUCTURES_TO_REPAIR: usize = 2;

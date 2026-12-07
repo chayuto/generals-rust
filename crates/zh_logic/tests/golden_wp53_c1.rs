@@ -31,7 +31,7 @@ use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusMaskType;
 use zh_logic::scheduler::UPDATE_SLEEP_FOREVER;
-use zh_logic::sim::{RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, RulesRegistry, SimContext, SimWorld};
 
 // -----------------------------------------------------------------------------
 // Minimal JSON reader. Numbers keep their source text so comparisons are exact.

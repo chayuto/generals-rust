@@ -14,7 +14,7 @@ use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::modules::update::enemy_near_update::EnemyNearUpdate;
 use zh_logic::rules::combat_types::{DamageType, DeathType};
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-325.json");
 

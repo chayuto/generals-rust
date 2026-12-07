@@ -17,6 +17,8 @@
 //!
 //! Not ported: the re-adds of a map boundary change and a script's own indicator
 //! color.
+//!
+//! Declares and implements `RadarApi`, this topic's part of `SimApi`.
 
 use zh_common::math::Coord3D;
 use zh_common::types::{Bool, NameKeyType, ObjectId, Relationship, TeamId, FALSE, TRUE};
@@ -29,6 +31,7 @@ use crate::rules::kind_of::KindOfType;
 use crate::rules::object_status_types::ObjectStatusType;
 use crate::rules::special_power_types::SpecialPowerType;
 use crate::sim::{SimApi, SimContext, SimView};
+use crate::sim::prelude::*;
 
 /// What a caller asks of `TheRadar` to raise an event.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -415,7 +418,7 @@ impl SimContext {
                 continue;
             };
             if self.world.objects.get(slot).is_some_and(|o| o.team_id == team) {
-                SimApi::capture_object(self, slot, TeamId::INVALID);
+                LifecycleApi::capture_object(self, slot, TeamId::INVALID);
             }
         }
     }
@@ -520,5 +523,24 @@ impl SimContext {
                 self.radar_readd(slot);
             }
         }
+    }
+}
+
+/// The `SimApi` calls about the radar.
+pub trait RadarApi {
+    /// `TheRadar->removeObject` and `addObject` of an object whose look changed.
+    fn radar_readd_object(&mut self, owner: ObjectSlot);
+    /// A call of `TheRadar` that raises an event (`Radar::createEvent`,
+    /// `createPlayerEvent`, `tryEvent`, `tryUnderAttackEvent`,
+    /// `tryInfiltrationEvent`). `true` when an event was made.
+    fn radar_event(&mut self, call: RadarEventCall) -> Bool;
+}
+
+impl RadarApi for SimContext {
+    fn radar_readd_object(&mut self, owner: ObjectSlot) {
+        self.radar_readd(owner);
+    }
+    fn radar_event(&mut self, call: RadarEventCall) -> Bool {
+        self.radar_raise(call)
     }
 }

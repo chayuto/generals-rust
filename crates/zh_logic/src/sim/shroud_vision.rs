@@ -1,9 +1,8 @@
 //! Shroud, vision and spy-vision methods of `SimContext`.
 //!
-//! Moved out of `sim/mod.rs` without change. The `SimView` / `SimApi` impls there forward to these
-//! methods under the same names; a method of the same name on the type wins over the trait one.
+//! Declares and implements `ShroudView` / `ShroudApi`, this topic's part of `SimView` / `SimApi`.
 
-use super::{ObjectShroud, SimApi, SimContext, SimView, PRIVATE_STATUS_OFF_MAP};
+use super::{ObjectShroud, SimContext, PRIVATE_STATUS_OFF_MAP};
 use crate::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use crate::combat::damage::{PlayerMaskType, PLAYERMASK_ALL};
 use crate::economy::MAX_PLAYER_COUNT;
@@ -15,6 +14,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::{
     Bool, Int, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 impl SimContext {
     /// Sets or clears `OFF_MAP` from the object's position: on the edge counts as off.
@@ -302,8 +302,44 @@ impl SimContext {
                 .shroud_map_for_player(idx as usize, players);
         }
     }
+}
 
-    pub(super) fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
+/// The `SimView` queries about shroud, vision and spy vision.
+pub trait ShroudView {
+    /// `owner->getShroudedStatus(player_index) == OBJECTSHROUD_CLEAR`.
+    fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool;
+    fn object_vision_range(&self, owner: ObjectSlot) -> Real;
+    fn object_shroud_clearing_range(&self, owner: ObjectSlot) -> Real;
+    fn object_shroud_range(&self, owner: ObjectSlot) -> Real;
+    /// `owner->getShroudedStatus(player_index)`, as far as `ActionManager` tells
+    /// the values apart.
+    fn object_shroud_status(&self, owner: ObjectSlot, player_index: Int) -> ObjectShroud;
+    /// `Object::isLogicallyVisible`, for the local player.
+    fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool;
+}
+
+/// The `SimApi` calls about shroud, vision and spy vision.
+pub trait ShroudApi {
+    /// `PartitionManager::doShroudReveal` followed at once by `undoShroudReveal`.
+    fn temporary_shroud_reveal(&mut self, pos: &Coord3D, radius: Real, mask: UnsignedShort);
+    fn set_vision_range(&mut self, owner: ObjectSlot, range: Real);
+    fn set_shroud_clearing_range(&mut self, owner: ObjectSlot, range: Real);
+    fn set_shroud_range(&mut self, owner: ObjectSlot, range: Real);
+    fn set_vision_spied(&mut self, owner: ObjectSlot, setting: Bool, by_whom: Int);
+    fn handle_partition_cell_maintenance(&mut self, owner: ObjectSlot);
+    fn set_enemy_units_vision_spied(
+        &mut self,
+        actor_team: TeamId,
+        setting: Bool,
+        which_units: &KindOfMaskType,
+    );
+    fn activate_spy_vision(&mut self, owner: ObjectSlot, duration: UnsignedInt);
+    fn disable_internet_center_spy_vision(&mut self, victim: ObjectSlot, until_frame: UnsignedInt);
+    fn reveal_map_for_player(&mut self, team_id: TeamId);
+}
+
+impl ShroudView for SimContext {
+    fn object_is_clear_of_shroud(&self, owner: ObjectSlot, player_index: Int) -> Bool {
         if self.object_is_kind_of(owner, KindOfType::AlwaysVisible) != FALSE {
             return TRUE;
         }
@@ -325,15 +361,13 @@ impl SimContext {
             partition.updated_since_last_reset() && !cells.is_empty() && cells.iter().all(clear),
         )
     }
-
-    pub(super) fn object_vision_range(&self, owner: ObjectSlot) -> Real {
+    fn object_vision_range(&self, owner: ObjectSlot) -> Real {
         self.world
             .objects
             .get(owner)
             .map_or(0.0, |o| o.vision_range)
     }
-
-    pub(super) fn object_shroud_clearing_range(&self, owner: ObjectSlot) -> Real {
+    fn object_shroud_clearing_range(&self, owner: ObjectSlot) -> Real {
         let Some(obj) = self.world.objects.get(owner) else {
             return 0.0;
         };
@@ -347,15 +381,13 @@ impl SimContext {
             obj.shroud_clearing_range
         }
     }
-
-    pub(super) fn object_shroud_range(&self, owner: ObjectSlot) -> Real {
+    fn object_shroud_range(&self, owner: ObjectSlot) -> Real {
         self.world
             .objects
             .get(owner)
             .map_or(0.0, |o| o.shroud_range)
     }
-
-    pub(super) fn object_shroud_status(
+    fn object_shroud_status(
         &self,
         owner: ObjectSlot,
         player_index: Int,
@@ -398,8 +430,7 @@ impl SimContext {
             ObjectShroud::Fogged
         }
     }
-
-    pub(super) fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
+    fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
         // `getOuterObject`.
         let mut outer = owner;
         while let Some(container) = self.world.objects.get(outer).and_then(|o| o.contained_by) {
@@ -432,8 +463,10 @@ impl SimContext {
             .is_none_or(|&team| self.player_is_active(team) != FALSE);
         Bool::from(!active || relationship == Relationship::Allies)
     }
+}
 
-    pub(super) fn temporary_shroud_reveal(
+impl ShroudApi for SimContext {
+    fn temporary_shroud_reveal(
         &mut self,
         pos: &Coord3D,
         radius: Real,
@@ -444,14 +477,12 @@ impl SimContext {
         partition.do_shroud_reveal(pos.x, pos.y, radius, mask, count);
         partition.undo_shroud_reveal(pos.x, pos.y, radius, mask, count);
     }
-
-    pub(super) fn set_vision_range(&mut self, owner: ObjectSlot, range: Real) {
+    fn set_vision_range(&mut self, owner: ObjectSlot, range: Real) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.vision_range = range;
         }
     }
-
-    pub(super) fn set_shroud_clearing_range(&mut self, owner: ObjectSlot, range: Real) {
+    fn set_shroud_clearing_range(&mut self, owner: ObjectSlot, range: Real) {
         let Some(pos) = self.world.objects.get_mut(owner).and_then(|obj| {
             if range == obj.shroud_clearing_range {
                 None
@@ -466,14 +497,12 @@ impl SimContext {
             self.handle_partition_cell_maintenance(owner);
         }
     }
-
-    pub(super) fn set_shroud_range(&mut self, owner: ObjectSlot, range: Real) {
+    fn set_shroud_range(&mut self, owner: ObjectSlot, range: Real) {
         if let Some(obj) = self.world.objects.get_mut(owner) {
             obj.shroud_range = range;
         }
     }
-
-    pub(super) fn set_vision_spied(&mut self, owner: ObjectSlot, setting: Bool, by_whom: Int) {
+    fn set_vision_spied(&mut self, owner: ObjectSlot, setting: Bool, by_whom: Int) {
         if !(0..MAX_PLAYER_COUNT as Int).contains(&by_whom) {
             return;
         }
@@ -504,8 +533,10 @@ impl SimContext {
             self.handle_partition_cell_maintenance(owner);
         }
     }
-
-    pub(super) fn set_enemy_units_vision_spied(
+    fn handle_partition_cell_maintenance(&mut self, owner: ObjectSlot) {
+        self.handle_shroud(owner);
+    }
+    fn set_enemy_units_vision_spied(
         &mut self,
         actor_team: TeamId,
         setting: Bool,
@@ -533,8 +564,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn activate_spy_vision(&mut self, owner: ObjectSlot, duration: UnsignedInt) {
+    fn activate_spy_vision(&mut self, owner: ObjectSlot, duration: UnsignedInt) {
         let Some(sv_key) = self.rules.name_keys.lookup_key("SpyVisionUpdate") else {
             return;
         };
@@ -558,8 +588,7 @@ impl SimContext {
             });
         }
     }
-
-    pub(super) fn disable_internet_center_spy_vision(
+    fn disable_internet_center_spy_vision(
         &mut self,
         victim: ObjectSlot,
         until_frame: UnsignedInt,
@@ -600,8 +629,7 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn reveal_map_for_player(&mut self, team_id: TeamId) {
+    fn reveal_map_for_player(&mut self, team_id: TeamId) {
         let idx = self.player_index_for_team(team_id);
         if (0..MAX_PLAYER_COUNT as Int).contains(&idx) {
             self.world.partition.reveal_map_for_player(idx as usize);

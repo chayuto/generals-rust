@@ -8,7 +8,7 @@ use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::{Int, Relationship, TeamId, FALSE};
 use zh_logic::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use zh_logic::rules::science::ScienceTextLookup;
-use zh_logic::sim::{RadarFeedback, SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, RadarFeedback, SimContext};
 
 const MINE: TeamId = TeamId(2);
 const ALLY: TeamId = TeamId(3);

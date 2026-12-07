@@ -13,7 +13,7 @@ use zh_common::math::{Coord3D, Region3D};
 use zh_common::types::ObjectId;
 use zh_common::xfer::XferCrc;
 use zh_logic::gamelogic::frame::{run_frame, NoFrameSeams};
-use zh_logic::sim::{SimApi, SimContext};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/S5_Search.json");
 
@@ -102,7 +102,7 @@ fn sim_queues_paths_on_the_map() {
     };
     sim.new_pathfind_map(&extent, 12.0);
     let empty = pathfinder_crc(&sim);
-    assert_eq!(SimApi::queue_for_path(&mut sim, ObjectId(77)), 1);
+    assert_eq!(AiOrderApi::queue_for_path(&mut sim, ObjectId(77)), 1);
     let queued = pathfinder_crc(&sim);
     assert_ne!(queued, empty);
     // A frame that has to recalculate the zones takes no request.

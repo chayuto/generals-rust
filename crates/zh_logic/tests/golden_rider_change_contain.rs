@@ -12,7 +12,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::rules::combat_types::{DamageType, WeaponSetType};
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::combat::locomotor::LocomotorTemplate;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/PKT-294.json");
 

@@ -21,7 +21,7 @@ use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::DamageType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
 use zh_logic::rules::DeathType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const VECTORS: &str = include_str!("../../../docs/golden_vectors/L10_Dispatch.json");
 

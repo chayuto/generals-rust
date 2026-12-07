@@ -12,7 +12,7 @@ use zh_logic::arena::ObjectSlot;
 use zh_logic::gamelogic::game_engine::GameDataLoader;
 use zh_logic::modules::update::ai_update::{AiUpdate, DerivedAi};
 use zh_logic::modules::update::worker_ai_update::{AS_DOZER, AS_SUPPLY_TRUCK};
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const INI: &str = "\
 Object T_Worker

@@ -1,9 +1,8 @@
 //! Player, team, money, power, radar and production-bookkeeping methods of `SimContext`.
 //!
-//! Moved out of `sim/mod.rs` without change. The `SimView` / `SimApi` impls there forward to these
-//! methods under the same names; a method of the same name on the type wins over the trait one.
+//! Declares and implements `PlayerTeamView` / `PlayerTeamApi`, this topic's part of `SimView` / `SimApi`.
 
-use super::{SimApi, SimContext, SimView};
+use super::SimContext;
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::combat::damage::PlayerMaskType;
 use crate::economy::energy::EnergyObjectInfo;
@@ -22,6 +21,7 @@ use zh_common::math::Coord3D;
 use zh_common::types::{
     Bool, Int, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, FALSE, TRUE,
 };
+use crate::sim::prelude::*;
 
 impl SimContext {
     /// Resolves the controlling player index for `team_id` (`team_players` override or `team_id.0`).
@@ -91,7 +91,7 @@ impl SimContext {
             return;
         }
         let team = obj.team_id;
-        let difficulty = <Self as SimView>::player_difficulty_of(self, slot).clamp(0, 2) as usize;
+        let difficulty = <Self as PlayerTeamView>::player_difficulty_of(self, slot).clamp(0, 2) as usize;
         let player_type = self
             .player_of_member(team)
             .map_or(PlayerType::Human, |p| p.player_type) as usize;
@@ -100,13 +100,13 @@ impl SimContext {
             .global_data
             .solo_player_health_bonus_for_difficulty[player_type][difficulty];
         if factor != 1.0 {
-            let max = <Self as SimView>::object_max_health(self, slot);
+            let max = <Self as CombatView>::object_max_health(self, slot);
             let new_max = if receive != FALSE {
                 max * factor
             } else {
                 max / factor
             };
-            <Self as SimApi>::set_max_health(
+            <Self as CombatApi>::set_max_health(
                 self,
                 slot,
                 new_max,
@@ -126,9 +126,9 @@ impl SimContext {
             ],
         ][player_type][difficulty];
         if receive != FALSE {
-            <Self as SimApi>::set_weapon_bonus_condition(self, slot, cond);
+            <Self as CombatApi>::set_weapon_bonus_condition(self, slot, cond);
         } else {
-            <Self as SimApi>::clear_weapon_bonus_condition(self, slot, cond);
+            <Self as CombatApi>::clear_weapon_bonus_condition(self, slot, cond);
         }
     }
 
@@ -176,19 +176,7 @@ impl SimContext {
         self.world
             .pending_team_member_moves
             .push((obj_id, old_team, new_team));
-        SimApi::capture_object(self, owner, new_team);
-    }
-
-    /// `obj->getTeam()->setActive()` (`AIMoveAndEvacuateState::update`,
-    /// `ChinookEvacuateState::onEnter`): the team is the factory's, so the call is queued
-    /// for `flush_pending_team_member_moves`.
-    pub fn activate_object_team(&mut self, owner: ObjectSlot) {
-        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
-            return;
-        };
-        if team != TeamId::INVALID {
-            self.world.pending_team_activations.push(team);
-        }
+        LifecycleApi::capture_object(self, owner, new_team);
     }
 
     /// What `Object::setOrRestoreTeam` gives a unit from its new team's prototype:
@@ -200,7 +188,7 @@ impl SimContext {
         }
         let Some(name) = team
             .and_then(|t| self.world.team_attack_priorities.get(&t))
-            .filter(|&name| SimView::attack_priority_set(self, name).is_some())
+            .filter(|&name| AiOrderView::attack_priority_set(self, name).is_some())
             .cloned()
         else {
             return;
@@ -554,8 +542,131 @@ impl SimContext {
             self.adjust_player_power(team_id, power, Bool::from(becoming_disabled == FALSE));
         }
     }
+}
 
-    pub(super) fn command_set_button(
+/// The `SimView` queries about players, teams, money, power and radar.
+pub trait PlayerTeamView {
+    /// The battle plan members of the player with this index.
+    fn player_battle_plans(&self, player: Int) -> Option<&PlayerBattlePlans>;
+    /// `CommandSet::getCommandButton`, including the script overrides.
+    fn command_set_button(&self, set_name: &str, index: usize) -> Option<CommandButtonId>;
+    /// `Object::getCommandSetString`.
+    fn object_command_set_string(&self, owner: ObjectSlot) -> String;
+    fn player_relationship(&self, a: ObjectSlot, b: ObjectSlot) -> Relationship;
+    fn player_is_preorder(&self, team_id: TeamId) -> Bool;
+    fn player_money(&self, team_id: TeamId) -> UnsignedInt;
+    fn player_is_human(&self, team_id: TeamId) -> Bool;
+    /// `Player::getAiBaseCenter`.
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D>;
+    /// `Player::isPlayableSide` of the player controlling `team_id`.
+    fn player_is_playable_side(&self, team_id: TeamId) -> Bool;
+    fn player_energy_production(&self, team_id: TeamId) -> Int;
+    fn player_radar_counts(&self, team_id: TeamId) -> (Int, Int);
+    fn production_cost_change(&self, team_id: TeamId, kindof: &KindOfMaskType) -> Real;
+    fn player_is_active(&self, team_id: TeamId) -> Bool;
+    fn player_bounty_percent(&self, team_id: TeamId) -> Real;
+    fn neutral_team_id(&self) -> TeamId;
+    fn player_index(&self, team_id: TeamId) -> Int;
+    fn player_mask(&self, team_id: TeamId) -> UnsignedShort;
+    /// `Player::getPlayerDifficulty` of the controlling player: 0 easy, 1
+    /// normal, 2 hard.
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int;
+    fn local_player_index(&self) -> Int;
+    /// `Player::getDefaultTeam()` of the player controlling `team_id`.
+    fn player_default_team(&self, team_id: TeamId) -> TeamId;
+    fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool;
+    /// `Player::getRelationship` from the controller of `team_id` toward the default
+    /// team of `player_index`.
+    fn team_relationship_to_player(&self, team_id: TeamId, player_index: Int) -> Relationship;
+    /// `Team::getRelationship`.
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship;
+    /// `Team::getRelationship` toward the default team of `player_index`, which
+    /// the team's overrides take part in.
+    fn team_to_player_relationship(&self, this: TeamId, player_index: Int) -> Relationship;
+    /// `Player::getRelationship(const Team*)` of the player `from_player` toward
+    /// that very team, whose player need not have it as the default team.
+    fn player_to_team_relationship(&self, from_player: Int, that: TeamId) -> Relationship;
+    /// `Player::getPlayerColor` of the team's player.
+    fn player_color(&self, team_id: TeamId) -> Int;
+    /// `PlayerTemplate::getSide` of the team's player.
+    fn player_side(&self, team_id: TeamId) -> String;
+    /// The members of a team, from the head of its list.
+    fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot>;
+    /// The controlling player's objects, in `Player::iterateObjects` order.
+    fn controlling_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot>;
+    /// The objects of every player who counts `team_id`'s player as an enemy, in player order.
+    fn enemy_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot>;
+}
+
+/// The `SimApi` calls about players, teams, money, power and radar.
+pub trait PlayerTeamApi {
+    fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans;
+    /// `AcademyStats::recordBattlePlanSelected` for the owner's player.
+    fn record_battle_plan_selected(&mut self, owner: ObjectSlot);
+    /// `GameLogic::selectObject`; selection state is recorded, not kept.
+    fn select_object(&mut self, owner: ObjectSlot, create_new: Bool, player_mask: UnsignedShort);
+    /// `AcademyStats::recordBuildingCapture`.
+    fn record_building_capture(&mut self, team_id: TeamId);
+    /// `Money::deposit` without income tracking.
+    fn deposit_player_money(&mut self, team_id: TeamId, amount: UnsignedInt, track_income: Bool);
+    fn register_supply_center(&mut self, owner: ObjectSlot);
+    fn register_supply_warehouse(&mut self, owner: ObjectSlot);
+    fn spawn_ocl(&mut self, ocl_name: &str, creator: ObjectSlot, pos: &Coord3D, target_pos: &Coord3D);
+    fn create_ocl(
+        &mut self,
+        ocl_name: &str,
+        args: crate::object::ocl_runtime::OclCreateArgs,
+    ) -> Option<ObjectSlot>;
+    fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D);
+    /// `TheScriptEngine->transferObjectName(from->getName(), to)`: the name of `from`
+    /// (none, nothing happens) passes to `to`. The names live with the script engine,
+    /// outside the simulation, so the pair waits in
+    /// [`SimWorld::transferred_object_names`] and the engine takes it, in order,
+    /// before it next looks at a name.
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot);
+    fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int;
+    fn withdraw_player_money(&mut self, team_id: TeamId, amount: UnsignedInt) -> UnsignedInt;
+    fn add_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real);
+    fn remove_cost_modifier(&mut self, team_id: TeamId, kindof: &KindOfMaskType, percent: Real);
+    fn add_radar(&mut self, team_id: TeamId, disable_proof: Bool);
+    fn remove_radar(&mut self, team_id: TeamId, disable_proof: Bool);
+    /// `RadarUpdate::extendRadar` on the owner's first `RadarUpdate`, if any.
+    fn extend_radar_update(&mut self, owner: ObjectSlot);
+    /// `PowerPlantUpdateInterface::extendRods(TRUE)` on every module that has it.
+    fn extend_power_plant(&mut self, owner: ObjectSlot);
+    /// `PowerPlantUpdateInterface::extendRods(FALSE)`.
+    fn retract_power_plant(&mut self, owner: ObjectSlot);
+    /// `ScoreKeeper::addMoneyEarned` of the player controlling `team_id`.
+    fn add_money_earned(&mut self, team_id: TeamId, amount: Int);
+    fn add_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot);
+    fn remove_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot);
+    fn adjust_player_power(&mut self, team_id: TeamId, delta: Int, adding: Bool);
+    fn deselect_object(
+        &mut self,
+        owner: ObjectSlot,
+        player_mask: UnsignedShort,
+        affect_drag_selection: Bool,
+    );
+    fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId);
+    /// `obj->getTeam()->setActive()`: queues the activation of the team `owner` is on, for
+    /// the team factory to apply ([`SimWorld::pending_team_activations`]).
+    fn activate_object_team(&mut self, owner: ObjectSlot);
+    /// `Player::onStructureConstructionComplete`, without the computer player's
+    /// `onStructureProduced`.
+    fn player_on_structure_construction_complete(
+        &mut self,
+        structure: ObjectSlot,
+        is_rebuild: Bool,
+    );
+    /// `InGameUI::addFloatingText` of an "add cash" message.
+    fn add_floating_money_text(&mut self, owner: ObjectSlot, pos: &Coord3D, amount: Int);
+}
+
+impl PlayerTeamView for SimContext {
+    fn player_battle_plans(&self, player: Int) -> Option<&PlayerBattlePlans> {
+        self.world.players.player(player).map(|p| &p.battle_plans)
+    }
+    fn command_set_button(
         &self,
         set_name: &str,
         index: usize,
@@ -572,8 +683,7 @@ impl SimContext {
             .find_command_set(set_name)
             .and_then(|set| set.buttons.get(index).copied().flatten())
     }
-
-    pub(super) fn object_command_set_string(&self, owner: ObjectSlot) -> String {
+    fn object_command_set_string(&self, owner: ObjectSlot) -> String {
         let Some(o) = self.world.objects.get(owner) else {
             return String::new();
         };
@@ -587,9 +697,8 @@ impl SimContext {
                 t.friend_get_command_set_string().to_owned()
             })
     }
-
     /// `a`'s `Object::getRelationship(b)`; the argument order matters.
-    pub(super) fn player_relationship(&self, a: ObjectSlot, b: ObjectSlot) -> Relationship {
+    fn player_relationship(&self, a: ObjectSlot, b: ObjectSlot) -> Relationship {
         let Some(oa) = self.world.objects.get(a) else {
             return Relationship::Neutral;
         };
@@ -605,33 +714,65 @@ impl SimContext {
         }
         self.world.relation_of_team(oa.team_id, ob.team_id)
     }
-
-    pub(super) fn player_is_preorder(&self, team_id: TeamId) -> Bool {
+    fn player_is_preorder(&self, team_id: TeamId) -> Bool {
         Bool::from(self.player_of_team(team_id).is_some_and(|p| p.is_preorder))
     }
-
-    pub(super) fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
+    fn player_money(&self, team_id: TeamId) -> UnsignedInt {
+        self.controlling_player(team_id)
+            .map_or(0, |p| self.money_of(p))
+    }
+    fn player_is_human(&self, team_id: TeamId) -> Bool {
+        Bool::from(
+            self.player_of_member(team_id)
+                .is_some_and(|p| p.player_type == PlayerType::Human),
+        )
+    }
+    fn player_ai_base_center(&self, team_id: TeamId) -> Option<Coord3D> {
         self.world
             .ai_players
             .get(&self.player_index_for_team(team_id))
             .filter(|ai| ai.base_center_set != FALSE)
             .map(|ai| ai.base_center)
     }
-
-    pub(super) fn player_is_human(&self, team_id: TeamId) -> Bool {
-        Bool::from(
-            self.player_of_member(team_id)
-                .is_some_and(|p| p.player_type == PlayerType::Human),
-        )
+    fn player_is_playable_side(&self, team_id: TeamId) -> Bool {
+        Bool::from(self.player_of_team(team_id).is_some_and(|p| p.playable_side))
     }
-
-    pub(super) fn player_energy_production(&self, team_id: TeamId) -> Int {
+    fn player_energy_production(&self, team_id: TeamId) -> Int {
         self.controlling_player(team_id)
             .and_then(|p| self.world.players.player(p))
             .map_or(0, |p| p.energy.get_production(self.world.frame))
     }
-
-    pub(super) fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
+    fn player_radar_counts(&self, team_id: TeamId) -> (Int, Int) {
+        self.player_of_team(team_id)
+            .map_or((0, 0), |p| (p.radar_count, p.disable_proof_radar_count))
+    }
+    fn production_cost_change(&self, team_id: TeamId, kindof: &KindOfMaskType) -> Real {
+        self.player_of_team(team_id)
+            .map_or(1.0, |p| p.production_cost_change_for(kindof))
+    }
+    fn player_is_active(&self, team_id: TeamId) -> Bool {
+        let out = self.player_of_member(team_id).is_some_and(|p| p.observer || p.is_dead);
+        Bool::from(!out && !self.world.player_inactive.contains(&team_id))
+    }
+    fn player_bounty_percent(&self, team_id: TeamId) -> Real {
+        self.player_of_team(team_id)
+            .map_or(0.0, |p| p.cash_bounty_percent)
+    }
+    fn neutral_team_id(&self) -> TeamId {
+        self.world.neutral_team_id
+    }
+    fn player_index(&self, team_id: TeamId) -> Int {
+        self.player_index_for_team(team_id)
+    }
+    fn player_mask(&self, team_id: TeamId) -> UnsignedShort {
+        let idx = self.player_index_for_team(team_id);
+        if (0..16).contains(&idx) {
+            1u16 << (idx as u32)
+        } else {
+            0
+        }
+    }
+    fn player_difficulty_of(&self, owner: ObjectSlot) -> Int {
         // A player without a computer player plays at the script engine's
         // global difficulty.
         self.world
@@ -644,17 +785,10 @@ impl SimContext {
             })
             .map_or(self.world.global_difficulty, |ai| ai.difficulty)
     }
-
-    pub(super) fn player_mask(&self, team_id: TeamId) -> UnsignedShort {
-        let idx = self.player_index_for_team(team_id);
-        if (0..16).contains(&idx) {
-            1u16 << (idx as u32)
-        } else {
-            0
-        }
+    fn local_player_index(&self) -> Int {
+        self.world.local_player_index
     }
-
-    pub(super) fn player_default_team(&self, team_id: TeamId) -> TeamId {
+    fn player_default_team(&self, team_id: TeamId) -> TeamId {
         let idx = self.player_index_for_team(team_id);
         self.world
             .player_default_teams
@@ -662,15 +796,13 @@ impl SimContext {
             .copied()
             .unwrap_or(team_id)
     }
-
-    pub(super) fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool {
+    fn player_is_skirmish_ai(&self, team_id: TeamId) -> Bool {
         Bool::from(
             self.player_of_member(team_id)
                 .is_some_and(|p| p.ai == Some(AiKind::Skirmish)),
         )
     }
-
-    pub(super) fn team_relationship_to_player(
+    fn team_relationship_to_player(
         &self,
         team_id: TeamId,
         player_index: Int,
@@ -679,8 +811,10 @@ impl SimContext {
         self.world
             .relation_of_player(self.player_index_for_team(team_id), that, player_index)
     }
-
-    pub(super) fn team_to_player_relationship(
+    fn team_relationship(&self, this: TeamId, that: TeamId) -> Relationship {
+        self.world.relation_of_team(this, that)
+    }
+    fn team_to_player_relationship(
         &self,
         this: TeamId,
         player_index: Int,
@@ -690,22 +824,71 @@ impl SimContext {
             None => self.team_relationship_to_player(this, player_index),
         }
     }
-
-    pub(super) fn enemy_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
+    fn player_to_team_relationship(&self, from_player: Int, that: TeamId) -> Relationship {
+        self.world
+            .relation_of_player(from_player, Some(that), self.player_index_for_team(that))
+    }
+    fn player_color(&self, team_id: TeamId) -> Int {
+        self.player_of_team(team_id).map_or(0, |p| p.color)
+    }
+    fn player_side(&self, team_id: TeamId) -> String {
+        self.player_of_team(team_id)
+            .map_or_else(String::new, |p| p.side.clone())
+    }
+    fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
+        self.world.team_members.get(&team).cloned().unwrap_or_default()
+    }
+    fn controlling_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
+        self.player_object_slots(self.player_index_for_team(team_id))
+    }
+    fn enemy_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
         let them = self.player_index_for_team(team_id);
         (0..MAX_PLAYER_COUNT as Int)
             .filter(|&n| self.world.player_relation(n, them) == Some(Relationship::Enemies))
             .flat_map(|n| self.player_object_slots(n))
             .collect()
     }
+}
 
-    pub(super) fn record_building_capture(&mut self, team_id: TeamId) {
+impl PlayerTeamApi for SimContext {
+    fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans {
+        // Every caller names a player of the list.
+        &mut self
+            .world
+            .players
+            .player_mut(player)
+            .expect("player")
+            .battle_plans
+    }
+    fn record_battle_plan_selected(&mut self, owner: ObjectSlot) {
+        let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
+            return;
+        };
+        if let Some(academy) = self.academy(team) {
+            academy.record_battle_plan_selected();
+        }
+    }
+    fn select_object(
+        &mut self,
+        owner: ObjectSlot,
+        create_new: Bool,
+        player_mask: UnsignedShort,
+    ) {
+        let Some((id, team)) = self.world.objects.get(owner).map(|o| (o.id, o.team_id)) else {
+            return;
+        };
+        let local = Bool::from(self.player_index(team) == self.world.local_player_index);
+        self.world
+            .selected_objects
+            .push((id, create_new, player_mask, local));
+        crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
+    }
+    fn record_building_capture(&mut self, team_id: TeamId) {
         if let Some(academy) = self.academy(team_id) {
             academy.record_building_capture();
         }
     }
-
-    pub(super) fn deposit_player_money(
+    fn deposit_player_money(
         &mut self,
         team_id: TeamId,
         amount: UnsignedInt,
@@ -715,20 +898,17 @@ impl SimContext {
             self.deposit_to_player(player, amount, track_income);
         }
     }
-
-    pub(super) fn register_supply_center(&mut self, owner: ObjectSlot) {
+    fn register_supply_center(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             self.each_resource_manager(|p| p.supply_centers.push(id));
         }
     }
-
-    pub(super) fn register_supply_warehouse(&mut self, owner: ObjectSlot) {
+    fn register_supply_warehouse(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
             self.each_resource_manager(|p| p.supply_warehouses.push(id));
         }
     }
-
-    pub(super) fn spawn_ocl(
+    fn spawn_ocl(
         &mut self,
         ocl_name: &str,
         creator: ObjectSlot,
@@ -746,35 +926,30 @@ impl SimContext {
             ),
         );
     }
-
-    pub(super) fn create_ocl(
+    fn create_ocl(
         &mut self,
         ocl_name: &str,
         args: crate::object::ocl_runtime::OclCreateArgs,
     ) -> Option<ObjectSlot> {
         crate::object::ocl_runtime::create_ocl(self, ocl_name, args)
     }
-
-    pub(super) fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) {
+    fn trigger_fx_list(&mut self, fx_name: &str, pos: &Coord3D) {
         self.world
             .triggered_fx_lists
             .push((fx_name.to_owned(), *pos));
     }
-
-    pub(super) fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
+    fn transfer_object_name(&mut self, from: ObjectSlot, to: ObjectSlot) {
         let ids = (self.world.objects.id_of(from), self.world.objects.id_of(to));
         if let (Some(from), Some(to)) = ids {
             self.world.transferred_object_names.push((from, to));
         }
     }
-
-    pub(super) fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int {
+    fn add_player_money(&mut self, team_id: TeamId, amount: Int) -> Int {
         // The same `Money::deposit`; a negative amount converts as in C++.
         self.deposit_player_money(team_id, amount as UnsignedInt, TRUE);
         amount
     }
-
-    pub(super) fn withdraw_player_money(
+    fn withdraw_player_money(
         &mut self,
         team_id: TeamId,
         amount: UnsignedInt,
@@ -784,8 +959,7 @@ impl SimContext {
         };
         self.withdraw_from_player(player_idx, amount)
     }
-
-    pub(super) fn add_cost_modifier(
+    fn add_cost_modifier(
         &mut self,
         team_id: TeamId,
         kindof: &KindOfMaskType,
@@ -795,8 +969,7 @@ impl SimContext {
             p.add_production_cost_change(kindof.clone(), percent);
         }
     }
-
-    pub(super) fn remove_cost_modifier(
+    fn remove_cost_modifier(
         &mut self,
         team_id: TeamId,
         kindof: &KindOfMaskType,
@@ -806,26 +979,17 @@ impl SimContext {
             p.remove_production_cost_change(kindof, percent);
         }
     }
-
-    pub(super) fn add_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
+    fn add_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
         if let Some(p) = self.player_of_team_mut(team_id) {
             p.add_radar(disable_proof != FALSE);
         }
     }
-
-    pub(super) fn remove_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
+    fn remove_radar(&mut self, team_id: TeamId, disable_proof: Bool) {
         if let Some(p) = self.player_of_team_mut(team_id) {
             p.remove_radar(disable_proof != FALSE);
         }
     }
-
-    pub(super) fn add_money_earned(&mut self, team_id: TeamId, amount: Int) {
-        if let Some(score_keeper) = self.score_keeper(team_id) {
-            score_keeper.add_money_earned(amount);
-        }
-    }
-
-    pub(super) fn extend_radar_update(&mut self, owner: ObjectSlot) {
+    fn extend_radar_update(&mut self, owner: ObjectSlot) {
         for ms in self.behavior_slots(owner) {
             let mut handled = false;
             let _ = self.dispatch_hook(Some("extendRadar"), ms, |m, sim, ctx| {
@@ -839,28 +1003,35 @@ impl SimContext {
             }
         }
     }
-
-    pub(super) fn add_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
+    fn extend_power_plant(&mut self, owner: ObjectSlot) {
+        self.extend_rods(owner, TRUE);
+    }
+    fn retract_power_plant(&mut self, owner: ObjectSlot) {
+        self.extend_rods(owner, FALSE);
+    }
+    fn add_money_earned(&mut self, team_id: TeamId, amount: Int) {
+        if let Some(score_keeper) = self.score_keeper(team_id) {
+            score_keeper.add_money_earned(amount);
+        }
+    }
+    fn add_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
         let info = self.energy_object_info(owner);
         if let Some(p) = self.controlling_player(team_id) {
             self.change_energy(p, |e, now, told| e.add_power_bonus(info, now, told));
         }
     }
-
-    pub(super) fn remove_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
+    fn remove_power_bonus(&mut self, team_id: TeamId, owner: ObjectSlot) {
         let info = self.energy_object_info(owner);
         if let Some(p) = self.controlling_player(team_id) {
             self.change_energy(p, |e, now, told| e.remove_power_bonus(info, now, told));
         }
     }
-
-    pub(super) fn adjust_player_power(&mut self, team_id: TeamId, delta: Int, adding: Bool) {
+    fn adjust_player_power(&mut self, team_id: TeamId, delta: Int, adding: Bool) {
         if let Some(p) = self.controlling_player(team_id) {
             self.change_energy(p, |e, now, told| e.adjust_power(delta, adding, now, told));
         }
     }
-
-    pub(super) fn deselect_object(
+    fn deselect_object(
         &mut self,
         owner: ObjectSlot,
         player_mask: UnsignedShort,
@@ -873,9 +1044,8 @@ impl SimContext {
             crate::gamelogic::command_target::deselect_object(self, id, player_mask);
         }
     }
-
     /// `Object::setTeam`: a dead player's team is redirected to the neutral default team.
-    pub(super) fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) {
+    fn set_object_team(&mut self, owner: ObjectSlot, new_team: TeamId) {
         let team = if self.player_is_active(new_team) == FALSE {
             self.player_default_team(self.neutral_team_id())
         } else {
@@ -883,43 +1053,18 @@ impl SimContext {
         };
         self.capture_object(owner, team);
     }
-
-    pub(super) fn player_battle_plans_mut(&mut self, player: Int) -> &mut PlayerBattlePlans {
-        // Every caller names a player of the list.
-        &mut self
-            .world
-            .players
-            .player_mut(player)
-            .expect("player")
-            .battle_plans
-    }
-
-    pub(super) fn record_battle_plan_selected(&mut self, owner: ObjectSlot) {
+    /// `obj->getTeam()->setActive()` (`AIMoveAndEvacuateState::update`,
+    /// `ChinookEvacuateState::onEnter`): the team is the factory's, so the call is queued
+    /// for `flush_pending_team_member_moves`.
+    fn activate_object_team(&mut self, owner: ObjectSlot) {
         let Some(team) = self.world.objects.get(owner).map(|o| o.team_id) else {
             return;
         };
-        if let Some(academy) = self.academy(team) {
-            academy.record_battle_plan_selected();
+        if team != TeamId::INVALID {
+            self.world.pending_team_activations.push(team);
         }
     }
-
-    pub(super) fn select_object(
-        &mut self,
-        owner: ObjectSlot,
-        create_new: Bool,
-        player_mask: UnsignedShort,
-    ) {
-        let Some((id, team)) = self.world.objects.get(owner).map(|o| (o.id, o.team_id)) else {
-            return;
-        };
-        let local = Bool::from(self.player_index(team) == self.world.local_player_index);
-        self.world
-            .selected_objects
-            .push((id, create_new, player_mask, local));
-        crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
-    }
-
-    pub(super) fn player_on_structure_construction_complete(
+    fn player_on_structure_construction_complete(
         &mut self,
         structure: ObjectSlot,
         is_rebuild: Bool,
@@ -942,8 +1087,7 @@ impl SimContext {
         }
         self.structure_superweapon_detected(structure);
     }
-
-    pub(super) fn add_floating_money_text(
+    fn add_floating_money_text(
         &mut self,
         owner: ObjectSlot,
         pos: &Coord3D,

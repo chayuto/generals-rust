@@ -16,8 +16,8 @@ use zh_common::math::Coord3D;
 use zh_common::types::ObjectId;
 use zh_logic::arena::ThingTemplateId;
 use zh_logic::gamelogic::game_logic::ReplayGameRules;
-use zh_logic::sim::SimApi;
 use zh_render::Renderer;
+use zh_logic::sim::prelude::*;
 
 const REPLAY: &str = "macos_2p_vanilla_map.rep";
 const DT: f32 = 1.0 / 30.0;

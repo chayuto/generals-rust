@@ -17,7 +17,7 @@ use zh_logic::object::weapon::WeaponTemplate;
 use zh_logic::rules::combat_types::DamageType;
 use zh_logic::rules::model_state::ModelConditionFlagType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
-use zh_logic::sim::{SimApi, SimContext, SimView};
+use zh_logic::sim::{prelude::*, SimContext};
 
 const WP51_HELPER_JSON: &str = include_str!("../../../docs/golden_vectors/WP51_Helper.json");
 

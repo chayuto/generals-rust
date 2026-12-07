@@ -40,7 +40,7 @@ use zh_logic::object::thing::ThingTerrainAccess;
 use zh_logic::pathfinder::pathfind_constants::PathfindLayerEnum;
 use zh_logic::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
 use zh_logic::rules::science::{ScienceType, SCIENCE_INVALID};
-use zh_logic::sim::{FlatTerrain, RulesRegistry, SimApi, SimContext, SimView, SimWorld};
+use zh_logic::sim::{prelude::*, FlatTerrain, RulesRegistry, SimApi, SimContext, SimWorld};
 
 const NEUTRAL: TeamId = TeamId(1);
 const TEAM_A: TeamId = TeamId(2);
