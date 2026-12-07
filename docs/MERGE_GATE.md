@@ -63,6 +63,9 @@ These catch most gate failures in minutes instead of hours:
   elsewhere: they hold the lock and stall the gate.
 - **Don't kill processes by name.** A `pkill` by name kills the gate's test binaries. A
   row that says `not run` means the run died. It is not a port difference: rerun it.
+- **Memory.** Since the `zh_logic` suites are grouped into eight large test binaries, the
+  gate's first build of them peaks higher: one took the Mac to 14% free. If other work is
+  running, lower `CARGO_BUILD_JOBS` in the gate script.
 - **Don't trim its build folder.** The disk cleanup (`.claude/skills/disk-hygiene/`)
   never trims a build folder while cargo or the gate runs.
 
@@ -100,7 +103,8 @@ sys.exit(1 if earlier or len(new) < len(base) else 0)
 
 ## The last run
 
-The gate on 2026-12-07 ran the observation sink and the debug slot checks (`ba29d999`).
+The gate on 2026-12-07 ran the grouped `zh_logic` test binaries (`c893d31b`); the run
+before it, the observation sink and the debug slot checks (`ba29d999`).
 Every run since the fixes that count every refused call (`2afbe770`, 2026-12-06) has had
 these results; that one was the first in which the recorded games and the save games fail
 on a hidden gap:

@@ -428,6 +428,23 @@ Pushed on 2026-12-07 in `eba981d3` and `ba29d999`, after a full gate run:
   `ObjectRecord::container`, `container_of` or `team_member_list` asserts that the slot was
   not reused. Release builds compile the checks away. They found no stale read. Not
   covered: slots held in module payloads, and the save path's read of `contained_by`.
+  The first version checked every team member on every read; on a growing team that made
+  one debug suite run for over 10 minutes, and CI's Linux job timed out. Since `79b01262`
+  the members of every team are checked once per despawn (`ObjectArena::despawn_count`),
+  since a kept slot goes stale only through a despawn.
+
+Pushed on 2026-12-07 in `ce04b884` to `c893d31b`, after a full gate run:
+- **Finding 9.** 219 `zh_logic` suites sit in eight grouped test binaries
+  (`tests/<group>/main.rs`: `pathfind`, `ai`, `scripts`, `modules_wp5`, `modules_pkt`,
+  `updates`, `data`, `world`); seven files the scripts and gate run by name stay
+  top-level. Test binaries went from 227 to 16, the debug test build from 8.7 GB to 5.1 GB;
+  a clean build takes as long as before. `machine_lock` exists once, in
+  `tests/game_start_support/mod.rs`, and every whole-game suite honours
+  `ZH_GAMES_NO_LOCK`. A larger crate needs more memory to compile: the gate's first build
+  of the grouped binaries took the Mac down to 14% free.
+- **Finding 11** stays as the review recommends: the window-free UI files move to
+  `zh_client_core` when they are next changed. `CLIENT_ARCHITECTURE_PLAN.md` §5 says
+  where they live now.
 
 ## What each finding costs to fix (added 2026-12-06)
 
