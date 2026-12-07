@@ -416,6 +416,19 @@ Pushed on 2026-12-07 in `2fa40e65` to `fc5e72e8`, after a full gate run:
   the sub-traits, and `zh_ffi/build.rs` watches the whole `sim/` folder. Some doc comments
   still link to `SimApi::x`.
 
+Pushed on 2026-12-07 in `eba981d3` and `ba29d999`, after a full gate run:
+- **Finding 5, the rest.** 30 test-only logs left `SimWorld` for an observation sink
+  (`sim/observations.rs`). The logic reports a borrowed `Observation`, which the default
+  `NoopObservationSink` drops without allocating. Tests install the recording sink
+  (`SimContext::new().recording()`) and read `sim.observed()`. `spawned_ocls`, never
+  drained, moved too; `slaved_die_notifications`, never written, is gone. The five logs a
+  client reads stay on `SimWorld`.
+- **Finding 10.** In debug builds `ObjectRecord::contained_by` and `SimWorld::team_members`
+  keep the generation of the slot they hold, and every use through
+  `ObjectRecord::container`, `container_of` or `team_member_list` asserts that the slot was
+  not reused. Release builds compile the checks away. They found no stale read. Not
+  covered: slots held in module payloads, and the save path's read of `contained_by`.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time

@@ -111,9 +111,10 @@ Each item is a GitHub issue labelled `status:remaining`.
    decision. The simulation already builds and tests on all three platforms in CI.
 8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 9. **The 2026-12-06 architecture review's findings** (#110,
-   [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1 to 4
-   and 6 to 8 are fixed, with most of 5 and 12. Left: the test-only logs behind an
-   observation sink (rest of 5), and findings 9 to 11.
+   [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1 to 8
+   and 10 are fixed, with most of 12. Left: grouping the 226 `zh_logic` test binaries (9),
+   moving window-free UI code to `zh_client_core` as its files are next changed (11), and
+   the open parts of 12.
 
 ## Rules learned the hard way
 
