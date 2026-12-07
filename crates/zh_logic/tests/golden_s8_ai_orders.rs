@@ -18,7 +18,7 @@ use zh_common::math::{Coord3D, ICoord2D, Region3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, TeamId, UpdateSleepTime, TRUE};
 use zh_common::xfer::{Xfer, XferCrc, XferError, XferSave};
 use zh_logic::ai::seams::{shared, AiActionQuery, AiSeams, PathServices};
-use zh_logic::arena::{ModuleContext, ModuleSlot, ObjectSlot};
+use zh_logic::arena::{HeldGeneration, ModuleContext, ModuleSlot, ObjectSlot};
 use zh_logic::combat::locomotor::LocomotorTemplate;
 use zh_logic::combat::locomotor_set::LocomotorSetType;
 use zh_logic::gamelogic::global_data::BodyDamageType;
@@ -862,7 +862,10 @@ fn world_orders_reach_the_module() {
 
     // An exit order reaches the module too.
     sim.ai_idle(unit, source);
-    sim.object_mut(unit).expect("object").contained_by = Some(other);
+    let generation = HeldGeneration::of(&sim.world.objects, other);
+    let record = sim.object_mut(unit).expect("object");
+    record.contained_by = Some(other);
+    record.contained_by_generation = generation;
     sim.order_ai_exit(unit, other, source);
     assert_eq!(look(&mut sim), (s::EXIT, source, other_id));
     sim.object_mut(unit).expect("object").contained_by = None;

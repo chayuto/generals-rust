@@ -21,6 +21,153 @@ impl ObjectSlot {
     }
 }
 
+/// The generation of an [`ObjectSlot`] that a record keeps across frames (`contained_by`,
+/// a team's members, ...), stored beside the slot. [`ObjectArena::despawn`] frees a slot and
+/// the next spawn reuses it at once, so a slot kept after its object is gone names another
+/// object. In debug builds this holds the generation the slot had when it was stored, and
+/// [`HeldGeneration::assert_current`] panics on a use of the slot once that generation is
+/// gone. In release builds it is empty and both cost nothing, so a game is unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeldGeneration {
+    #[cfg(debug_assertions)]
+    generation: u32,
+}
+
+impl HeldGeneration {
+    /// The generation `slot` has now in `arena`; none (never current) for a dead slot.
+    #[inline]
+    pub fn of<T>(arena: &ObjectArena<T>, slot: ObjectSlot) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            Self {
+                generation: arena.generation(slot).unwrap_or(0),
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = (arena, slot);
+            Self {}
+        }
+    }
+
+    /// [`HeldGeneration::of`] for a slot that may be absent.
+    #[inline]
+    pub fn of_opt<T>(arena: &ObjectArena<T>, slot: Option<ObjectSlot>) -> Self {
+        slot.map_or_else(Self::default, |s| Self::of(arena, s))
+    }
+
+    /// Debug builds: panics unless `current()`, the generation `slot` has now
+    /// ([`ObjectArena::generation`]), is the one stored. `what` names the field. Release
+    /// builds do nothing and never call `current`.
+    #[inline]
+    #[track_caller]
+    pub fn assert_current(
+        self,
+        slot: ObjectSlot,
+        current: impl FnOnce() -> Option<u32>,
+        what: &str,
+    ) {
+        #[cfg(debug_assertions)]
+        {
+            let now = current();
+            assert!(
+                now == Some(self.generation),
+                "stale ObjectSlot {slot:?} in {what}: stored at generation {}, the slot is now at \
+                 {now:?} (generation 0: the writer did not store it with the slot)",
+                self.generation
+            );
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = (slot, current, what);
+        }
+    }
+}
+
+/// [`HeldGeneration`]s by key, for slots kept in a collection (a team's members). Empty in
+/// release builds, where storing, forgetting and checking cost nothing.
+#[derive(Debug, Clone)]
+pub struct HeldGenerations<K> {
+    #[cfg(debug_assertions)]
+    map: BTreeMap<K, u32>,
+    #[cfg(not(debug_assertions))]
+    _key: std::marker::PhantomData<K>,
+}
+
+impl<K> Default for HeldGenerations<K> {
+    fn default() -> Self {
+        Self {
+            #[cfg(debug_assertions)]
+            map: BTreeMap::new(),
+            #[cfg(not(debug_assertions))]
+            _key: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<K: Ord + Copy + std::fmt::Debug> HeldGenerations<K> {
+    /// Stores the generation `slot` has now under `key`.
+    #[inline]
+    pub fn store<T>(&mut self, key: K, arena: &ObjectArena<T>, slot: ObjectSlot) {
+        #[cfg(debug_assertions)]
+        {
+            self.map.insert(key, arena.generation(slot).unwrap_or(0));
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = (key, arena, slot);
+        }
+    }
+
+    /// Drops what `key` stored.
+    #[inline]
+    pub fn forget(&mut self, key: K) {
+        #[cfg(debug_assertions)]
+        {
+            self.map.remove(&key);
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = key;
+        }
+    }
+
+    /// Drops every key `drop` picks.
+    #[inline]
+    pub fn forget_where(&mut self, drop: impl Fn(&K) -> bool) {
+        #[cfg(debug_assertions)]
+        {
+            self.map.retain(|k, _| !drop(k));
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = drop;
+        }
+    }
+
+    /// Debug builds: panics unless `slot`, kept under `key`, still has the generation stored
+    /// for it. `what` names the field. A slot stored without [`HeldGenerations::store`] (a test
+    /// that fills the collection itself) must only be alive.
+    #[inline]
+    #[track_caller]
+    pub fn assert_current<T>(&self, key: K, arena: &ObjectArena<T>, slot: ObjectSlot, what: &str) {
+        #[cfg(debug_assertions)]
+        {
+            let stored = self.map.get(&key).copied();
+            let now = arena.generation(slot);
+            assert!(
+                now.is_some() && (stored.is_none() || now == stored),
+                "stale ObjectSlot {slot:?} in {what} {key:?}: stored at generation {stored:?}, \
+                 the slot is now at {now:?}"
+            );
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = (key, arena, slot, what);
+        }
+    }
+}
+
 /// Typed slot handle into [`ModuleArena`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct ModuleSlot(pub u32);

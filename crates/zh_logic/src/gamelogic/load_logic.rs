@@ -615,8 +615,10 @@ pub fn load_logic(
     // `Object::loadPostProcess`.
     for (slot, container) in contained {
         let container = sim.world.objects.slot_by_id(container);
+        let generation = crate::arena::HeldGeneration::of_opt(&sim.world.objects, container);
         if let Some(object) = sim.world.objects.get_mut(slot) {
             object.contained_by = container;
+            object.contained_by_generation = generation;
         }
     }
     restore_tunnel_contents(sim)?;
@@ -950,7 +952,7 @@ mod team_order_tests {
     }
 
     fn members(sim: &SimContext, team: TeamId) -> Vec<ObjectId> {
-        sim.world.team_members.get(&team).map_or_else(Vec::new, |list| {
+        sim.world.team_member_list(&team).map_or_else(Vec::new, |list| {
             list.iter().filter_map(|&s| sim.world.objects.id_of(s)).collect()
         })
     }

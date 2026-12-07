@@ -327,7 +327,7 @@ impl SimContext {
         self.player_prototypes(player_idx)
             .iter()
             .flatten()
-            .filter_map(|team| self.world.team_members.get(team))
+            .filter_map(|team| self.world.team_member_list(team))
             .flatten()
             .copied()
             .collect()
@@ -336,7 +336,7 @@ impl SimContext {
     /// The next member after `slot` in the list it is in now.
     pub(super) fn team_member_after(&self, slot: ObjectSlot) -> Option<ObjectSlot> {
         let team = self.world.objects.get(slot)?.team_id;
-        let members = self.world.team_members.get(&team)?;
+        let members = self.world.team_member_list(&team)?;
         let at = members.iter().position(|&s| s == slot)?;
         members.get(at + 1).copied()
     }
@@ -395,8 +395,7 @@ impl SimContext {
         self.move_team_prototype(team_id, new_player);
         let slots: Vec<ObjectSlot> = self
             .world
-            .team_members
-            .get(&team_id)
+            .team_member_list(&team_id)
             .cloned()
             .unwrap_or_default()
             .into_iter()
@@ -837,7 +836,7 @@ impl PlayerTeamView for SimContext {
             .map_or_else(String::new, |p| p.side.clone())
     }
     fn team_members_of(&self, team: TeamId) -> Vec<ObjectSlot> {
-        self.world.team_members.get(&team).cloned().unwrap_or_default()
+        self.world.team_member_list(&team).cloned().unwrap_or_default()
     }
     fn controlling_player_objects(&self, team_id: TeamId) -> Vec<ObjectSlot> {
         self.player_object_slots(self.player_index_for_team(team_id))

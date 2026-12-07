@@ -14,6 +14,7 @@
 //! Not modelled: `Object::setSafeOcclusionFrame` (client occlusion). The academy count of
 //! units that entered a tunnel network is kept (`tests/academy_records_sim.rs`).
 
+use crate::sim::container_of;
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::combat::damage::DamageInfo;
 use crate::modules::behavior::behavior_module::xfer_module_version;
@@ -182,7 +183,7 @@ pub fn tracker_on_tunnel_destroyed(sim: &mut dyn SimApi, key: TrackerKey, dead: 
         let Some(rider) = sim.find_object(id) else {
             continue;
         };
-        if sim.object(rider).and_then(|o| o.contained_by) != Some(dead) {
+        if container_of(sim, rider) != Some(dead) {
             continue;
         }
         // A tunnel leaves the list when it is deleted; a cave that is deleted without
@@ -545,7 +546,7 @@ impl ContainBehavior for TunnelContain {
         let inside = sim
             .find_object(id)
             .and_then(|slot| sim.object(slot))
-            .is_some_and(|o| o.contained_by == Some(ctx.owner_slot));
+            .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(ctx.owner_slot));
         Bool::from(inside || self.contained_view(sim, ctx).contains(&id))
     }
     fn hero_count_view(&self, sim: &dyn SimView, ctx: ModuleContext) -> UnsignedInt {

@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `ShroudView` / `ShroudApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::container_of;
 use super::{ObjectShroud, SimContext, PRIVATE_STATUS_OFF_MAP};
 use crate::arena::{FacetMask, ModuleSlot, ObjectSlot};
 use crate::combat::damage::{PlayerMaskType, PLAYERMASK_ALL};
@@ -62,7 +63,7 @@ impl SimContext {
                 o.partition_last_look.is_invalid(),
                 o.is_destroyed(),
                 o.is_effectively_dead() != FALSE,
-                o.contained_by,
+                o.container(|c| self.world.objects.generation(c)),
                 *o.thing.get_position(),
                 o.vision_spied_mask,
                 o.status.test(ObjectStatusType::UnderConstruction.as_i32()) != FALSE,
@@ -433,7 +434,7 @@ impl ShroudView for SimContext {
     fn object_is_logically_visible(&self, owner: ObjectSlot) -> Bool {
         // `getOuterObject`.
         let mut outer = owner;
-        while let Some(container) = self.world.objects.get(outer).and_then(|o| o.contained_by) {
+        while let Some(container) = container_of(self, outer) {
             outer = container;
         }
         if self.object_is_kind_of(outer, KindOfType::Disguiser) != FALSE {

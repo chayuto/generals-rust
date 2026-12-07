@@ -874,8 +874,7 @@ pub fn select_team_to_reinforce(cx: &mut BuildContext<'_>, player: PlayerIndex, 
     if let Some(first_slot) = cx
         .sim
         .world
-        .team_members
-        .get(&cur_team)
+        .team_member_list(&cur_team)
         .and_then(|m| m.first().copied())
     {
         if let Some(pos) = cx
@@ -1697,7 +1696,7 @@ pub fn check_ready_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
             }
         } else {
             all_idle = team_is_idle(cx.sim, team_id);
-            if let Some(members) = cx.sim.world.team_members.get(&team_id) {
+            if let Some(members) = cx.sim.world.team_member_list(&team_id) {
                 for &slot in members {
                     if cx
                         .sim
@@ -1924,7 +1923,7 @@ pub fn check_queued_teams(cx: &mut BuildContext<'_>, player: PlayerIndex) {
             continue;
         }
         let mut any_idle = false;
-        if let Some(members) = cx.sim.world.team_members.get(&team_id) {
+        if let Some(members) = cx.sim.world.team_member_list(&team_id) {
             for &slot in members {
                 if cx
                     .sim
@@ -2101,7 +2100,7 @@ fn notify_destroyed_teams(cx: &mut BuildContext<'_>, destroyed: &[TeamId]) {
 }
 
 fn team_has_any_objects(sim: &SimContext, team: TeamId) -> bool {
-    let Some(members) = sim.world.team_members.get(&team) else {
+    let Some(members) = sim.world.team_member_list(&team) else {
         return false;
     };
     members.iter().any(|&slot| {
@@ -2118,7 +2117,7 @@ fn team_has_any_objects(sim: &SimContext, team: TeamId) -> bool {
 }
 
 fn team_has_any_units(sim: &SimContext, team: TeamId) -> bool {
-    let Some(members) = sim.world.team_members.get(&team) else {
+    let Some(members) = sim.world.team_member_list(&team) else {
         return false;
     };
     members.iter().any(|&slot| {
@@ -2144,7 +2143,7 @@ fn collect_player_harvesters(cx: &BuildContext<'_>, player: PlayerIndex) -> Vec<
     let mut out = Vec::new();
     for &proto_id in protos {
         for team_id in teams.instance_ids(proto_id) {
-            if let Some(members) = cx.sim.world.team_members.get(&team_id) {
+            if let Some(members) = cx.sim.world.team_member_list(&team_id) {
                 for &slot in members {
                     if cx.sim.object_is_kind_of(slot, KindOfType::Harvester) != FALSE
                         && cx

@@ -14,7 +14,7 @@ use zh_common::types::{
 };
 use zh_common::xfer::{XferCrc, XferLoad, XferSave};
 
-use zh_logic::arena::{FacetMask, ModuleDataId, ModuleSlot, ObjectSlot};
+use zh_logic::arena::{FacetMask, HeldGeneration, ModuleDataId, ModuleSlot, ObjectSlot};
 use zh_logic::modules::module::{AiUpdateFacet, BehaviorModule};
 use zh_logic::rules::disabled_types::DisabledType;
 use zh_logic::rules::object_status_types::ObjectStatusType;
@@ -732,7 +732,10 @@ fn wp52_collide_sabotage_golden_vectors() {
         let t_fake = spawn(&mut api, "Col_TargetFake", team_c, col_loc);
         let t_net = spawn(&mut api, "Col_TargetInternet", team_c, col_loc);
         let t_hacker = spawn(&mut api, "Col_DummyItem", team_c, col_loc);
-        api.object_mut(t_hacker).unwrap().contained_by = Some(t_net);
+        let generation = HeldGeneration::of(&api.world.objects, t_net);
+        let hacker = api.object_mut(t_hacker).unwrap();
+        hacker.contained_by = Some(t_net);
+        hacker.contained_by_generation = generation;
         let fac_tmpl = match fac_kind_sel {
             0 => "Col_TargetBarracks",
             1 => "Col_TargetWarfactory",

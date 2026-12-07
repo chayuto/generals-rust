@@ -236,7 +236,7 @@ pub fn save_game(
         .iter()
         .any(|&id| teams.team(id).is_some_and(|t| !t.xfer_member_ids.is_empty()));
     for id in listed.into_iter().filter(|_| !pending) {
-        let members = sim.world.team_members.get(&id).map_or_else(Vec::new, |m| {
+        let members = sim.world.team_member_list(&id).map_or_else(Vec::new, |m| {
             m.iter()
                 .filter_map(|&slot| sim.world.objects.id_of(slot))
                 .collect()

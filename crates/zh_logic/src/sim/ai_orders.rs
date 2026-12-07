@@ -1825,7 +1825,7 @@ impl AiOrderApi for SimContext {
     fn ai_team_as_group_center(&mut self, owner: ObjectSlot) -> (Coord3D, Int) {
         let team = self.world.objects.get(owner).map(|o| o.team_id);
         let members: Vec<ObjectId> = team
-            .and_then(|team| self.world.team_members.get(&team))
+            .and_then(|team| self.world.team_member_list(&team))
             .into_iter()
             .flatten()
             .filter_map(|&slot| self.world.objects.get(slot).map(|o| o.id))

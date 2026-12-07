@@ -192,7 +192,7 @@ impl RiderChangeContain {
             // The arriving rider is not yet contained, and refuses the order.
             let held = sim
                 .object(rider)
-                .is_some_and(|o| o.contained_by == Some(owner));
+                .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(owner));
             sim.order_ai_exit_instantly(rider, owner, CommandSourceType::FromAi);
             if held {
                 exit_object_via_door(self, sim, ctx, rider);

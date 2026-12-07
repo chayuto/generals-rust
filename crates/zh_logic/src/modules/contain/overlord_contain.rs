@@ -368,7 +368,7 @@ impl ContainBehavior for OverlordContain {
         Bool::from(
             sim.find_object(id)
                 .and_then(|slot| sim.object(slot))
-                .is_some_and(|o| o.contained_by == Some(owner)),
+                .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(owner)),
         )
     }
     fn garrisonable_view(&self, sim: &dyn SimView, _ctx: ModuleContext) -> Bool {

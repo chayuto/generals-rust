@@ -836,8 +836,7 @@ pub fn guard_supply_center(
     let group = ai_group::create_group(sim);
     let members: Vec<ObjectId> = sim
         .world
-        .team_members
-        .get(&team)
+        .team_member_list(&team)
         .map(|slots| {
             slots
                 .iter()

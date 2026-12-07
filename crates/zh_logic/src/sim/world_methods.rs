@@ -33,6 +33,7 @@ impl SimWorld {
             team_players: BTreeMap::new(),
             team_overrides: BTreeMap::new(),
             team_members: BTreeMap::new(),
+            team_member_generations: Default::default(),
             team_waypoints: BTreeMap::new(),
             player_team_prototypes: BTreeMap::new(),
             transferred_object_names: Vec::new(),
@@ -243,6 +244,8 @@ impl SimWorld {
         let list = self.team_members.entry(team).or_default();
         list.retain(|&s| s != slot);
         list.insert(0, slot);
+        self.team_member_generations
+            .store((team, slot), &self.objects, slot);
     }
 
     /// Removes `slot` from `team`'s member list (`Team::removeFrom_TeamMemberList`).
@@ -250,5 +253,24 @@ impl SimWorld {
         if let Some(list) = self.team_members.get_mut(&team) {
             list.retain(|&s| s != slot);
         }
+        self.team_member_generations.forget((team, slot));
+    }
+
+    /// `team`'s member list. Debug builds check that each slot still names the object that
+    /// joined ([`crate::arena::HeldGenerations`]).
+    #[inline]
+    #[track_caller]
+    pub fn team_member_list(&self, team: &TeamId) -> Option<&Vec<ObjectSlot>> {
+        let list = self.team_members.get(team)?;
+        #[cfg(debug_assertions)]
+        for &slot in list {
+            self.team_member_generations.assert_current(
+                (*team, slot),
+                &self.objects,
+                slot,
+                "team_members",
+            );
+        }
+        Some(list)
     }
 }

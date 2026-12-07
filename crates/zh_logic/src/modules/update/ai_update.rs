@@ -18,6 +18,7 @@
 //! Turrets: [`turrets`]. Mood targets are in `ai_update/mood_target.rs`, the derived AI
 //! classes beside it (see [`DerivedAi`]), groups and command buttons in `ai/`.
 
+use crate::sim::container_of;
 use crate::modules::module::JetAiState;
 use crate::object::weapon_queries;
 use crate::object::weapon_set::WeaponSlotType;
@@ -2584,7 +2585,7 @@ fn private_exit(
     source: CommandSourceType,
     state: u32,
 ) {
-    let own = sim.object(ctx.owner_slot).and_then(|o| o.contained_by);
+    let own = container_of(sim, ctx.owner_slot);
     let target = container.or_else(|| sim.object(own?).map(|o| o.id));
     let Some(slot) = target.and_then(|id| sim.find_object(id)) else {
         return;

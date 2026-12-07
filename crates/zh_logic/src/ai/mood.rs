@@ -220,7 +220,7 @@ fn may_acquire(
         && status(ObjectStatusType::Stealthed)
         && can_auto_acquire_while_stealthed(sim, owner, unit) == FALSE
     {
-        return object.contained_by.is_some_and(|container| {
+        return object.container(|c| sim.object_generation(c)).is_some_and(|container| {
             sim.contain_is_passenger_allowed_to_fire(container, ObjectId::INVALID) != FALSE
         });
     }
@@ -321,7 +321,9 @@ pub fn mood_search(
     if range <= 0.0 {
         return None;
     }
-    let (team, container) = sim.object(owner).map(|o| (o.team_id, o.contained_by))?;
+    let (team, container) = sim
+        .object(owner)
+        .map(|o| (o.team_id, o.container(|c| sim.object_generation(c))))?;
     if let Some(container) = container.and_then(|c| sim.object(c)) {
         range += container.geometry.get_bounding_circle_radius();
     }

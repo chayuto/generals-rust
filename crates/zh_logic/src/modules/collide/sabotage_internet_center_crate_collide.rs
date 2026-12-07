@@ -131,7 +131,7 @@ impl CrateCollideImpl for SabotageInternetCenterCrateCollide {
             .into_iter()
             .filter(|&slot| {
                 sim.object(slot)
-                    .is_some_and(|o| o.contained_by == Some(other))
+                    .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(other))
             })
             .collect();
         for slot in contained {

@@ -59,7 +59,7 @@ pub fn squad_from_team(squad: &mut Squad, sim: &SimContext, team: TeamId, clear_
     if clear_first {
         squad.ids.clear();
     }
-    if let Some(members) = sim.world.team_members.get(&team) {
+    if let Some(members) = sim.world.team_member_list(&team) {
         squad.ids.extend(
             members
                 .iter()

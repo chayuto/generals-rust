@@ -338,7 +338,7 @@ impl ContainBehavior for CaveContain {
         let inside = sim
             .find_object(id)
             .and_then(|slot| sim.object(slot))
-            .is_some_and(|o| o.contained_by == Some(ctx.owner_slot));
+            .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(ctx.owner_slot));
         Bool::from(inside || tracker_contained(sim, self.tracker()).contains(&id))
     }
     fn is_valid_container(

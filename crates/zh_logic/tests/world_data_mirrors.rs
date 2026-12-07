@@ -46,7 +46,7 @@ const STATE: &str = "frame rng radar_feedback detached_team_members beacon_event
     hidden_beacons dispatch_stack refused_dispatches rank_level_limit team_sightings \
     objects_should_receive_difficulty_bonus ai_groups objects modules sleepy_updates \
     objects_to_destroy next_object_id counter_after_loaded_object team_members \
-    team_waypoints player_team_prototypes transferred_object_names damage_watch \
+    team_member_generations team_waypoints player_team_prototypes transferred_object_names damage_watch \
     triggered_fx_lists scorches triggered_damage_fx team_attack_priorities attack_priorities \
     script_topple_directions floating_money_texts auto_deposit_boost_upgrade \
     special_power_triggered_events stealth_granted player_inactive tunnel_trackers \

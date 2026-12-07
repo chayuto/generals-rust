@@ -38,7 +38,7 @@ impl SimContext {
         if status(ObjectStatusType::NoAttack) {
             return false;
         }
-        if let Some(container) = me.contained_by {
+        if let Some(container) = me.container(|c| self.world.objects.generation(c)) {
             if self.object_has_contain(container) != FALSE
                 && self.contain_is_passenger_allowed_to_fire(container, me.id) == FALSE
             {
@@ -843,7 +843,10 @@ impl CombatView for SimContext {
             return 0;
         };
         let mut flags = obj.weapon_bonus_condition;
-        if let Some(container) = obj.contained_by.and_then(|c| self.world.objects.get(c)) {
+        if let Some(container) = obj
+            .container(|c| self.world.objects.generation(c))
+            .and_then(|c| self.world.objects.get(c))
+        {
             if container.contain_passes_weapon_bonus != FALSE {
                 flags |= container.weapon_bonus_condition;
             }

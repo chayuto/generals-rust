@@ -167,7 +167,7 @@ impl UpdateFacet for StealthDetectorUpdate {
             return UpdateSleepTime::FOREVER;
         }
         let team = me.team_id;
-        if let Some(container) = me.contained_by {
+        if let Some(container) = me.container(|c| sim.object_generation(c)) {
             if sim.object_has_contain(container) != FALSE {
                 let allowed = if sim.contain_is_garrisonable(container) != FALSE {
                     self.data.can_detect_while_garrisoned

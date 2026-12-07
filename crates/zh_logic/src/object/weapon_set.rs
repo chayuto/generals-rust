@@ -576,7 +576,7 @@ pub fn able_to_attack_specific_object(
         return NotPossible;
     }
 
-    if let Some(container) = them.contained_by {
+    if let Some(container) = them.container(|c| sim.object_generation(c)) {
         if sim.contain_is_enclosing_container_for(container, victim) != FALSE {
             return NotPossible;
         }
@@ -626,7 +626,7 @@ pub fn able_to_use_weapon_against_target(
     };
 
     let mut within_attack_range = false;
-    let contained_by = me.contained_by;
+    let contained_by = me.container(|c| sim.object_generation(c));
     let mut has_a_weapon_in_range = false;
     let mut has_a_weapon = false;
     for _ in 0..WEAPONSLOT_COUNT - 1 {

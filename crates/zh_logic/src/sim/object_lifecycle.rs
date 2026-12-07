@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `LifecycleView` / `LifecycleApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::container_of;
 use super::Observation;
 use super::{
     weapon_set_model_condition, ObjectRecord, SimApi, SimContext, CONSTRUCTION_COMPLETE,
@@ -174,7 +175,7 @@ impl SimContext {
 
         self.world.enqueue_destroy(slot);
         // `Object::onDestroy`: say goodbye to whoever contains us, notify modules (`on_delete`), then unlook/unshroud.
-        if let Some(container) = self.world.objects.get(slot).and_then(|o| o.contained_by) {
+        if let Some(container) = container_of(self, slot) {
             match leave {
                 Some(leave) => leave(self),
                 None => self.contain_remove(container, slot, FALSE),

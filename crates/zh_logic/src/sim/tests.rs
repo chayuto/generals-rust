@@ -129,3 +129,55 @@ fn find_position_around_is_blocked_by_a_rider_still_in_the_partition() {
         );
     }
 }
+
+/// Debug builds panic on a kept slot whose object is gone and whose slot holds another object
+/// (`arena::HeldGeneration`); a release build pays nothing and does not check.
+#[cfg(debug_assertions)]
+mod stale_slots {
+    use super::*;
+
+    fn two_objects(sim: &mut SimContext) -> (ObjectSlot, ObjectSlot) {
+        let status = ObjectStatusMaskType::new();
+        let at = Coord3D::new(10.0, 10.0, 0.0);
+        let a =
+            sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), at, 0.0, status.clone());
+        let b = sim.spawn_object_with_status(ThingTemplateId(1), TeamId(1), at, 0.0, status);
+        (a, b)
+    }
+
+    /// Frees `slot` without the destroy path and puts a new object in it.
+    fn reuse(sim: &mut SimContext, slot: ObjectSlot) {
+        let _ = sim.world.objects.despawn(slot);
+        let (again, _) = two_objects(sim);
+        assert_eq!(again, slot, "the arena reuses the freed slot");
+    }
+
+    #[test]
+    fn a_current_container_passes() {
+        let mut sim = SimContext::new();
+        let (container, rider) = two_objects(&mut sim);
+        ContainApi::set_contained_by(&mut sim, rider, Some(container));
+        assert_eq!(container_of(&sim, rider), Some(container));
+    }
+
+    #[test]
+    #[should_panic(expected = "stale ObjectSlot")]
+    fn a_reused_container_slot_panics() {
+        let mut sim = SimContext::new();
+        let (container, rider) = two_objects(&mut sim);
+        ContainApi::set_contained_by(&mut sim, rider, Some(container));
+        reuse(&mut sim, container);
+        let _ = container_of(&sim, rider);
+    }
+
+    #[test]
+    #[should_panic(expected = "stale ObjectSlot")]
+    fn a_reused_team_member_slot_panics() {
+        let mut sim = SimContext::new();
+        let (member, _) = two_objects(&mut sim);
+        sim.world.team_member_prepend(TeamId(7), member);
+        assert_eq!(sim.world.team_member_list(&TeamId(7)), Some(&vec![member]));
+        reuse(&mut sim, member);
+        let _ = sim.world.team_member_list(&TeamId(7));
+    }
+}

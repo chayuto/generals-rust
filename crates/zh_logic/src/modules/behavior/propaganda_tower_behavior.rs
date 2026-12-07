@@ -7,6 +7,7 @@
 //! An `UpgradeRequired` that names no upgrade crashes the reference; here it counts as not
 //! owned.
 
+use crate::sim::container_of;
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::combat::damage::DamageInfo;
 use crate::gamelogic::global_data::WeaponBonusConditionType;
@@ -175,7 +176,10 @@ impl PropagandaTowerBehavior {
     fn do_scan(&mut self, sim: &mut dyn SimApi, owner: ObjectSlot) {
         let Some((team, container, center)) = sim
             .object(owner)
-            .map(|o| (o.team_id, o.contained_by, *o.thing.get_position()))
+            .map(|o| {
+                let container = o.container(|c| sim.object_generation(c));
+                (o.team_id, container, *o.thing.get_position())
+            })
         else {
             return;
         };
@@ -263,15 +267,14 @@ impl PropagandaTowerBehavior {
     fn is_shut_away(sim: &dyn SimView, owner: ObjectSlot) -> bool {
         #[cfg(feature = "retail-crc")]
         {
-            sim.object(owner)
-                .and_then(|o| o.contained_by)
+            container_of(sim, owner)
                 .and_then(|c| sim.object(c))
                 .is_some_and(|c| c.contained_by.is_some())
         }
         #[cfg(not(feature = "retail-crc"))]
         {
             let mut child = owner;
-            while let Some(container) = sim.object(child).and_then(|o| o.contained_by) {
+            while let Some(container) = container_of(sim, child) {
                 if sim.contain_is_enclosing_container_for(container, child) != FALSE {
                     return true;
                 }

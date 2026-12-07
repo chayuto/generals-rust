@@ -1190,8 +1190,7 @@ fn sync_members(sim: &SimContext, teams: &mut TeamFactory) {
             for team in teams.instance_ids(prototype) {
                 let members: Vec<ObjectId> =
                     sim.world
-                        .team_members
-                        .get(&team)
+                        .team_member_list(&team)
                         .map_or_else(Vec::new, |m| {
                             m.iter()
                                 .filter_map(|&s| sim.world.objects.id_of(s))

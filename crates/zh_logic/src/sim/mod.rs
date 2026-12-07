@@ -63,6 +63,7 @@ pub mod prelude {
     pub use super::veterancy_upgrades::{VeterancyApi, VeterancyView};
 }
 pub use prelude::*;
+pub use core_access::container_of;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -689,7 +690,11 @@ pub struct ObjectRecord {
     pub layer: PathfindLayerEnum,
     /// `m_destinationLayer`: the layer of the path goal.
     pub destination_layer: PathfindLayerEnum,
+    /// `Object::m_containedBy`. Read it with [`ObjectRecord::container`] or
+    /// [`container_of`], which check it in debug builds; write it with `set_contained_by`.
     pub contained_by: Option<ObjectSlot>,
+    /// The generation of `contained_by` when it was set (empty in release builds).
+    pub contained_by_generation: crate::arena::HeldGeneration,
     pub contained_by_frame: UnsignedInt,
     /// `Object::m_group`.
     pub ai_group: Option<crate::ai::ai_group::GroupId>,
@@ -1138,7 +1143,11 @@ pub struct SimWorld {
     pub team_players: BTreeMap<TeamId, Int>,
     /// The teams' relationship overrides.
     pub team_overrides: BTreeMap<TeamId, relations::TeamOverrides>,
+    /// Read it with [`SimWorld::team_member_list`], which checks the slots in debug builds;
+    /// change it with `team_member_prepend` / `team_member_remove`.
     pub team_members: BTreeMap<TeamId, Vec<ObjectSlot>>,
+    /// The generation of each slot in `team_members` when it joined (empty in release builds).
+    pub team_member_generations: crate::arena::HeldGenerations<(TeamId, ObjectSlot)>,
     /// `Team::m_currentWaypoint` of the teams on a waypoint path. The sim's
     /// copy: the one the `TeamFactory` saves does not follow it.
     pub team_waypoints: BTreeMap<TeamId, UnsignedInt>,

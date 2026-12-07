@@ -75,7 +75,7 @@ pub fn science_added_to_world(sim: &mut SimContext, index: Int, science: Science
         .collect();
     let modules: Vec<ModuleSlot> = listed
         .into_iter()
-        .filter_map(|team| sim.world.team_members.get(&team))
+        .filter_map(|team| sim.world.team_member_list(&team))
         .flatten()
         .filter_map(|&slot| sim.world.objects.get(slot))
         .flat_map(|object| &object.behaviors)

@@ -13,6 +13,7 @@
 //! off). What it does then reads freed memory; here the running state finds no
 //! machine, works on a blank one and the call ends.
 
+use crate::sim::container_of;
 use super::movement::{self, InternalMove};
 use crate::ai::ai_guard;
 use crate::ai::ai_tn_guard;
@@ -786,8 +787,7 @@ fn line_of_sight_matters(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
     {
         return true;
     }
-    sim.object(owner)
-        .and_then(|o| o.contained_by)
+    container_of(sim, owner)
         .is_some_and(|c| {
             is_kind(sim, c, KindOfType::Structure)
                 || !has_status(sim, c, ObjectStatusType::AirborneTarget)
@@ -1441,7 +1441,7 @@ fn aim_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, host: Host) -> StateRe
     let Some(weapon) = weapon else {
         return StateReturnType::Failure;
     };
-    let container = sim.object(owner).and_then(|o| o.contained_by);
+    let container = container_of(sim, owner);
     let enclosing =
         container.filter(|&c| sim.contain_is_enclosing_container_for(c, owner) != FALSE);
     let in_range = if let Some(container) = enclosing {

@@ -97,7 +97,7 @@ impl SimContext {
             position: *obj.thing.get_position(),
             layer: obj.layer,
             container: obj
-                .contained_by
+                .container(|c| objects.generation(c))
                 .and_then(|c| objects.id_of(c))
                 .unwrap_or(ObjectId::INVALID),
             slaver: slaver.unwrap_or(ObjectId::INVALID),
@@ -753,7 +753,10 @@ impl SimContext {
             id: obj.id,
             position: *obj.thing.get_position(),
             layer: obj.layer,
-            container: obj.contained_by.and_then(id_of).unwrap_or(ObjectId::INVALID),
+            container: obj
+                .container(|c| self.world.objects.generation(c))
+                .and_then(id_of)
+                .unwrap_or(ObjectId::INVALID),
             slaver: slaver.unwrap_or(ObjectId::INVALID),
             needs_line_of_sight: self.object_is_kind_of(slot, KindOfType::AttackNeedsLineOfSight)
                 != FALSE,

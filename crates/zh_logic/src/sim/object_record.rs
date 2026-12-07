@@ -65,6 +65,7 @@ impl ObjectRecord {
             layer: PathfindLayerEnum::Ground,
             destination_layer: PathfindLayerEnum::Invalid,
             contained_by: None,
+            contained_by_generation: crate::arena::HeldGeneration::default(),
             contained_by_frame: 0,
             ai_group: None,
             formation_id: crate::ai::ai_group::NO_FORMATION_ID,

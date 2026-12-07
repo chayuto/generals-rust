@@ -1424,6 +1424,7 @@ pub fn sync_team_to_sim_world(
 pub fn remove_team_from_sim_world(world: &mut SimWorld, team: TeamId) {
     world.team_players.remove(&team);
     world.team_members.remove(&team);
+    world.team_member_generations.forget_where(|&(t, _)| t == team);
     world.team_is_neutral.remove(&team);
     world.team_attitudes.remove(&team);
     world.team_attack_priorities.remove(&team);
@@ -1466,7 +1467,7 @@ pub fn flush_pending_team_member_moves(sim: &mut SimContext, teams: &mut TeamFac
 
 /// `Team::isIdle` (`Team.cpp:1761-1779`). Non-AI and effectively dead members count as idle.
 pub fn team_is_idle(sim: &SimContext, team: TeamId) -> bool {
-    let Some(members) = sim.world.team_members.get(&team) else {
+    let Some(members) = sim.world.team_member_list(&team) else {
         return true;
     };
     for &slot in members {
@@ -1485,7 +1486,7 @@ pub fn team_is_idle(sim: &SimContext, team: TeamId) -> bool {
 
 /// `Team::getEstimateTeamPosition` (`Team.cpp:2237-2251`).
 pub fn estimate_team_position(sim: &SimContext, team: TeamId) -> Option<Coord3D> {
-    let &first = sim.world.team_members.get(&team)?.first()?;
+    let &first = sim.world.team_member_list(&team)?.first()?;
     sim.world
         .objects
         .get(first)
@@ -1501,7 +1502,7 @@ pub fn count_objects_by_thing_template(
     ignore_under_construction: bool,
 ) -> Vec<Int> {
     let mut counts = vec![0; templates.len()];
-    let Some(members) = sim.world.team_members.get(&team) else {
+    let Some(members) = sim.world.team_member_list(&team) else {
         return counts;
     };
     for &slot in members {
@@ -1555,8 +1556,7 @@ pub fn transfer_units_to(
     loop {
         let first = sim
             .world
-            .team_members
-            .get(&from_team)
+            .team_member_list(&from_team)
             .and_then(|m| m.first().copied());
         let Some(slot) = first else {
             break;

@@ -543,7 +543,7 @@ fn finish_objects(
         }
     }
     for id in team_ids(parts.teams) {
-        let members = sim.world.team_members.get(&id).map_or_else(Vec::new, |m| {
+        let members = sim.world.team_member_list(&id).map_or_else(Vec::new, |m| {
             m.iter()
                 .filter_map(|&s| sim.world.objects.id_of(s))
                 .collect()

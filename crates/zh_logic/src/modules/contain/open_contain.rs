@@ -1,6 +1,7 @@
 //! `PKT-282`: `OpenContainModuleData`, `OpenContainCore`, and `OpenContain`
 //! (`OpenContain.h`, `OpenContain.cpp`).
 
+use crate::sim::container_of;
 use crate::modules::update::chinook_ai_update;
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ObjectSlot};
 use crate::combat::damage::DamageInfo;
@@ -486,7 +487,7 @@ impl OpenContainCore {
         if self.passenger_allowed_to_fire == FALSE {
             return FALSE;
         }
-        if let Some(parent_slot) = sim.object(ctx.owner_slot).and_then(|o| o.contained_by) {
+        if let Some(parent_slot) = container_of(sim, ctx.owner_slot) {
             if let Some(parent) = sim.object(parent_slot) {
                 return parent.passengers_allowed_to_fire;
             }
@@ -719,7 +720,7 @@ pub trait ContainBehavior: Any + Send {
         Bool::from(
             sim.find_object(id)
                 .and_then(|slot| sim.object(slot))
-                .is_some_and(|o| o.contained_by == Some(ctx.owner_slot)),
+                .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(ctx.owner_slot)),
         )
     }
     fn is_rider_change(&self) -> Bool {
@@ -993,7 +994,7 @@ pub fn remove_from_contain<C: ContainBehavior + ?Sized>(
     let Some(rec) = sim.object(rider) else {
         return;
     };
-    if rec.contained_by != Some(ctx.owner_slot) {
+    if rec.container(|c| sim.object_generation(c)) != Some(ctx.owner_slot) {
         return;
     }
     let rider_id = rec.id;

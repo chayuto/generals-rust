@@ -9,6 +9,7 @@
 //! and disguise sounds, control bar and selection updates, indicator colours, and the
 //! radar remove/add around a disguise change.
 
+use crate::sim::container_of;
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot, ThingTemplateId};
 use crate::modules::behavior::behavior_module::{
     resolve_optional_asset_name, xfer_module_version, UpdateScheduleTracker,
@@ -411,7 +412,7 @@ impl StealthUpdate {
             }
         }
 
-        if let Some(container) = sim.object(owner).and_then(|o| o.contained_by) {
+        if let Some(container) = container_of(sim, owner) {
             if sim.object_has_contain(container) != FALSE
                 && sim.contain_is_garrisonable(container) == FALSE
             {
@@ -727,7 +728,7 @@ impl UpdateFacet for StealthUpdate {
         }
 
         if was_detected != detected {
-            if let Some(container) = sim.object(owner).and_then(|o| o.contained_by) {
+            if let Some(container) = container_of(sim, owner) {
                 if sim.contain_is_garrisonable(container) != FALSE {
                     sim.contain_recalc_apparent_controlling_player(container);
                 }

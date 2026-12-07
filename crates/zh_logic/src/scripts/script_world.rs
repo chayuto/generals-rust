@@ -539,8 +539,7 @@ impl<'a> LiveWorld<'a> {
     fn members(&self, team: TeamId) -> &[ObjectSlot] {
         self.sim
             .world
-            .team_members
-            .get(&team)
+            .team_member_list(&team)
             .map_or(&[], Vec::as_slice)
     }
 

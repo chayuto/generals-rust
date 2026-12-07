@@ -9,6 +9,7 @@
 //! Subclasses ([`crate::modules::contain::internet_hack_contain`], later Overlord / Helix
 //! containers) implement [`TransportBehavior`] and reuse the `transport_*` functions.
 
+use crate::sim::container_of;
 use crate::arena::{FacetMask, ModuleContext, ObjectSlot};
 use crate::modules::behavior::behavior_module::xfer_module_version;
 use crate::modules::contain::open_contain::{
@@ -528,7 +529,7 @@ pub fn transport_is_rider_free_to_exit(
 
     // A contained container may only unload through a special overlord-style outer one.
     #[cfg(not(feature = "retail-crc"))]
-    if let Some(outer) = sim.object(me).and_then(|o| o.contained_by) {
+    if let Some(outer) = container_of(sim, me) {
         if sim.contain_is_special_overlord_style(outer) == FALSE {
             return false;
         }
@@ -597,7 +598,7 @@ pub fn transport_passenger_allowed_to_fire(
         }
     }
     // We may be riding on an Overlord.
-    if let Some(outer) = sim.object(ctx.owner_slot).and_then(|o| o.contained_by) {
+    if let Some(outer) = container_of(sim, ctx.owner_slot) {
         if sim.contain_is_special_overlord_style(outer) != FALSE {
             return sim.contain_is_passenger_allowed_to_fire(outer, id);
         }

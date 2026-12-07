@@ -14,6 +14,7 @@
 //! Not ported: the bounce sound (`setBounceSound`, `doBounceSound`; client audio only)
 //! and the AI's side of `processCollision`.
 
+use crate::sim::container_of;
 use crate::object::weapon_fire;
 use crate::arena::{FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use crate::combat::damage::{DamageInfo, HUGE_DAMAGE_AMOUNT};
@@ -1107,7 +1108,7 @@ pub fn on_collide(
         return;
     };
     let obj_id = obj.id;
-    let contained_by = obj.contained_by;
+    let contained_by = obj.container(|c| sim.object_generation(c));
     let has_ai = obj.ai_slot.is_some();
     let team = obj.team_id;
     let Some(other) = other else {
@@ -1120,7 +1121,7 @@ pub fn on_collide(
         return;
     };
     let other_id = them.id;
-    if them.contained_by == Some(owner) || contained_by == Some(other) {
+    if them.container(|c| sim.object_generation(c)) == Some(owner) || contained_by == Some(other) {
         return;
     }
     if has_status(sim, owner, ObjectStatusType::Parachuting)
@@ -1296,7 +1297,7 @@ fn bounce_parachute_out(
     dist: Real,
 ) {
     let mut to_bounce = owner;
-    while let Some(container) = sim.object(to_bounce).and_then(|o| o.contained_by) {
+    while let Some(container) = container_of(sim, to_bounce) {
         to_bounce = container;
     }
     let bounce_out = us_radius * 0.1;

@@ -51,8 +51,7 @@ fn is_kind(sim: &SimContext, slot: ObjectSlot, kind: KindOfType) -> bool {
 
 fn members(sim: &SimContext, team: TeamId) -> &[ObjectSlot] {
     sim.world
-        .team_members
-        .get(&team)
+        .team_member_list(&team)
         .map_or(&[], Vec::as_slice)
 }
 

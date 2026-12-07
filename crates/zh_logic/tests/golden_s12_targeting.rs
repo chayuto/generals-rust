@@ -16,7 +16,7 @@ use zh_common::types::{
 use zh_common::xfer::{Xfer, XferError};
 use zh_logic::ai::ai::*;
 use zh_logic::ai::mood::*;
-use zh_logic::arena::{FacetMask, ModuleContext, ModuleDataId, ObjectSlot};
+use zh_logic::arena::{FacetMask, HeldGeneration, ModuleContext, ModuleDataId, ObjectSlot};
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::modules::module::{
     AttitudeType, BodyFacet, ContainFacet, StealthFacet, StealthParams,
@@ -419,6 +419,7 @@ fn build(sim: &mut SimContext, crowd: &J, names: &[&str]) -> Vec<ObjectSlot> {
 
     for (i, r) in records.iter().enumerate() {
         let container = usize::try_from(r[8]).ok().map(|c| objects[c]);
+        let generation = HeldGeneration::of_opt(&sim.world.objects, container);
         let record = sim.world.objects.get_mut(objects[i]).expect("object");
         for (bit, status) in STATUS.iter().enumerate() {
             if r[5] & (1 << bit) != 0 {
@@ -433,6 +434,7 @@ fn build(sim: &mut SimContext, crowd: &J, names: &[&str]) -> Vec<ObjectSlot> {
             record.private_status |= PRIVATE_STATUS_OFF_MAP;
         }
         record.contained_by = container;
+        record.contained_by_generation = generation;
         assert_eq!(record.vision_range.to_bits(), r[11] as u32, "vision range");
         if r[9] == 0 {
             sim.set_in_partition(objects[i], FALSE);

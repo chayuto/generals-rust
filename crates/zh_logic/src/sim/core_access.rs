@@ -32,6 +32,9 @@ pub trait CoreView {
     fn thing_template_exists(&self, name: &str) -> Bool;
     /// The AI seams, for [`crate::ai::seams::ai_seams`].
     fn shared_ai_seams(&self) -> SharedAiSeams;
+    /// The generation of a live slot, for the debug checks of kept slots
+    /// ([`crate::arena::HeldGeneration`]).
+    fn object_generation(&self, slot: ObjectSlot) -> Option<u32>;
 }
 
 /// The `SimApi` calls about the frame, the rules, the object arena, the terrain and the random streams.
@@ -93,6 +96,33 @@ impl CoreView for SimContext {
     fn shared_ai_seams(&self) -> SharedAiSeams {
         self.ai_seams.clone()
     }
+    fn object_generation(&self, slot: ObjectSlot) -> Option<u32> {
+        self.world.objects.generation(slot)
+    }
+}
+
+impl ObjectRecord {
+    /// `Object::getContainedBy`: `contained_by`, which debug builds check against
+    /// `generation`, the generation a slot has now ([`CoreView::object_generation`]).
+    #[inline]
+    #[track_caller]
+    pub fn container(
+        &self,
+        generation: impl FnOnce(ObjectSlot) -> Option<u32>,
+    ) -> Option<ObjectSlot> {
+        let container = self.contained_by?;
+        self.contained_by_generation
+            .assert_current(container, || generation(container), "contained_by");
+        Some(container)
+    }
+}
+
+/// `Object::getContainedBy` of `slot`'s object, checked in debug builds
+/// ([`ObjectRecord::container`]).
+#[inline]
+#[track_caller]
+pub fn container_of<S: CoreView + ?Sized>(sim: &S, slot: ObjectSlot) -> Option<ObjectSlot> {
+    sim.object(slot)?.container(|c| sim.object_generation(c))
 }
 
 impl CoreApi for SimContext {

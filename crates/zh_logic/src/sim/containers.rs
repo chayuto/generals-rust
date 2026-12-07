@@ -4,8 +4,8 @@
 
 use super::{SimApi, SimContext, TunnelTrackerState};
 use crate::arena::{
-    DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot, TakeError,
-    ThingTemplateId,
+    DeferredSelfOp, FacetMask, HeldGeneration, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot,
+    TakeError, ThingTemplateId,
 };
 use crate::combat::damage::DamageInfo;
 use crate::modules::contain::helix_contain::HelixContainModuleData;
@@ -629,8 +629,10 @@ impl ContainApi for SimContext {
         container: Option<ObjectSlot>,
     ) {
         let frame = self.world.frame;
+        let generation = HeldGeneration::of_opt(&self.world.objects, container);
         if let Some(obj) = self.world.objects.get_mut(passenger) {
             obj.contained_by = container;
+            obj.contained_by_generation = generation;
             obj.contained_by_frame = if container.is_some() { frame } else { 0 };
         }
     }

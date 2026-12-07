@@ -771,7 +771,7 @@ pub fn on_collide(
     }
     if sim
         .object(other)
-        .is_some_and(|o| o.contained_by == Some(car))
+        .is_some_and(|o| o.container(|c| sim.object_generation(c)) == Some(car))
     {
         return;
     }

@@ -9,6 +9,7 @@
 //! playable. Not held by the vectors: a drop to or from a bridge, and
 //! stealthed enemies inside.
 
+use crate::sim::container_of;
 use crate::arena::{ModuleContext, ObjectSlot};
 use crate::combat::damage::DamageInfo;
 use crate::modules::contain::open_contain::kill_object;
@@ -165,7 +166,7 @@ pub fn kill_enemies_in_container(sim: &mut dyn SimApi, killer: ObjectSlot, bldg:
         let Some(enemy) = enemy else {
             break;
         };
-        let holder = sim.object(enemy).and_then(|o| o.contained_by);
+        let holder = container_of(sim, enemy);
         if let Some(holder) = holder {
             sim.contain_remove(holder, enemy, FALSE);
         }

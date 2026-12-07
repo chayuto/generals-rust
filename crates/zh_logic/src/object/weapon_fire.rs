@@ -11,6 +11,7 @@
 //!
 //! Golden test: `crates/zh_logic/tests/golden_wp55_fire.rs`.
 
+use crate::sim::container_of;
 use zh_common::math::{real_to_int_floor, Coord3D, Matrix3D};
 use zh_common::types::{Bool, Int, ObjectId, Real, Relationship, UnsignedInt, FALSE, TRUE};
 
@@ -401,7 +402,7 @@ pub fn launch_transform(
 ) -> Matrix3D {
     let Some((container, launcher_mtx)) = sim
         .object(launcher)
-        .map(|o| (o.contained_by, *o.thing.get_transform_matrix()))
+        .map(|o| (o.container(|c| sim.object_generation(c)), *o.thing.get_transform_matrix()))
     else {
         return Matrix3D::identity();
     };
@@ -486,7 +487,7 @@ pub fn should_projectile_collide_with(
         return true;
     }
     if let Some(l) = launcher {
-        if l == other || sim.object(l).and_then(|o| o.contained_by) == Some(other) {
+        if l == other || container_of(sim, l) == Some(other) {
             return false;
         }
     }

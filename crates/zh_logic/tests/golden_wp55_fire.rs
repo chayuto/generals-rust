@@ -6,7 +6,7 @@ use zh_common::ini::{IniLoadType, IniReader};
 use zh_common::math::{Coord2D, Coord3D, Matrix3D};
 use zh_common::types::{Bool, Real, TeamId, FALSE, TRUE};
 use zh_common::xfer::{Snapshot, XferCrc, XferSave};
-use zh_logic::arena::{ModuleSlot, ObjectSlot};
+use zh_logic::arena::{HeldGeneration, ModuleSlot, ObjectSlot};
 use zh_logic::combat::damage::DamageInfo;
 use zh_logic::modules::contain::open_contain::kill_object;
 use zh_logic::object::thing::ThingTerrainAccess;
@@ -445,8 +445,10 @@ fn apply(sim: &mut SimContext, s: &mut Shooter, op: &[u32], frame: &mut u32) -> 
         8 => sim.world.objects.get_mut(owner).expect("owner").weapon_bonus_condition = a,
         9 => {
             let container = s.container;
-            sim.world.objects.get_mut(owner).expect("owner").contained_by =
-                (a != 0).then_some(container);
+            let generation = HeldGeneration::of(&sim.world.objects, container);
+            let record = sim.world.objects.get_mut(owner).expect("owner");
+            record.contained_by = (a != 0).then_some(container);
+            record.contained_by_generation = generation;
             sim.world
                 .objects
                 .get_mut(container)

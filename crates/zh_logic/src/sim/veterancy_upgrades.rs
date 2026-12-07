@@ -35,7 +35,7 @@ impl SimContext {
             .flatten()
             .collect();
         for team in teams {
-            let members = self.world.team_members.get(&team);
+            let members = self.world.team_member_list(&team);
             let mut next = members.and_then(|m| m.first().copied());
             while let Some(slot) = next {
                 self.update_upgrade_modules(slot);
