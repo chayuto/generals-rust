@@ -27,10 +27,24 @@ def create_fake_repo(root: Path) -> None:
         "pub struct ObjectRecord {\n"
         "    pub id: ObjectId,\n"
         "}\n\n"
-        "pub trait SimView {\n"
+        "pub trait SimView:\n"
+        "    CoreView\n"
+        "{\n"
+        "}\n\n"
+        "pub trait SimApi:\n"
+        "    SimView\n"
+        "    + CoreApi\n"
+        "{\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (root / "crates/zh_logic/src/sim/core_access.rs").write_text(
+        "/// The frame.\n"
+        "pub trait CoreView {\n"
+        "    /// SUB_TRAIT_DOC_NOISE\n"
         "    fn frame(&self) -> UnsignedInt;\n"
         "}\n\n"
-        "pub trait SimApi: SimView {\n"
+        "pub trait CoreApi {\n"
         "    fn destroy_object(&mut self, slot: ObjectSlot);\n"
         "}\n\n"
         "impl SimContext {\n"
@@ -110,7 +124,11 @@ class TestPackWave(unittest.TestCase):
             text = out_path.read_text(encoding="utf-8")
             self.assertIn("pub struct ObjectRecord", text)
             self.assertIn("pub trait SimView", text)
-            self.assertIn("pub trait SimApi: SimView", text)
+            self.assertIn("pub trait SimApi", text)
+            # The unions are quoted with the sub-traits they list, without doc comments.
+            self.assertIn("pub trait CoreView {\n    fn frame(&self) -> UnsignedInt;", text)
+            self.assertIn("fn destroy_object(&mut self, slot: ObjectSlot);", text)
+            self.assertNotIn("SUB_TRAIT_DOC_NOISE", text)
             self.assertIn("pub trait DieFacet", text)
             self.assertIn('name: "DestroyDie"', text)
             self.assertIn("class DestroyDie : public DieModule {};", text)

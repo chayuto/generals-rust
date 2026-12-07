@@ -114,6 +114,33 @@ def strip_doc_lines(block: str) -> str:
     return "\n".join(line for line in block.split("\n") if not line.lstrip().startswith("///"))
 
 
+def spine_trait_signatures(sim_dir: Path) -> Tuple[str, str]:
+    """`SimView` and `SimApi` without doc comments. Each is a union whose methods live in
+    per-topic sub-traits (`CombatView`, `ContainApi`, ...) declared in the files of
+    `sim_dir`; the union is quoted with every sub-trait it lists."""
+    files = {p.name: p.read_text(encoding="utf-8") for p in sorted(sim_dir.glob("*.rs"))}
+    unions = files.get("mod.rs", "")
+    quoted: List[str] = []
+    for union in ("SimView", "SimApi"):
+        m = re.search(rf"^pub trait {union}:([^{{]*)\{{", unions, re.MULTILINE)
+        if not m:
+            # One trait that holds every method.
+            marker = "pub trait SimView {" if union == "SimView" else "pub trait SimApi: SimView {"
+            quoted.append(strip_doc_lines(extract_braced_item(unions, marker)))
+            continue
+        parts = [strip_doc_lines(extract_braced_item(unions, f"pub trait {union}:"))]
+        for bound in (b.strip() for b in m.group(1).split("+")):
+            if not bound or bound in ("SimView", "SimApi"):
+                continue
+            for text in files.values():
+                block = extract_braced_item(text, f"pub trait {bound} {{")
+                if block:
+                    parts.append(strip_doc_lines(block))
+                    break
+        quoted.append("\n\n".join(parts))
+    return quoted[0], quoted[1]
+
+
 def extract_oracle_world_signatures(oracle_path: Path) -> str:
     """Extracts public fields and method signatures of `oracle_wp51::World`."""
     if not oracle_path.is_file():
@@ -231,8 +258,7 @@ def build_wave_bundle(
     obj_record = extract_braced_item(sim_text, "pub struct ObjectRecord {")
     # The two spine traits grow with every port; a worker needs their signatures, not
     # their doc comments, so those are dropped from the quote.
-    sim_view = strip_doc_lines(extract_braced_item(sim_text, "pub trait SimView {"))
-    sim_api = strip_doc_lines(extract_braced_item(sim_text, "pub trait SimApi: SimView {"))
+    sim_view, sim_api = spine_trait_signatures(repo_root / "crates/zh_logic/src/sim")
     snap_header = extract_braced_item(mod_text, "impl ModuleSnapshotHeader {")
     beh_trait = extract_braced_item(mod_text, "pub trait BehaviorModule: Send {")
 
@@ -275,7 +301,7 @@ def build_wave_bundle(
         "- Arithmetic & Lint (`scripts/lint_determinism.py`): NO `.round`/`.floor`/`.ceil`/`.trunc`/`.exp`/`.log`/`.sin`/`.cos`/`.sqrt` (even in names/comments without `DET` safety), NO `mul_add`, NO `usize` in `Xfer`, NO pointer-address ordering.",
         "- Governance: zero assistant/model names or attribution anywhere; never run `./scripts/bootstrap_repo.sh` or `git commit`; if using `lldb`, always pass `-k \"bt 15\" -k \"quit\" -o \"quit\"`.",
         "",
-        "## 2. Spine Trait Signatures (`crates/zh_logic/src/sim/mod.rs` & `module.rs`)",
+        "## 2. Spine Trait Signatures (`crates/zh_logic/src/sim/` & `module.rs`)",
         "### `ObjectRecord`",
         "```rust\n" + obj_record + "\n```",
         "### `SimView` & `SimApi`",
