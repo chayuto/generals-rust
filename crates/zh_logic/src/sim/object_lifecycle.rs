@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `LifecycleView` / `LifecycleApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{
     weapon_set_model_condition, ObjectRecord, SimApi, SimContext, CONSTRUCTION_COMPLETE,
     TRANSFORM_THRESHOLD,
@@ -839,7 +840,7 @@ impl LifecycleApi for SimContext {
             return;
         }
         if let Some(victim_id) = self.world.objects.id_of(victim) {
-            self.world.kills_scored.push((killer, victim_id));
+            self.observe(Observation::KillScored(killer, victim_id));
         }
         if let Some(killer_slot) = self.world.objects.slot_by_id(killer) {
             self.score_the_kill(killer_slot, victim);
@@ -1090,9 +1091,7 @@ impl LifecycleApi for SimContext {
             .id_of(victim)
             .unwrap_or(ObjectId::INVALID);
         let killer_id = killer.and_then(|s| self.world.objects.id_of(s));
-        self.world
-            .crate_spawns
-            .push((crate_tmpl_name.to_owned(), victim_id, killer_id));
+        self.observe(Observation::CrateSpawn(crate_tmpl_name, victim_id, killer_id));
     }
     fn replace_object(
         &mut self,
@@ -1134,7 +1133,7 @@ impl LifecycleApi for SimContext {
         self.set_weapon_set_flag(target, WeaponSetType::Carbomb, TRUE);
         self.set_status(target, ObjectStatusType::IsCarbomb);
         self.defect_object(target, new_team, 0, FALSE);
-        self.world.car_bombed_objects.push((target_id, owner_id));
+        self.observe(Observation::CarBombed(target_id, owner_id));
     }
     fn hijack_vehicle(&mut self, target: ObjectSlot, hijacker: ObjectSlot) {
         let Some((new_team, hijacker_id)) =
@@ -1155,7 +1154,7 @@ impl LifecycleApi for SimContext {
         let new_team = self.player_default_team(new_team);
         self.set_object_team(target, new_team);
         self.set_status(target, ObjectStatusType::Hijacked);
-        self.world.hijacked_objects.push((target_id, hijacker_id));
+        self.observe(Observation::Hijacked(target_id, hijacker_id));
     }
     fn notify_rebuild_hole_exposed(
         &mut self,
@@ -1173,9 +1172,7 @@ impl LifecycleApi for SimContext {
             .objects
             .id_of(hole_obj)
             .unwrap_or(ObjectId::INVALID);
-        self.world
-            .rebuild_hole_events
-            .push((dead_id, hole_id, hole_max_health));
+        self.observe(Observation::RebuildHole(dead_id, hole_id, hole_max_health));
         if let Some(dead_tmpl) = self
             .world
             .objects
@@ -1396,7 +1393,7 @@ impl LifecycleApi for SimContext {
         let key = self.rules.name_keys.name_to_key("BoneFXUpdate");
         let has_module = self.has_module_by_name_key(owner, key);
         if let (true, Some(id)) = (has_module, self.world.objects.id_of(owner)) {
-            self.world.bone_fx_stops.push(id);
+            self.observe(Observation::BoneFxStop(id));
         }
         let slots: Vec<ModuleSlot> = self
             .world

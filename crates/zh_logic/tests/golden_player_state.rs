@@ -112,9 +112,10 @@ fn lists_are_implicit(line: &str) -> bool {
 }
 
 fn new_sim(fixture: &Fixture, line: &str) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = fixture.rules();
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -186,7 +187,7 @@ impl Trial<'_> {
 
     fn markers(&mut self) -> String {
         let mut out = String::new();
-        for (ocl, creator, _, _) in std::mem::take(&mut self.sim.world.spawned_ocls) {
+        for (ocl, creator, _, _) in std::mem::take(&mut self.sim.observed_mut().spawned_ocls) {
             let number = ocl.strip_prefix("OCL_G").expect("ocl name");
             let _ = write!(out, "{number}:{},", self.index_of[&creator]);
         }

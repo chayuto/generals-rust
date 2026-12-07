@@ -214,7 +214,7 @@ fn build_sim(ini_text: &str) -> SimContext {
         "fixture INI failures: {:?}",
         loader.report.failures
     );
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = loader.rules;
     sim.terrain = Box::new(OclTerrain);
     sim.world.map_extent_hi = Coord3D::new(1000.0, 1000.0, 100.0);
@@ -371,7 +371,7 @@ fn snap_obj(sim: &mut SimContext, slot_opt: Option<ObjectSlot>) -> ObjSnap {
         }
     }
     if let Some(dp) = sim
-        .world
+        .observed()
         .delivered_payloads
         .iter()
         .find(|r| r.transport_id.0 as u32 == s.id)
@@ -756,7 +756,7 @@ fn golden_ocl_runtime_matches_cpp_oracle() {
         ci += 1;
 
         // 18: deliver_payload_create_owner
-        let dp_before = sim.world.delivered_payloads.len();
+        let dp_before = sim.observed().delivered_payloads.len();
         let first_tr = sim.create_ocl(
             "OCL_DeliverPayload",
             OclCreateArgs::position_create_owner(
@@ -768,10 +768,10 @@ fn golden_ocl_runtime_matches_cpp_oracle() {
         );
         check_case(&mut sim, &cases[ci], seed_idx, first_tr, 0);
         ci += 1;
-        assert_eq!(sim.world.delivered_payloads.len(), dp_before + 3);
-        let dp0 = &sim.world.delivered_payloads[dp_before];
-        let dp1 = &sim.world.delivered_payloads[dp_before + 1];
-        let dp2 = &sim.world.delivered_payloads[dp_before + 2];
+        assert_eq!(sim.observed().delivered_payloads.len(), dp_before + 3);
+        let dp0 = &sim.observed().delivered_payloads[dp_before];
+        let dp1 = &sim.observed().delivered_payloads[dp_before + 1];
+        let dp2 = &sim.observed().delivered_payloads[dp_before + 2];
         assert_eq!(dp0.target_pos, Coord3D::new(500.0, 400.0, 12.5));
         assert_ne!(dp1.target_pos, dp0.target_pos);
         assert_ne!(dp2.target_pos, dp1.target_pos);
@@ -788,7 +788,7 @@ fn golden_ocl_runtime_matches_cpp_oracle() {
 
 #[test]
 fn backward_compat_spawned_ocls_without_loaded_list() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let tmpl = sim
         .rules
         .thing_factory
@@ -812,11 +812,11 @@ fn backward_compat_spawned_ocls_without_loaded_list() {
         ),
     );
     assert!(res.is_none());
-    assert_eq!(sim.world.spawned_ocls.len(), 1);
-    assert_eq!(sim.world.spawned_ocls[0].0, "OCL_Missing");
-    assert_eq!(sim.world.spawned_ocls[0].1, obj_id);
-    assert_eq!(sim.world.spawned_ocls[0].2, Coord3D::new(10.0, 20.0, 0.0));
-    assert_eq!(sim.world.spawned_ocls[0].3, Coord3D::new(30.0, 40.0, 0.0));
+    assert_eq!(sim.observed().spawned_ocls.len(), 1);
+    assert_eq!(sim.observed().spawned_ocls[0].0, "OCL_Missing");
+    assert_eq!(sim.observed().spawned_ocls[0].1, obj_id);
+    assert_eq!(sim.observed().spawned_ocls[0].2, Coord3D::new(10.0, 20.0, 0.0));
+    assert_eq!(sim.observed().spawned_ocls[0].3, Coord3D::new(30.0, 40.0, 0.0));
 }
 
 #[test]
@@ -889,7 +889,7 @@ fn unit_edge_cases_live_player_deliver_false_and_bad_land() {
         ),
     );
     assert!(ret.is_none());
-    assert!(!sim.world.delivered_payloads.is_empty());
+    assert!(!sim.observed().delivered_payloads.is_empty());
     // `start_at_max_speed` must NOT apply motive force when `create_owner == FALSE`.
     assert_eq!(
         physics_update::physics(&sim, tr).unwrap().accel,
@@ -1176,7 +1176,7 @@ End
             })
         );
     }
-    let dp_last = edge_sim.world.delivered_payloads.last().unwrap();
+    let dp_last = edge_sim.observed().delivered_payloads.last().unwrap();
     assert!((dp_last.target_pos.x - 250.0).abs() > 5.0);
     assert!((dp_last.target_pos.y - 120.0).abs() > 5.0);
     let tr1_id = dp_last.transport_id;

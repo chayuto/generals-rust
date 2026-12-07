@@ -856,6 +856,7 @@ fn numbers(text: &str) -> Vec<u32> {
 fn start(sim: &mut SimContext, variant: usize, frame: u32, cfg: &[u32]) -> Run {
     let c: Vec<usize> = cfg.iter().map(|&v| v as usize).collect();
     sim.world = world();
+    sim.record_observations();
     sim.world.frame = frame;
     sim.world.rng.init_random_with_seed(cfg[0]);
     script(|s| {
@@ -935,7 +936,7 @@ fn production_update_matches_reference() {
         .filter(|l| l.starts_with("{\"v\""))
         .collect();
     assert_eq!(lines.len(), 1000);
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let mut checked = 0;
     for (index, line) in lines.iter().enumerate() {
@@ -976,7 +977,7 @@ fn production_update_matches_reference() {
 // ---- without a reference ----------------------------------------------------------------
 
 fn scene(variant: usize) -> (SimContext, ObjectSlot) {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     // seed, tuning (none), no handicap or changes, computer player, money, no power
     let cfg = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10_000, 5];
@@ -1175,7 +1176,7 @@ fn a_new_unit_is_noted_for_the_script_engine() {
         p.update(s, c);
     });
     assert_eq!(sim.world.object_count_changed_frame, 101);
-    assert_eq!(sim.world.units_produced.len(), 1);
+    assert_eq!(sim.observed().units_produced.len(), 1);
 }
 
 #[test]

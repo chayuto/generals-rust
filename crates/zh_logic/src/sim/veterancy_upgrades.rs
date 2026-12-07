@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `VeterancyView` / `VeterancyApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{ObjectExpParent, SimContext};
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleSlot, ObjectSlot};
 use crate::gamelogic::global_data::WeaponBonusConditionType;
@@ -320,9 +321,7 @@ impl VeterancyApi for SimContext {
             if let Some(academy) = self.academy(team_id) {
                 academy.record_upgrade(classification, TRUE);
             }
-            self.world
-                .upgrades_recorded
-                .push((team_id, upgrade_name.to_owned()));
+            self.observe(Observation::UpgradeRecorded(team_id, upgrade_name));
         }
     }
     fn set_veterancy_level(

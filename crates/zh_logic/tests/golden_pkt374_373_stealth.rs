@@ -167,7 +167,7 @@ fn create_slot_stub(data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn Behav
 }
 
 fn rules_from(objects: &str) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let mut rules = RulesRegistry::new();
     rules.module_registry.register_module(
         &mut rules.name_keys,
@@ -189,6 +189,7 @@ fn rules_from(objects: &str) -> SimContext {
 
 fn reset_world(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -646,7 +647,7 @@ fn stealth_and_detector_match_reference() {
         assert_eq!(ops.len(), rows.len() * 3, "vector {index}");
         for (k, (op, expected)) in ops.chunks(3).zip(&rows).enumerate() {
             let (code, a, b) = (op[0], op[1], op[2]);
-            sim.world.ai_commands.clear();
+            sim.observed_mut().ai_commands.clear();
             WOKEN.with_borrow_mut(Vec::clear);
             sim.world.frame = frame;
             apply(&mut sim, &sc, &mut frame, code, a, b);
@@ -747,7 +748,7 @@ fn create_host_stub(_data: &dyn ModuleData, _ctx: ModuleContext) -> Box<dyn Beha
 }
 
 fn unit_sim(objects: &str) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let mut rules = RulesRegistry::new();
     rules.module_registry.register_module(
         &mut rules.name_keys,
@@ -942,7 +943,7 @@ Object Spy
   End
 End
 ";
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let mut rules = RulesRegistry::new();
     rules
         .load_thing_templates_from_ini(&mut IniReader::new(

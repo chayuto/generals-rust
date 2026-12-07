@@ -284,7 +284,7 @@ fn take_fx(sim: &mut SimContext) -> String {
 
 fn take_ocl(sim: &mut SimContext) -> String {
     joined(
-        sim.world
+        sim.observed_mut()
             .spawned_ocls
             .drain(..)
             .map(|(name, _, pos, _)| {
@@ -297,7 +297,7 @@ fn take_ocl(sim: &mut SimContext) -> String {
 
 fn take_fires(sim: &mut SimContext) -> String {
     joined(
-        sim.world
+        sim.observed_mut()
             .weapon_fires
             .drain(..)
             .map(|(_, name, _, pos)| {
@@ -716,7 +716,7 @@ fn fixture_text() -> String {
 }
 
 fn context() -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules(&fixture_text());
     sim.terrain = Box::new(SlopeTerrain);
     sim
@@ -737,6 +737,7 @@ fn topple_and_deposit_modules_match_reference() {
         // The cached upgrade template lives as long as the reference process.
         let cache = sim.world.auto_deposit_boost_upgrade.take();
         sim.world = new_world(v.num("frame"), v.num("seed"));
+        sim.record_observations();
         sim.world.auto_deposit_boost_upgrade = cache;
         let kind = v.num("kind");
         checked[kind as usize] += match kind {
@@ -781,6 +782,7 @@ fn variant_with(family: &str, needle: &str, without: &str) -> String {
 fn plain_world() -> SimContext {
     let mut sim = context();
     sim.world = new_world(100, 7);
+    sim.record_observations();
     sim
 }
 
@@ -817,16 +819,16 @@ fn a_collapsing_structure_is_deselected_and_stops_its_bone_fx() {
                 Coord3D::new(500.0, 500.0, 0.0),
                 0.0,
             );
-            sim.world.deselected_objects.clear();
+            sim.observed_mut().deselected_objects.clear();
             kill_object(&mut sim, o, DamageType::Unresistable, DeathType::Normal);
-            (!sim.world.deselected_objects.is_empty()).then_some(o)
+            (!sim.observed().deselected_objects.is_empty()).then_some(o)
         })
         .expect("a variant that topples");
     let id = sim.world.objects.get(o).expect("object").id;
-    assert_eq!(sim.world.deselected_objects, vec![(id, 0xffff, TRUE)]);
+    assert_eq!(sim.observed().deselected_objects, vec![(id, 0xffff, TRUE)]);
     // Without a `BoneFXUpdate` on the object nothing is stopped.
     sim.stop_all_bone_fx(o);
-    assert!(sim.world.bone_fx_stops.is_empty());
+    assert!(sim.observed().bone_fx_stops.is_empty());
 }
 
 #[test]

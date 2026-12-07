@@ -150,11 +150,12 @@ fn new_sim(ini: &str, frame: u32, seed: u32) -> SimContext {
         "{:?}",
         loader.report.failures
     );
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = loader.rules;
     sim.rules.global_data.unit_damaged_thresh = 0.7;
     sim.rules.global_data.unit_really_damaged_thresh = 0.35;
     sim.world = SimWorld::new();
+    sim.record_observations();
     let w = &mut sim.world;
     for (player, team) in [NEUTRAL, TEAM_A].into_iter().enumerate() {
         w.team_players.insert(team, player as Int);
@@ -433,7 +434,7 @@ fn state_row(c: &mut Case) -> String {
     r += &format!(" objects={}", objects_digest(c));
     let fx = c.sim.world.triggered_fx_lists.iter().cloned();
     r += &format!(" fx={}", log_digest(fx));
-    let ocl = c.sim.world.spawned_ocls.iter().map(|e| (e.0.clone(), e.2));
+    let ocl = c.sim.observed().spawned_ocls.iter().map(|e| (e.0.clone(), e.2));
     r += &format!(" ocl={}", log_digest(ocl));
     r
 }
@@ -656,7 +657,7 @@ fn xfer_loads_what_it_saves_and_hands_the_terrain_its_ids() {
     payload.xfer(&mut load, &c.sim).expect("load");
     let mut again = XferSave::new();
     payload
-        .xfer(&mut again, &SimContext::new())
+        .xfer(&mut again, &SimContext::new().recording())
         .expect("resave");
     assert_eq!(again.as_bytes(), &saved[..]);
     payload.load_post_process(&mut c.sim, ctx);

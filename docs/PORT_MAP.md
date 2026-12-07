@@ -597,6 +597,7 @@
 | `zh_logic` | `crates/zh_logic/src/sim/module_dispatch.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/object_lifecycle.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/object_record.rs` | `implemented` |
+| `zh_logic` | `crates/zh_logic/src/sim/observations.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/partition_queries.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/pathfind_map.rs` | `implemented` |
 | `zh_logic` | `crates/zh_logic/src/sim/player_commands.rs` | `implemented` |

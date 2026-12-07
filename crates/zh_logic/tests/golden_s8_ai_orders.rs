@@ -300,7 +300,7 @@ fn text(key: &str) -> String {
 }
 
 fn world(tape: &SharedTape, humans: &str) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     for block in text("locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
         t.parse_ini_block(block).expect("locomotor");
@@ -788,7 +788,7 @@ fn world_orders_reach_the_module() {
     sim.ai_follow_exit_production_path(unit, &[pos], None, source);
     assert_eq!(look(&mut sim).0, s::FOLLOW_EXITPRODUCTION_PATH);
     assert_eq!(state(&mut sim, ms).machine.goal_path.len(), 1);
-    assert_eq!(sim.world.exit_path_orders.len(), 1);
+    assert_eq!(sim.observed().exit_path_orders.len(), 1);
     // Without an action manager these are refused.
     sim.ai_idle(unit, source);
     sim.ai_enter(unit, other, source);
@@ -878,5 +878,5 @@ fn world_orders_reach_the_module() {
     sim.ai_mark_as_dead(unit);
     assert_eq!(sim.object(unit).expect("object").ai_dead, TRUE);
     assert_eq!(sim.ai_is_in_dead_state(unit), TRUE);
-    assert!(sim.world.ai_commands.iter().any(|(_, c)| c == "aiHunt"));
+    assert!(sim.observed().ai_commands.iter().any(|(_, c)| c == "aiHunt"));
 }

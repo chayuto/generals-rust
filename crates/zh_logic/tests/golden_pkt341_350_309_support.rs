@@ -435,13 +435,14 @@ fn context() -> SimContext {
             IniLoadType::Overwrite,
         ))
         .expect("templates");
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules;
     sim
 }
 
 fn reset(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     // The oracle intercepts `fireWeaponTemplate`; `golden_pkt399_weapon_effects` runs it.
     sim.world.weapon_templates_stubbed = true;
     sim.init_partition(
@@ -770,7 +771,7 @@ fn laser_row(
         sim.world.rng.get_game_logic_random_seed_crc().to_string(),
     ];
     let mut shots = String::new();
-    for (owner, _, victim, _) in std::mem::take(&mut sim.world.weapon_fires) {
+    for (owner, _, victim, _) in std::mem::take(&mut sim.observed_mut().weapon_fires) {
         // `TERTIARY_WEAPON`; the recorded seam keeps no slot.
         let _ = write!(shots, "{{{}:2:{}}}", owner.0, victim.map_or(0, |v| v.0));
     }
@@ -845,7 +846,7 @@ fn laser_vector(sim: &mut SimContext, line: &str) -> usize {
         targets.push(sim.world.objects.id_of(slot).expect("id"));
     }
     sim.update_partition();
-    sim.world.weapon_fires.clear();
+    sim.observed_mut().weapon_fires.clear();
     let (ops, mut rows) = script(line);
     let actual = laser_row(sim, module, &targets, 0);
     rows.check(

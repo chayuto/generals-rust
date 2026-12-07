@@ -4,6 +4,7 @@
 //!
 //! Declares and implements `ProductionView` / `ProductionApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{SimApi, SimContext};
 use crate::player::player_snapshots::UPGRADE_STATUS_IN_PRODUCTION;
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleSlot, ObjectSlot, ThingTemplateId};
@@ -818,7 +819,7 @@ impl SimContext {
             scoring,
         );
         }
-        self.world.units_produced.push((factory_id, unit_id));
+        self.observe(Observation::UnitProduced(factory_id, unit_id));
         if let Some(f) = factory {
             if self.world.ai_players.contains_key(&player) {
                 crate::ai::ai_player::on_unit_produced_in_sim(self, player, f, unit);

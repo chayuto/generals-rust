@@ -845,7 +845,7 @@ fn build_rules() -> RulesRegistry {
 }
 
 fn new_sim(rules: RulesRegistry) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     // The harness world: 20-unit partition cells over its 1000 by 1000 terrain.
     sim.init_partition(
         20.0,
@@ -1018,9 +1018,9 @@ fn destroy_and_flush_all(sim: &mut SimContext) {
         }
     }
     sim.process_destroy_list();
-    sim.world.weapon_fires.clear();
-    sim.world.stealth_detected_events.clear();
-    sim.world.ai_exit_orders.clear();
+    sim.observed_mut().weapon_fires.clear();
+    sim.observed_mut().stealth_detected_events.clear();
+    sim.observed_mut().ai_exit_orders.clear();
 }
 
 trait SidecarBodyExt {
@@ -1707,7 +1707,7 @@ fn golden_wp53_a_all_1000_seeds() {
             500.0,
         );
         let f2_fired = sim
-            .world
+            .observed()
             .weapon_fires
             .iter()
             .any(|(oid, wname, ..)| *oid == f2_id && wname == "Wpn_Death");

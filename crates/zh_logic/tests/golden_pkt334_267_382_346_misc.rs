@@ -518,7 +518,7 @@ fn take_fx(sim: &mut SimContext) -> String {
 /// `with_target`: the reference passed a secondary position.
 fn take_ocl(sim: &mut SimContext, with_target: bool) -> String {
     dashed(
-        sim.world
+        sim.observed_mut()
             .spawned_ocls
             .drain(..)
             .map(|(name, creator, pos, target)| {
@@ -977,7 +977,7 @@ fn run_projectile(sim: &mut SimContext, v: &Vector) {
         row += &format!("{sink} {data_flags} ");
 
         let mut shots: Vec<(u32, String)> = sim
-            .world
+            .observed_mut()
             .projectile_detonations
             .drain(..)
             .map(|(source, name, pos, bonus)| {
@@ -1012,7 +1012,7 @@ fn run_projectile(sim: &mut SimContext, v: &Vector) {
 
 /// Weapon fires other than detonations would be a bug.
 fn assert_quiet(sim: &SimContext, index: usize) {
-    assert!(sim.world.weapon_fires.is_empty(), "vector {index}");
+    assert!(sim.observed().weapon_fires.is_empty(), "vector {index}");
 }
 
 fn run_tensile(sim: &mut SimContext, v: &Vector) {
@@ -1186,7 +1186,7 @@ fn fixture_text() -> String {
 }
 
 fn context() -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules(&fixture_text());
     sim.terrain = Box::new(StepTerrain);
     sim
@@ -1205,6 +1205,7 @@ fn misc_modules_match_reference() {
         let v = Vector::new(line, index);
         assert_eq!(v.ops.len(), v.rows.len(), "vector {index}");
         sim.world = new_world(v.num("frame"), v.num("seed"));
+        sim.record_observations();
         sim.init_partition(
             20.0,
             Region3D {

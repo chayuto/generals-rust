@@ -491,7 +491,7 @@ impl Run {
         }
         let fired: String = self
             .sim
-            .world
+            .observed()
             .weapon_fires
             .iter()
             .map(
@@ -878,7 +878,7 @@ fn physics_behavior_matches_reference() {
         .collect();
     assert_eq!(lines.len(), 1200);
     let mut run = Run {
-        sim: SimContext::new(),
+        sim: SimContext::new().recording(),
         ents: Vec::new(),
     };
     run.sim.rules = rules();
@@ -894,6 +894,7 @@ fn physics_behavior_matches_reference() {
         let seed: u32 = setup[7].parse().unwrap();
         let mut frame: u32 = setup[8].parse().unwrap();
         run.sim.world = SimWorld::new();
+        run.sim.record_observations();
         run.sim.world.frame = frame;
         run.sim
             .world.set_player_relation(1, 2, Relationship::Enemies);

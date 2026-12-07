@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `PlayerTeamView` / `PlayerTeamApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::SimContext;
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::combat::damage::PlayerMaskType;
@@ -878,9 +879,7 @@ impl PlayerTeamApi for SimContext {
             return;
         };
         let local = Bool::from(self.player_index(team) == self.world.local_player_index);
-        self.world
-            .selected_objects
-            .push((id, create_new, player_mask, local));
+        self.observe(Observation::Selected(id, create_new, player_mask, local));
         crate::gamelogic::command_target::select_object(self, id, create_new, player_mask);
     }
     fn record_building_capture(&mut self, team_id: TeamId) {
@@ -1038,9 +1037,7 @@ impl PlayerTeamApi for SimContext {
         affect_drag_selection: Bool,
     ) {
         if let Some(id) = self.world.objects.id_of(owner) {
-            self.world
-                .deselected_objects
-                .push((id, player_mask, affect_drag_selection));
+            self.observe(Observation::Deselected(id, player_mask, affect_drag_selection));
             crate::gamelogic::command_target::deselect_object(self, id, player_mask);
         }
     }

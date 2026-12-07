@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `CombatView` / `CombatApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{armor_set_flags_from_u8, weapon_set_model_condition, SimContext};
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleSidecar, ModuleSlot, ObjectSlot};
 use crate::combat::armor::Armor;
@@ -1854,17 +1855,17 @@ impl CombatApi for SimContext {
     ) -> Bool {
         let owner_id = self.world.objects.id_of(owner).unwrap_or(ObjectId::INVALID);
         match detonation {
-            Some(flags) => self.world.projectile_detonations.push((
+            Some(flags) => self.observe(Observation::ProjectileDetonation(
                 owner_id,
-                weapon_name.to_owned(),
+                weapon_name,
                 *target_pos,
                 flags,
             )),
             None => {
                 let target_id = target.and_then(|s| self.world.objects.id_of(s));
-                self.world.weapon_fires.push((
+                self.observe(Observation::WeaponFire(
                     owner_id,
-                    weapon_name.to_owned(),
+                    weapon_name,
                     target_id,
                     *target_pos,
                 ));
@@ -1985,7 +1986,7 @@ impl CombatApi for SimContext {
     }
     fn set_demoralized(&mut self, owner: ObjectSlot, frames: UnsignedInt) {
         if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.demoralized_events.push((id, frames));
+            self.observe(Observation::Demoralized(id, frames));
         }
     }
     fn set_body_damage_state(&mut self, owner: ObjectSlot, new_state: BodyDamageType) {
@@ -2033,9 +2034,7 @@ impl CombatApi for SimContext {
     ) {
         let proj_id = self.world.objects.id_of(proj).unwrap_or(ObjectId::INVALID);
         let victim_id = victim.and_then(|v| self.world.objects.id_of(v));
-        self.world
-            .projectile_launches
-            .push((proj_id, victim_id, *victim_pos));
+        self.observe(Observation::ProjectileLaunch(proj_id, victim_id, *victim_pos));
 
         if let Some(ps) = self.world.objects.get(proj).and_then(|o| o.projectile_slot) {
             let det_name = if weapon_name.is_empty() {
@@ -2126,9 +2125,7 @@ impl CombatApi for SimContext {
             .objects
             .id_of(missile)
             .unwrap_or(ObjectId::INVALID);
-        self.world
-            .countermeasure_reports
-            .push((target_id, missile_id));
+        self.observe(Observation::CountermeasureReport(target_id, missile_id));
         if let Some(cm_slot) = self
             .world
             .objects
@@ -2238,7 +2235,7 @@ impl CombatApi for SimContext {
         }
     }
     fn record_mine_detonation(&mut self, mine_id: ObjectId, trigger_id: ObjectId) {
-        self.world.mine_detonations.push((mine_id, trigger_id));
+        self.observe(Observation::MineDetonation(mine_id, trigger_id));
     }
     fn trigger_slow_death_with_caller(
         &mut self,

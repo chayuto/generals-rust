@@ -108,7 +108,7 @@ fn text(key: &str) -> String {
 }
 
 fn world(cells: Int) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     for block in text("locomotors").split_inclusive("End\n") {
         let mut t = LocomotorTemplate::new();
         t.parse_ini_block(block).expect("locomotor");
@@ -298,7 +298,7 @@ fn run(scene: &str, frames: &[&str], cells: Int, seen: &mut Seen) {
         }
         run_frame(&mut sim, &mut NoFrameSeams);
 
-        let mut ids: Vec<ObjectId> = sim.world.projectile_launches.iter().map(|l| l.0).collect();
+        let mut ids: Vec<ObjectId> = sim.observed().projectile_launches.iter().map(|l| l.0).collect();
         ids.sort_by_key(|id| id.0);
         let got: Vec<String> = ids.iter().filter_map(|&id| observe(&mut sim, id)).collect();
         let want = get_str(row, "m").expect("missiles");

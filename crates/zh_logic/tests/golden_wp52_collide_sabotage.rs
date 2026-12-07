@@ -284,7 +284,7 @@ fn wp52_collide_sabotage_golden_vectors() {
     let lines = extract_vector_lines(&json_text);
     assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
 
-    let mut api = SimContext::new();
+    let mut api = SimContext::new().recording();
     api
         .rules
         .fx_list_names
@@ -1004,7 +1004,7 @@ fn wp52_collide_sabotage_golden_vectors() {
         // 8. SabotageSupplyDropzoneCrateCollide
         api.set_player_cash(player_b, pb_money0);
         api.set_player_cash(player_c, pc_money0);
-        api.world.supply_dropzone_resets.clear();
+        api.observed_mut().supply_dropzone_resets.clear();
         let (s_drop, m_drop) = spawn_sab_unit(
             &mut api,
             &t_drop_name,
@@ -1022,7 +1022,7 @@ fn wp52_collide_sabotage_golden_vectors() {
         let drop_pb_money = api.player_money(team_b);
         let drop_pc_money = api.player_money(team_c);
         let drop_id = api.object(t_drop).map_or(ObjectId::INVALID, |o| o.id);
-        let drop_reset_recorded = api.world.supply_dropzone_resets.contains(&drop_id);
+        let drop_reset_recorded = api.observed().supply_dropzone_resets.contains(&drop_id);
         let exp_drop = get_i32_vec(line, "drop").unwrap();
         assert_eq!(
             vec![

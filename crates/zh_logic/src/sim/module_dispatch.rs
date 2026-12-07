@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `ModuleDispatchView` / `ModuleDispatchApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{SimApi, SimContext, TRANSFORM_THRESHOLD};
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
 use crate::combat::damage::DamageInfo;
@@ -716,7 +717,7 @@ impl ModuleDispatchApi for SimContext {
     }
     fn reset_supply_dropzone_timer(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.supply_dropzone_resets.push(id);
+            self.observe(Observation::SupplyDropzoneReset(id));
         }
         // `findUpdateModule("OCLUpdate")->resetTimer()`.
         if let Some(ms) = self.module_by_name(owner, "OCLUpdate") {

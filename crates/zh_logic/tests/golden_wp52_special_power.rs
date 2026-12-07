@@ -468,7 +468,7 @@ fn test_wp52_special_power_oracle_integrity_and_base_contract() {
     assert_eq!(sp_loaded.paused_on_frame, 10);
     assert_eq!(sp_loaded.paused_percent, 0.5);
 
-    let mut dummy = SimContext::new();
+    let mut dummy = SimContext::new().recording();
     let dummy_ctx = ModuleContext {
         mod_slot: ModuleSlot::INVALID,
         owner_slot: ObjectSlot::INVALID,
@@ -498,7 +498,7 @@ fn test_wp52_special_power_oracle_integrity_and_base_contract() {
     assert_eq!(sp_loaded.get_raw_ready_frame(), u32::MAX);
 
     // PublicTimer + SpecialPowerUpdate intent + create_view_object shroud reveal checks.
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     assert!(sim
         .rules
         .module_registry
@@ -572,8 +572,8 @@ End
         SleepyUpdatePhase::Normal,
         Box::new(DummyBehavior(NameKeyType(900))),
     );
-    assert_eq!(sim.world.public_timer_events.len(), 1);
-    assert_eq!(sim.world.public_timer_events[0].3, TRUE);
+    assert_eq!(sim.observed().public_timer_events.len(), 1);
+    assert_eq!(sim.observed().public_timer_events[0].3, TRUE);
     let sp_ms = find_sp_module(&sim, obj);
     let _ = sim.dispatch_module(sp_ms, |m, sim_a, ctx| {
         let sp_f = m.as_special_power_mut().unwrap();
@@ -583,7 +583,7 @@ End
         );
         sp_f.do_special_power_at_location(sim_a, ctx, &Coord3D::new(40.0, 50.0, 0.0), 0.0, 0);
     });
-    assert_eq!(sim.world.special_ability_events.len(), 1);
+    assert_eq!(sim.observed().special_ability_events.len(), 1);
     let view_slot = sim
         .world
         .objects
@@ -598,16 +598,16 @@ End
     let _ = sim.dispatch_module(sp_ms, |m, sim_a, ctx| {
         m.load_post_process(sim_a, ctx);
     });
-    assert_eq!(sim.world.public_timer_events.len(), 2);
+    assert_eq!(sim.observed().public_timer_events.len(), 2);
     sim.destroy_object_now(obj);
     sim.process_destroy_list();
-    assert_eq!(sim.world.public_timer_events.len(), 3);
-    assert_eq!(sim.world.public_timer_events[2].3, FALSE);
+    assert_eq!(sim.observed().public_timer_events.len(), 3);
+    assert_eq!(sim.observed().public_timer_events[2].3, FALSE);
 }
 
 #[test]
 fn test_wp52_demoralize_special_power_and_subclass_contracts() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     // The harness world: 20-unit partition cells over its 1000 by 1000 terrain.
     // The units below stand at y = 0. A position on the map edge is off the map, so
     // the map starts further out.
@@ -801,7 +801,7 @@ End
         );
     });
     let dem_ids: BTreeSet<ObjectId> = sim
-        .world
+        .observed()
         .demoralized_events
         .iter()
         .map(|&(id, frames)| {
@@ -866,7 +866,7 @@ End
             0,
         );
     });
-    let last_ocl = sim.world.spawned_ocls.last().unwrap();
+    let last_ocl = sim.observed().spawned_ocls.last().unwrap();
     assert_eq!(last_ocl.0, "OCL_WP52_Default");
     // `OCLAdjustPositionToPassable`: the target is searched for a clear cell, and a
     // spot found has the ground's height (0 on this terrain), not the one given.
@@ -900,7 +900,7 @@ End
                 .unwrap()
                 .do_special_power_at_location(sim_a, ctx, &target, 0.0, 0);
         });
-        let ocl = sim.world.spawned_ocls.last().unwrap();
+        let ocl = sim.observed().spawned_ocls.last().unwrap();
         assert_eq!(ocl.3, target);
         starts.push(ocl.2);
     }
@@ -922,8 +922,8 @@ End
             0,
         );
     });
-    assert_eq!(sim.world.cleanup_area_events.len(), 1);
-    assert_eq!(sim.world.cleanup_area_events[0].1, Coord3D::new(12.0, 34.0, 0.0));
+    assert_eq!(sim.observed().cleanup_area_events.len(), 1);
+    assert_eq!(sim.observed().cleanup_area_events[0].1, Coord3D::new(12.0, 34.0, 0.0));
 
     let fw = sim.spawn_object(id_of("Obj_FireWep", &sim), team_a, Coord3D::default(), 0.0);
     let fw_ms = find_sp_module(&sim, fw);
@@ -937,14 +937,14 @@ End
     });
     // The power reloads and orders an attack; it fires nothing itself. The order is
     // compared with the reference in `golden_s13_weapon_firing`.
-    assert_eq!(sim.world.weapon_fires.len(), 0);
+    assert_eq!(sim.observed().weapon_fires.len(), 0);
 
     let baik = sim.spawn_object(id_of("Obj_Baikonur", &sim), team_a, Coord3D::default(), 0.0);
     let baik_ms = find_sp_module(&sim, baik);
     let _ = sim.dispatch_module(baik_ms, |m, sim_a, ctx| {
         m.as_special_power_mut().unwrap().do_special_power(sim_a, ctx, 0);
     });
-    assert_eq!(sim.world.baikonur_launch_events.len(), 1);
+    assert_eq!(sim.observed().baikonur_launch_events.len(), 1);
 }
 
 #[test]
@@ -952,7 +952,7 @@ fn test_wp52_special_power_1000_golden_vectors() {
     let lines = extract_vector_lines(WP52_SP_JSON);
     assert_eq!(lines.len(), 1000);
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     load_base_rules(&mut sim);
 
     let team_a = TeamId(1);
@@ -1439,7 +1439,7 @@ fn test_wp52_special_power_1000_golden_vectors() {
         if disabled_flag {
             sim.set_disabled(o_ocl, DisabledType::Emp);
         }
-        let spawned_before = sim.world.spawned_ocls.len();
+        let spawned_before = sim.observed().spawned_ocls.len();
         let ocl_ready = sim
             .dispatch_module(sp_ocl, |m, sim_a, ctx| {
                 let s = m.as_special_power_mut().unwrap();
@@ -1447,11 +1447,11 @@ fn test_wp52_special_power_1000_golden_vectors() {
                 s.get_ready_frame(sim_a, ctx)
             })
             .unwrap();
-        let spawned_cnt = (sim.world.spawned_ocls.len() - spawned_before) as u32;
+        let spawned_cnt = (sim.observed().spawned_ocls.len() - spawned_before) as u32;
         assert_eq!(spawned_cnt, want_ocl[0], "seed {seed} ocl_cnt");
         assert_eq!(ocl_ready, want_ocl[2], "seed {seed} ocl_ready");
         if spawned_cnt > 0 {
-            let last_ocl = sim.world.spawned_ocls.last().unwrap();
+            let last_ocl = sim.observed().spawned_ocls.last().unwrap();
             let expected_ocl_name = if want_ocl_name == "WP52_OCLUpgrade" {
                 "OCL_WP52_Upgrade"
             } else {

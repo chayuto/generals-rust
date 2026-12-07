@@ -286,7 +286,7 @@ fn take_fx(sim: &mut SimContext) -> String {
 
 fn take_ocl(sim: &mut SimContext) -> String {
     joined(
-        sim.world
+        sim.observed_mut()
             .spawned_ocls
             .drain(..)
             .map(|(name, _, pos, _)| {
@@ -414,7 +414,7 @@ fn structure_collapse_update_matches_reference() {
         .collect();
     assert_eq!(lines.len(), 240);
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules(&fixture_text());
     sim.terrain = Box::new(SlopeTerrain);
 
@@ -422,6 +422,7 @@ fn structure_collapse_update_matches_reference() {
     for (index, &line) in lines.iter().enumerate() {
         let v = Vector { line, index };
         sim.world = new_world(v.num("frame"), v.num("seed"));
+        sim.record_observations();
         setup_teams(&mut sim);
         sim.rules.global_data.gravity = v.real("gravity");
 
@@ -518,10 +519,11 @@ fn structure_collapse_update_matches_reference() {
 
 #[test]
 fn descriptor_deselection_bone_fx_stops_and_load_post_process() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules(&fixture_text());
     sim.terrain = Box::new(SlopeTerrain);
     sim.world = new_world(50, 777);
+    sim.record_observations();
     setup_teams(&mut sim);
 
     let desc = sim
@@ -552,7 +554,7 @@ fn descriptor_deselection_bone_fx_stops_and_load_post_process() {
         b.as_die_mut().expect("die").on_die(s, c, &dmg_bad);
     })
     .expect("dispatch");
-    assert!(sim.world.deselected_objects.is_empty());
+    assert!(sim.observed().deselected_objects.is_empty());
 
     let v3 = spawn(
         &mut sim,
@@ -568,8 +570,8 @@ fn descriptor_deselection_bone_fx_stops_and_load_post_process() {
     dmg_ok.input.death_type = DeathType::Normal;
     dmg_ok.input.amount = 1000.0;
     sim.attempt_damage(v3, &mut dmg_ok);
-    assert_eq!(sim.world.deselected_objects, vec![(v3_id, 0xffff, TRUE)]);
-    assert!(sim.world.bone_fx_stops.is_empty());
+    assert_eq!(sim.observed().deselected_objects, vec![(v3_id, 0xffff, TRUE)]);
+    assert!(sim.observed().bone_fx_stops.is_empty());
 
     let mut frame = 50;
     for _ in 0..30 {
@@ -598,7 +600,7 @@ fn descriptor_deselection_bone_fx_stops_and_load_post_process() {
             .collapse_state,
         COLLAPSESTATE_DONE
     );
-    assert_eq!(sim.world.bone_fx_stops, vec![v3_id]);
+    assert_eq!(sim.observed().bone_fx_stops, vec![v3_id]);
 
     // Verify `load_post_process` rebinds module slot and restores schedule state.
     let v0 = spawn(
@@ -661,10 +663,11 @@ Object SC_AI
   End
 End
 ";
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules(ini);
     sim.terrain = Box::new(SlopeTerrain);
     sim.world = new_world(10, 42);
+    sim.record_observations();
     setup_teams(&mut sim);
 
     let o = spawn(

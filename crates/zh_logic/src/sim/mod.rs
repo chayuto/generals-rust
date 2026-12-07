@@ -9,6 +9,10 @@
 mod bridges;
 pub mod hidden_gaps;
 mod client_events;
+mod observations;
+pub use observations::{
+    ExitPathOrder, NoopObservationSink, Observation, ObservationLog, ObservationSink,
+};
 mod kill_scoring;
 mod load_support;
 mod pathfind_map;
@@ -107,7 +111,6 @@ use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags};
 use crate::rules::object_status_types::{ObjectStatusMaskType, ObjectStatusType};
 use crate::rules::science::{ScienceStore, ScienceType};
 use crate::rules::special_power::SpecialPowerStore;
-use crate::rules::special_power_types::SpecialPowerType;
 use crate::rules::upgrade::{UpgradeCenter, UpgradeMaskType, };
 use crate::scheduler::SleepyUpdateHeap;
 use crate::spatial::cave_system::{CaveSystem, CaveTunnelTracker};
@@ -867,15 +870,6 @@ impl<T> SimApi for T where
 {
 }
 
-/// An `aiFollowExitProductionPath` order, as logged.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExitPathOrder {
-    pub object: ObjectId,
-    pub path: Vec<Coord3D>,
-    pub ignore: ObjectId,
-    pub cmd_source: CommandSourceType,
-}
-
 impl SimContext {
     /// `Pathfinder::getRadiusAndCenter` and `worldToCell`: the grid cell a goal for
     /// `owner` at `pos` falls in, and whether the unit centers in it.
@@ -1152,10 +1146,6 @@ pub struct SimWorld {
     /// instances, newest first. Filled by [`SimContext::add_player_team`]; a team
     /// listed nowhere counts as a prototype of its own, after the listed ones.
     pub player_team_prototypes: BTreeMap<Int, Vec<Vec<TeamId>>>,
-    pub kills_scored: Vec<(ObjectId, ObjectId)>,
-    pub upgrades_recorded: Vec<(TeamId, String)>,
-    pub spawned_ocls: Vec<(String, ObjectId, Coord3D, Coord3D)>,
-    pub delivered_payloads: Vec<crate::object::ocl_runtime::DeliveredPayloadRecord>,
     pub transferred_object_names: Vec<(ObjectId, ObjectId)>,
     /// The module `attempt_damage_watching` waits for, and the status seen at its turn.
     pub damage_watch: Option<(ModuleSlot, Option<ObjectStatusMaskType>)>,
@@ -1177,39 +1167,20 @@ pub struct SimWorld {
     /// enemies read them.
     pub attack_priorities: Vec<crate::ai::ai::AttackPriorityInfo>,
     pub script_topple_directions: BTreeMap<ObjectId, Coord3D>,
-    /// `BoneFXUpdate::stopAllBoneFX` calls.
-    pub bone_fx_stops: Vec<ObjectId>,
     /// "Add cash" floating texts: object, position, amount.
     pub floating_money_texts: Vec<(ObjectId, Coord3D, Int)>,
     /// The `static const UpgradeTemplate*` of `AutoDepositUpdate`: unset until the
     /// first lookup, then its result for good.
     pub auto_deposit_boost_upgrade: Option<Option<UpgradeMaskType>>,
-    pub car_bombed_objects: Vec<(ObjectId, ObjectId)>,
-    pub hijacked_objects: Vec<(ObjectId, ObjectId)>,
-    pub dam_break_events: Vec<ObjectId>,
-    pub rebuild_hole_events: Vec<(ObjectId, ObjectId, Real)>,
     pub special_power_triggered_events: Vec<(TeamId, String, ObjectId)>,
-    pub special_power_completed_events: Vec<(ObjectId, SpecialPowerType)>,
-    pub public_timer_events: Vec<(ObjectId, UnsignedInt, UnsignedInt, Bool)>,
-    pub weapon_fires: Vec<(ObjectId, String, Option<ObjectId>, Coord3D)>,
-    pub crate_spawns: Vec<(String, ObjectId, Option<ObjectId>)>,
-    pub special_ability_events: Vec<(ObjectId, Option<ObjectId>, Option<Coord3D>)>,
-    pub cleanup_area_events: Vec<(ObjectId, Coord3D)>,
-    pub baikonur_launch_events: Vec<ObjectId>,
     pub stealth_granted: BTreeSet<ObjectId>,
     pub player_inactive: BTreeSet<TeamId>,
-    pub demoralized_events: Vec<(ObjectId, UnsignedInt)>,
-    pub supply_dropzone_resets: Vec<ObjectId>,
     pub neutral_team_id: TeamId,
     /// Keyed by player index.
     pub tunnel_trackers: BTreeMap<Int, TunnelTrackerState>,
     pub cave_system: CaveSystem<TunnelTrackerState>,
     pub bridge_passable: BTreeMap<ObjectId, Bool>,
-    pub mine_detonations: Vec<(ObjectId, ObjectId)>,
-    pub projectile_launches: Vec<(ObjectId, Option<ObjectId>, Coord3D)>,
-    pub countermeasure_reports: Vec<(ObjectId, ObjectId)>,
     pub parking_reservations: BTreeMap<ObjectId, ObjectId>,
-    pub passenger_orders: Vec<(ObjectId, String)>,
     pub slow_death_scale: Real,
     pub hulk_max_lifetime_override: Int,
     /// `GameLogic::m_rankLevelLimit`: reset to 1000 for every game, set by a script.
@@ -1222,34 +1193,24 @@ pub struct SimWorld {
     /// What `Team::updateState` asks of each member for one team: whether it sees an enemy,
     /// worked out by the scripts' world just before the team updates.
     pub team_sightings: BTreeMap<ObjectId, bool>,
-    pub deselected_objects: Vec<(ObjectId, UnsignedShort, Bool)>,
     /// `BuildAssistant::m_sellList`, newest first.
     pub sell_list: Vec<crate::player::build_assistant::ObjectSellInfo>,
     /// `Player::m_currentSelection` and `m_squads` as orders keep them, by player
     /// index.
     pub player_squads: BTreeMap<Int, crate::player::squad::PlayerSquads>,
-    pub stealth_detected_events: Vec<(ObjectId, UnsignedInt)>,
     /// `TheAI->pathfinder()`'s map. `None` in a world without one; footprint
     /// calls then only record membership.
     pub pathfinder: Option<Box<crate::pathfinder::Pathfinder>>,
     /// Footprints registered by `createAWallFromMyFootprint`.
     pub pathfind_walls: BTreeSet<ObjectId>,
-    /// The detonations `record_weapon_fire` logged: source, weapon, position, extra bonus flags.
-    pub projectile_detonations: Vec<(ObjectId, String, Coord3D, UnsignedInt)>,
     /// Set only by differential suites whose C++ oracle replaces `fireWeaponTemplate`.
     pub weapon_templates_stubbed: bool,
     pub weapon_store_state: WeaponStoreState,
-    pub slaved_die_notifications: Vec<ObjectId>,
-    pub ai_exit_orders: Vec<(ObjectId, ObjectId, CommandSourceType)>,
-    pub ai_commands: Vec<(ObjectId, String)>,
     /// `GameLogic::m_drawIconUI`.
     pub draw_icon_ui: Bool,
-    /// `GameLogic::selectObject` calls: object, new selection, player mask, local.
-    pub selected_objects: Vec<(ObjectId, Bool, UnsignedShort, Bool)>,
     /// What each object's weapons answer where a test sets it; without an entry the
     /// object's weapon sets are asked.
     pub attack_abilities: BTreeMap<ObjectId, AttackAbility>,
-    pub exit_path_orders: Vec<ExitPathOrder>,
     /// The exit order of a jet leaving the airfield module that is running.
     pub pending_jet_exit: Option<(ObjectSlot, AiCommandParms)>,
     /// Pristine model bones by template name and bone prefix, as a model loader would
@@ -1305,9 +1266,6 @@ pub struct SimWorld {
     /// disabled state, its special powers' pause and each player's power are in the file,
     /// so the brownouts the load passes through on the way to them change nothing.
     pub exact_load: bool,
-    /// `AIPlayer::onUnitProduced` calls (factory, unit), as logged; the AI player's own
-    /// work is `ai::ai_team_queue::on_unit_produced_in_sim`.
-    pub units_produced: Vec<(ObjectId, ObjectId)>,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
     /// `Team::setActive` calls made where the team factory is out of reach (an AI state's
@@ -1383,6 +1341,8 @@ pub struct SimContext {
     pub world: SimWorld,
     pub terrain: Box<dyn ThingTerrainAccess>,
     pub client: Box<dyn ClientSink>,
+    /// What the logic reports to tests; a no-op in every game (`sim/observations.rs`).
+    pub observations: Box<dyn ObservationSink>,
     /// The path queue of a world without a pathfinder.
     pub paths: Box<dyn PathServices>,
     /// What the unit AI asks of the pathfinder where the world has none; a test sets a tape.
@@ -1402,6 +1362,7 @@ impl SimContext {
             world: SimWorld::new(),
             terrain: Box::new(FlatTerrain),
             client: Box::new(NoopClientSink),
+            observations: Box::new(NoopObservationSink),
             paths: Box::new(NoPathServices),
             ai_seams: crate::ai::seams::shared(crate::ai::seams::CountedNoAiSeams::default()),
         }

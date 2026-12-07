@@ -78,7 +78,7 @@ fn test_wp51_dd_1000_golden_vectors() {
     let lines = extract_vector_lines(WP51_DD_JSON);
     assert_eq!(lines.len(), 1000);
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules.fx_list_names.insert("FX_WP51_Spark".to_owned());
     sim.rules.fx_list_names.insert("FX_WP51_Boom".to_owned());
     sim.rules.ocl_names.insert("OCL_WP51_Debris".to_owned());
@@ -213,7 +213,7 @@ fn test_wp51_dd_1000_golden_vectors() {
 
         // Verify spawn_object instantiates TransitionDamageFX and dispatches damage state change -> FX & OCL.
         sim.world.triggered_fx_lists.clear();
-        sim.world.spawned_ocls.clear();
+        sim.observed_mut().spawned_ocls.clear();
         let src_slot = sim.spawn_object(tmpl_id, TeamId(2), Coord3D::new(50.0, 0.0, 0.0), 0.0);
         let src_id = sim.object(src_slot).unwrap().id;
         let obj_slot = sim.spawn_object(tmpl_id, TeamId(1), Coord3D::new(10.0, 20.0, 0.0), 0.0);

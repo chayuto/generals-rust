@@ -40,27 +40,25 @@ const MIRRORS: &str = "superweapon_restriction global_difficulty single_player_g
 const CONSTANTS: &str = "special_power_uses_delay slow_death_scale";
 
 /// What the running game makes: state, event records, caches filled on first use and
-/// answers only tests give. None of it is loaded data.
-const STATE: &str = "frame rng radar_feedback detached_team_members beacon_events drawable_captions hidden_beacons dispatch_stack refused_dispatches rank_level_limit team_sightings objects_should_receive_difficulty_bonus ai_groups objects modules sleepy_updates objects_to_destroy \
-    next_object_id counter_after_loaded_object team_members team_waypoints player_team_prototypes kills_scored \
-    upgrades_recorded spawned_ocls delivered_payloads transferred_object_names damage_watch \
+/// answers only tests give. None of it is loaded data. What only tests read is not in
+/// `SimWorld` but in the observation sink of `SimContext` (`sim/observations.rs`).
+const STATE: &str = "frame rng radar_feedback detached_team_members beacon_events drawable_captions \
+    hidden_beacons dispatch_stack refused_dispatches rank_level_limit team_sightings \
+    objects_should_receive_difficulty_bonus ai_groups objects modules sleepy_updates \
+    objects_to_destroy next_object_id counter_after_loaded_object team_members \
+    team_waypoints player_team_prototypes transferred_object_names damage_watch \
     triggered_fx_lists scorches triggered_damage_fx team_attack_priorities attack_priorities \
-    script_topple_directions bone_fx_stops floating_money_texts auto_deposit_boost_upgrade \
-    car_bombed_objects hijacked_objects dam_break_events rebuild_hole_events \
-    special_power_triggered_events special_power_completed_events public_timer_events \
-    weapon_fires crate_spawns special_ability_events cleanup_area_events \
-    baikonur_launch_events stealth_granted player_inactive demoralized_events \
-    supply_dropzone_resets tunnel_trackers cave_system bridge_passable mine_detonations \
-    projectile_launches countermeasure_reports parking_reservations passenger_orders \
-    hulk_max_lifetime_override deselected_objects player_squads stealth_detected_events \
-    pathfind_walls projectile_detonations weapon_templates_stubbed weapon_store_state \
-    slaved_die_notifications ai_exit_orders ai_commands draw_icon_ui selected_objects \
-    attack_abilities exit_path_orders pending_jet_exit pristine_bones attach_bone_offsets \
-    pathfind_map_objects pathfind_goals blocked_pathfind_cells valid_movement_terrain_override \
-    radar victory_conditions team_common_targets team_guard_targets action_permissions control_bar_overrides \
-    skill_points_awarded buildable_overrides scoring_enabled completed_upgrades \
-    object_count_changed_frame trigger_areas_changed_frame exact_load units_produced \
-    pending_team_member_moves pending_team_activations teams_entered_exited pending_structures_produced \
+    script_topple_directions floating_money_texts auto_deposit_boost_upgrade \
+    special_power_triggered_events stealth_granted player_inactive tunnel_trackers \
+    cave_system bridge_passable parking_reservations hulk_max_lifetime_override \
+    player_squads pathfind_walls weapon_templates_stubbed weapon_store_state draw_icon_ui \
+    attack_abilities pending_jet_exit pristine_bones attach_bone_offsets \
+    pathfind_map_objects pathfind_goals blocked_pathfind_cells \
+    valid_movement_terrain_override radar victory_conditions team_common_targets \
+    team_guard_targets action_permissions control_bar_overrides skill_points_awarded \
+    buildable_overrides scoring_enabled completed_upgrades object_count_changed_frame \
+    trigger_areas_changed_frame exact_load pending_team_member_moves \
+    pending_team_activations teams_entered_exited pending_structures_produced \
     pending_team_actions team_overrides sell_list pending_retaliation_mode";
 // `team_overrides` repeats the relationship overrides the team factory holds and
 // saves. Scripts set them in play, so none exist in the loaded data. Every writer

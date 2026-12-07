@@ -84,6 +84,7 @@ fn build_rules() -> RulesRegistry {
 
 fn reset_world(sim: &mut SimContext, teams: [TeamId; 2]) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -256,7 +257,7 @@ fn observe(sim: &mut SimContext, s: &Scene) -> Result<[String; 4], String> {
             pos.z.to_bits(),
         ));
     }
-    for (name, creator, pos, _) in sim.world.spawned_ocls.drain(..) {
+    for (name, creator, pos, _) in sim.observed_mut().spawned_ocls.drain(..) {
         let list = OCL_NAMES.iter().position(|&n| n == name).expect("OCL name");
         ocl.push_str(&format!(
             "{list} {} {} {} {};",
@@ -401,7 +402,7 @@ fn run_vector(sim: &mut SimContext, line: &str, seed0: &[&str], dump: bool) -> R
     sim.update_partition();
     sim.world.rng.init_random_with_seed(num("seed"));
     sim.world.frame = num("frame");
-    sim.world.spawned_ocls.clear();
+    sim.observed_mut().spawned_ocls.clear();
 
     let ops = array("ops");
     let steps: Vec<Option<&[u32]>> = std::iter::once(None)
@@ -461,7 +462,7 @@ fn pkt330_327_matches_reference() {
     assert_eq!(vectors.len(), 1000);
     let dump: Option<usize> = std::env::var("FIRE_DUMP").ok().and_then(|v| v.parse().ok());
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules();
     let mut failures = Vec::new();
     for (i, line) in vectors.iter().enumerate() {

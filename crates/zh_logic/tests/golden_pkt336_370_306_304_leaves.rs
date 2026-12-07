@@ -832,6 +832,7 @@ fn reset(sim: &mut SimContext) -> Shared {
     let drawn = Shared::default();
     sim.client = Box::new(Sink(drawn.clone()));
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -1098,7 +1099,7 @@ fn set_upgrade(sim: &mut SimContext, which: i64, on: bool) {
 
 #[test]
 fn test_pkt336_horde_update_golden() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let cases = cases(0);
     assert!(cases.len() >= 400);
@@ -1220,7 +1221,7 @@ fn test_pkt336_horde_update_golden() {
 
 #[test]
 fn test_pkt306_auto_find_healing_update_golden() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let cases = cases(2);
     assert!(cases.len() >= 400);
@@ -1386,7 +1387,7 @@ fn spectre_row(
             let _ = write!(out, " {}", save_hex(sim, p));
         }
     }
-    for &(id, create_new, mask, _) in &sim.world.selected_objects[selection.seen..] {
+    for &(id, create_new, mask, _) in &sim.observed().selected_objects[selection.seen..] {
         assert_eq!(create_new, TRUE);
         for (player, held) in selection.by_player.iter_mut().enumerate() {
             if mask & (1 << player) != 0 {
@@ -1394,9 +1395,9 @@ fn spectre_row(
             }
         }
     }
-    selection.seen = sim.world.selected_objects.len();
+    selection.seen = sim.observed().selected_objects.len();
     // The special power module reaches the update itself, not the stand-in.
-    assert!(sim.world.special_ability_events.is_empty());
+    assert!(sim.observed().special_ability_events.is_empty());
     for held in &selection.by_player {
         out.push(' ');
         if held.is_empty() {
@@ -1411,7 +1412,7 @@ fn spectre_row(
 
 #[test]
 fn test_pkt370_spectre_gunship_deployment_update_golden() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     sim.terrain = Box::new(Slope);
     let cases = cases(1);
@@ -1607,7 +1608,7 @@ fn stage_weapon(sim: &mut SimContext, o: ObjectSlot, op: &[i64], frame: u32) {
 
 #[test]
 fn test_pkt304_assisted_targeting_update_golden() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     sim.terrain = Box::new(Slope);
     let cases = cases(3);

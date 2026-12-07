@@ -36,7 +36,7 @@ fn header(lines: &[String], name: &str) -> String {
 }
 
 fn new_sim(lines: &[String], seed: u32, frame: u32) -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules.fx_list_names.insert("FX_B".to_owned());
     sim.rules.ocl_names.insert("OCL_B".to_owned());
     let objects = header(lines, "objects");
@@ -46,6 +46,7 @@ fn new_sim(lines: &[String], seed: u32, frame: u32) -> SimContext {
         .expect("objects");
     sim.rules.thing_factory.post_process_load();
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -151,7 +152,7 @@ fn bone_fx_update_matches_reference() {
             let mut next = || -> u32 { words.next().expect("word").parse().expect("number") };
             let (variant, seed, frame) = (next(), next(), next());
             sim = new_sim(&lines, seed, frame);
-            marks_start = sim.world.spawned_ocls.len();
+            marks_start = sim.observed().spawned_ocls.len();
             let name = format!("G_Bone{variant}");
             let template = sim.rules.thing_factory.find_template_id(&name).expect("t");
             let slot = sim.factory_new_object(template, TeamId(1));
@@ -196,7 +197,7 @@ fn bone_fx_update_matches_reference() {
             let got = format!(
                 "{} {} {} {}",
                 state_text(&mut sim, module),
-                sim.world.spawned_ocls.len() - marks_start,
+                sim.observed().spawned_ocls.len() - marks_start,
                 sim.world.rng.get_game_logic_random_seed_crc(),
                 sim.world.rng.get_game_client_random_value(0, 1_000_000),
             );
@@ -274,8 +275,8 @@ End
         m.as_update_mut().expect("update").update(sim, ctx);
     })
     .expect("module");
-    assert_eq!(sim.world.spawned_ocls.len(), 1);
-    assert_eq!(sim.world.spawned_ocls[0].0, "OCL_B");
+    assert_eq!(sim.observed().spawned_ocls.len(), 1);
+    assert_eq!(sim.observed().spawned_ocls[0].0, "OCL_B");
 
     // Non-empty `particle_system_ids` roundtrip and non-empty load guard.
     let mut fresh = sim

@@ -418,7 +418,7 @@ fn context() -> SimContext {
     rules
         .load_thing_templates_from_ini(&mut reader)
         .expect("templates");
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules;
     sim
 }
@@ -540,10 +540,10 @@ fn unit_row(sim: &mut SimContext, unit: ObjectSlot) -> String {
         granted,
         ai_module(sim, unit).map_or(0, |a| a.force_wanting as u32),
     );
-    let follow = sim.world.exit_path_orders.iter().find(|o| o.object == id);
+    let follow = sim.observed().exit_path_orders.iter().find(|o| o.object == id);
     let moved = ai_module(sim, unit).and_then(|a| a.move_order);
     assert!(
-        sim.world.exit_path_orders.len() <= 1,
+        sim.observed().exit_path_orders.len() <= 1,
         "more than one path order in an exit"
     );
     match (follow, moved) {
@@ -582,6 +582,7 @@ fn numbers(text: &str) -> Vec<u32> {
 fn build_scene(sim: &mut SimContext, line: &str) -> Scene {
     let field = |k: &str| get_u32(line, k).expect("field");
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.world.frame = field("frame");
     sim.world.next_object_id = field("id") as i32;
     sim.terrain = Box::new(Slope(field("slope") == 1));
@@ -692,7 +693,7 @@ fn step(sim: &mut SimContext, m: ModuleSlot, frame: u32) {
 fn apply(sim: &mut SimContext, s: &mut Scene, op: &[u32]) -> String {
     let (code, a, b, c, d, e) = (op[0], op[1], op[2], op[3], op[4], op[5]);
     sim.world.frame = s.frame;
-    sim.world.exit_path_orders.clear();
+    sim.observed_mut().exit_path_orders.clear();
     let mut door = 99;
     let mut extra = String::new();
     match code {
@@ -877,6 +878,7 @@ fn exits_match_reference() {
 fn blocked_rally_goal_is_left_off_the_path() {
     let mut sim = context();
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.world.frame = 10;
     let tid = template(&sim, "P_Exit0_1_0");
     let producer = sim.spawn_object(tid, TeamId(1), Coord3D::new(200.0, 200.0, 0.0), 0.0);
@@ -899,18 +901,18 @@ fn blocked_rally_goal_is_left_off_the_path() {
                 CellType::Impassable,
             );
         }
-        sim.world.exit_path_orders.clear();
+        sim.observed_mut().exit_path_orders.clear();
         let unit = spawn_unit(&mut sim, 1, 0);
         sim.exit_object_via_door(producer, unit, ExitDoorType::Door1);
-        assert_eq!(sim.world.exit_path_orders[0].path.len(), points);
+        assert_eq!(sim.observed().exit_path_orders[0].path.len(), points);
         assert!(sim
             .world
             .pathfind_map_objects
             .contains(&sim.world.objects.get(unit).expect("unit").id));
     }
-    assert_eq!(sim.world.exit_path_orders[0].ignore, ObjectId(1));
+    assert_eq!(sim.observed().exit_path_orders[0].ignore, ObjectId(1));
     assert_eq!(
-        sim.world.exit_path_orders[0].cmd_source,
+        sim.observed().exit_path_orders[0].cmd_source,
         CommandSourceType::FromAi
     );
 }
@@ -938,6 +940,7 @@ fn production_exit_wins_over_an_earlier_container() {
         .load_thing_templates_from_ini(&mut reader)
         .expect("template");
     sim.world = SimWorld::new();
+    sim.record_observations();
     let tid = template(&sim, "P_Both");
     let producer = sim.spawn_object(tid, TeamId(1), Coord3D::new(200.0, 200.0, 0.0), 0.0);
     assert!(sim
@@ -962,6 +965,7 @@ fn saved_state_loads_back() {
     let mut sim = context();
     for kind in 0..4 {
         sim.world = SimWorld::new();
+        sim.record_observations();
         sim.world.frame = 10;
         let name = format!("P_Exit{kind}_5_0");
         let mut bone = Matrix3D::identity();
@@ -999,6 +1003,7 @@ fn saved_state_loads_back() {
 fn spawn_rally_flag_follows_the_ini() {
     let mut sim = context();
     sim.world = SimWorld::new();
+    sim.record_observations();
     let tid = template(&sim, "P_Exit0_0_0");
     let producer = sim.spawn_object(tid, TeamId(1), Coord3D::new(200.0, 200.0, 0.0), 0.0);
     assert_eq!(sim.exit_use_spawn_rally_point(producer), FALSE);

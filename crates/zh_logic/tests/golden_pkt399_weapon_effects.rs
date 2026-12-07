@@ -306,7 +306,7 @@ fn state(sim: &mut SimContext, ret: u32) -> String {
             }
         }
     }
-    for (name, creator, pos, _) in sim.world.spawned_ocls.drain(..) {
+    for (name, creator, pos, _) in sim.observed_mut().spawned_ocls.drain(..) {
         let list = OCLS.iter().position(|&n| n == name).expect("OCL name");
         let _ = write!(
             out,
@@ -318,7 +318,7 @@ fn state(sim: &mut SimContext, ret: u32) -> String {
         );
     }
     let mut creators: Vec<i32> = sim
-        .world
+        .observed_mut()
         .special_power_completed_events
         .drain(..)
         .map(|(id, _)| id.0 as i32)
@@ -475,7 +475,7 @@ fn weapon_effects_match_reference() {
     let dump: Option<u32> = std::env::var("WEAPON_DUMP")
         .ok()
         .and_then(|v| v.parse().ok());
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     sim.terrain = Box::new(StepTerrain);
     let mut failed = Vec::new();
@@ -483,6 +483,7 @@ fn weapon_effects_match_reference() {
         let index = get_u32(line, "vector").expect("vector");
         let mut frame = get_u32(line, "frame").expect("frame");
         sim.world = new_world(frame, get_u32(line, "seed").expect("seed"));
+        sim.record_observations();
         sim.init_partition(
             20.0,
             Region3D {
@@ -575,6 +576,7 @@ fn small_world(sim: &mut SimContext, units: &[Vec<i64>]) -> Vec<ObjectSlot> {
     }
     sim.terrain = Box::new(StepTerrain);
     sim.world = new_world(100, 1);
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -592,7 +594,7 @@ fn small_world(sim: &mut SimContext, units: &[Vec<i64>]) -> Vec<ObjectSlot> {
 #[test]
 fn laser_beam_end_points() {
     let (told, beams) = channel();
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.client = Box::new(Beams(told));
     // Source, a ground vehicle, an aircraft, a projectile unit.
     let units = [
@@ -624,7 +626,7 @@ fn laser_beam_end_points() {
 /// The frame step delivers delayed damage when it is due, not before.
 #[test]
 fn frame_step_delivers_delayed_damage() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let units = [
         vec![0, 0, 100, 100, 0, 0, 0, 0, -1],
         vec![5, 1, 400, 100, 0, 0, 0, 0, -1],
@@ -648,7 +650,7 @@ fn frame_step_delivers_delayed_damage() {
 /// kind decides; C++ skips the projectile at creation because it has no producer yet.
 #[test]
 fn projectile_receives_battle_plan_bonus_at_launch() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let units = [vec![0, 0, 100, 100, 0, 0, 0, 0, -1]];
     let slots = small_world(&mut sim, &units);
     let vehicle = KindOfType::Vehicle.as_i32();

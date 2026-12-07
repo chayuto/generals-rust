@@ -139,7 +139,7 @@ fn test_wp52_upgrade_oracle_integrity_and_base_contract() {
     um2.xfer(&mut xl).expect("base UpgradeModule load");
     assert_eq!(um2.is_already_upgraded(), TRUE);
 
-    let mut dummy = SimContext::new();
+    let mut dummy = SimContext::new().recording();
     let dummy_ctx = ModuleContext {
         mod_slot: ModuleSlot::INVALID,
         owner_slot: ObjectSlot::INVALID,
@@ -152,7 +152,7 @@ fn test_wp52_upgrade_oracle_integrity_and_base_contract() {
 
 #[test]
 fn test_wp52_power_plant_load_post_process_and_disabled_edge() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let upg_ini = "\
 Upgrade UpgA
   Type = OBJECT
@@ -218,7 +218,7 @@ End
 
 #[test]
 fn test_wp52_status_bits_upgrade_active_set_and_clear() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let upg_ini = "\
 Upgrade UpgA
   Type = OBJECT
@@ -271,7 +271,7 @@ fn test_wp52_upgrade_1000_golden_vectors() {
     let lines = extract_vector_lines(WP52_UPGRADE_JSON);
     assert_eq!(lines.len(), 1000);
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
 
     let upg_ini = "\
 Upgrade UpgA
@@ -505,7 +505,7 @@ End
         let player = sim.player_of_team_mut(team_a).expect("player");
         player.has_economy_trackers = true;
         player.supply_centers.clear();
-        sim.world.spawned_ocls.clear();
+        sim.observed_mut().spawned_ocls.clear();
         sim.world.triggered_fx_lists.clear();
 
         let pfx = format!("U52_{seed}_");
@@ -1006,16 +1006,16 @@ End
         // --- Exercise 10: ObjectCreationUpgrade ---
         let o_ocl = sim.spawn_object(id_of(&t_ocl, &sim), team_a, Coord3D::default(), 0.0);
         let o_ocl_id = sim.object(o_ocl).unwrap().id;
-        sim.world.spawned_ocls.clear();
+        sim.observed_mut().spawned_ocls.clear();
         sim.grant_upgrade(o_ocl, "UpgA", FALSE);
         if want_ocl[1] - want_ocl[0] == 1 {
             assert_eq!(
-                sim.world.spawned_ocls.len(),
+                sim.observed().spawned_ocls.len(),
                 1,
                 "seed {seed} ocl spawned count"
             );
-            assert_eq!(sim.world.spawned_ocls[0].0, "OCL_WP52_Test");
-            assert_eq!(sim.world.spawned_ocls[0].1, o_ocl_id);
+            assert_eq!(sim.observed().spawned_ocls[0].0, "OCL_WP52_Test");
+            assert_eq!(sim.observed().spawned_ocls[0].1, o_ocl_id);
         }
 
         // --- Exercise 11: PassengersFireUpgrade ---

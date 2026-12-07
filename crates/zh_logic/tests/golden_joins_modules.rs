@@ -349,6 +349,7 @@ fn rules() -> RulesRegistry {
 
 fn world(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -602,7 +603,7 @@ impl Run {
 
         let orders = ORDERS.with(|o| std::mem::take(&mut *o.borrow_mut()));
         let mut paths = String::new();
-        for p in std::mem::take(&mut sim.world.exit_path_orders) {
+        for p in std::mem::take(&mut sim.observed_mut().exit_path_orders) {
             let _ = write!(
                 paths,
                 "{} {} {}",
@@ -614,7 +615,7 @@ impl Run {
             paths.push(';');
         }
         let mut prone = String::new();
-        for (id, what) in std::mem::take(&mut sim.world.ai_commands) {
+        for (id, what) in std::mem::take(&mut sim.observed_mut().ai_commands) {
             if what == "aiGoProne" {
                 let _ = write!(prone, "{};", id.0);
             }
@@ -933,7 +934,7 @@ fn joined_modules_match_reference() {
         .filter(|l| l.starts_with("{\"v\""))
         .collect();
     assert_eq!(lines.len(), 1000);
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let mut checked = 0;
     let mut failures = Vec::new();

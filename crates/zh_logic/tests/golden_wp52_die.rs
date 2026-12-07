@@ -156,7 +156,7 @@ fn wp52_die_golden_vectors() {
     let lines = extract_vector_lines(&json_text);
     assert_eq!(lines.len(), 1000, "expected 1000 golden vector seeds");
 
-    let mut api = SimContext::new();
+    let mut api = SimContext::new().recording();
     api.rules.fx_list_names.insert("FX_DieMain".to_owned());
     api.rules.fx_list_names.insert("FX_DieUpg".to_owned());
     api.rules.ocl_names.insert("OCL_DieTest".to_owned());
@@ -524,7 +524,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(fx_hex, get_str(line, "fx_xfer").unwrap(), "seed {seed} fx_xfer");
 
         // 3) CreateObjectDie
-        api.world.spawned_ocls.clear();
+        api.observed_mut().spawned_ocls.clear();
         let o_co = spawn(
             &mut api,
             "D52_CreateObj",
@@ -535,7 +535,7 @@ fn wp52_die_golden_vectors() {
         api.dispatch_on_die(o_co, &dmg);
         let co_spawned = i32::from(
             api
-                .world
+                .observed()
                 .spawned_ocls
                 .iter()
                 .any(|(n, _, _, _)| n == "OCL_DieTest"),
@@ -547,7 +547,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(co_hex, get_str(line, "co_xfer").unwrap(), "seed {seed} co_xfer");
 
         // 4) EjectPilotDie
-        api.world.spawned_ocls.clear();
+        api.observed_mut().spawned_ocls.clear();
         let ej_z = if eject_air { 50.0 } else { 0.0 };
         let o_ej = spawn(
             &mut api,
@@ -564,12 +564,12 @@ fn wp52_die_golden_vectors() {
         };
         assert!(
             api
-                .world
+                .observed()
                 .spawned_ocls
                 .iter()
                 .any(|(n, _, _, _)| n == expected_ej_ocl),
             "seed {seed} ej_spawned expected {expected_ej_ocl}, got {:?}",
-            api.world.spawned_ocls
+            api.observed().spawned_ocls
         );
         let ej_mod = first_die_module(&api, o_ej);
         let (ej_crc, ej_hex) = snapshot_mod(&mut api, ej_mod);
@@ -577,7 +577,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(ej_hex, get_str(line, "ej_xfer").unwrap(), "seed {seed} ej_xfer");
 
         // 5) CreateCrateDie
-        api.world.crate_spawns.clear();
+        api.observed_mut().crate_spawns.clear();
         let crate_tmpl_name = format!("D52_Crate_{crate_tmpl_idx}");
         let o_cr = spawn(
             &mut api,
@@ -659,7 +659,7 @@ fn wp52_die_golden_vectors() {
             assert_eq!((at.x, at.y), (60.0, 70.0), "seed {seed} crate place");
         }
         let got_crates: Vec<&str> = api
-            .world
+            .observed()
             .crate_spawns
             .iter()
             .map(|(n, _, _)| n.as_str())
@@ -767,7 +767,7 @@ fn wp52_die_golden_vectors() {
         );
 
         // 7) DamDie
-        api.world.dam_break_events.clear();
+        api.observed_mut().dam_break_events.clear();
         let o_wg1 = spawn(&mut api, "WP52_WaveGuide", team_a, Coord3D::default(), 0.0);
         let o_wg2 = spawn(&mut api, "WP52_WaveGuide", team_b, Coord3D::default(), 0.0);
         let o_nw = spawn(&mut api, "WP52_NonWave", team_b, Coord3D::default(), 0.0);
@@ -797,7 +797,7 @@ fn wp52_die_golden_vectors() {
             "seed {seed} dam"
         );
         assert_eq!(
-            !api.world.dam_break_events.is_empty(),
+            !api.observed().dam_break_events.is_empty(),
             !wg1_dis,
             "seed {seed} dam_break_events"
         );
@@ -807,7 +807,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(dam_hex, get_str(line, "dam_xfer").unwrap(), "seed {seed} dam_xfer");
 
         // 8) RebuildHoleExposeDie
-        api.world.rebuild_hole_events.clear();
+        api.observed_mut().rebuild_hole_events.clear();
         let rh_team = if rh_neutral { team_a } else { team_b };
         let o_rh = spawn(
             &mut api,
@@ -823,14 +823,14 @@ fn wp52_die_golden_vectors() {
             api.set_status(o_rh, ObjectStatusType::UnderConstruction);
         }
         api.dispatch_on_die(o_rh, &fx_dmg);
-        let rh_spawned = !api.world.rebuild_hole_events.is_empty();
+        let rh_spawned = !api.observed().rebuild_hole_events.is_empty();
         assert_eq!(
             i32::from(rh_spawned),
             get_i32(line, "rh_spawned").unwrap(),
             "seed {seed} rh_spawned"
         );
         if rh_spawned {
-            let (_, hole_id, _) = api.world.rebuild_hole_events[0];
+            let (_, hole_id, _) = api.observed().rebuild_hole_events[0];
             let hole_slot = api.find_object(hole_id).expect("hole spawned");
             let hole_rad = api.object(hole_slot).unwrap().geometry.get_major_radius();
             let hole_max = api.object_max_health(hole_slot);
@@ -860,7 +860,7 @@ fn wp52_die_golden_vectors() {
         assert_eq!(rh_hex, get_str(line, "rh_xfer").unwrap(), "seed {seed} rh_xfer");
 
         // 9) SpecialPowerCompletionDie
-        api.world.special_power_completed_events.clear();
+        api.observed_mut().special_power_completed_events.clear();
         let o_sp = spawn(&mut api, "D52_SP", team_b, Coord3D::default(), 0.0);
         let sp_mod = first_die_module(&api, o_sp);
         if sp_set_creator {
@@ -895,13 +895,13 @@ fn wp52_die_golden_vectors() {
         api.dispatch_on_die(o_sp, &fx_dmg);
         if sp_set_creator {
             assert_eq!(
-                api.world.special_power_completed_events,
+                api.observed().special_power_completed_events,
                 vec![(ObjectId(sp_creator_id), SpecialPowerType::CashHack)],
                 "seed {seed} sp_completed"
             );
         } else {
             assert!(
-                api.world.special_power_completed_events.is_empty(),
+                api.observed().special_power_completed_events.is_empty(),
                 "seed {seed} sp_completed empty"
             );
         }
@@ -944,11 +944,11 @@ fn wp52_die_golden_vectors() {
         for s in api.world_object_slots() {
             api.destroy_object_now(s);
         }
-        api.world.spawned_ocls.clear();
+        api.observed_mut().spawned_ocls.clear();
         api.world.triggered_fx_lists.clear();
-        api.world.crate_spawns.clear();
-        api.world.dam_break_events.clear();
-        api.world.rebuild_hole_events.clear();
-        api.world.special_power_completed_events.clear();
+        api.observed_mut().crate_spawns.clear();
+        api.observed_mut().dam_break_events.clear();
+        api.observed_mut().rebuild_hole_events.clear();
+        api.observed_mut().special_power_completed_events.clear();
     }
 }

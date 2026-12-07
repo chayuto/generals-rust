@@ -362,7 +362,7 @@ fn record(sim: &mut SimContext, s: &mut Shooter, ret: u32) -> Row {
         snaps.push(snap_module(sim, m));
     }
     let victim_id = sim.world.objects.id_of(s.victim);
-    let shots = std::mem::take(&mut sim.world.weapon_fires)
+    let shots = std::mem::take(&mut sim.observed_mut().weapon_fires)
         .into_iter()
         .map(|(_, name, target, pos)| {
             let weapon = WEAPON_NAMES.iter().position(|n| *n == name).unwrap_or(8) as u32;
@@ -504,7 +504,7 @@ fn run(golden: &Json, v: &Json) -> Option<String> {
     let head = v.get("head").nums();
     let (kind, frame0, seed) = (head[0], head[3], head[4]);
     let (rules, name) = build_rules(golden, v);
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules;
     sim.terrain = Box::new(SlopeTerrain);
     for (player, team) in [NEUTRAL, TEAM_A, TEAM_B].into_iter().enumerate() {
@@ -580,7 +580,7 @@ fn run(golden: &Json, v: &Json) -> Option<String> {
     sim.world.rng.init_random_with_seed(seed);
     // The oracle intercepts `fireWeaponTemplate`; `golden_pkt399_weapon_effects` runs it.
     sim.world.weapon_templates_stubbed = true;
-    sim.world.weapon_fires.clear();
+    sim.observed_mut().weapon_fires.clear();
     let ops = v.get("ops").list();
     let rows = v.get("rows").list();
     assert_eq!(rows.len(), ops.len() + 1);

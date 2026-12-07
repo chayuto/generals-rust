@@ -258,6 +258,7 @@ fn rules() -> RulesRegistry {
 
 fn reset_world(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -478,7 +479,7 @@ fn take_orders(sim: &mut SimContext) -> Vec<String> {
     let mut detailed = ORDERS
         .with(|o| std::mem::take(&mut *o.borrow_mut()))
         .into_iter();
-    let out = std::mem::take(&mut sim.world.ai_commands)
+    let out = std::mem::take(&mut sim.observed_mut().ai_commands)
         .into_iter()
         // The production exits have their own vectors.
         .filter(|(_, name)| name != "aiFollowExitProductionPath")
@@ -979,7 +980,7 @@ fn check_reload(sim: &mut SimContext, scene: &Scene) -> usize {
 
 #[test]
 fn spawn_and_slaved_golden_vectors() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let mut vectors = 0;
     let mut reloaded = 0;
@@ -1027,7 +1028,7 @@ fn spawn_and_slaved_golden_vectors() {
 /// The values a template leaves out come from the data constructors.
 #[test]
 fn empty_blocks_keep_the_constructor_values() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let ini = "Object T_Bare\n  Behavior = SpawnBehavior ModuleTag_Spawn\n    \
                SpawnTemplateName = P_S5\n  End\n  Behavior = SlavedUpdate ModuleTag_Slaved\n  \
@@ -1137,7 +1138,7 @@ fn populated(sim: &mut SimContext, master: &str) -> (ObjectSlot, ObjectSlot, Vec
 /// killer is credited (`scoreTheKill`).
 #[test]
 fn aggregate_master_dies_with_its_last_spawn() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let (enemy, master, slaves) = populated(&mut sim, "P_M2_0");
     assert_eq!(slaves.len(), 4);
@@ -1150,7 +1151,7 @@ fn aggregate_master_dies_with_its_last_spawn() {
         dmg.input.source_id = enemy_id;
         dmg.input.amount = 10_000.0;
         sim.attempt_damage(slave, &mut dmg);
-        let credited = sim.world.kills_scored.contains(&(enemy_id, master_id));
+        let credited = sim.observed().kills_scored.contains(&(enemy_id, master_id));
         assert_eq!(credited, i + 1 == slaves.len());
     }
     assert!(sim.object(master).is_some_and(|m| m.is_destroyed()));
@@ -1168,7 +1169,7 @@ fn stealth_upgrade_reaches_the_spawns() {
              StealthUpgrade ModuleTag_Upgrade\n    TriggeredBy = Upgrade_Camo\n  End\nEnd\n"
         )
     };
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules();
     let upgrade = "Upgrade Upgrade_Camo\nEnd\n";
     let mut r = IniReader::new("upgrade.ini", upgrade.as_bytes(), IniLoadType::Overwrite);

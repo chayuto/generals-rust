@@ -175,8 +175,8 @@ pub fn calc_random_force(
 /// Executes `ObjectCreationList::create`, matching C++ return value (the first
 /// object created by any nugget in the list, or `None`).
 ///
-/// Always appends `(ocl_name, creator_id, log_pos, log_target_pos)` to
-/// `sim.world.spawned_ocls` for backward compatibility with isolated tests.
+/// Always reports `(ocl_name, creator_id, log_pos, log_target_pos)` as an observation, for
+/// isolated tests (`ObservationLog::spawned_ocls`).
 pub fn create_ocl(
     sim: &mut SimContext,
     ocl_name: &str,
@@ -209,9 +209,12 @@ pub fn create_ocl(
         } => (primary_pos, secondary_pos.unwrap_or(primary_pos)),
     };
 
-    sim.world
-        .spawned_ocls
-        .push((ocl_name.to_owned(), creator_id, log_pos, log_target_pos));
+    sim.observe(crate::sim::Observation::SpawnedOcl(
+        ocl_name,
+        creator_id,
+        log_pos,
+        log_target_pos,
+    ));
 
     let Some(ocl) = sim.rules.ocl_store.find(ocl_name).cloned() else {
         return None;
@@ -561,12 +564,12 @@ fn exec_deliver_payload(
                 .get(transport)
                 .map_or(ObjectId::INVALID, |o| o.id);
             deliver_payload(sim, transport, move_to_pos, target_pos, &data);
-            sim.world.delivered_payloads.push(DeliveredPayloadRecord {
+            sim.observe(crate::sim::Observation::DeliveredPayload(&DeliveredPayloadRecord {
                 transport_id,
                 move_to_pos,
                 target_pos,
                 data,
-            });
+            }));
 
             if nugget.start_at_preferred_height != FALSE && create_owner != FALSE {
                 let preferred_height = loco_metrics.map_or(0.0, |(_, h)| h);

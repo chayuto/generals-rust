@@ -2,8 +2,9 @@
 //!
 //! Declares and implements `AiOrderView` / `AiOrderApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{
-    ActionQuery, AttackAbility, ExitPathOrder, FindPositionOptions, SimApi, SimContext,
+    ActionQuery, AttackAbility, FindPositionOptions, SimApi, SimContext,
     AI_IDLE_COUNTDOWN_DELAY, FPF_IGNORE_ALL_OBJECTS,
 };
 use crate::arena::{DeferredSelfOp, FacetMask, ModuleContext, ModuleSlot, ObjectSlot};
@@ -152,7 +153,7 @@ impl SimContext {
         if !resident {
             return;
         }
-        self.world.ai_commands.push((obj_id, order.to_owned()));
+        self.observe(Observation::AiCommand(obj_id, order));
         self.command_ai(owner, cmd, cmd_source, fill);
     }
 
@@ -1120,9 +1121,7 @@ impl AiOrderApi for SimContext {
         });
     }
     fn order_passenger(&mut self, passenger_id: ObjectId, order: &str) {
-        self.world
-            .passenger_orders
-            .push((passenger_id, order.to_owned()));
+        self.observe(Observation::PassengerOrder(passenger_id, order));
     }
     fn ai_mark_as_dead(&mut self, owner: ObjectSlot) {
         if self.call_ai(owner, &AiCall::MarkAsDead) {
@@ -1292,7 +1291,7 @@ impl AiOrderApi for SimContext {
         else {
             return;
         };
-        self.world.ai_commands.push((obj_id, "aiGoProne".to_owned()));
+        self.observe(Observation::AiCommand(obj_id, "aiGoProne"));
         // The AI module is taken out and put back, which stores its sidecar again.
         let _ = self.dispatch_hook(Some("orderAi"), ai_ms, |_, _, _| {});
         // `AIUpdateInterface::isAllowedToRespondToAiCommands` drops commands to the dead
@@ -1343,9 +1342,7 @@ impl AiOrderApi for SimContext {
             .objects
             .id_of(container)
             .unwrap_or(ObjectId::INVALID);
-        self.world
-            .ai_exit_orders
-            .push((rider_id, container_id, cmd_source));
+        self.observe(Observation::AiExitOrder(rider_id, container_id, cmd_source));
         let _ = self.command_ai(rider, AiCommandType::Exit, cmd_source, |s, p| {
             p.obj = s.world.objects.id_of(container)
         });
@@ -1529,9 +1526,7 @@ impl AiOrderApi for SimContext {
         let Some(ai_ms) = obj.ai_slot else {
             return;
         };
-        self.world
-            .ai_commands
-            .push((obj_id, "setAttitude".to_owned()));
+        self.observe(Observation::AiCommand(obj_id, "setAttitude"));
         let _ = self.dispatch_hook(Some("setAttitude"), ai_ms, |m, _, _| {
             if let Some(ai) = m.as_ai_mut() {
                 ai.set_attitude(attitude);
@@ -1710,12 +1705,10 @@ impl AiOrderApi for SimContext {
         let ignore = ignore_obj
             .and_then(|slot| self.world.objects.id_of(slot))
             .unwrap_or(ObjectId::INVALID);
-        self.world
-            .ai_commands
-            .push((obj_id, "aiFollowExitProductionPath".to_owned()));
-        self.world.exit_path_orders.push(ExitPathOrder {
+        self.observe(Observation::AiCommand(obj_id, "aiFollowExitProductionPath"));
+        self.observe(Observation::ExitPath {
             object: obj_id,
-            path: path.to_vec(),
+            path,
             ignore,
             cmd_source,
         });

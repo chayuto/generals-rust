@@ -215,6 +215,7 @@ const TEAMS: [TeamId; 4] = [TeamId(1), TeamId(2), TeamId(3), TeamId(4)];
 
 fn reset_world(sim: &mut SimContext, local_player: Int) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -626,8 +627,8 @@ fn apply(sim: &mut SimContext, s: &mut Scene, op: [u32; 4]) {
         }
         18 | 19 => {
             if let Some(t) = s.tunnel(a) {
-                sim.world.ai_exit_orders.clear();
-                sim.world.ai_commands.clear();
+                sim.observed_mut().ai_exit_orders.clear();
+                sim.observed_mut().ai_commands.clear();
                 dispatch_contain(sim, t, |m, sim, ctx| {
                     if code == 18 {
                         let src = CommandSourceType::FromScript;
@@ -638,7 +639,7 @@ fn apply(sim: &mut SimContext, s: &mut Scene, op: [u32; 4]) {
                 });
                 let tunnel_id = s.ids[a as usize];
                 let ordered: Vec<ObjectId> = if code == 18 {
-                    sim.world
+                    sim.observed()
                         .ai_exit_orders
                         .iter()
                         .map(|&(rider, container, src)| {
@@ -648,7 +649,7 @@ fn apply(sim: &mut SimContext, s: &mut Scene, op: [u32; 4]) {
                         })
                         .collect()
                 } else {
-                    sim.world.ai_commands.iter().map(|c| c.0).collect()
+                    sim.observed().ai_commands.iter().map(|c| c.0).collect()
                 };
                 for (k, id) in s.ids.iter().enumerate() {
                     // The reference AI ignores commands to the dead.
@@ -858,7 +859,7 @@ fn pkt300_matches_reference() {
         .ok()
         .and_then(|v| v.parse().ok());
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules();
     let mut failures = Vec::new();
     for (i, line) in vectors.iter().enumerate() {

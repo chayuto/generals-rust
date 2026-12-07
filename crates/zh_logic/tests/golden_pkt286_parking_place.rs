@@ -274,13 +274,14 @@ fn context() -> SimContext {
             IniLoadType::Overwrite,
         ))
         .expect("templates");
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = rules;
     sim
 }
 
 fn reset(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     sim.init_partition(
         20.0,
         Region3D {
@@ -390,7 +391,7 @@ fn row(sim: &mut SimContext, sc: &Scene, ret: &str) -> Vec<String> {
     out.push(sim.world.rng.get_game_logic_random_seed_crc().to_string());
     out.push(if ret.is_empty() { "-" } else { ret }.to_owned());
     let mut orders = ORDERS.with_borrow_mut(std::mem::take);
-    for o in std::mem::take(&mut sim.world.exit_path_orders) {
+    for o in std::mem::take(&mut sim.observed_mut().exit_path_orders) {
         let _ = write!(
             orders,
             "{{{}:2:{}:{}",
@@ -401,7 +402,7 @@ fn row(sim: &mut SimContext, sc: &Scene, ret: &str) -> Vec<String> {
         }
         orders.push('}');
     }
-    sim.world.ai_commands.clear();
+    sim.observed_mut().ai_commands.clear();
     out.push(if orders.is_empty() {
         "-".to_owned()
     } else {
@@ -766,8 +767,8 @@ fn build(sim: &mut SimContext, line: &str) -> Scene {
         sim.set_status(field, ObjectStatusType::UnderConstruction);
     }
     ORDERS.with_borrow_mut(String::clear);
-    sim.world.ai_commands.clear();
-    sim.world.exit_path_orders.clear();
+    sim.observed_mut().ai_commands.clear();
+    sim.observed_mut().exit_path_orders.clear();
     Scene {
         field,
         field_id,

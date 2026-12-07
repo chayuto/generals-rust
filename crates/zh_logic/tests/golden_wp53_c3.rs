@@ -659,6 +659,7 @@ const TEAMS: [TeamId; 3] = [NEUTRAL, TEAM_A, TEAM_B];
 
 fn reset_world(sim: &mut SimContext, frame: u32, seed: u32, local_player: Int) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     let w = &mut sim.world;
     for (player, team) in TEAMS.into_iter().enumerate() {
         w.team_players.insert(team, player as Int);
@@ -864,7 +865,7 @@ fn fx_log(sim: &SimContext) -> Vec<[u32; 3]> {
 
 /// Shockwave weapons fired, as the harness sees them through the weapon's `FireFX`.
 fn shock_log(sim: &SimContext) -> Vec<[u32; 3]> {
-    sim.world
+    sim.observed()
         .weapon_fires
         .iter()
         .map(|(_, name, target, pos)| {
@@ -1430,7 +1431,7 @@ fn wp53_c3_matches_reference() {
     assert_eq!(vectors.len(), 1000);
     let diag = doc.get("seed0_diagnostics").obj();
 
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules();
     let local_player = doc.u32("local_player") as Int;
     let mut checked_diag = 0;
@@ -1480,7 +1481,7 @@ fn wp53_c3_matches_reference() {
 /// writes the ids reversed.
 #[test]
 fn propaganda_load_reverses_the_tracked_ids() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules();
     reset_world(&mut sim, 100, 1, 1);
     let tower = spawn(&mut sim, "P53C3_Prop0", TEAM_A);
@@ -1500,7 +1501,7 @@ fn propaganda_load_reverses_the_tracked_ids() {
     payload.xfer(&mut load, &sim).expect("xfer load");
     let mut resave = XferSave::new();
     // `Load` keeps the saved schedule; saving through a view would resync the live one.
-    let empty = SimContext::new();
+    let empty = SimContext::new().recording();
     payload.xfer(&mut resave, &empty).expect("xfer resave");
     sim.world
         .modules
@@ -1516,7 +1517,7 @@ fn propaganda_load_reverses_the_tracked_ids() {
 /// non-enclosed riders of a unit that is shut inside an enclosing container out of range scans.
 #[test]
 fn range_scan_skips_riders_nested_in_an_enclosed_container() {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     sim.rules = build_rules();
     reset_world(&mut sim, 100, 1, 1);
     let transport = spawn(&mut sim, "P53C3_Trans", TEAM_A);

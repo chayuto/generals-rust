@@ -2,6 +2,7 @@
 //!
 //! Declares and implements `SpecialPowerView` / `SpecialPowerApi`, this topic's part of `SimView` / `SimApi`.
 
+use super::Observation;
 use super::{PowerUser, SimApi, SimContext, PRIVATE_STATUS_OFF_MAP};
 use crate::arena::{
     DeferredSelfOp, FacetMask, ModuleContext, ModuleSidecar, ModuleSlot, ObjectSlot,
@@ -879,9 +880,7 @@ impl SpecialPowerApi for SimContext {
         obj_id: ObjectId,
         sp_type: SpecialPowerType,
     ) {
-        self.world
-            .special_power_completed_events
-            .push((obj_id, sp_type));
+        self.observe(Observation::SpecialPowerCompleted(obj_id, sp_type));
     }
     fn update_public_timer(
         &mut self,
@@ -891,9 +890,7 @@ impl SpecialPowerApi for SimContext {
         add: Bool,
     ) {
         if let Some(obj_id) = self.world.objects.id_of(owner) {
-            self.world
-                .public_timer_events
-                .push((obj_id, template_id, ready_frame, add));
+            self.observe(Observation::PublicTimer(obj_id, template_id, ready_frame, add));
         }
     }
     fn notify_special_power_completion(&mut self, owner: ObjectSlot) -> Bool {
@@ -919,7 +916,7 @@ impl SpecialPowerApi for SimContext {
     }
     fn trigger_dam_break(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.dam_break_events.push(id);
+            self.observe(Observation::DamBreak(id));
         }
     }
     fn trigger_special_ability(
@@ -930,15 +927,13 @@ impl SpecialPowerApi for SimContext {
     ) {
         let owner_id = self.world.objects.id_of(owner).unwrap_or(ObjectId::INVALID);
         let target_id = target.and_then(|s| self.world.objects.id_of(s));
-        self.world
-            .special_ability_events
-            .push((owner_id, target_id, loc.copied()));
+        self.observe(Observation::SpecialAbility(owner_id, target_id, loc.copied()));
     }
     fn trigger_cleanup_area(&mut self, owner: ObjectSlot, loc: &Coord3D, range: Real) {
         let Some(id) = self.world.objects.id_of(owner) else {
             return;
         };
-        self.world.cleanup_area_events.push((id, *loc));
+        self.observe(Observation::CleanupArea(id, *loc));
         let modules: Vec<ModuleSlot> = self
             .world
             .objects
@@ -960,7 +955,7 @@ impl SpecialPowerApi for SimContext {
     }
     fn trigger_baikonur_launch(&mut self, owner: ObjectSlot) {
         if let Some(id) = self.world.objects.id_of(owner) {
-            self.world.baikonur_launch_events.push(id);
+            self.observe(Observation::BaikonurLaunch(id));
         }
     }
     fn set_special_power_creator(&mut self, owner: ObjectSlot, creator_id: ObjectId) {
@@ -985,7 +980,7 @@ impl SpecialPowerApi for SimContext {
         };
         let obj_id = obj.id;
         let stealth_slot = obj.stealth_slot;
-        self.world.stealth_detected_events.push((obj_id, frames));
+        self.observe(Observation::StealthDetected(obj_id, frames));
         if let Some(ss) = stealth_slot {
             let _ = self.dispatch_hook(Some("markAsDetected"), ss, |m, sim, ctx| {
                 if let Some(st) = m.as_stealth_mut() {

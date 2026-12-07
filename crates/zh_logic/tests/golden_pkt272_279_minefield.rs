@@ -209,7 +209,7 @@ fn text(key: &str) -> String {
 }
 
 fn context() -> SimContext {
-    let mut sim = SimContext::new();
+    let mut sim = SimContext::new().recording();
     let mut rules = RulesRegistry::new();
     rules.module_registry.register_module(
         &mut rules.name_keys,
@@ -247,6 +247,7 @@ fn context() -> SimContext {
 /// A fresh world: teams 0 neutral, 1 A, 2 B and 3, a second team of player A.
 fn new_world(sim: &mut SimContext) {
     sim.world = SimWorld::new();
+    sim.record_observations();
     for (team, player) in [(0, 0), (1, 1), (2, 2), (3, 1)] {
         sim.world.team_players.insert(TeamId(team), player);
     }
@@ -715,18 +716,18 @@ fn mine_row(sim: &mut SimContext, mine: &mut Mine) -> String {
     );
     let place = format!("{},{}", bits(o.thing.get_position()), o.layer as i32);
     let mut fires = String::new();
-    for (_, name, _, p) in &sim.world.weapon_fires[mine.fires_seen..] {
+    for (_, name, _, p) in &sim.observed().weapon_fires[mine.fires_seen..] {
         assert_eq!(name, "P279_Det");
         let _ = write!(fires, ".{}", bits(p));
     }
-    mine.fires_seen = sim.world.weapon_fires.len();
+    mine.fires_seen = sim.observed().weapon_fires.len();
     let mut ocls = String::new();
-    for (name, creator, at, to) in &sim.world.spawned_ocls[mine.ocls_seen..] {
+    for (name, creator, at, to) in &sim.observed().spawned_ocls[mine.ocls_seen..] {
         assert_eq!(name, "P279_OCL");
         assert_eq!(at, to);
         let _ = write!(ocls, ".{},{}", creator.0, creator.0);
     }
-    mine.ocls_seen = sim.world.spawned_ocls.len();
+    mine.ocls_seen = sim.observed().spawned_ocls.len();
     format!(
         "{} {crc} {} {flags} {place} {next} {heal} f{fires} o{ocls} {}",
         hex(&bytes),
