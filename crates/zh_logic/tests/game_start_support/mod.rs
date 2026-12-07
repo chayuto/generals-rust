@@ -1,6 +1,7 @@
-//! Shared by `golden_game_start.rs`: finding the installed game and replays, reading
-//! a replay's map, and writing a started game as `gen_game_start.cpp` writes the
-//! reference's.
+//! Shared by `golden_game_start.rs` and the other retail suites: finding the installed
+//! game and replays, reading a replay's map, writing a started game as
+//! `gen_game_start.cpp` writes the reference's, and the machine lock of the whole-game
+//! runs.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -32,6 +33,25 @@ pub fn retail_dirs() -> Option<(String, String)> {
         zh_common::retail_skip!("the game is not installed");
     }
     dirs
+}
+
+/// Takes this machine's turn for a whole-game run, on `$TMPDIR/zh_game_frames.lock`.
+///
+/// One game takes from one to over two gigabytes and a frame comparison about 5 GB.
+/// Worktrees share a machine, and overlapping runs were killed for low memory, so
+/// `golden_game_crc_long`, `golden_game_frames` and `golden_save_late` take turns.
+/// `ZH_GAMES_NO_LOCK=1` does not wait, for a run with the memory to spare.
+pub fn machine_lock() -> std::fs::File {
+    let path = std::env::temp_dir().join("zh_game_frames.lock");
+    let file = std::fs::File::create(&path).expect("lock file");
+    if std::env::var_os("ZH_GAMES_NO_LOCK").is_some() {
+        return file;
+    }
+    if file.try_lock().is_err() {
+        eprintln!("waiting for another frame comparison ({})", path.display());
+        file.lock().expect("lock");
+    }
+    file
 }
 
 /// The model bones of the installed game's templates, read once per process.

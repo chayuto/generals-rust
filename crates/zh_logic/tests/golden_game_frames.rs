@@ -48,7 +48,7 @@ mod support;
 #[path = "game_crc_support/mod.rs"]
 mod crc_support;
 
-use support::{dump, options_parms, percent_decode, replay_parms, retail_dirs};
+use support::{dump, machine_lock, options_parms, percent_decode, replay_parms, retail_dirs};
 use zh_logic::sim::prelude::*;
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GameFrames.json");
@@ -665,18 +665,6 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> V
     });
     done.sort_by_key(|&(at, _)| at);
     done.into_iter().map(|(_, r)| r).collect()
-}
-
-/// One whole comparison needs about 5 GB. Worktrees share a machine, and overlapping runs
-/// were killed for low memory, so the runs take turns on a lock file.
-fn machine_lock() -> std::fs::File {
-    let path = std::env::temp_dir().join("zh_game_frames.lock");
-    let file = std::fs::File::create(&path).expect("lock file");
-    if file.try_lock().is_err() {
-        eprintln!("waiting for another frame comparison ({})", path.display());
-        file.lock().expect("lock");
-    }
-    file
 }
 
 #[test]

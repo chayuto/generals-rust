@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use support::{options_parms, percent_decode, replay_parms, retail_dirs};
+use support::{machine_lock, options_parms, percent_decode, replay_parms, retail_dirs};
 use zh_common::io::file::OsDiskFileHost;
 use zh_common::io::recorder::ReplayReader;
 use zh_common::types::DrawableId;
@@ -191,18 +191,6 @@ fn save_late(
         }
         failures
     })
-}
-
-/// One game takes over a gigabyte. Worktrees share a machine, so the runs take turns
-/// with the frame comparison.
-fn machine_lock() -> std::fs::File {
-    let path = std::env::temp_dir().join("zh_game_frames.lock");
-    let file = std::fs::File::create(&path).expect("lock file");
-    if file.try_lock().is_err() {
-        eprintln!("waiting for another frame comparison ({})", path.display());
-        file.lock().expect("lock");
-    }
-    file
 }
 
 #[test]

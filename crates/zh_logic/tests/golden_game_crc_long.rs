@@ -44,7 +44,7 @@ use zh_logic::sim::SimContext;
 #[path = "game_start_support/mod.rs"]
 mod support;
 
-use support::{options_parms, percent_decode, replay_parms, retail_dirs};
+use support::{machine_lock, options_parms, percent_decode, replay_parms, retail_dirs};
 
 const GOLDEN: &str = include_str!("../../../docs/golden_vectors/GameCrcLong.json");
 /// The first 3000 frames, recorded in an earlier run.
@@ -794,21 +794,6 @@ fn summary(game: &str, rows: &BTreeMap<u32, Row>, found: &Found) -> String {
             .as_ref()
             .map_or_else(String::new, |why| format!("; stopped: {why}")),
     )
-}
-
-/// A whole game needs up to 2.5 GB, so this takes the frame comparison's turn
-/// (`ZH_GAMES_NO_LOCK=1` does not wait, for a run of two games with the memory to spare).
-fn machine_lock() -> std::fs::File {
-    let path = std::env::temp_dir().join("zh_game_frames.lock");
-    let file = std::fs::File::create(&path).expect("lock file");
-    if std::env::var_os("ZH_GAMES_NO_LOCK").is_some() {
-        return file;
-    }
-    if file.try_lock().is_err() {
-        eprintln!("waiting for another frame comparison ({})", path.display());
-        file.lock().expect("lock");
-    }
-    file
 }
 
 #[test]
