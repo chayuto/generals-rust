@@ -397,6 +397,15 @@ Pushed on 2026-12-07 in `ecc6b1d2` and `10043ba9`, after a full gate run:
   Still used only by test AIs: the record's locomotor fields and the "unported AI" path in
   `object_lifecycle.rs`.
 
+Pushed on 2026-12-07 in `b1aa9857` to `37461770`, after a full gate run:
+- **Finding 7.** By owner decision 13, `CHUNK_ZhExtra` (was 18), the hidden AI state (was
+  10) and the three guard machines' hidden blocks (were 2 and 3) are at version 1, and
+  every old-version branch is gone. `save_extra` and `load_extra` are one function,
+  `xfer_extra`, driven by the `Xfer` mode; `save_extra.rs` went from 1,075 to 785 lines.
+  One `ObjectExtra` record per object replaces the nine sections that each repeated the
+  object list. A save reads module payloads from the arena (`module_in`) instead of
+  dispatching, so it no longer drains deferred operations.
+
 ## What each finding costs to fix (added 2026-12-06)
 
 This Mac is shared with other agents, so only one memory-heavy task runs at a time

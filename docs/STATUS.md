@@ -67,7 +67,9 @@ that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 `StateMachine::xfer`, `Energy::xfer` and several other C++ `xfer` functions don't write
 everything a loaded game needs. The reference engine rebuilds some of it as it loads, and some
 it never needs because it never reloads mid-game. The port keeps that state in its own save
-chunks: `CHUNK_ZhExtra`, now version 18, and the hidden AI state, now version 10. The causes
+chunks: `CHUNK_ZhExtra` and the hidden AI state, both at version 1 since the owner reset them
+on 2026-12-07 (`OPEN_DECISIONS.md` item 13). One function writes and reads each, and the extra
+block holds one record per object. The causes
 found so far, as hints for the next save that fails:
 - **AI states.** An AI state object lives as long as its unit. Entering a state again keeps
   members from its last use, such as `m_pathGoalPosition` and `m_retryCount`.
@@ -110,9 +112,8 @@ Each item is a GitHub issue labelled `status:remaining`.
 8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 9. **The 2026-12-06 architecture review's findings** (#110,
    [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1, 2,
-   3, 6 and 8 are fixed, with most of 5 and 12. Next is the save side channel (7): both
-   version numbers go back to 1, by owner decision of 2026-12-07. Then the trait split
-   (4).
+   3, 6, 7 and 8 are fixed, with most of 5 and 12. Next is the trait split (4), then the
+   rest of 5 (the test-only logs behind an observation sink) and findings 9 to 11.
 
 ## Rules learned the hard way
 
