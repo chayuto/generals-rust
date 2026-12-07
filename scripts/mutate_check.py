@@ -5,6 +5,9 @@ Run from the repository (or worktree) root:
 
     python3 scripts/mutate_check.py <test>[,<test>...] <file>... [--cap N] [--package NAME]
 
+A test is a test binary (`crates/<package>/tests/<test>.rs` or `<test>/main.rs`) or a
+suite inside a grouped binary (`crates/<package>/tests/<group>/<test>.rs`), which runs
+as `cargo test --test <group> -- <test>::`.
 A file given as `diff:<path>` is mutated only on lines changed against HEAD.
 Sources are restored after every trial. A suite that passes first time is not proof
 until this has run. Read every survivor against the C++ before dismissing it.
@@ -80,6 +83,41 @@ def changed_lines(path):
     return changed
 
 
+def test_commands(package, tests, root="."):
+    """One `cargo test` command per test binary that `tests` names."""
+    tests_dir = pathlib.Path(root) / "crates" / package / "tests"
+    binaries = {}
+    for test in tests:
+        if (tests_dir / f"{test}.rs").is_file() or (tests_dir / test / "main.rs").is_file():
+            binaries[test] = None
+            continue
+        groups = sorted(
+            path.parent.name
+            for path in tests_dir.glob(f"*/{test}.rs")
+            if (path.parent / "main.rs").is_file()
+        )
+        if not groups:
+            raise SystemExit(f"no test binary or grouped suite named {test} in {tests_dir}")
+        filters = binaries.setdefault(groups[0], [])
+        if filters is not None:
+            filters.append(f"{test}::")
+    return [
+        ["cargo", "test", "-q", "-p", package, "--test", binary]
+        + (["--", *filters] if filters else [])
+        for binary, filters in binaries.items()
+    ]
+
+
+def run_all(commands, timeout):
+    """Runs `commands` in turn and returns the first failure, or the last result."""
+    result = None
+    for command in commands:
+        result = run(command, timeout)
+        if result.returncode != 0:
+            break
+    return result
+
+
 def main(argv):
     args = list(argv)
     cap, package = DEFAULT_CAP, "zh_logic"
@@ -106,8 +144,7 @@ def main(argv):
 
     random.seed(7)
     random.shuffle(trials)
-    command = ["cargo", "test", "-q", "-p", package]
-    command += [part for test in tests for part in ("--test", test)]
+    commands = test_commands(package, tests)
 
     caught = unbuildable = tested = 0
     survived = []
@@ -119,7 +156,7 @@ def main(argv):
         old, lines[index] = lines[index], new
         path.write_text("\n".join(lines))
         try:
-            result = run(command, TRIAL_TIMEOUT)
+            result = run_all(commands, TRIAL_TIMEOUT)
             if result.returncode == 0:
                 survived.append((path.name, index + 1, old.strip()[:80], new.strip()[:80]))
                 tested += 1

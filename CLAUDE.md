@@ -23,7 +23,7 @@ python3 scripts/port_map.py --check            # verify docs/PORT_MAP.md matches
 cargo check --workspace                        # Gate V1 typecheck
 cargo test --workspace                         # Gate V2-Golden: every golden-vector suite
 cargo test -p zh_common --test golden_pkt087   # one suite (suites are crates/*/tests/golden_*.rs)
-cargo test -p zh_logic --test golden_sleepy_heap <name_filter>
+cargo test -p zh_logic --test data golden_sleepy_heap::<name_filter>   # a zh_logic suite: --test <group> <suite>::
 ZH_REQUIRE_RETAIL=1 cargo test --workspace     # local gate: a missing game install fails the retail tests instead of skipping them
 ```
 
@@ -69,7 +69,7 @@ This is a bit-exact port of the Zero Hour `GameLogic`/`Common` simulation from `
 **How a module gets verified:**
 1. `docs/MODULE_MANIFEST.json` maps 833 C++ files to 463 packets (`PKT-001`..`PKT-463`), grouped into work packages (`WP-x.y`).
 2. A C++ harness in `tests/cpp_harness/gen_*.cpp` `#include`s the unmodified vendor `.cpp` sources directly. A sibling `stubs_<wave>/` directory supplies minimal versions of the engine headers they pull in. The harness writes `docs/golden_vectors/<PKT|WP>.json`, usually to the path given as `argv[1]`. Most `.cpp` harnesses don't record their compile command; check the commit that added the harness.
-3. Each `crates/*/tests/golden_*.rs` suite embeds its JSON with `include_str!`, parses it with the `zh_common::golden_json` helpers, and checks return values, `XferSave` bytes and `XferCRC`.
+3. Each golden suite (`crates/*/tests/golden_*.rs`; in `zh_logic`, `crates/zh_logic/tests/<group>/golden_*.rs`) embeds its JSON with `include_str!`, parses it with the `zh_common::golden_json` helpers, and checks return values, `XferSave` bytes and `XferCRC`.
 4. A few suites still carry an `#[ignore]`d test for a packet or case not yet implemented. Implementing it includes removing that `#[ignore]`.
 5. Whole-game checks now carry most of the weight: the recorded and generated games and the save test, run by the merge gate (`docs/MERGE_GATE.md`).
 
@@ -84,5 +84,6 @@ Each module's doc comment names its packet ID, packet doc and golden test (see `
 - To exempt a single line from Gate V1, end it with `// determinism-ok: <reason>`. Use this sparingly.
 - Read `tests/cpp_harness/README.md` before writing or regenerating a C++ harness. It lists the reference-code quirks found so far and the rules that guard against them. The reference workstation is an Apple Silicon Mac, so the harness runs every `__APPLE__` branch, and some of those change data. For example, `gimex.h` writes byte-swapped EAC codec headers unless the EAC sources are built with `-include tests/cpp_harness/stubs_wave4_eac/eac_portable_byteorder.h`.
 - `.githooks/commit-msg` rejects any commit message that contains an assistant or tool brand name, case-insensitively (see its regex). That includes this file's own name, so a commit touching this file should say "agent guidance" instead.
+- `zh_logic`'s suites are grouped into a few test binaries, so the crate is linked once per group rather than once per suite: each group is `crates/zh_logic/tests/<group>/main.rs` (`pathfind`, `ai`, `scripts`, `modules_wp5`, `modules_pkt`, `updates`, `data`, `world`) with one `mod <suite>;` per suite file beside it. Add a new suite to the group of its topic, not as a new top-level file. `main.rs` declares the shared helpers once (`game_start_support`, `resident_ai`, `script_host`, ...) and a suite reaches them with `use crate::<helper>;`, never its own `#[path]` copy. A suite one folder down needs one more `../` in its `include_str!` paths. Only the files that scripts and the merge gate run by name stay top-level: `golden_game_crc_long`, `golden_game_frames`, `golden_save_late`, `save_round_trip`, `world_data_mirrors`, `client_events_drain` and `seam_stand_ins`. Test names now carry the suite (`golden_sleepy_heap::test_x`); `scripts/mutate_check.py` takes either a binary or a suite name.
 - **3-attempt stall escalation rule:** If 3 consecutive fix attempts on failing golden vectors fail to shrink the failure count, stop guessing — isolate the minimal failing seed, re-read the C++ source directly, and escalate (`tier:2-engineer` / `tier:3-architect`) with exact diff telemetry if the issue crosses module boundaries.
 - CI (`.github/workflows/ci-guardrails.yml`) runs a Linux gate for pushes to `main`, `packet/**` and `wp/**` and for PRs to `main`: `./scripts/bootstrap_repo.sh` (script self-tests, Gate V1 and `cargo test --workspace`) plus golden-vector and packet checks. It has no retail data, so every retail test skips there; do not set `ZH_REQUIRE_RETAIL` in CI. The macOS and Windows parity jobs run for `main`, PRs and manual dispatch.

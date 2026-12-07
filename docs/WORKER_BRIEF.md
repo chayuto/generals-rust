@@ -62,7 +62,8 @@ quirks and bugs included.
   One vector per line; compare floats as bits.
 - Where only the running game can answer, record the stock engine under lldb: pattern
   `tests/cpp_harness/gen_game_start.py` and `gen_game_frames.py`.
-- `crates/*/tests/golden_<name>.rs` compares every row exactly; never weaken a comparison.
+- `crates/*/tests/golden_<name>.rs` (in `zh_logic`, `crates/zh_logic/tests/<group>/golden_<name>.rs`)
+  compares every row exactly; never weaken a comparison.
 - `python3 scripts/mutate_check.py golden_<name> <new .rs files> diff:<changed files>`:
   one run at its default cap, then targeted rechecks of survivors.
 - `python3 scripts/lint_determinism.py`; `cargo check --workspace`; the `retail-crc` and

@@ -29,6 +29,27 @@ class TestMutateCheck(unittest.TestCase):
         found = mutate_check.candidates(["a == b", "c == d"], [1])
         self.assertEqual(found, [(1, "c != d")])
 
+    def test_grouped_suites_run_as_a_filter_on_their_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            tests = pathlib.Path(folder) / "crates/pkg/tests"
+            (tests / "group").mkdir(parents=True)
+            (tests / "alone.rs").write_text("")
+            (tests / "group/main.rs").write_text("mod golden_a;\nmod golden_b;\n")
+            (tests / "group/golden_a.rs").write_text("")
+            (tests / "group/golden_b.rs").write_text("")
+            commands = mutate_check.test_commands(
+                "pkg", ["alone", "golden_a", "golden_b"], folder
+            )
+            base = ["cargo", "test", "-q", "-p", "pkg", "--test"]
+            self.assertEqual(
+                commands,
+                [base + ["alone"], base + ["group", "--", "golden_a::", "golden_b::"]],
+            )
+            whole = mutate_check.test_commands("pkg", ["golden_a", "group"], folder)
+            self.assertEqual(whole, [base + ["group"]])
+            with self.assertRaises(SystemExit):
+                mutate_check.test_commands("pkg", ["missing"], folder)
+
     def test_timeout_kills_the_whole_process_group(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             pid_file = pathlib.Path(folder) / "child"
