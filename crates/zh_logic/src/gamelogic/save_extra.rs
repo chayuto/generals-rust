@@ -261,6 +261,9 @@ fn restore_production_conditions(
 ///   another member than the saved one).
 /// - `ParkingPlaceBehavior`: each space's `m_postponedRunwayReservationForTakeoff`, which
 ///   its `xfer` leaves out (a loaded jet got its runway a frame late).
+/// - A dock's `m_numberApproachPositionBones`, which no `xfer` holds and
+///   `DockUpdate::loadPostProcess` counts again from the model's bones; a supply center
+///   in g1_132 whose bones had changed since it counted them gave dockers other places.
 ///
 /// Last, `PhysicsBehavior::m_lastCollidee`, which its `xfer` leaves out and a crashing
 /// aircraft asks for the tree it hit.
@@ -279,6 +282,7 @@ struct ObjectExtra {
     emp: Option<(UnsignedInt, UnsignedInt, Real, Real)>,
     spawn: Option<UnsignedInt>,
     parking: Option<Vec<Bool>>,
+    dock: Option<Int>,
     collidee: ObjectId,
 }
 
@@ -312,6 +316,10 @@ impl ObjectExtra {
         extra.spawn = spawn.map(|b| b.template_name_index as UnsignedInt);
         let object = sim.world.objects.get(slot).ok_or(XferError::InvalidData)?;
         extra.collidee = object.physics.as_ref().map_or(ObjectId::INVALID, |p| p.last_collidee);
+        extra.dock = modules_of(sim, slot).into_iter().find_map(|ms| {
+            let dock = sim.world.modules.payload(ms)?.as_dock()?;
+            Some(dock.dock_state().number_approach_position_bones)
+        });
         let parking = module_in::<ParkingPlaceBehavior>(sim, slot);
         extra.parking = parking.map(|p| {
             p.spaces.iter().map(|s| s.postponed_runway_reservation_for_takeoff).collect()
@@ -351,6 +359,7 @@ impl ObjectExtra {
         xfer_option(x, &mut self.parking, |x, spaces| {
             xfer_list(x, spaces, |x, postponed| x.xfer_bool(postponed))
         })?;
+        xfer_option(x, &mut self.dock, |x, bones| x.xfer_int(bones))?;
         x.xfer_object_id(&mut self.collidee)
     }
 
@@ -398,6 +407,20 @@ impl ObjectExtra {
         }
         if let Some(index) = self.spawn {
             with_module::<SpawnBehavior, _>(sim, slot, |b| b.template_name_index = index as usize);
+        }
+        if let Some(bones) = self.dock {
+            let set = modules_of(sim, slot).into_iter().find_map(|ms| {
+                sim.dispatch_hook(Some("withModule"), ms, |module, _, _| {
+                    let dock = module.as_dock_mut()?;
+                    dock.dock_state_mut().number_approach_position_bones = bones;
+                    Some(())
+                })
+                .ok()
+                .flatten()
+            });
+            if set.is_none() {
+                return Err(XferError::InvalidData);
+            }
         }
         if let Some(postponed) = self.parking {
             let restored = with_module::<ParkingPlaceBehavior, _>(sim, slot, |p| {
