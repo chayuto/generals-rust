@@ -836,6 +836,12 @@ fn state_on_enter(sim: &mut dyn SimApi, ctx: ModuleContext, id: StateId) -> Stat
 /// attack aggressor states enter again, which makes their attack state (`AIGuard.cpp`);
 /// the idle and return states do nothing. The result is not used.
 pub(crate) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    // The port's exact load puts the attack state and the members back from its own
+    // block; entering again would also reset the weapons' shot counts and the
+    // locomotor (g2_044).
+    if sim.exact_xfer() {
+        return;
+    }
     let id = current(sim, ctx);
     if matches!(
         id,

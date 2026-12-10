@@ -645,6 +645,12 @@ fn is_ported_pickup(sim: &mut dyn SimApi, ctx: ModuleContext) -> bool {
 /// attack aggressor states enter again (`AIGuardRetaliate.cpp` 363 to 366, 486 to
 /// 489 and 876 to 879). The result is not used.
 pub(crate) fn load_post_process(sim: &mut dyn SimApi, ctx: ModuleContext) {
+    // The port's exact load puts the attack state and the members back from its own
+    // block; entering again would also reset the weapons' shot counts and the
+    // locomotor (g2_044).
+    if sim.exact_xfer() {
+        return;
+    }
     let id = current(sim, ctx);
     if matches!(id, r::INNER | r::OUTER | r::ATTACK_AGGRESSOR) {
         state_on_enter(sim, ctx, id);
