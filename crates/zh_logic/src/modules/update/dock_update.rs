@@ -529,7 +529,28 @@ impl DockUpdateState {
     /// `DockUpdate::loadPostProcess`.
     pub fn load_post_process(&mut self, sim: &mut dyn SimApi, ctx: ModuleContext) {
         self.schedule.load_post_process(sim, ctx);
-        if self.positions_loaded != FALSE {
+        if self.positions_loaded == FALSE {
+            return;
+        }
+        // The reference reads the bones again for `m_numberApproachPositionBones`, which
+        // no save holds, and so also sets the positions from them. The port's own exact
+        // load keeps the saved positions, which a dock whose bones moved since it read
+        // them (a supply center in g1_132) no longer has from its bones.
+        if sim.exact_xfer() {
+            let kept = (
+                self.enter_position,
+                self.dock_position,
+                self.exit_position,
+                self.approach_positions.clone(),
+            );
+            self.load_dock_positions(sim, ctx.owner_slot);
+            (
+                self.enter_position,
+                self.dock_position,
+                self.exit_position,
+                self.approach_positions,
+            ) = kept;
+        } else {
             self.load_dock_positions(sim, ctx.owner_slot);
         }
     }

@@ -24,6 +24,7 @@ use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::scheduler::ScheduleStore;
 use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
+use crate::modules::behavior::parking_place_behavior::ParkingPlaceBehavior;
 use crate::modules::behavior::spawn_behavior::SpawnBehavior;
 use crate::gamelogic::global_data::WeaponBonus;
 use crate::object::weapon::HistoricWeaponDamageInfo;
@@ -258,6 +259,11 @@ fn restore_production_conditions(
 /// - `SpawnBehavior`: the place of `m_templateNameIterator` in the template list, which
 ///   its `xfer` leaves out and a load puts at the start (a loaded Angry Mob spawned
 ///   another member than the saved one).
+/// - `ParkingPlaceBehavior`: each space's `m_postponedRunwayReservationForTakeoff`, which
+///   its `xfer` leaves out (a loaded jet got its runway a frame late).
+///
+/// Last, `PhysicsBehavior::m_lastCollidee`, which its `xfer` leaves out and a crashing
+/// aircraft asks for the tree it hit.
 #[derive(Default)]
 struct ObjectExtra {
     cell: Int,
@@ -272,6 +278,8 @@ struct ObjectExtra {
     steering: Option<(Int, UnsignedInt)>,
     emp: Option<(UnsignedInt, UnsignedInt, Real, Real)>,
     spawn: Option<UnsignedInt>,
+    parking: Option<Vec<Bool>>,
+    collidee: ObjectId,
 }
 
 impl ObjectExtra {
@@ -302,6 +310,12 @@ impl ObjectExtra {
         extra.emp = emp.map(|e| (e.die_frame, e.tint_env_play_frame, e.target_scale, e.current_scale));
         let spawn = module_in::<SpawnBehavior>(sim, slot);
         extra.spawn = spawn.map(|b| b.template_name_index as UnsignedInt);
+        let object = sim.world.objects.get(slot).ok_or(XferError::InvalidData)?;
+        extra.collidee = object.physics.as_ref().map_or(ObjectId::INVALID, |p| p.last_collidee);
+        let parking = module_in::<ParkingPlaceBehavior>(sim, slot);
+        extra.parking = parking.map(|p| {
+            p.spaces.iter().map(|s| s.postponed_runway_reservation_for_takeoff).collect()
+        });
         Ok(extra)
     }
 
@@ -333,7 +347,11 @@ impl ObjectExtra {
             x.xfer_real(target)?;
             x.xfer_real(current)
         })?;
-        xfer_option(x, &mut self.spawn, |x, index| x.xfer_unsigned_int(index))
+        xfer_option(x, &mut self.spawn, |x, index| x.xfer_unsigned_int(index))?;
+        xfer_option(x, &mut self.parking, |x, spaces| {
+            xfer_list(x, spaces, |x, postponed| x.xfer_bool(postponed))
+        })?;
+        x.xfer_object_id(&mut self.collidee)
     }
 
     fn apply(self, sim: &mut SimContext, id: ObjectId) -> Result<(), XferError> {
@@ -343,6 +361,9 @@ impl ObjectExtra {
             return Ok(());
         };
         if let Some(object) = sim.world.objects.get_mut(slot) {
+            if let Some(physics) = object.physics.as_deref_mut() {
+                physics.last_collidee = self.collidee;
+            }
             object.model_condition = self.model_condition;
             object.thing.restore_cached_angle(self.angle);
             object.thing.restore_altitude_cache(self.altitude);
@@ -377,6 +398,20 @@ impl ObjectExtra {
         }
         if let Some(index) = self.spawn {
             with_module::<SpawnBehavior, _>(sim, slot, |b| b.template_name_index = index as usize);
+        }
+        if let Some(postponed) = self.parking {
+            let restored = with_module::<ParkingPlaceBehavior, _>(sim, slot, |p| {
+                if p.spaces.len() != postponed.len() {
+                    return false;
+                }
+                for (space, flag) in p.spaces.iter_mut().zip(postponed) {
+                    space.postponed_runway_reservation_for_takeoff = flag;
+                }
+                true
+            });
+            if restored == Some(false) {
+                return Err(XferError::InvalidData);
+            }
         }
         Ok(())
     }
