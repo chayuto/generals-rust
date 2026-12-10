@@ -281,6 +281,7 @@ impl AiStateMachine {
         xfer: &mut dyn Xfer,
         owner: ObjectId,
         seams: &mut SeamsGuard,
+        exact: bool,
     ) -> Result<(), XferError> {
         if xfer.mode() == XferMode::Crc {
             return Ok(());
@@ -300,15 +301,22 @@ impl AiStateMachine {
         if snapshot_all != FALSE {
             return Err(XferError::InvalidData);
         }
-        if self.current == INVALID_STATE_ID {
-            // The reference makes the default state current while saving; the
-            // id written above is still the invalid one.
-            self.current = self.default_state_id;
+        // Without a current state the reference writes the default state's snapshot after
+        // the invalid id and makes the default state current, saving and loading alike.
+        // The port's own save and exact load keep the invalid id (`exact`), so that a save
+        // changes nothing and a loaded game goes on as the saved one does.
+        let state = if self.current == INVALID_STATE_ID {
+            self.default_state_id
+        } else {
+            self.current
+        };
+        if !exact {
+            self.current = state;
         }
         if load {
-            self.attacks.prepare_load(self.current);
+            self.attacks.prepare_load(state);
         }
-        self.xfer_state(self.current, xfer, owner, seams)?;
+        self.xfer_state(state, xfer, owner, seams)?;
         xfer.xfer_object_id(&mut self.goal_object_id)?;
         xfer.xfer_coord3d(&mut self.goal_position)?;
         xfer.xfer_bool(&mut self.locked)?;

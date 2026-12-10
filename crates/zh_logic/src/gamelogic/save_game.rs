@@ -177,6 +177,17 @@ pub fn save_game(
     parts: SaveParts<'_>,
     inputs: &SaveInputs<'_>,
 ) -> Result<Vec<u8>, SaveError> {
+    sim.world.port_save = true;
+    let saved = save_game_of(sim, parts, inputs);
+    sim.world.port_save = false;
+    saved
+}
+
+fn save_game_of(
+    sim: &mut SimContext,
+    parts: SaveParts<'_>,
+    inputs: &SaveInputs<'_>,
+) -> Result<Vec<u8>, SaveError> {
     let SaveParts {
         sides,
         teams,

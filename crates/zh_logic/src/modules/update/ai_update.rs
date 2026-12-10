@@ -1077,7 +1077,7 @@ impl AiUpdate {
                 sim.object_is_kind_of(slot, kind) != FALSE
             });
         }
-        self.machine.xfer(xfer, owner, &mut seams)?;
+        self.machine.xfer(xfer, owner, &mut seams, sim.exact_xfer())?;
         if let Some((_, name)) = self.machine.goal_waypoint.take_if(|_| load) {
             let terrain = sim.terrain().terrain_logic();
             let found = terrain.and_then(|logic| logic.waypoint_by_name(&name));

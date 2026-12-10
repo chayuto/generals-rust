@@ -1275,6 +1275,10 @@ pub struct SimWorld {
     /// disabled state, its special powers' pause and each player's power are in the file,
     /// so the brownouts the load passes through on the way to them change nothing.
     pub exact_load: bool,
+    /// Set while the port writes its own file (`save_game`): a save then changes nothing
+    /// in the game, where the reference's `StateMachine::xfer` makes a machine without a
+    /// current state take its default one.
+    pub port_save: bool,
     /// `(obj_id, old_team, new_team)` from same-player team transfers in `SimContext`.
     pub pending_team_member_moves: Vec<(ObjectId, TeamId, TeamId)>,
     /// `Team::setActive` calls made where the team factory is out of reach (an AI state's

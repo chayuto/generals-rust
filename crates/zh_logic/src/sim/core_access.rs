@@ -19,6 +19,9 @@ pub trait CoreView {
     fn frame(&self) -> UnsignedInt;
     /// `GameLogic::getFrameObjectsChangedTriggerAreas`, which an area guard asks.
     fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt;
+    /// Whether the port's own file is being written, or loaded to play on as it was saved
+    /// ([`SimWorld::port_save`], [`SimWorld::exact_load`]).
+    fn exact_xfer(&self) -> bool;
     fn rules(&self) -> &RulesRegistry;
     fn find_object(&self, id: ObjectId) -> Option<ObjectSlot>;
     fn object(&self, slot: ObjectSlot) -> Option<&ObjectRecord>;
@@ -65,6 +68,9 @@ impl CoreView for SimContext {
     }
     fn frame_objects_changed_trigger_areas(&self) -> UnsignedInt {
         self.world.trigger_areas_changed_frame
+    }
+    fn exact_xfer(&self) -> bool {
+        self.world.port_save || self.world.exact_load
     }
     fn rules(&self) -> &RulesRegistry {
         &self.rules
