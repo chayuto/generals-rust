@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use zh_common::math::{Coord2D, Coord3D};
 use zh_common::types::{Bool, FALSE, TRUE};
-use zh_common::types::{Int, ObjectId, Real, UnsignedInt, UnsignedShort, XferVersion};
+use zh_common::types::{Int, ObjectId, Real, Relationship, TeamId, UnsignedInt, UnsignedShort, XferVersion};
 use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 
 use crate::ai::ai_group::{AiGroup, AiGroups};
@@ -31,7 +31,7 @@ use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::animation_steering_update::AnimationSteeringUpdate;
 use crate::modules::update::horde_update::HordeUpdate;
 use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MODEL_CONDITION_NAMES};
-use crate::player::team::TeamFactory;
+use crate::player::team::{RelationMap, TeamFactory};
 use crate::scripts::script_engine::script_template_registry;
 use crate::scripts::script_world::GameScripts;
 use crate::sim::SimContext;
@@ -570,6 +570,12 @@ pub fn xfer_extra(
     // What `WeaponStore` holds, which has no `xfer`.
     xfer_weapon_store(sim, x)?;
 
+    // Each team's and player's relation maps as they iterate, with their bucket counts.
+    // The maps are hash maps that `TeamRelationMap::xfer` and `PlayerRelationMap::xfer`
+    // write in iteration order, and a load inserts into maps that already hold the
+    // map's starting relations, so a loaded team wrote its relations in another order.
+    xfer_relations(sim, teams, x)?;
+
     if loading {
         // A loaded locomotive couples its cars again on its first update, which makes
         // each car the producer of the next; the saved game's cars keep the locomotive.
@@ -580,6 +586,52 @@ pub fn xfer_extra(
                 state.keeps_producers = TRUE;
             }
         }
+    }
+    Ok(())
+}
+
+/// The relation maps of every listed team, then of every player: per team its id, and per
+/// map its bucket count and entries. A load puts them back as they were.
+fn xfer_relations(
+    sim: &mut SimContext,
+    teams: &mut TeamFactory,
+    x: &mut dyn Xfer,
+) -> Result<(), XferError> {
+    let loading = x.mode() == XferMode::Load;
+    let mut ids: Vec<Int> = if loading {
+        Vec::new()
+    } else {
+        teams.listed_team_ids().iter().map(|t| t.0).collect()
+    };
+    xfer_list(x, &mut ids, |x, id| x.xfer_int(id))?;
+    for id in ids {
+        let team = teams.team_mut(TeamId(id)).ok_or(XferError::InvalidData)?;
+        xfer_relation_map(x, &mut team.team_relations)?;
+        xfer_relation_map(x, &mut team.player_relations)?;
+    }
+    let mut count = sim.world.players.player_count();
+    x.xfer_int(&mut count)?;
+    for i in 0..count {
+        let player = sim.world.players.player_mut(i).ok_or(XferError::InvalidData)?;
+        xfer_relation_map(x, &mut player.player_relations)?;
+        xfer_relation_map(x, &mut player.team_relations)?;
+    }
+    Ok(())
+}
+
+fn xfer_relation_map(x: &mut dyn Xfer, map: &mut RelationMap) -> Result<(), XferError> {
+    let mut buckets = map.buckets() as UnsignedInt;
+    x.xfer_unsigned_int(&mut buckets)?;
+    let mut entries = map.entries().to_vec();
+    xfer_list(x, &mut entries, |x, (key, r)| {
+        x.xfer_unsigned_int(key)?;
+        let mut raw = *r as Int;
+        x.xfer_int(&mut raw)?;
+        *r = Relationship::from_i32(raw);
+        Ok(())
+    })?;
+    if x.mode() == XferMode::Load {
+        map.restore(entries, buckets as usize);
     }
     Ok(())
 }

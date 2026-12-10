@@ -103,6 +103,18 @@ impl RelationMap {
         &self.entries
     }
 
+    /// The bucket count, which the place of later insertions depends on.
+    pub fn buckets(&self) -> usize {
+        self.buckets
+    }
+
+    /// Makes the map `entries`, in that iteration order, over `buckets` buckets: the
+    /// port's load that keeps a saved map as it was.
+    pub fn restore(&mut self, entries: Vec<(u32, Relationship)>, buckets: usize) {
+        self.entries = entries;
+        self.buckets = buckets;
+    }
+
     /// `clear` keeps the bucket count, which later insertions depend on.
     pub fn clear(&mut self) {
         self.entries.clear();
@@ -968,6 +980,13 @@ impl TeamFactory {
     }
 
     /// Instance ids of a prototype, newest first.
+    /// The teams of every listed prototype, in the order `TeamFactory::xfer` writes them.
+    pub fn listed_team_ids(&self) -> Vec<TeamId> {
+        self.listed_prototypes()
+            .flat_map(|p| self.prototypes[&p].instances.iter().map(|t| t.id))
+            .collect()
+    }
+
     pub fn instance_ids(&self, prototype: TeamPrototypeId) -> Vec<TeamId> {
         self.prototypes
             .get(&prototype)
