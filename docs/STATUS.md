@@ -85,7 +85,11 @@ found so far, as hints for the next save that fails:
   leaves its team as the condition team, and a later `<This Team>` action takes it.
 - **Members no `xfer` writes.** `EMPUpdate`'s timers, `SpawnBehavior`'s place in its
   template list, a dozer's or worker's `m_isRebuild`, and the wake frame of modules whose
-  `xfer` skips `UpdateModule::xfer` (`GenerateMinefieldBehavior`, `EMPUpdate`).
+  `xfer` skips `UpdateModule::xfer` (`GenerateMinefieldBehavior`, `EMPUpdate`), each
+  parking space's postponed runway reservation, and a physics object's last collidee.
+- **What a load reads again from the model.** `DockUpdate::loadPostProcess` reads the dock
+  bones again; a building whose bones changed since it read them gets other positions
+  and another approach count. The port's exact load keeps the saved ones.
 - **Hash map order.** Team and player relation maps are hash maps written in iteration
   order; a load inserts into maps that already hold the start relations.
 - **Saving must change nothing.** The reference's `StateMachine::xfer` gives a machine
