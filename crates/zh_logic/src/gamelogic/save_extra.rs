@@ -29,6 +29,7 @@ use crate::object::weapon_effects::{DelayedDamage, WeaponHistory};
 use crate::modules::body::inactive_body::InactiveBody;
 use crate::modules::update::ai_update::AiUpdate;
 use crate::modules::update::animation_steering_update::AnimationSteeringUpdate;
+use crate::modules::update::emp_update::EMPUpdate;
 use crate::modules::update::horde_update::HordeUpdate;
 use crate::rules::model_state::{ModelConditionFlagType, ModelConditionFlags, MODEL_CONDITION_NAMES};
 use crate::player::team::{RelationMap, TeamFactory};
@@ -246,6 +247,9 @@ fn restore_production_conditions(
 /// - `AnimationSteeringUpdate`: `m_currentTurnAnim` (-1 for none) and
 ///   `m_nextTransitionFrame` (a vehicle loaded in a turn started the turn's animation
 ///   again and held two turn states in its model condition).
+/// - `EMPUpdate`: `m_dieFrame`, `m_tintEnvPlayFrame`, `m_targetScale` and
+///   `m_currentScale`, which its `xfer` leaves out and its constructor sets from the frame
+///   it is made on (a loaded pulse outlived the saved one and its unit kept a member).
 #[derive(Default)]
 struct ObjectExtra {
     cell: Int,
@@ -258,6 +262,7 @@ struct ObjectExtra {
     horde: Option<(UnsignedInt, Bool)>,
     shell: Option<(UnsignedInt, Bool)>,
     steering: Option<(Int, UnsignedInt)>,
+    emp: Option<(UnsignedInt, UnsignedInt, Real, Real)>,
 }
 
 impl ObjectExtra {
@@ -284,6 +289,8 @@ impl ObjectExtra {
         extra.shell = shell.map(|p| (p.extra_bonus_flags, p.has_detonated));
         let steering = module_in::<AnimationSteeringUpdate>(sim, slot);
         extra.steering = steering.map(|s| (s.current_turn_anim.as_i32(), s.next_transition_frame));
+        let emp = module_in::<EMPUpdate>(sim, slot);
+        extra.emp = emp.map(|e| (e.die_frame, e.tint_env_play_frame, e.target_scale, e.current_scale));
         Ok(extra)
     }
 
@@ -308,6 +315,12 @@ impl ObjectExtra {
         xfer_option(x, &mut self.steering, |x, (turn, frame)| {
             x.xfer_int(turn)?;
             x.xfer_unsigned_int(frame)
+        })?;
+        xfer_option(x, &mut self.emp, |x, (die, tint, target, current)| {
+            x.xfer_unsigned_int(die)?;
+            x.xfer_unsigned_int(tint)?;
+            x.xfer_real(target)?;
+            x.xfer_real(current)
         })
     }
 
@@ -343,6 +356,11 @@ impl ObjectExtra {
             with_module::<AnimationSteeringUpdate, _>(sim, slot, |s| {
                 s.current_turn_anim = ModelConditionFlagType::from_i32(turn);
                 s.next_transition_frame = frame;
+            });
+        }
+        if let Some(state) = self.emp {
+            with_module::<EMPUpdate, _>(sim, slot, |e| {
+                (e.die_frame, e.tint_env_play_frame, e.target_scale, e.current_scale) = state;
             });
         }
         Ok(())
