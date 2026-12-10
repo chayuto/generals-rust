@@ -23,6 +23,7 @@ use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
 use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
+use crate::modules::behavior::spawn_behavior::SpawnBehavior;
 use crate::gamelogic::global_data::WeaponBonus;
 use crate::object::weapon::HistoricWeaponDamageInfo;
 use crate::object::weapon_effects::{DelayedDamage, WeaponHistory};
@@ -250,6 +251,9 @@ fn restore_production_conditions(
 /// - `EMPUpdate`: `m_dieFrame`, `m_tintEnvPlayFrame`, `m_targetScale` and
 ///   `m_currentScale`, which its `xfer` leaves out and its constructor sets from the frame
 ///   it is made on (a loaded pulse outlived the saved one and its unit kept a member).
+/// - `SpawnBehavior`: the place of `m_templateNameIterator` in the template list, which
+///   its `xfer` leaves out and a load puts at the start (a loaded Angry Mob spawned
+///   another member than the saved one).
 #[derive(Default)]
 struct ObjectExtra {
     cell: Int,
@@ -263,6 +267,7 @@ struct ObjectExtra {
     shell: Option<(UnsignedInt, Bool)>,
     steering: Option<(Int, UnsignedInt)>,
     emp: Option<(UnsignedInt, UnsignedInt, Real, Real)>,
+    spawn: Option<UnsignedInt>,
 }
 
 impl ObjectExtra {
@@ -291,6 +296,8 @@ impl ObjectExtra {
         extra.steering = steering.map(|s| (s.current_turn_anim.as_i32(), s.next_transition_frame));
         let emp = module_in::<EMPUpdate>(sim, slot);
         extra.emp = emp.map(|e| (e.die_frame, e.tint_env_play_frame, e.target_scale, e.current_scale));
+        let spawn = module_in::<SpawnBehavior>(sim, slot);
+        extra.spawn = spawn.map(|b| b.template_name_index as UnsignedInt);
         Ok(extra)
     }
 
@@ -321,7 +328,8 @@ impl ObjectExtra {
             x.xfer_unsigned_int(tint)?;
             x.xfer_real(target)?;
             x.xfer_real(current)
-        })
+        })?;
+        xfer_option(x, &mut self.spawn, |x, index| x.xfer_unsigned_int(index))
     }
 
     fn apply(self, sim: &mut SimContext, id: ObjectId) -> Result<(), XferError> {
@@ -362,6 +370,9 @@ impl ObjectExtra {
             with_module::<EMPUpdate, _>(sim, slot, |e| {
                 (e.die_frame, e.tint_env_play_frame, e.target_scale, e.current_scale) = state;
             });
+        }
+        if let Some(index) = self.spawn {
+            with_module::<SpawnBehavior, _>(sim, slot, |b| b.template_name_index = index as usize);
         }
         Ok(())
     }
