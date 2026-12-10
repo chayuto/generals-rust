@@ -84,7 +84,8 @@ found so far, as hints for the next save that fails:
   condition parameters, and the calling and condition team and object: a sequential script
   leaves its team as the condition team, and a later `<This Team>` action takes it.
 - **Members no `xfer` writes.** `EMPUpdate`'s timers, `SpawnBehavior`'s place in its
-  template list, and a dozer's or worker's `m_isRebuild`.
+  template list, a dozer's or worker's `m_isRebuild`, and the wake frame of modules whose
+  `xfer` skips `UpdateModule::xfer` (`GenerateMinefieldBehavior`, `EMPUpdate`).
 - **Hash map order.** Team and player relation maps are hash maps written in iteration
   order; a load inserts into maps that already hold the start relations.
 - **Saving must change nothing.** The reference's `StateMachine::xfer` gives a machine
