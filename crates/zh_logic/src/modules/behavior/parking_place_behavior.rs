@@ -207,17 +207,21 @@ impl ParkingPlaceBehavior {
     /// The reading half of `buildInfo`. `true` when the information was built now, in
     /// which case every door it numbered still has to be released.
     fn read_info(&mut self, sim: &dyn SimView, owner: ObjectSlot) -> bool {
+        self.read_info_unless(sim, owner, true)
+    }
+
+    /// `buildInfo`; `check_status` false builds it for a building under construction or
+    /// being sold too.
+    fn read_info_unless(&mut self, sim: &dyn SimView, owner: ObjectSlot, check_status: bool) -> bool {
         if self.got_info != FALSE {
             return false;
         }
         let Some(obj) = sim.object(owner) else {
             return false;
         };
-        if obj
-            .status
-            .test(ObjectStatusType::UnderConstruction.as_i32())
-            != FALSE
-            || obj.status.test(ObjectStatusType::Sold.as_i32()) != FALSE
+        if check_status
+            && (obj.status.test(ObjectStatusType::UnderConstruction.as_i32()) != FALSE
+                || obj.status.test(ObjectStatusType::Sold.as_i32()) != FALSE)
         {
             return false;
         }
@@ -902,6 +906,14 @@ impl BehaviorModule for ParkingPlaceBehavior {
 
         let mut count = self.spaces.len() as UnsignedByte;
         xfer.xfer_unsigned_byte(&mut count)?;
+        // The reference builds nothing for a building being sold or built, and then drops
+        // the saved spaces and runways. The port's exact load builds the info anyway when
+        // the file holds spaces (an airfield in g2_054 was saved while being sold).
+        if loading && count > 0 && self.got_info == FALSE && sim.exact_xfer() {
+            if let Some(owner) = self.owner {
+                self.read_info_unless(sim, owner, false);
+            }
+        }
         if loading {
             for i in 0..usize::from(count) {
                 let mut id = ObjectId::INVALID;
