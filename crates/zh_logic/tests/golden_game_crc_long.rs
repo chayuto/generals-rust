@@ -1034,7 +1034,8 @@ fn generated_games_save_and_continue() {
 /// The games the merge gate saves and plays on: short games of every faction and
 /// general, each saved at its three checkpoints, all of which play on matching.
 /// g1_035, g1_051, g1_086, g1_113, g1_123, g1_034, g1_057, g1_102, g1_118, g1_134,
-/// g1_175 and g1_156 each found a save defect; g1_134 also brings the Tank and Superweapon
+/// g1_175, g1_156, g1_117, g1_133 and g1_163 each found a save defect (g1_163 three);
+/// g1_134 also brings the Tank and Superweapon
 /// Generals and g1_175 a human player among eight. These seed-1 games also pass and
 /// are left out for time
 /// (2026-12-05): g1_031, g1_043, g1_059, g1_075, g1_077, g1_079, g1_091, g1_093,
@@ -1048,10 +1049,14 @@ fn generated_games_save_and_continue() {
 /// (2026-12-10) the shortest games not tried before: g1_173, g1_182, g1_183, g1_193,
 /// g1_194, g1_196, g1_198, g1_044, g1_046, g1_049, g1_078, g1_095, g1_110, g1_111, g1_125,
 /// g1_162, g1_168, g1_174, g1_184, g1_019, g1_021, g1_026, g1_050, g1_062, g1_068, g1_072,
-/// g1_080, g1_100, g1_101.
+/// g1_080, g1_100, g1_101; then g1_109, g1_116, g1_122, g1_129, g1_140, g1_148, g1_164,
+/// g1_176, g1_187, g1_188, g1_191, g1_195, g1_015, g1_023, g1_024, g1_027, g1_029, g1_033,
+/// g1_037, g1_042, g1_052, g1_054, g1_055, g1_069, g1_083, g1_088, g1_098, g1_128, g1_139,
+/// g1_149, g1_154, g1_155, g1_166, g1_167, g1_185, g1_047, and g1_020, which found the same
+/// defect as g1_163.
 const GATE_SAVE_GAMES: &str =
     "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028,g1_175,g1_035,g1_051,g1_086,g1_134,g1_113,g1_123,\
-     g1_034,g1_057,g1_102,g1_118,g1_156";
+     g1_034,g1_057,g1_102,g1_118,g1_156,g1_117,g1_133,g1_163";
 
 /// [`generated_games_save_and_continue`] over [`GATE_SAVE_GAMES`], failing on any
 /// save that differs after a load or plays on differently. `ZH_GEN_SAVES_GATE=1`

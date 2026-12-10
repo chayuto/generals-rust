@@ -83,6 +83,13 @@ found so far, as hints for the next save that fails:
 - **Script engine.** Sequential scripts queued behind each head, the integers of script
   condition parameters, and the calling and condition team and object: a sequential script
   leaves its team as the condition team, and a later `<This Team>` action takes it.
+- **Members no `xfer` writes.** `EMPUpdate`'s timers, `SpawnBehavior`'s place in its
+  template list, and a dozer's or worker's `m_isRebuild`.
+- **Hash map order.** Team and player relation maps are hash maps written in iteration
+  order; a load inserts into maps that already hold the start relations.
+- **Saving must change nothing.** The reference's `StateMachine::xfer` gives a machine
+  without a current state its default one, saving and loading; the port's own save and
+  exact load do not (`CoreView::exact_xfer`).
 
 ## What is left, in order of value
 
