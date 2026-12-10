@@ -80,8 +80,9 @@ found so far, as hints for the next save that fails:
 - **Power.** A player's power must not pass through a brownout on its way back to its saved
   value.
 - **Delayed damage.** Shots in flight belong to `WeaponStore`, which has no `xfer`.
-- **Script engine.** Sequential scripts queued behind each head, and the integers of script
-  condition parameters.
+- **Script engine.** Sequential scripts queued behind each head, the integers of script
+  condition parameters, and the calling and condition team and object: a sequential script
+  leaves its team as the condition team, and a later `<This Team>` action takes it.
 
 ## What is left, in order of value
 

@@ -548,6 +548,17 @@ pub fn xfer_extra(
         return Err(XferError::InvalidData);
     }
 
+    // The script engine's calling and condition team and object, which `ScriptEngine::xfer`
+    // leaves out. A sequential script leaves its team and object as the condition ones
+    // (`ScriptEngine.cpp:7984-7985`) until the next one runs, and an action that names
+    // `<This Team>` without a calling team takes them: a built team's production actions
+    // garrisoned the units of an older team in the saved game and nothing in the loaded one.
+    let engine = &mut scripts.engine;
+    xfer_option(x, &mut engine.calling_team, |x, t| x.xfer_unsigned_int(t))?;
+    xfer_option(x, &mut engine.calling_object, |x, o| x.xfer_object_id(o))?;
+    xfer_option(x, &mut engine.condition_team, |x, t| x.xfer_unsigned_int(t))?;
+    xfer_option(x, &mut engine.condition_object, |x, o| x.xfer_object_id(o))?;
+
     // `GameLogic::m_frameObjectsChangedTriggerAreas`, which `GameLogic::xfer` leaves out
     // (a guard in an area scans for enemies only while objects have changed areas
     // lately, so a loaded guard scanned where the saved one did not).
