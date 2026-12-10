@@ -2922,6 +2922,13 @@ impl AiUpdate {
             }
             _ => {}
         }
+        // A dozer's or worker's `m_isRebuild`, which its `xfer` leaves out (a loaded worker
+        // that finished rebuilding a GLA building counted the building's cost as spent).
+        match &mut self.derived {
+            DerivedAi::Dozer(dozer) => xfer.xfer_bool(&mut dozer.brain.is_rebuild)?,
+            DerivedAi::Worker(worker) => xfer.xfer_bool(&mut worker.brain.is_rebuild)?,
+            _ => {}
+        }
         // The state machines of the turrets and of a dozer's actions, which a retail
         // save leaves out (its version 1 holds a dozer's task and nothing of the
         // machines); the plain build's save holds them already.
