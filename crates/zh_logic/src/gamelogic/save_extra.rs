@@ -22,6 +22,7 @@ use zh_common::xfer::{Xfer, XferError, XferLoad, XferMode, XferSave};
 
 use crate::ai::ai_group::{AiGroup, AiGroups};
 use crate::arena::{ModuleSlot, ObjectSlot};
+use crate::scheduler::ScheduleStore;
 use crate::modules::behavior::dumb_projectile_behavior::DumbProjectileBehavior;
 use crate::modules::behavior::spawn_behavior::SpawnBehavior;
 use crate::gamelogic::global_data::WeaponBonus;
@@ -89,7 +90,7 @@ fn with_module<T: 'static, R>(
 }
 
 /// The update modules in heap order, as object id and index in its module list.
-fn update_order(sim: &SimContext) -> Vec<(ObjectId, UnsignedShort)> {
+fn update_order(sim: &SimContext) -> Vec<(ObjectId, UnsignedShort, UnsignedInt)> {
     let mut owners: BTreeMap<ModuleSlot, (ObjectId, UnsignedShort)> = BTreeMap::new();
     for slot in sim.world.objects.world_iter() {
         let Some(id) = sim.world.objects.id_of(slot) else {
@@ -106,7 +107,10 @@ fn update_order(sim: &SimContext) -> Vec<(ObjectId, UnsignedShort)> {
         .sleepy_updates
         .as_slice()
         .iter()
-        .filter_map(|ms| owners.get(ms).copied())
+        .filter_map(|&ms| {
+            let (id, at) = owners.get(&ms).copied()?;
+            Some((id, at, sim.world.modules.schedule(ms).priority()))
+        })
         .collect()
 }
 
@@ -457,11 +461,15 @@ pub fn xfer_extra(
         }
     }
 
-    // The update heap's array: per module its object and its place in the object's list.
+    // The update heap's array: per module its object, its place in the object's list and
+    // its wake frame and phase. Some modules' `xfer` leave out the `UpdateModule` part that
+    // holds the wake frame (`GenerateMinefieldBehavior`, `EMPUpdate`), so a load woke
+    // modules asleep for good, and the heap then sorted its ties another way.
     let mut order = if loading { Vec::new() } else { update_order(sim) };
-    xfer_list(x, &mut order, |x, (id, at)| {
+    xfer_list(x, &mut order, |x, (id, at, wake)| {
         x.xfer_object_id(id)?;
-        x.xfer_unsigned_short(at)
+        x.xfer_unsigned_short(at)?;
+        x.xfer_unsigned_int(wake)
     })?;
     if loading {
         restore_update_order(sim, &order)?;
@@ -708,28 +716,29 @@ fn xfer_blob(x: &mut dyn Xfer, bytes: &mut Vec<u8>) -> Result<(), XferError> {
     x.xfer_user(bytes)
 }
 
-/// Puts back the update heap's array that [`update_order`] gave. The heap stands when
-/// the saved array does not hold every module in it.
+/// Puts back the update heap's array and wake frames that [`update_order`] gave. The heap
+/// stands when the saved array does not hold every module in it.
 fn restore_update_order(
     sim: &mut SimContext,
-    order: &[(ObjectId, UnsignedShort)],
+    order: &[(ObjectId, UnsignedShort, UnsignedInt)],
 ) -> Result<(), XferError> {
     let objects = &sim.world.objects;
     let slots = (order.iter())
-        .map(|&(id, at)| {
+        .map(|&(id, at, wake)| {
             let object = objects.slot_by_id(id).and_then(|slot| objects.get(slot));
             let module = object.and_then(|o| o.behaviors.get(usize::from(at)));
-            module.map(|&(ms, _)| ms).ok_or(XferError::InvalidData)
+            module.map(|&(ms, _)| (ms, wake)).ok_or(XferError::InvalidData)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut have = sim.world.sleepy_updates.as_slice().to_vec();
-    let mut saved = slots.clone();
+    let mut saved: Vec<_> = slots.iter().map(|&(ms, _)| ms).collect();
     have.sort_unstable();
     saved.sort_unstable();
     if have == saved {
         let world = &mut sim.world;
         world.sleepy_updates.clear(&mut world.modules);
-        for ms in slots {
+        for (ms, wake) in slots {
+            world.modules.schedule_mut(ms).set_raw_priority(wake);
             world.sleepy_updates.push_raw_for_load(&mut world.modules, ms);
         }
     }
