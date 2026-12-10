@@ -1034,8 +1034,8 @@ fn generated_games_save_and_continue() {
 /// The games the merge gate saves and plays on: short games of every faction and
 /// general, each saved at its three checkpoints, all of which play on matching.
 /// g1_035, g1_051, g1_086, g1_113, g1_123, g1_034, g1_057, g1_102, g1_118, g1_134,
-/// g1_175, g1_156, g1_117, g1_133, g1_163, g1_058, g1_132 and g1_138 each found a save
-/// defect (g1_163 three, g1_132 two);
+/// g1_175, g1_156, g1_117, g1_133, g1_163, g1_058, g1_132, g1_138, g2_054 and g2_044 each
+/// found a save defect (g1_163 three, g1_132 two);
 /// g1_134 also brings the Tank and Superweapon
 /// Generals and g1_175 a human player among eight. These seed-1 games also pass and
 /// are left out for time
@@ -1060,11 +1060,11 @@ fn generated_games_save_and_continue() {
 /// g1_041, g1_063, g1_064, g1_065; then g1_066, g1_067, g1_090, g1_092, g1_131, g1_137,
 /// g1_161, g1_171, g1_009, g1_038, g1_045, g1_060, g1_076, g1_114, g1_121, g1_126, g1_146,
 /// g1_153, g1_192, g1_000, g1_006, g1_056, g1_089, g1_119, g1_150, g1_199, g1_070, g1_087,
-/// g1_186, g1_147, g1_197, g1_081. Every seed-1 game passes all three saves.
+/// g1_186, g1_147, g1_197, g1_081. Every seed-1 game passes all three saves, and every seed-2 game (2026-12-10).
 const GATE_SAVE_GAMES: &str =
     "g1_001,g1_002,g1_004,g1_005,g1_007,g1_028,g1_175,g1_035,g1_051,g1_086,g1_134,g1_113,g1_123,\
      g1_034,g1_057,g1_102,g1_118,g1_156,g1_117,g1_133,g1_163,\
-     g1_058,g1_132,g1_138";
+     g1_058,g1_132,g1_138,g2_054,g2_044";
 
 /// [`generated_games_save_and_continue`] over [`GATE_SAVE_GAMES`], failing on any
 /// save that differs after a load or plays on differently. `ZH_GEN_SAVES_GATE=1`

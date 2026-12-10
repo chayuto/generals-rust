@@ -17,9 +17,10 @@ that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 - All 24 scripted human-order games match (`tests/cpp_harness/gen_orders.py`). They cover
   building, training, rally points, garrisoning, attack-move, attacking an object, special
   powers, control groups and selling.
-- Saves pass on all 61 seed-1 games tried, covering all twelve factions and 2 to 8 players.
-  Each game is saved at three checkpoints. Every save saves again to the same blocks and plays
-  on to the end matching. The merge gate runs 17 of these games.
+- Saves pass on all 300 generated games (seeds 1 and 2), covering all twelve factions and 2 to
+  8 players. Each game is saved at three checkpoints. Every save saves again to the same
+  blocks and plays on to the end matching. The merge gate runs 26 of these games, at least one
+  for each kind of save defect found.
 - Every game-state marker in [UNPORTED_INVENTORY.md](UNPORTED_INVENTORY.md) has a reach
   class. Six are reachable in skirmish, and all six are save and load work.
 
@@ -87,6 +88,10 @@ found so far, as hints for the next save that fails:
   template list, a dozer's or worker's `m_isRebuild`, and the wake frame of modules whose
   `xfer` skips `UpdateModule::xfer` (`GenerateMinefieldBehavior`, `EMPUpdate`), each
   parking space's postponed runway reservation, and a physics object's last collidee.
+- **What a load builds or enters again.** `ParkingPlaceBehavior::buildInfo` builds nothing
+  for a building being sold, which drops its saved spaces; the guard machines'
+  `loadPostProcess` enters the state again, which resets the weapons' shot counts. The
+  port's exact load builds the spaces and leaves the state.
 - **What a load reads again from the model.** `DockUpdate::loadPostProcess` reads the dock
   bones again; a building whose bones changed since it read them gets other positions
   and another approach count. The port's exact load keeps the saved ones.
@@ -100,9 +105,9 @@ found so far, as hints for the next save that fails:
 
 Each item is a GitHub issue labelled `status:remaining`.
 
-1. **Saves on the rest of the generated games** (#102). This is the last open Stage 1
-   condition. Untried are mostly two-player games of 18,000 frames and longer, and 3- and
-   4-player games of 27,000 frames and longer.
+1. **The six reachable game-state markers** (`UNPORTED_INVENTORY.md`), the last open Stage 1
+   condition now that saves pass on all 300 generated games (#102). All six are save and load
+   work.
 2. **A third seed of generated games,** and more scripted human-order games (#103), to find
    divergences the first 300 don't reach. Seed 2 found one bug in 100 games.
 3. **Renderer gaps** (#107).

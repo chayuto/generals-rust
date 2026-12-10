@@ -55,8 +55,8 @@ To diagnose a failing save:
 State that no C++ `xfer` writes, but that a loaded game needs, goes into the port's own save
 chunks: `CHUNK_ZhExtra`, and the hidden AI state.
 
-**Now:** 61 of 61 seed-1 games tried pass. The merge gate runs 17 of them
-(`generated_games_save_gate`).
+**Now:** all 300 generated games pass (seed 1: 200, seed 2: 100). The merge gate runs 26 of
+them (`generated_games_save_gate`), at least one for each kind of defect found.
 
 ## Step 5: games with scripted human orders
 
@@ -75,7 +75,7 @@ No game window is used.
 | Condition | State |
 |---|---|
 | At least 200 generated games and every scripted-order game match over their whole length, run by `zh-sim` | Done: 300 of 300 generated, 24 of 24 scripted. |
-| Saves at three checkpoints per game compare block by block, load, and play on matching | 61 of 61 games tried. The seed-1 games longer than 18,000 frames are the ones still untried. |
+| Saves at three checkpoints per game compare block by block, load, and play on matching | Done: 300 of 300 generated games. |
 | Every game-state marker in [UNPORTED_INVENTORY.md](UNPORTED_INVENTORY.md) is ported or shown to be out of reach of every generated game, with campaign-only items named | Six are reachable in skirmish, and all six are save and load work. |
 
 ## Standing practice
