@@ -35,13 +35,12 @@ use zh_common::io::recorder::ReplayCommand;
 use zh_common::types::{Int, UnsignedInt};
 use zh_common::types::DrawableId;
 use zh_common::xfer::game_state::{CampaignState, SaveDate};
-use zh_common::xfer::game_state_map::MapDirs;
+use zh_common::xfer::game_state_map::{MapDirs, GAME_SKIRMISH};
+use zh_common::xfer::skirmish_game_info::SkirmishGameInfo;
 use zh_logic::gamelogic::load_game::load_game;
 use zh_logic::gamelogic::save_game::SaveInputs;
 use zh_logic::gamelogic::session::{Checkpoint, GameSession};
 
-/// `GAME_SKIRMISH`.
-const GAME_SKIRMISH: i32 = 0;
 use zh_logic::gamelogic::message_stream::{GameMessage, GameMessageType};
 use zh_logic::sim::SimContext;
 
@@ -116,14 +115,13 @@ pub trait Logic {
     fn take_notices(&mut self) -> Vec<String> {
         Vec::new()
     }
-    /// The saved game of the world as it stands, and the text of the setup that started it
-    /// (kept beside the file). A replay has nothing to save.
-    fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
+    /// The saved game of the world as it stands. A replay has nothing to save.
+    fn save_game(&mut self) -> Result<Vec<u8>, String> {
         Err("this game cannot be saved".to_owned())
     }
-    /// Starts the game again (the one of `setup`, or this one) and loads the saved game into
-    /// it: `GameState::loadGame`.
-    fn load_game(&mut self, _bytes: &[u8], _setup: Option<&str>) -> Result<(), String> {
+    /// Starts the game of the saved lobby again and loads the saved game into it:
+    /// `GameState::loadGame`.
+    fn load_game(&mut self, _bytes: &[u8]) -> Result<(), String> {
         Err("this game cannot load a saved game".to_owned())
     }
     /// The movies the scripts asked to play since the last call, `(Video.ini name, on the radar)`.
@@ -258,11 +256,16 @@ impl Logic for SessionLogic<'_> {
             lengths.answer(&event, length_ms(&event));
         }
     }
-    fn save_game(&mut self) -> Result<(Vec<u8>, Option<String>), String> {
+    fn save_game(&mut self) -> Result<Vec<u8>, String> {
         if self.session.replay().is_some() {
             return Err("a replay cannot be saved".to_owned());
         }
         let (path, map) = self.map.clone().ok_or("this game has no map to save")?;
+        let setup = self
+            .setup
+            .as_ref()
+            .ok_or("this game has no lobby to save")?;
+        let lobby = SkirmishGameInfo::from_options(&setup.to_options()?);
         let drawable_ids = std::collections::BTreeMap::new();
         let inputs = SaveInputs {
             date: SaveDate::default(),
@@ -276,22 +279,18 @@ impl Logic for SessionLogic<'_> {
                 user_maps: &format!("{}/Maps", self.user_dir),
             },
             game_mode: GAME_SKIRMISH,
+            skirmish: Some(&lobby),
             drawable_id_counter: DrawableId(1),
             drawable_ids: &drawable_ids,
             wide_chars_32: true,
         };
-        let bytes = self
-            .session
+        self.session
             .save(&inputs)
-            .map_err(|e| format!("the game did not save: {e:?}"))?;
-        Ok((bytes, self.setup.as_ref().map(|s| s.to_text())))
+            .map_err(|e| format!("the game did not save: {e:?}"))
     }
-    fn load_game(&mut self, bytes: &[u8], setup: Option<&str>) -> Result<(), String> {
+    fn load_game(&mut self, bytes: &[u8]) -> Result<(), String> {
         let restart = self.restart.as_ref().ok_or("this game cannot load a saved game")?;
-        let setup = match setup {
-            Some(text) => crate::skirmish::SkirmishSetup::from_text(text)?,
-            None => self.setup.clone().ok_or("no setup to start the game again")?,
-        };
+        let setup = crate::skirmish::SkirmishSetup::of_save(bytes)?;
         let (mut fresh, path, map) = restart(&setup)?;
         {
             let (sim, parts) = fresh.save_parts();

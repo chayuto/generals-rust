@@ -4,6 +4,7 @@
 pub mod bit_flags;
 pub mod game_state;
 pub mod game_state_map;
+pub mod skirmish_game_info;
 
 use crate::math::{
     Coord2D, Coord3D, ICoord2D, ICoord3D, IRegion2D, IRegion3D, Matrix3D, RGBAColorInt,

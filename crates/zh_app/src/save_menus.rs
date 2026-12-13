@@ -108,9 +108,9 @@ pub fn read_rows(user_dir: &str) -> Vec<SaveRow> {
     list_saves(&save_dir(user_dir))
         .into_iter()
         .map(|e| {
-            let map = std::fs::read_to_string(e.path.with_extension("setup"))
+            let map = std::fs::read(&e.path)
                 .ok()
-                .and_then(|t| crate::skirmish::SkirmishSetup::from_text(&t).ok())
+                .and_then(|bytes| crate::skirmish::SkirmishSetup::of_save(&bytes).ok())
                 .map(|s| s.map)
                 .unwrap_or_default();
             SaveRow {
@@ -343,7 +343,6 @@ fn button(h: &mut Host, mgr: &mut WindowManager, id: &str) {
                 if let Some(at) = selected(h, mgr) {
                     let path = h.menus.save_load.rows[at].path.clone();
                     let _ = std::fs::remove_file(&path);
-                    let _ = std::fs::remove_file(path.with_extension("setup"));
                     populate(h, mgr);
                 }
             }

@@ -32,7 +32,7 @@ use zh_logic::object::thing::ThingTerrainAccess;
 
 const STARTS: &str = include_str!("../../../docs/golden_vectors/GameStart.json");
 const GAME_REPLAY: i32 = 3;
-const GAME_SKIRMISH: i32 = 0;
+const GAME_SKIRMISH: i32 = zh_common::xfer::game_state_map::GAME_SKIRMISH;
 /// Early, mid and late.
 const FRAMES: [u32; 3] = [300, 3000, 9000];
 /// Frames played past each save.
@@ -88,6 +88,8 @@ struct Started<'a> {
     map: Vec<u8>,
     user_save: String,
     user_maps: String,
+    /// `TheSkirmishGameInfo` of a game played from its options.
+    skirmish: Option<zh_common::xfer::skirmish_game_info::SkirmishGameInfo>,
 }
 
 fn with_started(
@@ -124,12 +126,17 @@ fn with_started(
         None => replay_parms(fs, &loader, &path, game_dir, user_dir),
     }?;
     let map = parms.map.clone();
+    let skirmish = parms
+        .game
+        .as_ref()
+        .map(zh_common::xfer::skirmish_game_info::SkirmishGameInfo::from_options);
     f(&mut Started {
         session: GameSession::start(loader, parms, replay).expect("game start"),
         map_path: map.path,
         map: map.bytes,
         user_save: format!("{user_dir}/Save/"),
         user_maps: format!("{user_dir}/Maps"),
+        skirmish,
     });
     Some(())
 }
@@ -149,6 +156,7 @@ impl Started<'_> {
                 user_maps: &self.user_maps,
             },
             game_mode: mode,
+            skirmish: self.skirmish.as_ref().filter(|_| mode == GAME_SKIRMISH),
             drawable_id_counter: DrawableId(4321),
             drawable_ids: &drawable_ids,
             wide_chars_32: true,

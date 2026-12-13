@@ -1,6 +1,6 @@
 # Where the port stands
 
-Last updated 2026-12-06. This page is the starting point for whoever picks the work up. It
+Last updated 2026-12-13. This page is the starting point for whoever picks the work up. It
 covers what works on `main`, how that is checked, and what is left. Update it with each push
 that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
 [progress_history.csv](progress_history.csv). The open tasks are also GitHub issues, labelled
@@ -22,7 +22,11 @@ that changes the picture. Measured history is in [PROGRESS.md](PROGRESS.md) and
   blocks and plays on to the end matching. The merge gate runs 26 of these games, at least one
   for each kind of save defect found.
 - Every game-state marker in [UNPORTED_INVENTORY.md](UNPORTED_INVENTORY.md) has a reach
-  class. Six are reachable in skirmish, and all six are save and load work.
+  class, and none is reachable in a skirmish game: 12 are campaign-only and 23 out of reach.
+  With that, the three conditions of Stage 1 in [ROI_PLAN.md](ROI_PLAN.md) are met
+  (2026-12-13).
+- A skirmish save holds the lobby it was started from (`SkirmishGameInfo`), byte for byte as
+  the stock engine writes it, and the app loads a save by starting that lobby's game again.
 
 **Client (Stages 2 to 6, macOS).**
 - **Campaign:** every campaign and Generals Challenge mission (84 of 85) starts and plays
@@ -97,6 +101,9 @@ found so far, as hints for the next save that fails:
   and another approach count. The port's exact load keeps the saved ones.
 - **Hash map order.** Team and player relation maps are hash maps written in iteration
   order; a load inserts into maps that already hold the start relations.
+- **Copied constants.** `zh_app` had its own `GAME_SKIRMISH` of 0, which is
+  `GAME_SINGLE_PLAYER`, so its saves left out the lobby a skirmish save holds. Take engine
+  constants from the crate that ports them.
 - **Saving must change nothing.** The reference's `StateMachine::xfer` gives a machine
   without a current state its default one, saving and loading; the port's own save and
   exact load do not (`CoreView::exact_xfer`).
@@ -105,12 +112,9 @@ found so far, as hints for the next save that fails:
 
 Each item is a GitHub issue labelled `status:remaining`.
 
-1. **The six reachable game-state markers** (`UNPORTED_INVENTORY.md`), the last open Stage 1
-   condition now that saves pass on all 300 generated games (#102). All six are save and load
-   work.
-2. **A third seed of generated games,** and more scripted human-order games (#103), to find
+1. **A third seed of generated games,** and more scripted human-order games (#103), to find
    divergences the first 300 don't reach. Seed 2 found one bug in 100 games.
-3. **Renderer gaps** (#107).
+2. **Renderer gaps** (#107).
    - Bridges are not drawn. No corpus map has a bridge, so a reference recording on a bridge
      map is needed first.
    - Battle views are not compared.
@@ -120,15 +124,15 @@ Each item is a GitHub issue labelled `status:remaining`.
      - terrain atlas mips;
      - the brightness of crates and buildings;
      - the map's `map.ini` water values in `zh_app`.
-4. **Campaign games against the reference** (#104). The 12 campaign-only game-state markers
+3. **Campaign games against the reference** (#104). The 12 campaign-only game-state markers
    wait for a check that reaches them.
-5. **The AI stand-in random draws** (#105, `OPEN_DECISIONS.md` item 3). Replace them, or prove
+4. **The AI stand-in random draws** (#105, `OPEN_DECISIONS.md` item 3). Replace them, or prove
    them identical.
-6. **LAN between two real machines** (#108). This needs a second Mac.
-7. **Windows and Linux client builds** (#109). These are a planned extension, by owner
+5. **LAN between two real machines** (#108). This needs a second Mac.
+6. **Windows and Linux client builds** (#109). These are a planned extension, by owner
    decision. The simulation already builds and tests on all three platforms in CI.
-8. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
-9. **The 2026-12-06 architecture review's findings** (#110,
+7. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
+8. **The 2026-12-06 architecture review's findings** (#110,
    [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1 to
    10 and 12 are settled. Left: moving window-free UI code to `zh_client_core` as its
    files are next changed (11).

@@ -16,7 +16,10 @@
 //!   saved nemesis is left alone then.
 //! - No state of the machine overrides `isAttack`.
 //!
-//! Not ported: what `loadPostProcess` of the three attack states enters again.
+//! Loading a save enters the inner, outer and aggressor states again, as their
+//! `loadPostProcess` does ([`load_post_process`]); a game the port saved itself
+//! keeps them whole instead. No save of the reference with this machine in one of
+//! those states has been loaded.
 //! As for [`super::ai_guard`], a unit with `EnterGuard` looks for what it can enter,
 //! and its inner state is then the enter state with [`EnterHost::GuardRetaliate`].
 

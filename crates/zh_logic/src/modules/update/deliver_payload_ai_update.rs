@@ -7,9 +7,9 @@
 //!
 //! The module is an `AIUpdateInterface` with [`DerivedAi::DeliverPayload`].
 //!
-//! Showing and hiding sub objects is client only. Not ported:
-//! the delivery decal, the dive sound and `StrafeWeaponFX`, and
-//! loading a save. Where the reference reads the front of an empty contain list
+//! Showing and hiding sub objects is client only, as are the delivery decal, the
+//! dive sound and `StrafeWeaponFX`, which are not here. A save loads, the machine
+//! with it; `loadPostProcess` adds only the base class's. Where the reference reads the front of an empty contain list
 //! (visible payload left, contain empty) the port drops nothing from it.
 
 use std::any::Any;

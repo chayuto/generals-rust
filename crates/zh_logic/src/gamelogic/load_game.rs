@@ -221,7 +221,11 @@ fn load_blocks_of(
     };
     // Refuse another map's save before the game is touched.
     if let Some((token, payload)) = blocks.iter().find(|b| b.0 == "CHUNK_GameStateMap") {
-        let read = GameStateMapLoad::load(&mut XferLoad::new(payload));
+        let read = GameStateMapLoad::load(&mut if wide_chars_32 {
+            XferLoad::with_wide_chars_32(payload)
+        } else {
+            XferLoad::new(payload)
+        });
         let read = read.map_err(|error| LoadError::Block {
             block: token.clone(),
             error,

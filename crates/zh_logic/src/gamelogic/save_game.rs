@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use zh_common::types::{Bool, DrawableId, Int, ObjectId};
 use zh_common::xfer::game_state::{CampaignState, SaveDate, SaveGameInfo, SaveWriter};
 use zh_common::xfer::game_state_map::{GameStateMapSave, MapDirs};
+use zh_common::xfer::skirmish_game_info::SkirmishGameInfo;
 use zh_common::xfer::{Snapshot, Xfer, XferError};
 
 use crate::gamelogic::save_extra::{xfer_extra, TeamExtra, EXTRA_BLOCK};
@@ -58,6 +59,8 @@ pub struct SaveInputs<'a> {
     pub dirs: MapDirs<'a>,
     /// `TheGameLogic->getGameMode()`.
     pub game_mode: Int,
+    /// `TheSkirmishGameInfo`, which a skirmish game (`GAME_SKIRMISH`) needs.
+    pub skirmish: Option<&'a SkirmishGameInfo>,
     /// `TheGameClient->getDrawableIDCounter()`.
     pub drawable_id_counter: DrawableId,
     /// `getDrawable()->getID()` by object; an object without an entry has none.
@@ -225,6 +228,7 @@ fn save_game_of(
         map: inputs.map,
         object_id_counter: ObjectId(sim.world.next_object_id),
         drawable_id_counter: inputs.drawable_id_counter,
+        skirmish: inputs.skirmish,
     };
     file.block("CHUNK_GameStateMap", |x| map.save(x))
         .map_err(within("CHUNK_GameStateMap"))?;

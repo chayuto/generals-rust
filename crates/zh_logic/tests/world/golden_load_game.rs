@@ -183,6 +183,7 @@ impl Started<'_> {
                 user_maps: &self.user_maps,
             },
             game_mode: GAME_REPLAY,
+            skirmish: None,
             drawable_id_counter,
             drawable_ids: &drawable_ids,
             wide_chars_32: true,

@@ -26,7 +26,7 @@ Whole port, by C++ lines (rough: stage 1 from the manifest, stages 3 to 6 from t
 
 | Stage | State (2026-12-06) | What finishes it |
 |---|---|---|
-| 1. Simulation | 24 recorded, 300 generated and 24 scripted-order games match over their whole length. Saves match on all 300 generated games. | the six reachable game-state markers |
+| 1. Simulation | Done 2026-12-13: 24 recorded, 300 generated and 24 scripted-order games match over their whole length; saves match on all 300 generated games; no game-state marker is reachable in skirmish. Campaign games against the reference are next (#104). | - |
 | 2. Assets and client INI | Done: every retail archive, string table, layout, map, model, texture and client INI block reads, checked against the C++ parsers. | - |
 | 3. Renderer | Working on macOS (Metal): terrain, water, roads, models, shadows, particles, effects and fog of war, compared pixel by pixel with the reference. Missing: bridges, reflections, the LOD preset, mips; battle views not compared. | the missing pieces, and battle views compared |
 | 4. Interface and input | Working: menus, skirmish setup, command bar, radar, campaign and Generals Challenge, load/save/replay screens, victory and defeat; a skirmish plays by mouse and keyboard alone. | - |

@@ -4,8 +4,8 @@
 
 - **Reference Repo:** `fbraz3/GeneralsX` @ `84a7a20769aa5749f388b1f49bd542c79b3c33e8`
 - **Manifest Packets:** `463` total (`335` implemented, `0` data only, `0` seeded skeletons, `128` unported)
-- **Golden Vector Oracles:** `222` JSON suites (`docs/golden_vectors/`)
-- **Golden Test Suites:** `206` Rust suites (`crates/*/tests/**/golden_*.rs`)
+- **Golden Vector Oracles:** `223` JSON suites (`docs/golden_vectors/`)
+- **Golden Test Suites:** `207` Rust suites (`crates/*/tests/**/golden_*.rs`)
 
 ## Phase Summary
 
@@ -504,6 +504,7 @@
 | `zh_common` | `crates/zh_common/src/math/gamemath.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/retail_gate.rs` | `implemented` |
 | `zh_common` | `crates/zh_common/src/types.rs` | `implemented` |
+| `zh_common` | `crates/zh_common/src/xfer/skirmish_game_info.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/armor_upgrade.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/default_production_exit.rs` | `implemented` |
 | `zh_ffi` | `crates/zh_ffi/src/economy.rs` | `implemented` |
@@ -852,6 +853,7 @@
 | `docs/golden_vectors/SaveGameObjects.json` | - | no |
 | `docs/golden_vectors/SciencePurchase.json` | - | no |
 | `docs/golden_vectors/ShroudTexture.json` | - | no |
+| `docs/golden_vectors/SkirmishGameInfo.json` | - | no |
 | `docs/golden_vectors/StructureCollapseUpdate.json` | 240 | yes |
 | `docs/golden_vectors/TerrainLos.json` | - | no |
 | `docs/golden_vectors/TerrainMesh.json` | - | no |
@@ -923,6 +925,7 @@
 | `zh_common` | `crates/zh_common/tests/golden_pkt087.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt451_datachunk.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_pkt461_recorder.rs` | `active` |
+| `zh_common` | `crates/zh_common/tests/golden_skirmish_game_info.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_wp7_2_big_vfs.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_wp7_2b_compression.rs` | `active` |
 | `zh_common` | `crates/zh_common/tests/golden_xfer.rs` | `active` |

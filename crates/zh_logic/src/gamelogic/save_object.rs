@@ -1,9 +1,10 @@
 //! `Object::xfer`, saving (packet `PKT-440` writes the list it belongs to; golden test
 //! `crates/zh_logic/tests/world/golden_save_game.rs`).
 //!
-//! The port keeps no client, so the object's drawable id is an input. A module that
-//! has no port, or cannot save, is listed with its error: an object with one is not
-//! written at all. There is no loading.
+//! The port keeps no client, so the object's drawable id is an input. A module class
+//! the port does not know (none of the retail templates lists one: `retail_module_usage`),
+//! or a module whose `xfer` refuses its data where the reference throws, is listed with its
+//! error: an object with one is not written at all. Loading is `load_logic.rs`.
 
 use std::collections::BTreeMap;
 

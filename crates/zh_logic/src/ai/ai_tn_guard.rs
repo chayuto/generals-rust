@@ -20,7 +20,10 @@
 //!   never does.
 //! - The inner, outer and aggressor states do not override `isAttack`.
 //!
-//! Not ported: what `loadPostProcess` of the three attack states enters again.
+//! Loading a save enters the inner, outer and aggressor states again, as their
+//! `loadPostProcess` does ([`load_post_process`]); a game the port saved itself
+//! keeps them whole instead. No save of the reference with this machine in one of
+//! those states has been loaded.
 
 use super::ai_states::attack::{self, AttackState, Host};
 use super::ai_states::contain::{self, EnterData, EnterHost};

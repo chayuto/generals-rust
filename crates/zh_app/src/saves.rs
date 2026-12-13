@@ -8,11 +8,10 @@
 //!   [`list_saves`]),
 //! * [`App::quick_save`] and [`App::quick_load`], which the keys call.
 //!
-//! A skirmish game saves and loads; a replay does not (its commands come from the recording). Next
-//! to `<name>.sav` the app keeps `<name>.setup`, the text of the skirmish setup, because the
-//! reference's save holds only the map and the load must start the same players first. The file is
-//! the port's: the reference cannot read it (it ends with the port's own block, see
-//! `zh_logic::gamelogic::save_extra`).
+//! A skirmish game saves and loads; a replay does not (its commands come from the recording). The
+//! save holds the lobby the game was started from (`SkirmishGameInfo`), and a load starts that game
+//! first. The file is the port's: the reference cannot read it (it ends with the port's own block,
+//! see `zh_logic::gamelogic::save_extra`).
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -81,26 +80,18 @@ pub fn message(result: Result<PathBuf, String>) -> String {
 }
 
 impl<L: Logic> App<L> {
-    /// Saves the game as `<save folder>/<name>.sav` (and its setup beside it).
+    /// Saves the game as `<save folder>/<name>.sav`.
     pub fn save_game_as(&mut self, name: &str) -> Result<PathBuf, String> {
         let dir = self
             .save_dir
             .clone()
             .ok_or("this game has no save folder")?;
         let name = file_name(name).ok_or("a saved game needs a name")?;
-        let (bytes, setup) = self.logic.save_game()?;
+        let bytes = self.logic.save_game()?;
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         let path = dir.join(format!("{name}.sav"));
         std::fs::write(&path, bytes)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        let side = path.with_extension("setup");
-        match setup {
-            Some(text) => std::fs::write(&side, text)
-                .map_err(|e| format!("cannot write {}: {e}", side.display()))?,
-            None => {
-                let _ = std::fs::remove_file(&side);
-            }
-        }
         Ok(path)
     }
 
@@ -109,8 +100,7 @@ impl<L: Logic> App<L> {
     pub fn load_game_from(&mut self, path: &Path) -> Result<(), String> {
         let bytes =
             std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let setup = std::fs::read_to_string(path.with_extension("setup")).ok();
-        self.logic.load_game(&bytes, setup.as_deref())?;
+        self.logic.load_game(&bytes)?;
         self.ui = Default::default();
         self.local_player = self
             .logic
@@ -165,7 +155,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.sav"), b"1").unwrap();
-        std::fs::write(dir.join("a.setup"), b"x").unwrap();
         std::fs::write(dir.join("b.txt"), b"x").unwrap();
         let names: Vec<_> = list_saves(&dir).into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["a"]);

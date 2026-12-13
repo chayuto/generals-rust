@@ -379,6 +379,7 @@ fn play(name: &str, game: &Reference, objects: &ObjectRows) -> Option<BTreeMap<u
                     user_maps: &user_maps,
                 },
                 game_mode: GAME_REPLAY,
+                skirmish: None,
                 drawable_id_counter: DrawableId(drawables),
                 drawable_ids: &drawable_ids,
                 // The reference ran on macOS.

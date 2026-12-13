@@ -1,12 +1,14 @@
 //! `CHUNK_GameStateMap` (`GameStateMap.cpp`, packet `PKT-008`,
 //! `packets/phase2/PKT-008_GameStateMap.md`; golden tests
 //! `crates/zh_logic/tests/world/golden_save_game.rs` and `golden_load_game.rs`): the map's
-//! names, the game mode, the whole map file and the two id counters.
+//! names, the game mode, the whole map file, the two id counters and, in a skirmish game,
+//! the lobby it was started from ([`SkirmishGameInfo`]).
 //!
-//! Not ported: what loading then does with them (unpacking the map into the save
-//! folder and starting a game on it), and the `SkirmishGameInfo` that follows in a
-//! skirmish game.
+//! What loading then does with them, unpacking the map into the save folder and starting a
+//! game on it, is the caller's: `zh_logic::gamelogic::load_game` loads into a game started
+//! on the map, and `zh_app` starts that game from the lobby the block holds.
 
+use super::skirmish_game_info::SkirmishGameInfo;
 use super::{Xfer, XferError, XferLoad};
 use crate::types::{DrawableId, Int, ObjectId};
 
@@ -77,6 +79,9 @@ pub struct GameStateMapSave<'a> {
     pub object_id_counter: ObjectId,
     /// `TheGameClient->getDrawableIDCounter()`, client state.
     pub drawable_id_counter: DrawableId,
+    /// `TheSkirmishGameInfo`, written when the game mode is [`GAME_SKIRMISH`]. The reference
+    /// makes an empty one when it has none; a skirmish save without it is refused here.
+    pub skirmish: Option<&'a SkirmishGameInfo>,
 }
 
 impl GameStateMapSave<'_> {
@@ -98,7 +103,8 @@ impl GameStateMapSave<'_> {
         let mut drawable_id = self.drawable_id_counter;
         xfer.xfer_drawable_id(&mut drawable_id)?;
         if self.game_mode == GAME_SKIRMISH {
-            return Err(XferError::InvalidData);
+            let info = self.skirmish.ok_or(XferError::InvalidData)?;
+            info.save(xfer, self.dirs)?;
         }
         Ok(())
     }
@@ -116,10 +122,14 @@ pub struct GameStateMapLoad {
     pub map: Vec<u8>,
     pub object_id_counter: ObjectId,
     pub drawable_id_counter: DrawableId,
+    /// The lobby of a skirmish game, its map name in the portable form. Loaded into a fresh
+    /// info: a block older than version 3 (Generals) leaves the starting cash at 0, where the
+    /// reference takes `m_defaultStartingCash`.
+    pub skirmish: Option<SkirmishGameInfo>,
 }
 
 impl GameStateMapLoad {
-    /// Version 2. A skirmish game's `SkirmishGameInfo` has no port.
+    /// Version 2.
     pub fn load(xfer: &mut XferLoad<'_>) -> Result<Self, XferError> {
         let mut version = 2;
         xfer.xfer_version(&mut version, 2)?;
@@ -141,9 +151,13 @@ impl GameStateMapLoad {
         xfer.xfer_object_id(&mut object_id_counter)?;
         let mut drawable_id_counter = DrawableId(0);
         xfer.xfer_drawable_id(&mut drawable_id_counter)?;
-        if game_mode == GAME_SKIRMISH {
-            return Err(XferError::InvalidData);
-        }
+        let skirmish = if game_mode == GAME_SKIRMISH {
+            let mut info = SkirmishGameInfo::fresh(0, 0);
+            SkirmishGameInfo::load(xfer, &mut info)?;
+            Some(info)
+        } else {
+            None
+        };
         Ok(Self {
             save_map_path,
             pristine_map_path,
@@ -151,6 +165,7 @@ impl GameStateMapLoad {
             map,
             object_id_counter,
             drawable_id_counter,
+            skirmish,
         })
     }
 }

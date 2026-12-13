@@ -123,7 +123,6 @@ fn a_game_is_saved_from_the_quit_menu_and_loaded_from_the_main_menu() {
     click_now(&mut p, "ButtonSaveDescConfirm");
     assert!(!p.shell.overlay_open(Overlay::SaveLoad));
     assert!(dir.join("Save").join("My Test Save.sav").is_file());
-    assert!(dir.join("Save").join("My Test Save.setup").is_file());
 
     // The popup lists it now, after the new save row, and offers to save over it.
     click_now(&mut p, "ButtonSaveLoad");
@@ -185,7 +184,6 @@ fn the_load_screen_deletes_a_save_after_asking() {
     let saves = dir.join("Save");
     std::fs::create_dir_all(&saves).unwrap();
     std::fs::write(saves.join("Old One.sav"), b"x").unwrap();
-    std::fs::write(saves.join("Old One.setup"), b"x").unwrap();
     std::fs::write(saves.join("Other.sav"), b"x").unwrap();
 
     let mut p = Program::new(&retail, 800, 600).unwrap();

@@ -11,6 +11,10 @@
 //! faction and start position the lobby would roll, and the map's own player limits.
 
 use zh_common::io::recorder::{slot_state, GameOptions, ReplaySlot, MAX_SLOTS};
+use zh_common::xfer::game_state::read_blocks;
+use zh_common::xfer::game_state_map::GameStateMapLoad;
+use zh_common::xfer::skirmish_game_info::PLAYERTEMPLATE_MIN;
+use zh_common::xfer::XferLoad;
 
 /// An AI's difficulty (`SLOT_EASY_AI` and its neighbours).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,82 +59,67 @@ pub struct SkirmishSetup {
 }
 
 impl SkirmishSetup {
-    /// The setup as lines of `key=value`, kept beside a saved game so that loading it can
-    /// start the same game first.
-    pub fn to_text(&self) -> String {
-        let slot = |s: &SlotSetup| format!("{},{},{},{}", s.player_template, s.color, s.start_pos, s.team);
-        let mut out = format!(
-            "map={}\nseed={}\ncash={}\nhuman={}\n",
-            self.map,
-            self.seed,
-            self.starting_cash,
-            slot(&self.human)
-        );
-        for (s, level) in &self.ais {
-            let level = match level {
-                AiLevel::Easy => "easy",
-                AiLevel::Medium => "medium",
-                AiLevel::Hard => "hard",
-            };
-            out += &format!("ai={},{level}\n", slot(s));
+    /// The setup of a game's options, the inverse of [`Self::to_options`]: the map's directory
+    /// name, the human of the first human slot, the AIs in slot order. Observers and a second
+    /// human are refused: a skirmish has neither.
+    pub fn from_options(options: &GameOptions) -> Result<Self, String> {
+        let portable = String::from_utf8_lossy(&options.map).replace('\\', "/");
+        let mut parts = portable.rsplit('/').filter(|p| !p.is_empty());
+        let leaf = parts.next().unwrap_or_default();
+        let map = match leaf.to_ascii_lowercase().ends_with(".map") {
+            true => parts.next().unwrap_or_default(),
+            false => leaf,
+        };
+        if map.is_empty() {
+            return Err(format!("no map in {portable}"));
         }
-        out
+        let choices = |s: &ReplaySlot| SlotSetup {
+            player_template: s.player_template,
+            color: s.color,
+            start_pos: s.start_pos,
+            team: s.team_number,
+        };
+        let mut human = None;
+        let mut ais = Vec::new();
+        for slot in &options.slots {
+            if slot.is_human() {
+                if human.is_some() || slot.player_template <= PLAYERTEMPLATE_MIN {
+                    return Err("a skirmish has one human player and no observer".into());
+                }
+                human = Some(choices(slot));
+            } else if slot.is_ai() {
+                let level = match slot.state {
+                    slot_state::EASY_AI => AiLevel::Easy,
+                    slot_state::MED_AI => AiLevel::Medium,
+                    _ => AiLevel::Hard,
+                };
+                ais.push((choices(slot), level));
+            }
+        }
+        Ok(Self {
+            map: map.to_owned(),
+            seed: options.seed,
+            starting_cash: options.starting_cash,
+            human: human.ok_or("the game has no human player")?,
+            ais,
+        })
     }
 
-    /// Reads [`Self::to_text`].
-    pub fn from_text(text: &str) -> Result<Self, String> {
-        fn slot(v: &str) -> Result<SlotSetup, String> {
-            let n: Vec<i32> = v
-                .split(',')
-                .take(4)
-                .map(|p| p.trim().parse().map_err(|_| format!("bad slot {v}")))
-                .collect::<Result<_, _>>()?;
-            match n[..] {
-                [player_template, color, start_pos, team] => Ok(SlotSetup {
-                    player_template,
-                    color,
-                    start_pos,
-                    team,
-                }),
-                _ => Err(format!("bad slot {v}")),
-            }
-        }
-        let mut setup = SkirmishSetup {
-            map: String::new(),
-            seed: 0,
-            starting_cash: 0,
-            human: SlotSetup {
-                player_template: 0,
-                color: 0,
-                start_pos: 0,
-                team: -1,
-            },
-            ais: Vec::new(),
-        };
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            match key {
-                "map" => setup.map = value.to_owned(),
-                "seed" => setup.seed = value.parse().map_err(|_| "bad seed")?,
-                "cash" => setup.starting_cash = value.parse().map_err(|_| "bad cash")?,
-                "human" => setup.human = slot(value)?,
-                "ai" => {
-                    let level = match value.rsplit(',').next() {
-                        Some("easy") => AiLevel::Easy,
-                        Some("hard") => AiLevel::Hard,
-                        _ => AiLevel::Medium,
-                    };
-                    setup.ais.push((slot(value)?, level));
-                }
-                _ => {}
-            }
-        }
-        if setup.map.is_empty() {
-            return Err("the setup names no map".into());
-        }
-        Ok(setup)
+    /// The setup of a saved skirmish game, from the lobby its `CHUNK_GameStateMap` holds
+    /// (`SkirmishGameInfo`), as `GameStateMap::xfer` gives `startNewGame` the players to
+    /// start before the file loads.
+    pub fn of_save(bytes: &[u8]) -> Result<Self, String> {
+        let blocks = read_blocks(bytes).map_err(|e| format!("not a saved game: {e:?}"))?;
+        let (_, payload) = blocks
+            .iter()
+            .find(|(token, _)| token == "CHUNK_GameStateMap")
+            .ok_or("the saved game has no map block")?;
+        let read = GameStateMapLoad::load(&mut XferLoad::with_wide_chars_32(payload))
+            .map_err(|e| format!("the saved game's map block: {e:?}"))?;
+        let info = read
+            .skirmish
+            .ok_or("the saved game is not a skirmish game")?;
+        Self::from_options(&info.to_options())
     }
 
     /// The `GameInfo` of the setup: the human in slot 0 (the local slot), the AIs after it.
@@ -203,7 +192,10 @@ mod tests {
     }
 
     #[test]
-    fn a_setup_reads_back_from_its_text() {
+    fn a_setup_reads_back_from_its_saved_lobby() {
+        use zh_common::xfer::game_state_map::MapDirs;
+        use zh_common::xfer::skirmish_game_info::SkirmishGameInfo;
+        use zh_common::xfer::XferSave;
         let setup = SkirmishSetup {
             map: "Tournament Desert".into(),
             seed: 7,
@@ -211,8 +203,27 @@ mod tests {
             human: slot(2, 0),
             ais: vec![(slot(3, 1), AiLevel::Hard), (slot(4, 2), AiLevel::Easy)],
         };
-        assert_eq!(SkirmishSetup::from_text(&setup.to_text()), Ok(setup));
-        assert!(SkirmishSetup::from_text("seed=1").is_err());
+        let info = SkirmishGameInfo::from_options(&setup.to_options().unwrap());
+        let mut xfer = XferSave::with_wide_chars_32();
+        let dirs = MapDirs {
+            save: "/u/Save/",
+            maps: "Maps",
+            user_maps: "/u/Maps",
+        };
+        info.save(&mut xfer, dirs).unwrap();
+        let bytes = xfer.into_bytes();
+        let mut loaded = SkirmishGameInfo::fresh(0, 0);
+        SkirmishGameInfo::load(&mut XferLoad::with_wide_chars_32(&bytes), &mut loaded).unwrap();
+        // The saved map name is the portable one, in lower case.
+        let back = SkirmishSetup::from_options(&loaded.to_options()).unwrap();
+        assert_eq!(back.map, "tournament desert");
+        assert_eq!(
+            back,
+            SkirmishSetup {
+                map: back.map.clone(),
+                ..setup
+            }
+        );
     }
 
     #[test]

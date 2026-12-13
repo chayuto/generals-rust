@@ -76,7 +76,7 @@ No game window is used.
 |---|---|
 | At least 200 generated games and every scripted-order game match over their whole length, run by `zh-sim` | Done: 300 of 300 generated, 24 of 24 scripted. |
 | Saves at three checkpoints per game compare block by block, load, and play on matching | Done: 300 of 300 generated games. |
-| Every game-state marker in [UNPORTED_INVENTORY.md](UNPORTED_INVENTORY.md) is ported or shown to be out of reach of every generated game, with campaign-only items named | Six are reachable in skirmish, and all six are save and load work. |
+| Every game-state marker in [UNPORTED_INVENTORY.md](UNPORTED_INVENTORY.md) is ported or shown to be out of reach of every generated game, with campaign-only items named | Done (2026-12-13): none is reachable in skirmish; 12 are campaign-only and 23 out of reach. |
 
 ## Standing practice
 

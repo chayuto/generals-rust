@@ -467,6 +467,7 @@ fn save_of(
             user_maps: &user_maps,
         },
         game_mode: GAME_REPLAY,
+        skirmish: None,
         drawable_id_counter: DrawableId(4321),
         drawable_ids: &drawable_ids,
         wide_chars_32: true,

@@ -81,7 +81,6 @@ fn quick_save_then_quick_load_returns_to_the_saved_moment() {
     let saved = list_saves(&dir);
     assert_eq!(saved.len(), 1, "{:?}", app.save_message);
     assert_eq!(saved[0].name, "QuickSave");
-    assert!(dir.join("QuickSave.setup").is_file());
 
     // Play on, so that the game is somewhere else, then go back.
     tick_to(&mut app, saved_frame + 90);

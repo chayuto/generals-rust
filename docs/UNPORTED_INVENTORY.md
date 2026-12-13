@@ -96,8 +96,14 @@ game, with the campaign-only ones named. Each `state` marker of the index carrie
 `state` and holds every such marker to one row below, with the same reach. Evidence: the C++
 callers, the retail INI, the maps of MapsZH.big and the two .scb files of Data/Scripts.
 
-Count (2026-12-05): 7 skirmish, 12 campaign, 23 out of reach. The skirmish rows left are all the
-save and load work. The four rows that were not: bridge repair by a dozer is out of reach in the
+Count (2026-12-13): no skirmish rows, 12 campaign, 23 out of reach. The last six skirmish rows were
+the save and load work. A skirmish save now holds its lobby, `SkirmishGameInfo`
+(`xfer/skirmish_game_info.rs`, `golden_skirmish_game_info.rs` against blocks from the stock engine),
+and the app starts that game again from it to load the file. The other four were stale. The retaliate
+and tunnel guard states have entered again on a load since 2026-11-30, though no reference save with
+one of them in an attack state has been loaded. The delivery plane loads, and the generated games'
+saves (#102) fixed its heading. Every retail module has a port and an `xfer`. Before that, four rows
+were not save and load work: bridge repair by a dozer is out of reach in the
 reference itself (`ActionManager::canRepairObject` refuses a `BRIDGE` and a `BRIDGE_TOWER`, "repairing
 bridges is cut", and `privateRepair` and the bored dozer's search are the only ways into a repair
 task; `dozer_build_sim.rs`); the radar events the logic raises are ported (`SimApi::radar_event`,
@@ -111,10 +117,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 | File | Marker | Reach | Why |
 |---|---|---|---|
 | `xfer/game_state.rs` | `comment: A challenge campaign` | campaign | Only a Generals Challenge game (the `GC_*` maps) is a challenge campaign. |
-| `xfer/game_state_map.rs` | `comment: A skirmish game's` | skirmish | A skirmish save. Owned by the save and load work. |
-| `xfer/game_state_map.rs` | `comment: Not ported: what loading then does` | skirmish | Loading a skirmish save. Owned by the save and load work. |
-| `ai/ai_guard_retaliate.rs` | `comment: Not ported: what `loadPostProcess`` | skirmish | Loading a save. Owned by the save and load work. |
-| `ai/ai_tn_guard.rs` | `comment: Not ported: what `loadPostProcess`` | skirmish | Loading a save. Owned by the save and load work. |
 | `ai/ai_player.rs` | `call: ScriptEngine::runObjectScript` | out-of-reach | Only the start-of-game placement of a slot runs without the script engine, and a skirmish build list (`AIData.ini`) names no script; campaign build lists run with it. |
 | `ai/ai_skirmish_player.rs` | `call: aiResumeConstruction without resident AI` | out-of-reach | Every AI module is an `AiUpdate`, the only one with an `ai_slot`; the caller runs in the player update, outside any module dispatch. |
 | `gamelogic/game_logic.rs` | `call: ScriptEngine::runScript` | out-of-reach | The start world only creates teams; team scripts run from the team updates of a frame. |
@@ -123,13 +125,11 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 | `gamelogic/load_logic.rs` | `comment: A name other than` | out-of-reach | `setTemporaryTeam` has one caller, `PropagandaCenterBehavior`, which no retail INI lists. |
 | `gamelogic/load_logic.rs` | `string: no port` | out-of-reach | As above: `setTemporaryTeam`. |
 | `gamelogic/save_logic.rs` | `comment: The reference keeps both override maps` | campaign | Only scripts set the overrides: `TECHTREE_MODIFY_BUILDABILITY_OBJECT` (MD_CHI03) and `COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE` / `COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT` (campaign maps only, none in SkirmishScripts.scb or MultiplayerScripts.scb). |
-| `gamelogic/save_object.rs` | `comment: A module that has no port` | skirmish | Every retail module has a port (`retail_module_usage`); a module that cannot save is reachable in a skirmish save. Owned by the save and load work. |
 | `gamelogic/save_object.rs` | `comment: The class has no port` | out-of-reach | Every retail behavior module has a create function (`retail_module_usage`). |
 | `gamelogic/save_object.rs` | `comment: `m_originalTeamName`` | out-of-reach | As above: `setTemporaryTeam`. |
 | `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches are` | campaign | `AmericaAircraftCarrier` only, placed on MD_USA02 (and its intros) and MD_GLA03 (and its cine and end maps); also the Hovercraft test map, which has no start waypoints. |
 | `modules/behavior/flight_deck_behavior.rs` | `comment: The healing, parking cleanup, replacement and launches of` | campaign | As above. |
 | `modules/behavior/neuton_blast_behavior.rs` | `comment: Not modelled` | out-of-reach | No retail INI lists `NeutonBlastBehavior`. |
-| `modules/update/deliver_payload_ai_update.rs` | `comment: Not ported: the delivery decal` | skirmish | The decal, sound and FX are the client's; loading a save is left. Owned by the save and load work. |
 | `modules/update/particle_uplink_cannon_update.rs` | `comment: Not ported: a launch along a waypoint path` | campaign | `NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` (19 uses: MD_GLA03, MD_GLA03_END, GC_SuperWeaponsGeneral, GC_LaserGeneral). |
 | `player/build_assistant.rs` | `call: Player::onUnitCreated in buildObjectNow` | out-of-reach | All 192 retail `DOZER_CONSTRUCT` buttons build a `STRUCTURE`, and the AI builds structures. |
 | `player/build_assistant.rs` | `call: aiIdle without resident AI` | out-of-reach | As for `aiResumeConstruction`: every AI module is resident outside a dispatch. |
@@ -322,11 +322,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 - state/campaign: comment: A challenge campaign also stores its `SkirmishGameInfo`, which has no port: that is an error.
 
-### `crates/zh_common/src/xfer/game_state_map.rs`
-
-- state/skirmish: comment: A skirmish game's `SkirmishGameInfo` has no port.
-- state/skirmish: comment: Not ported: what loading then does with them (unpacking the map into the save folder and starting a game on it), and the `SkirmishGameInfo` that follo
-
 ### `crates/zh_ffi/src/default_production_exit.rs`
 
 - not-needed: comment: The stand-in producer sits at (100, 200, 10), unrotated, on layer 2.
@@ -353,10 +348,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 - not-needed: comment: Not ported: `groupGoProne` (no such AI command here), `groupSetEmoticon` (client), and the surrender orders (not compiled in the reference).
 - not-needed: comment: The resident AI module; `None` for a module stand-in.
 
-### `crates/zh_logic/src/ai/ai_guard_retaliate.rs`
-
-- state/skirmish: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
-
 ### `crates/zh_logic/src/ai/ai_player.rs`
 
 - state/out-of-reach: call: ScriptEngine::runObjectScript
@@ -376,10 +367,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 ### `crates/zh_logic/src/ai/ai_states/waypoint.rs`
 
 - not-needed: comment: The speed of the unit's group and where the unit stands in it.
-
-### `crates/zh_logic/src/ai/ai_tn_guard.rs`
-
-- state/skirmish: comment: Not ported: what `loadPostProcess` of the three attack states enters again.
 
 ### `crates/zh_logic/src/ai/command_button_order.rs`
 
@@ -458,7 +445,6 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_logic/src/gamelogic/save_object.rs`
 
-- state/skirmish: comment: A module that has no port, or cannot save, is listed with its error: an object with one is not written at all.
 - state/out-of-reach: comment: The class has no port.
 - state/out-of-reach: comment: `m_originalTeamName`: the name of the team the object is on, unless a save said otherwise (`setTemporaryTeam` has no port).
 
@@ -562,7 +548,7 @@ team's remaining members are given no team by the frame (`detach_destroyed_team_
 
 ### `crates/zh_logic/src/modules/update/deliver_payload_ai_update.rs`
 
-- state/skirmish: comment: Not ported: the delivery decal, the dive sound and `StrafeWeaponFX`, and loading a save.
+- client: comment: Showing and hiding sub objects is client only, as are the delivery decal, the dive sound and `StrafeWeaponFX`, which are not here.
 
 ### `crates/zh_logic/src/modules/update/deploy_style_ai_update.rs`
 

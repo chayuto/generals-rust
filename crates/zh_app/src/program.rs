@@ -692,9 +692,9 @@ impl<'a> Program<'a> {
     /// shell the saved game's skirmish is started first, and the file is read into it.
     pub fn load_saved(&mut self, path: &std::path::Path) -> Result<(), String> {
         if self.game.is_none() {
-            let text = std::fs::read_to_string(path.with_extension("setup"))
-                .map_err(|e| format!("the saved game has no setup beside it: {e}"))?;
-            let setup = SkirmishSetup::from_text(&text)?;
+            let bytes = std::fs::read(path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let setup = SkirmishSetup::of_save(&bytes)?;
             if self
                 .shell
                 .top()
