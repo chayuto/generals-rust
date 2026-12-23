@@ -1,0 +1,34 @@
+# Does this build run: the intro, the menus, a game that draws and moves, and back out.
+skip-movies
+screen MainMenu
+wait 3
+shot main_menu
+click ButtonSinglePlayer
+wait 1
+shot single_player
+click ButtonSkirmish
+screen Skirmish
+wait 1
+shot skirmish_lobby
+click ButtonStart
+game 60
+look home
+shot game_start
+wait 5
+look enemy
+shot enemy_base
+differs game_start enemy_base 20
+key KEY_ESC
+wait 2
+shot quit_menu
+click ButtonExit
+click ButtonYes
+screen Score
+wait 1
+shot score
+click ButtonOk
+screen Skirmish
+click ButtonBack
+screen MainMenu
+wait 1
+quit

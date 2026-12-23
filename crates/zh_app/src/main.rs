@@ -5,6 +5,8 @@
 //!   zh-app --replay R --window            (opens a window: the owner runs this)
 //!   zh-app --replay R --audio-report [--frames A:B]   (no window: mixes the sound to nothing and counts it)
 //!
+//!   zh-app --window --script smoke|skirmish|FILE [--out DIR]   (or --offscreen: plays a script)
+//!
 //! A window plays sound unless `--mute`; `--volume F` (0 to 1) is the master volume.
 //!
 //! `--offscreen` writes every Nth logic frame of `A:B` as `frame_<n>.png` in `DIR` and never opens
@@ -16,11 +18,12 @@ use std::process::ExitCode;
 use zh_app::app::{App, Logic, SessionLogic};
 use zh_app::retail::Retail;
 use zh_app::skirmish::{AiLevel, SkirmishSetup, SlotSetup};
-use zh_app::{render, window};
+use zh_app::program::Program;
+use zh_app::{render, script, window};
 
 const USAGE: &str = "usage: zh-app [--replay NAME | --skirmish MAP] [--frames A:B] [--every N] \
 [--out DIR] [--size WxH] [--player N] [--human T] [--ai T] [--seed S] \
-[--lan-name NAME] [--lan-loopback N] [--lan-same-host N] [--mute] [--volume F] [--intro] [--no-intro] [--no-shell-map] [--movie NAME] \
+[--lan-name NAME] [--lan-loopback N] [--lan-same-host N] [--mute] [--volume F] [--intro] [--no-intro] [--no-shell-map] [--movie NAME] [--script smoke|skirmish|FILE] \
 (--offscreen | --window | --audio-report)";
 
 #[derive(Default)]
@@ -69,6 +72,8 @@ struct Args {
     no_shell_map: bool,
     /// `--movie NAME`: play a `Video.ini` movie full screen first.
     movie: Option<String>,
+    /// `--script FILE`: a script plays the program from the main menu ([`zh_app::script`]).
+    script: Option<String>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -163,6 +168,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--no-intro" => a.no_intro = true,
             "--no-shell-map" => a.no_shell_map = true,
             "--movie" => a.movie = Some(value("--movie")?),
+            "--script" => a.script = Some(value("--script")?),
             "--profile" => a.profile = true,
             "--offscreen" => a.offscreen = true,
             "--window" => a.window = true,
@@ -181,6 +187,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     if a.offscreen == a.window {
         return Err("name one of --offscreen and --window".into());
+    }
+    if a.script.is_some() && (a.replay.is_some() || a.skirmish.is_some()) {
+        return Err("--script starts from the main menu, without --replay or --skirmish".into());
+    }
+    if a.script.is_some() && a.out.is_none() {
+        a.out = Some(PathBuf::from("target").join("script"));
     }
     if a.offscreen && a.out.is_none() {
         return Err("--offscreen needs --out DIR".into());
@@ -236,6 +248,23 @@ fn run_offscreen<L: Logic>(
     Ok(())
 }
 
+/// Plays a script (one that comes with the program, by name, or a file) over the program.
+fn run_script(program: &mut Program<'_>, name: &str, args: &Args) -> Result<(), String> {
+    let text = match name {
+        "smoke" => script::SMOKE.to_owned(),
+        "skirmish" => script::SKIRMISH.to_owned(),
+        file => std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?,
+    };
+    let out = args.out.clone().unwrap_or_else(|| PathBuf::from("script"));
+    let mut pilot = script::Pilot::new(program, &text, out)?;
+    if args.window {
+        window::run(&mut pilot, None)?;
+    } else {
+        pilot.run_offscreen(args.size)?;
+    }
+    pilot.failure.map_or(Ok(()), |why| Err(format!("the script failed: {why}")))
+}
+
 /// The main menu: in a window, the game as the player starts it; offscreen, one picture of the
 /// menu in `--out DIR` as `menu.png`.
 fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), String> {
@@ -266,6 +295,9 @@ fn run_menu(retail: &Retail, args: &Args, (w, h): (i32, i32)) -> Result<(), Stri
             movies.play_fullscreen(name);
         }
     }
+    if let Some(name) = &args.script {
+        return run_script(&mut program, name, args);
+    }
     if args.window {
         return window::run(&mut program, None);
     }
@@ -293,6 +325,12 @@ fn run() -> Result<(), String> {
     zh_client_core::prof::set_enabled(args.profile);
     zh_common::install_dirs::ensure_user_dir();
     let mut retail = Retail::open()?;
+    if args.script.is_some() {
+        // A script's options and saves stay out of the player's own.
+        let user = args.out.clone().unwrap_or_default().join("user");
+        std::fs::create_dir_all(&user).map_err(|e| format!("{}: {e}", user.display()))?;
+        retail.user_dir = user.to_string_lossy().into_owned();
+    }
     retail.audio = zh_app::sound::AudioConfig {
         enabled: !args.mute && (args.window || args.audio_report),
         null_output: args.audio_report,

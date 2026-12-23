@@ -1,0 +1,50 @@
+# A skirmish against an easy opponent through the menus and the control bar: build a base, train
+# an army, save, attack, fight, load.
+skip-movies
+screen MainMenu
+wait 2
+click ButtonSinglePlayer
+click ButtonSkirmish
+screen Skirmish
+click ButtonSelectMap
+wait 1
+map tournament lake
+shot map_list
+click ButtonOK
+faction USA
+opponent easy
+wait 1
+shot lobby
+click ButtonStart
+game 60
+look home
+shot start
+speed 4
+build PowerPlant
+shot power_plant
+build Barracks
+train Barracks 4
+build SupplyCenter
+build WarFactory
+shot base
+differs start base 10
+train WarFactory 2
+army 5
+speed 1
+key KEY_F9
+wait 1
+shot saved
+attack
+shot attack_ordered
+speed 4
+fight 300
+speed 1
+shot battle
+key KEY_F10
+wait 1
+frame-back 90
+look home
+shot loaded
+wait 5
+shot after_load
+quit
