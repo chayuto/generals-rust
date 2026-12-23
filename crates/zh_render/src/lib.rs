@@ -11,6 +11,7 @@
 pub mod atlas;
 pub mod deflate;
 mod exec;
+mod gpu;
 pub mod font;
 pub mod overlay;
 pub mod frame;

@@ -44,7 +44,9 @@ The game runs in Rust on macOS: menus, skirmish against the computer, the campai
 | **Sound and video** (`zh_audio`, `zh_video`) | Effects, unit voices, announcements and music (`cpal`, `symphonia`); the game's Bink movies with a decoder written here. |
 | **Network** (`zh_net`) | Lockstep multiplayer, the LAN lobby, dropped-player votes and map transfer; the packet format matches the original byte for byte. Tested between two copies on one machine, over the machine's real network interface. |
 
-Windows and Linux builds of the game client are a planned extension. The simulation already builds and is tested on all three platforms in CI.
+The game client also builds for Windows (Direct3D 12, or Vulkan with `WGPU_BACKEND=vulkan`) and
+Linux (Vulkan); it has not been checked there against the installed game yet, and the LAN lobby
+finds no network interface on Windows. The simulation already builds and is tested on all three platforms in CI.
 
 ### Running the game
 

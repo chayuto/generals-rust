@@ -11,12 +11,21 @@ zh_assets = { path = "../zh_assets" }
 zh_client_core = { path = "../zh_client_core" }
 zh_common = { path = "../zh_common" }
 # Owner decision 2026-12-02 (docs/OPEN_DECISIONS.md item 12): wgpu is approved for this crate only,
-# pinned exactly. Owner direction 2026-12-02: macOS only for now, so only the Metal backend is
-# built. On other platforms no adapter exists and the GPU tests skip.
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+# pinned exactly. Each platform builds its own backends, below: Metal, Direct3D 12 and Vulkan, or
+# Vulkan. On a machine with no adapter the GPU tests skip.
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 # Owner decision 2026-12-03: fontdue is approved for font rasterising, in zh_render and zh_app only,
 # pinned exactly. It brings ttf-parser and hashbrown (the default features otherwise).
 fontdue = { version = "=0.9.5", default-features = false, features = ["hashbrown"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "vulkan"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["vulkan"] }
 
 [dev-dependencies]
 zh_logic = { path = "../zh_logic" }

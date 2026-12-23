@@ -158,7 +158,6 @@ pub fn texture_key(name: &str, house_color: i32) -> TextureKey {
 }
 
 use crate::atlas::Image;
-use crate::exec::block_on;
 use crate::overlay::{OverlayPipeline, OverlayQuad, OverlayTexture};
 use crate::particles::{build_particle_mesh, CameraAxes, PARTICLE_SHADER, PARTICLE_VERTEX_FLOATS};
 
@@ -568,24 +567,9 @@ fn box_vertices(b: &BoxInstance) -> (Vec<f32>, Vec<u32>) {
 impl Renderer {
     /// A device on the default adapter, or `None` when the machine has no usable GPU adapter.
     pub fn new() -> Option<Renderer> {
-        // Only the Metal backend is built (macOS first; Windows and Linux are a deferred
-        // extension, OPEN_DECISIONS.md item 12). Elsewhere wgpu has no backend and panics in
-        // `Instance::new`, so there is no adapter to ask for.
-        if !cfg!(target_vendor = "apple") {
-            return None;
-        }
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        }))
-        .ok()?;
-        let adapter_name = adapter.get_info().name;
-        let (device, queue) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-        Some(Self::with_device(device, queue, adapter_name, COLOR_FORMAT))
+        let instance = crate::gpu::instance()?;
+        let gpu = crate::gpu::open(&instance, None)?;
+        Some(Self::with_device(gpu.device, gpu.queue, gpu.name, COLOR_FORMAT))
     }
 
     /// A renderer on a device the caller made (the one a window's surface was made for), with

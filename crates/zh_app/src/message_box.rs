@@ -264,7 +264,10 @@ fn copy_target(h: &Host) -> Option<PathBuf> {
         .boxes
         .copy_dir
         .clone()
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Desktop")))
+        .or_else(|| {
+            let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+            std::env::var_os(home).map(|home| PathBuf::from(home).join("Desktop"))
+        })
 }
 
 /// Runs what a pressed button asked for.
