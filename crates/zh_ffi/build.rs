@@ -25,6 +25,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     let mut last = String::from("no interpreter tried");
+    let mut failed = false;
     for python in ["python3", "python"] {
         match Command::new(python)
             .arg(&script)
@@ -34,10 +35,14 @@ fn main() {
         {
             Ok(done) if done.status.success() => return,
             Ok(done) => {
-                last = format!("{python}: {}", String::from_utf8_lossy(&done.stderr));
-                break;
+                // Windows has a `python3` that only opens the Microsoft Store: it starts and fails,
+                // so a failure tries the next name too.
+                let error = format!("{python}: {}", String::from_utf8_lossy(&done.stderr));
+                last = if failed { format!("{last}\n{error}") } else { error };
+                failed = true;
             }
-            Err(err) => last = format!("{python}: {err}"),
+            Err(err) if !failed => last = format!("{python}: {err}"),
+            Err(_) => {}
         }
     }
     panic!("scripts/gen_engine_sim.py failed ({last})");
