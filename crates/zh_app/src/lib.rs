@@ -43,6 +43,7 @@ pub mod observer_ui;
 pub mod pacer;
 pub mod program;
 pub mod radar_ui;
+pub mod script;
 pub mod script_ui;
 pub mod render;
 pub mod retail;

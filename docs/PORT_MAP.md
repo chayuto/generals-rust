@@ -395,6 +395,7 @@
 | `zh_app` | `crates/zh_app/src/retail.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/save_menus.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/saves.rs` | `implemented` |
+| `zh_app` | `crates/zh_app/src/script.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/script_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/selection_ui.rs` | `implemented` |
 | `zh_app` | `crates/zh_app/src/shell.rs` | `implemented` |

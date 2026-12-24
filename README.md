@@ -60,6 +60,20 @@ cargo run --release -p zh_app --bin zh-app -- --window --skirmish "tournament de
 
 `--mute`, `--volume F`, `--no-intro` and `--no-shell-map` are also accepted; `zh-app --help` lists the rest.
 
+#### Checking a build
+
+`--script` has the program play itself through the same mouse and keyboard path as a player, and
+fails if a step does not come true or a picture is blank. The pictures and `log.txt` go to `--out`
+(`target/script` by default); they show retail content, so keep them out of the repository.
+
+```bash
+cargo run --release -p zh_app --bin zh-app -- --window --script smoke      # menus, a game, back out
+cargo run --release -p zh_app --bin zh-app -- --window --script skirmish   # build, train, save, fight, load
+```
+
+`--offscreen` instead of `--window` runs it without a window, and a file name runs your own script
+(the commands are listed in `crates/zh_app/src/script.rs`).
+
 #### Playing across two Macs (LAN)
 
 Both Macs need the retail install, a build of this repository and to be on the same subnet (the same Wi-Fi network or switch). On each:
