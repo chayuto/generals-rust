@@ -47,6 +47,37 @@ pub const MAC_FONT_DIRS: [&str; 4] = [
     "~/Library/Fonts",
 ];
 
+/// Where Windows names a family's files in the old short form: the family, its regular file and its
+/// bold one. Other families are looked up by name, as on macOS.
+const WINDOWS_FONT_FILES: [(&str, &str, &str); 9] = [
+    ("arial", "arial.ttf", "arialbd.ttf"),
+    ("arial narrow", "arialn.ttf", "arialnb.ttf"),
+    ("courier new", "cour.ttf", "courbd.ttf"),
+    ("georgia", "georgia.ttf", "georgiab.ttf"),
+    ("tahoma", "tahoma.ttf", "tahomabd.ttf"),
+    ("times new roman", "times.ttf", "timesbd.ttf"),
+    ("trebuchet ms", "trebuc.ttf", "trebucbd.ttf"),
+    ("verdana", "verdana.ttf", "verdanab.ttf"),
+    ("arial unicode ms", "arialuni.ttf", "arialuni.ttf"),
+];
+
+/// The font folders of Windows: the system's, then the user's own.
+fn windows_font_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let windows = env("WINDIR")
+        .or_else(|| env("SystemRoot"))
+        .unwrap_or_else(|| "C:\\Windows".to_owned());
+    let mut dirs = vec![Path::new(&windows).join("Fonts")];
+    if let Some(local) = env("LOCALAPPDATA") {
+        dirs.push(
+            Path::new(&local)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Fonts"),
+        );
+    }
+    dirs
+}
+
 /// `FT_MulDiv(pointSize, 96, 72)`: the pixel height the reference gives a point size.
 pub fn pixel_height(point_size: i32) -> i32 {
     (point_size * 96 + 36) / 72
@@ -171,8 +202,11 @@ fn expand(dir: &str) -> PathBuf {
 }
 
 impl FontLibrary {
-    /// A library over the macOS font folders.
+    /// A library over the system's font folders (the macOS ones off Windows).
     pub fn new() -> Self {
+        if cfg!(windows) {
+            return Self::with_dirs(windows_font_dirs(&|name| std::env::var(name).ok()));
+        }
         Self::with_dirs(MAC_FONT_DIRS.iter().map(|d| expand(d)).collect())
     }
 
@@ -234,7 +268,11 @@ impl FontLibrary {
     fn family_file(&mut self, family: &str, bold: bool) -> Option<(Arc<fontdue::Font>, bool)> {
         let mut regular: Option<Arc<fontdue::Font>> = None;
         let mut candidates: Vec<String> = Vec::new();
+        let short = WINDOWS_FONT_FILES
+            .iter()
+            .find(|(name, _, _)| name.eq_ignore_ascii_case(family));
         if bold {
+            candidates.extend(short.map(|(_, _, file)| (*file).to_owned()));
             candidates.push(format!("{family} Bold.ttf"));
             candidates.push(format!("{family}-Bold.ttf"));
             candidates.push(format!("{family} Bold.otf"));
@@ -244,6 +282,11 @@ impl FontLibrary {
                 if let Some(f) = self.load(&p, 0) {
                     return Some((f, false));
                 }
+            }
+        }
+        if let Some(p) = short.and_then(|(_, file, _)| self.find_file(file)).cloned() {
+            if let Some(f) = self.load(&p, 0) {
+                return Some((f, bold));
             }
         }
         for ext in ["ttf", "otf", "ttc"] {
@@ -685,6 +728,47 @@ mod tests {
     fn lib() -> Option<FontLibrary> {
         let mut l = FontLibrary::new();
         l.get("Arial", 12, false).map(|_| l)
+    }
+
+    #[test]
+    fn the_windows_font_folders_are_the_systems_and_the_users() {
+        let env = |name: &str| match name {
+            "WINDIR" => Some("W".to_owned()),
+            "LOCALAPPDATA" => Some("L".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            windows_font_dirs(&env),
+            [
+                Path::new("W").join("Fonts"),
+                Path::new("L").join("Microsoft").join("Windows").join("Fonts"),
+            ]
+        );
+    }
+
+    /// Windows calls Arial's bold file `arialbd.ttf`: it is found, not faked from the regular one.
+    #[test]
+    fn the_short_windows_file_names_are_found() {
+        let Some(mut system) = lib() else { return };
+        let source = |l: &mut FontLibrary, bold| {
+            let file = ["arial.ttf", "arial bold.ttf", "arialbd.ttf"]
+                .into_iter()
+                .filter(|f| f.contains('b') == bold)
+                .find_map(|f| l.find_file(f).cloned())?;
+            std::fs::read(file).ok()
+        };
+        let (Some(regular), Some(bold)) = (source(&mut system, false), source(&mut system, true))
+        else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("zh_fonts_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ARIAL.TTF"), regular).unwrap();
+        std::fs::write(dir.join("ARIALBD.TTF"), bold).unwrap();
+        let mut l = FontLibrary::with_dirs(vec![dir.clone()]);
+        let id = l.get("Generals", 12, true);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!l.faces[id.expect("Arial Bold").0].synthetic_bold);
     }
 
     #[test]

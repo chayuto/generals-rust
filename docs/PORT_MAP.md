@@ -646,6 +646,7 @@
 | `zh_render` | `crates/zh_render/src/exec.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/font.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/frame.rs` | `implemented` |
+| `zh_render` | `crates/zh_render/src/gpu.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/overlay.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/particles.rs` | `implemented` |
 | `zh_render` | `crates/zh_render/src/png.rs` | `implemented` |

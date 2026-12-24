@@ -291,6 +291,7 @@ fn run() -> Result<(), String> {
         Err(m) => return Err(format!("{m}\n{USAGE}")),
     };
     zh_client_core::prof::set_enabled(args.profile);
+    zh_common::install_dirs::ensure_user_dir();
     let mut retail = Retail::open()?;
     retail.audio = zh_app::sound::AudioConfig {
         enabled: !args.mute && (args.window || args.audio_report),

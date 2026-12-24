@@ -129,8 +129,10 @@ Each item is a GitHub issue labelled `status:remaining`.
 4. **The AI stand-in random draws** (#105, `OPEN_DECISIONS.md` item 3). Replace them, or prove
    them identical.
 5. **LAN between two real machines** (#108). This needs a second Mac.
-6. **Windows and Linux client builds** (#109). These are a planned extension, by owner
-   decision. The simulation already builds and tests on all three platforms in CI.
+6. **Windows and Linux client builds** (#109). The client builds on both, and the renderer's
+   pixel tests pass on Vulkan. Left: a check against the installed game on Windows, and the
+   LAN lobby's network interfaces there (`lan_net::interfaces` is empty on Windows). The
+   simulation already builds and tests on all three platforms in CI.
 7. **Owner decision: the default `XferSave` version** (#106, `OPEN_DECISIONS.md` item 2).
 8. **The 2026-12-06 architecture review's findings** (#110,
    [ARCHITECTURE_REVIEW_2026-12-06.md](ARCHITECTURE_REVIEW_2026-12-06.md)). Findings 1 to

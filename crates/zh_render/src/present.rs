@@ -6,10 +6,10 @@
 //! upload a frame. [`SurfaceRenderer`] is the direct path: the renderer's own device owns the
 //! surface and the frame is drawn straight into the surface's texture, with no read back.
 //!
-//! macOS (Metal) only for now, as the renderer is. This code is compiled but needs a window and a
-//! display, so no test here opens one: the byte conversion alone is tested.
+//! This code needs a window and a display, so no test here opens one: the byte conversion alone is
+//! tested.
 
-use crate::exec::block_on;
+use crate::gpu::{self, Gpu};
 use crate::{Extras, Renderer, Scene};
 
 /// Whether a surface format stores blue before red.
@@ -50,21 +50,14 @@ impl Presenter {
         width: u32,
         height: u32,
     ) -> Option<Presenter> {
-        if !cfg!(target_vendor = "apple") {
-            return None;
-        }
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = gpu::instance()?;
         let surface = instance.create_surface(window).ok()?;
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-            apply_limit_buckets: false,
-        }))
-        .ok()?;
-        let adapter_name = adapter.get_info().name;
-        let (device, queue) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let Gpu {
+            adapter,
+            device,
+            queue,
+            name: adapter_name,
+        } = gpu::open(&instance, Some(&surface))?;
         let mut config = surface.get_default_config(&adapter, width.max(1), height.max(1))?;
         config.usage |= wgpu::TextureUsages::COPY_DST;
         surface.configure(&device, &config);
@@ -162,21 +155,14 @@ impl SurfaceRenderer {
         width: u32,
         height: u32,
     ) -> Option<SurfaceRenderer> {
-        if !cfg!(target_vendor = "apple") {
-            return None;
-        }
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = gpu::instance()?;
         let surface = instance.create_surface(window).ok()?;
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-            apply_limit_buckets: false,
-        }))
-        .ok()?;
-        let adapter_name = adapter.get_info().name;
-        let (device, queue) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let Gpu {
+            adapter,
+            device,
+            queue,
+            name: adapter_name,
+        } = gpu::open(&instance, Some(&surface))?;
         let mut config = surface.get_default_config(&adapter, width.max(1), height.max(1))?;
         config.format = pick_surface_format(&surface.get_capabilities(&adapter).formats)?;
         config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;

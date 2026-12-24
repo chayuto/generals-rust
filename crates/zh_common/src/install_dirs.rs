@@ -130,6 +130,14 @@ pub fn installed_dirs() -> Option<(PathBuf, PathBuf)> {
     user.is_dir().then_some((game, user))
 }
 
+/// Makes the user data directory when the game is installed and has never been started, as the
+/// game does at its first start.
+pub fn ensure_user_dir() {
+    if installed_game_dir().is_some() {
+        let _ = std::fs::create_dir_all(user_dir());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
